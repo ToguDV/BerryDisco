@@ -1,0 +1,106 @@
+/* eslint-disable no-control-regex */
+import { constants } from 'node:fs';
+import { open, realpath, statfs } from 'node:fs/promises';
+import { basename, isAbsolute, join, normalize, sep } from 'node:path';
+
+export class PathRejected extends Error {
+  constructor(
+    readonly step: number,
+    readonly reason: string,
+    readonly inputHash: string,
+  ) {
+    super(`path rejected at step ${step}: ${reason}`);
+    this.name = 'PathRejected';
+  }
+}
+
+const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/u;
+const RESERVED_WINDOWS = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/**
+ * SECURITY §6.1. The only way from a stored relative path to an absolute one.
+ * Returns an absolute path that is guaranteed to be inside `root`.
+ */
+export async function resolveLibraryPath(root: string, relative: string): Promise<string> {
+  const input = relative;
+  const hash = await sha256Hex(Buffer.from(input, 'utf8'));
+
+  if (typeof relative !== 'string' || relative.length === 0 || Buffer.byteLength(relative) > 1024) {
+    throw new PathRejected(1, 'invalid input', hash);
+  }
+  if (CONTROL_RE.test(relative)) throw new PathRejected(2, 'control character', hash);
+  if (
+    isAbsolute(relative) ||
+    /^[A-Za-z]:/.test(relative) ||
+    relative.startsWith('\\\\') ||
+    relative.startsWith('~')
+  ) {
+    throw new PathRejected(3, 'absolute or drive path', hash);
+  }
+
+  const segments = relative.split('/');
+  for (const segment of segments) {
+    if (!segment || segment === '.' || segment === '..') {
+      throw new PathRejected(4, 'empty or traversal segment', hash);
+    }
+    if (Buffer.byteLength(segment) > 240) throw new PathRejected(4, 'segment too long', hash);
+  }
+
+  const normalised = segments.map((segment) => segment.normalize('NFC'));
+  for (const segment of normalised) {
+    if (/^\s+$/.test(segment) || /^\.+$/.test(segment)) {
+      throw new PathRejected(5, 'whitespace or dots segment', hash);
+    }
+    if (RESERVED_WINDOWS.test(segment)) {
+      throw new PathRejected(6, 'reserved Windows device name', hash);
+    }
+  }
+
+  const rootReal = await realpath(root);
+  const candidate = join(rootReal, ...normalised);
+  const normalisedCandidate = normalize(candidate);
+  if (normalisedCandidate !== rootReal && !normalisedCandidate.startsWith(rootReal + sep)) {
+    throw new PathRejected(7, 'escaped root', hash);
+  }
+
+  // The target may not exist yet (writes). The parent must resolve inside root.
+  const parent = normalize(join(normalisedCandidate, '..'));
+  const parentReal = await realpath(parent);
+  if (parentReal !== rootReal && !parentReal.startsWith(rootReal + sep)) {
+    throw new PathRejected(8, 'symlink escaped root', hash);
+  }
+
+  return normalisedCandidate;
+}
+
+/** Opens a library file without following a final-component symlink. */
+export async function openLibraryFileReadOnly(path: string): Promise<Awaited<ReturnType<typeof open>>> {
+  return open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+}
+
+export async function freeBytes(path: string): Promise<number> {
+  const stats = await statfs(path);
+  return Number(stats.bavail) * Number(stats.bsize);
+}
+
+export function safeBasename(path: string): string {
+  return basename(path);
+}
+
+async function sha256Hex(data: Buffer): Promise<string> {
+  const { createHash } = await import('node:crypto');
+  return createHash('sha256').update(data).digest('hex');
+}
+
+export interface DiskSpace {
+  freeBytes: number;
+  totalBytes: number;
+}
+
+export async function diskSpace(path: string): Promise<DiskSpace> {
+  const stats = await statfs(path);
+  return {
+    freeBytes: Number(stats.bavail) * Number(stats.bsize),
+    totalBytes: Number(stats.blocks) * Number(stats.bsize),
+  };
+}

@@ -1,0 +1,119 @@
+import { resolve } from 'node:path';
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((value) => value === 'true' || value === '1');
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  HOST: z.string().default('0.0.0.0'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  TRUST_PROXY: bool.default('false'),
+  PUBLIC_BASE_URL: z.string().url().optional(),
+  CORS_ORIGINS: z.string().default(''),
+  SERVER_NAME: z.string().min(1).max(100).default('BerryDisco'),
+
+  DATABASE_URL: z.string().min(1),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+
+  JWT_SECRET: z.string().min(32),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(3600).default(2_592_000),
+  ADMIN_EMAIL: z.string().email(),
+  ADMIN_PASSWORD: z.string().default(''),
+  ALLOW_SIGNUP: bool.default('false'),
+  BERRYDISCO_CLI_DISABLED: bool.default('false'),
+
+  DATA_DIR: z.string().default('./data'),
+  MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(2048).default(2048),
+  MAX_TRACK_DURATION_SEC: z.coerce.number().int().min(1).max(86_400).default(14_400),
+  ALLOWED_CODECS: z.string().default('flac,mp3,m4a,aac,ogg,opus,wav,aiff'),
+  LIBRARY_SCAN_ROOTS: z.string().default(''),
+
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
+
+  MIGRATIONS_DIR: z.string().optional(),
+  METRICS_ENABLED: bool.default('false'),
+  CRASH_REPORTING_URL: z.string().optional(),
+});
+
+export type RawEnv = z.infer<typeof envSchema>;
+
+export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS' | 'LIBRARY_SCAN_ROOTS'> {
+  dataDir: string;
+  allowedCodecs: string[];
+  corsOrigins: string[];
+  libraryScanRoots: string[];
+  maxUploadBytes: number;
+  maxTrackDurationSec: number;
+  isProduction: boolean;
+}
+
+const PLACEHOLDERS = ['CHANGE_ME', 'change-me', 'example', 'your-secret'];
+
+function assertNotPlaceholder(value: string, name: string): void {
+  for (const marker of PLACEHOLDERS) {
+    if (value.toLowerCase().includes(marker.toLowerCase())) {
+      throw new Error(
+        `${name} still contains a placeholder value (${marker}). Generate a real secret before booting.`,
+      );
+    }
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map(
+      (issue) => `  - ${issue.path.join('.')}: ${issue.message}`,
+    );
+    throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
+  }
+  const raw = parsed.data;
+
+  assertNotPlaceholder(raw.JWT_SECRET, 'JWT_SECRET');
+  if (raw.JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be at least 32 bytes');
+  assertNotPlaceholder(raw.DATABASE_URL, 'DATABASE_URL');
+  if (raw.ADMIN_PASSWORD && raw.ADMIN_PASSWORD.toLowerCase().includes('change_me')) {
+    throw new Error('ADMIN_PASSWORD still contains the example placeholder');
+  }
+  if (raw.ALLOW_SIGNUP) throw new Error('ALLOW_SIGNUP must stay false in BerryDisco v1');
+  if (!/^postgres(ql)?:\/\//.test(raw.DATABASE_URL)) {
+    throw new Error('DATABASE_URL must be a postgres:// connection string');
+  }
+
+  const allowedCodecs = raw.ALLOWED_CODECS.split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowedCodecs.length === 0) throw new Error('ALLOWED_CODECS must not be empty');
+
+  return {
+    ...raw,
+    dataDir: resolve(raw.DATA_DIR),
+    allowedCodecs,
+    corsOrigins: raw.CORS_ORIGINS.split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+    libraryScanRoots: raw.LIBRARY_SCAN_ROOTS.split(',')
+      .map((value) => value.trim())
+      .filter(Boolean),
+    maxUploadBytes: raw.MAX_UPLOAD_MB * 1024 * 1024,
+    maxTrackDurationSec: raw.MAX_TRACK_DURATION_SEC,
+    isProduction: raw.NODE_ENV === 'production',
+  };
+}
+
+export function libraryDir(config: AppConfig): string {
+  return resolve(config.dataDir, 'library');
+}
+
+export function derivedDir(config: AppConfig): string {
+  return resolve(config.dataDir, 'derived');
+}
+
+export function inboxDir(config: AppConfig): string {
+  return resolve(config.dataDir, 'inbox');
+}
