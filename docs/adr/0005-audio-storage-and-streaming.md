@@ -56,6 +56,9 @@ file with `Range`, `ETag`, `Accept-Ranges: bytes`.**
 - Tag edits in the client do **not** rewrite file names (BY DESIGN; renaming is an explicit
   "organise library" action in M3, off by default). We accept a mismatch between tags and
   filenames in exchange for never silently moving a user's files.
+- **M1 limitation:** `PATCH /tracks` updates the index only. The file's embedded tags remain
+  authoritative after a full rescan; writing tags back to the file would change `sha256` and
+  therefore the dedupe identity, so it is an explicit M3 action, never a side effect of an edit.
 - Renaming/organising requires filesystem case-insensitivity handling (SMB/NTFS mounts) and a
   collision policy (` (2)` suffix). Documented, tested.
 - No dedup across different encodings of the same song (only identical bytes dedupe via sha256).

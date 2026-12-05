@@ -14,40 +14,45 @@ table. This file is the practical workflow.
 | Node | 22 LTS (`.nvmrc` pins it) | api, worker, desktop, tooling |
 | pnpm | 11+ | workspace install (`packageManager` field pins it) |
 | Docker + Compose v2 | current | Postgres for integration tests; local server |
-| Flutter | 3.3x stable + Android SDK 35 | `apps/mobile` only |
+| Flutter | 3.3x stable + Android SDK 35 | `apps/mobile` (not scaffolded yet) |
 | Git | 2.40+ | worktrees, `--filter` workflows |
 
-Flutter is **not** a pnpm workspace member. `pnpm verify` shells out to `flutter analyze` and
-`flutter test` when the SDK is present, and skips them with a warning when it is not.
+Flutter is **not** a pnpm workspace member. It is only required once `apps/mobile` lands; `pnpm
+verify` does not currently invoke it.
 
 ## First setup
 
 ```bash
 git clone <repo> && cd BerryDisco
 pnpm install
-cp .env.example .env          # fill POSTGRES_PASSWORD, JWT_SECRET, ADMIN_*
-pnpm db:up                    # postgres only, for tests and local dev
+pnpm test:db                  # disposable Postgres on 127.0.0.1:55432
+cp .env.example .env          # set DATABASE_URL to the localhost test DB,
+                              # JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
 pnpm db:migrate
-pnpm dev                      # api + worker + desktop (turbo, parallel)
-cd apps/mobile && flutter pub get && flutter run
+pnpm dev:api                  # terminal 1
+pnpm dev:worker               # terminal 2
+pnpm dev:desktop              # terminal 3 (Electron + Vite)
 ```
 
 ## Daily commands
 
 ```bash
-pnpm verify                   # the gate: everything below, in order
-pnpm lint                     # eslint + prettier + dart analyze
-pnpm typecheck                # tsc --noEmit across the graph
-pnpm test:unit                # fast, no I/O
-pnpm test:integration         # real Postgres + temp filesystem (needs docker)
-pnpm test:contract            # openapi lint + schemathesis + generated-client drift
-pnpm test:e2e                 # packaged Electron + Android emulator (slow, nightly too)
-pnpm gen                      # regenerate openapi.yaml, TS types, Dart client, tokens.css/.g.dart
-pnpm gen:check                # regenerate and fail on diff (what CI runs)
+pnpm verify                   # docs + contract + typecheck + lint + tests
+pnpm lint                     # eslint
+pnpm typecheck                # tsc --noEmit across backend and desktop
+pnpm test:unit                # fast tests, no database
+pnpm test:integration         # real Postgres + temp filesystem (needs Docker)
+pnpm contract:check           # OpenAPI references, API.md coverage, generated-type drift
+pnpm contract:types           # regenerate packages/contracts/src/generated/openapi.d.ts
+pnpm tokens                   # regenerate packages/design-tokens/dist from design/tokens.json
+pnpm build                    # bundle dist/{server,worker,cli}.js
+pnpm build:desktop            # electron-vite production bundles
+pnpm --filter @berrydisco/desktop package:linux
 ```
 
-`pnpm test` without Docker runs unit tests and prints a clear notice that integration tests were
-skipped. CI never skips them.
+`pnpm test` needs the Postgres from `pnpm test:db`; integration tests are not silently skipped.
+`pnpm test:e2e` is not implemented yet: the M2 desktop E2E is documented as a manual run and the
+scripted Playwright suite is a follow-up. CI never claims otherwise.
 
 ## Branches and commits
 

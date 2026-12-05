@@ -274,7 +274,7 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 13 | Queue panel | Reorder, remove, see what is next | Reorder | Desktop | MVP | E: "Nothing queued" · L: skeleton 4 rows |
 | 14 | Now playing | Full-screen transport, artwork, queue/lyrics | Play / pause | Android | MVP | Lyrics tab: "Arrives in M4" · Err: offline and not downloaded → "This track is not downloaded" |
 | 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3** | Nav row labelled M3 in MVP; E: "No downloads yet" + how to keep offline · Err: storage full banner |
-| 16 | Settings → Devices | Revoke a lost device | Revoke | Both | MVP | L: 2 rows · Err: "Could not revoke; try again" |
+| 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
 | 19 | Stats | Plays over time, top artists, composition | (read-only) | Both | **M3** | Whole screen labelled "M3 preview"; charts show "Not enough plays yet" under 30 events |

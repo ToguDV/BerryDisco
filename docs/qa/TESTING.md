@@ -216,6 +216,20 @@ Thresholds come from [ARCHITECTURE §10](../ARCHITECTURE.md), sizing context fro
 | Import > 40 tracks/min on a Pi 5 | Wall clock for 100 fixtures through the real pipeline | `scripts/bench/import.ts` on the reference Pi 5 |
 | Desktop cold start < 2 s | Time from spawn to login-screen paint | Recorded by the packaging smoke, asserted in the release job |
 
+**M1 local smoke (2026-12-05, developer machine, not the reference VPS).** `pnpm tsx
+scripts/bench-browse.ts` seeds 20,000 synthetic tracks and measures client round-trips through the
+real Fastify handlers and Postgres:
+
+| Endpoint | p50 | p95 | p99 |
+| --- | --- | --- | --- |
+| `GET /tracks?limit=50` | 7.1 ms | 9.3 ms | 12.3 ms |
+| `GET /albums?limit=50` | 19.4 ms | 20.8 ms | 24.4 ms |
+| `GET /artists?limit=50` | 5.5 ms | 6.1 ms | 11.4 ms |
+| `GET /genres?limit=50` | 7.4 ms | 8.8 ms | 12.2 ms |
+
+This is evidence that the query shape is not pathological, not a claim about a 4 vCPU VPS. The
+reference-environment run must still be recorded in the release notes.
+
 ```js
 // docs/qa/perf/stream.js — sketch
 import http from 'k6/http';
@@ -255,7 +269,7 @@ payload with the same schema the preload used, and that a channel added on one s
 ### 7.3 E2E (Playwright, packaged app)
 
 `electron-builder --dir` once per job, then Playwright launches the unpacked binary
-(`dist/linux-unpacked/berrydisco`), never a dev server. Six scenarios:
+(`apps/desktop/release/linux-unpacked/berrydisco`), never a dev server. Six scenarios:
 
 1. **Login** — wrong password shows the generic error; the correct one reaches the library.
 2. **Upload** — three files with one duplicate: two progress rows, one "already in library", no
@@ -268,6 +282,12 @@ payload with the same schema the preload used, and that a channel added on one s
    the retry restores it and nothing is silently queued.
 6. **Tag edit** — rename an album, assert the list updates and the file is **not** moved on disk
    ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)).
+
+**M2 status (2026-12-05):** the six flows were exercised manually against a real API/worker
+(including a revoked refresh token, a real MP3 upload, proxy playback, telemetry, playlist reorder
+and a smart-rule edit). The scripted Playwright suite above is not in the repository yet; it is the
+remaining M2 quality gate. The AppImage was built and launched; the NSIS target is configured but
+untested on the Linux host.
 
 axe-core runs inside every scenario (`new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa',
 'wcag21aa'])`), so an accessibility regression fails the same test as a functional one. Visual

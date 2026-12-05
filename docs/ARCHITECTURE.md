@@ -108,11 +108,12 @@ berrydisco/
 │   ├── desktop/             Electron: main / preload / renderer
 │   └── mobile/              Flutter app (not a pnpm workspace)
 ├── packages/
-│   ├── contracts/           Zod schemas → OpenAPI 3.1 → TS + Dart clients
+│   ├── contracts/           generated TS types + request Zod schemas; IPC contract
 │   ├── design-tokens/       tokens.json → tokens.css + tokens.g.dart
-│   ├── db/                  Drizzle schema, migrations, query helpers
-│   ├── config/              eslint, prettier, tsconfig presets
-│   └── test-utils/          fixture server, temp library builder, auth helpers
+│   ├── db/                  Drizzle schema, migrations, pg-boss queues, UUIDv7
+│   ├── fs/                  path policy, sanitisation, container detection, hashing
+│   ├── config/              Zod-validated environment, shared presets
+│   └── test-utils/          test database, fixtures, auth helpers
 ├── design/                  DESIGN.md, DESIGN_SYSTEM.md, tokens.json, mockup.html
 ├── docs/                    architecture, ADRs, product, api, ops, qa
 ├── deploy/                  docker-compose.yml, Caddyfile, Dockerfile, backup scripts
@@ -126,7 +127,7 @@ Melos/Nx alternatives: [ADR-0001](adr/0001-monorepo-and-toolchain.md).
 Dependency direction is enforced (eslint boundaries + `turbo` pipeline):
 
 ```
-apps/*  →  packages/contracts, packages/db, packages/design-tokens
+apps/*  →  packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens
 packages/db → packages/contracts      (shared enums, error codes)
 packages/*  →  packages/config, packages/test-utils
 ```
@@ -370,7 +371,7 @@ Three processes, strict boundaries:
 | --- | --- | --- |
 | **main** | Token custody (`safeStorage`), window lifecycle, auto-update, native file dialogs, chunked upload worker (resumable across window reloads) | Render UI, parse audio |
 | **preload** | Typed `contextBridge` surface, allow-listed IPC channels | Expose `fs`, `ipcRenderer` raw |
-| **renderer** | React 19, TanStack Router/Query, Zustand for player state, `<audio>` + Web Audio graph | Touch disk, hold refresh tokens in `localStorage` |
+| **renderer** | React 19, React Router, TanStack Query, Zustand for player state, `<audio>` + Web Audio graph | Touch disk, hold refresh tokens in `localStorage` |
 
 Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`,
 `nodeIntegration: false`, a strict CSP and `webSecurity` on. Security posture:
@@ -449,7 +450,7 @@ event per device; no synchronisation protocol needed.
 | --- | --- |
 | Users' libraries are messy (no tags, wrong years, duplicated albums) | Filename parsing as a tagged fallback, `PATCH /tracks` editing in-client, "needs review" collection driven by `metadata_confidence` |
 | Container file ownership / volume permission pain | Non-root UID documented, `PUID/PGID`-style env support, startup check that writes a probe file and fails with an actionable message |
-| Large FLAC libraries on a Pi | Streaming is I/O bound and unbuffered; transcode cache is opt-in per codec; no full-library hashing on scan (hash on import + lazy backfill job) |
+| Large FLAC libraries on a Pi | Streaming is I/O bound and unbuffered; transcode cache is opt-in per codec; rescan skips already-indexed paths and hashes only first-index/rebuild files |
 | API churn while clients lag behind | `/api/v1` frozen for MVP; server sends `capabilities` in `/server/info`; clients feature-gate on capabilities, not version strings |
 | Solo-dev scope creep into "Spotify clone" | Non-goals are written down and reviewed at each milestone exit |
 
@@ -478,11 +479,12 @@ event per device; no synchronisation protocol needed.
 | [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted |
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
 | [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted |
-| [0008](adr/0008-contract-first-api.md) | Contract-first API (Zod → OpenAPI 3.1 → generated clients) | Accepted |
+| [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
 | [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and Dart | Accepted |
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
 | [0013](adr/0013-license.md) | License choice | Open |
+| [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Proposed |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

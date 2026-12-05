@@ -7,17 +7,17 @@ BerryDisco is a monorepo containing a Docker-deployable backend and two native c
 
 | Platform | Tech | Status |
 | --- | --- | --- |
-| Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | Planned — M1 |
-| Desktop (`apps/desktop`) | Electron · React 19 · Vite | Planned — M2 |
+| Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | M1 implemented |
+| Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows implemented |
 | Android (`apps/mobile`) | Flutter · Riverpod · just_audio · Drift | Planned — M2 |
 
 Single-user product. Auth exists to protect the library over the network, not to model tenancy.
 
 ## Documentation first
 
-This repository is intentionally **documentation-first**: no application code exists yet. The
-docs below are the contract that implementation must follow. When the docs and the code
-disagree, one of them is a bug — fix it in the same pull request.
+This repository is intentionally **documentation-first**: the documents below are the contract,
+and the M1 backend plus the M2 desktop client implement them. When the docs and the code disagree, one of them is a bug —
+fix it in the same pull request.
 
 | Read this | If you want to know |
 | --- | --- |
@@ -54,13 +54,85 @@ Read [`AGENTS.md`](AGENTS.md) (humans and AI agents alike) and
 - One PR = one concern. Docs and code move together.
 - Any decision that is hard to reverse gets an ADR in `docs/adr/` **before** the code lands.
 
-## Quick start (once M1 lands)
+## What the backend delivers
+
+A single-user backend in one Compose stack:
+
+- **Auth:** Argon2id bootstrap account, 15-minute HS256 access tokens, opaque rotating refresh
+  tokens with family revocation on reuse, `/auth/me`, per-IP/account login throttling.
+- **Library:** cursor-paginated tracks, albums, artists and genres; tag edits; delete with an
+  optional file removal; generated `search_doc` ready for M3.
+- **Upload:** two-step resumable chunks (8 MiB), sha256 dedupe, per-file import jobs, single-shot
+  multipart imports for scripts, and a worker that parses tags, extracts covers, moves files into
+  the canonical tree and indexes them transactionally.
+- **Streaming:** original bytes with `Range`, `206`/`416`, `HEAD`, `ETag` and cover art.
+- **Playlists:** manual playlists with a full-permutation reorder, smart playlists with a closed
+  rule vocabulary evaluated as SQL, and seeded collections (Recently added, Needs review, Never
+  played, Lossless).
+- **Playback telemetry:** batched, idempotent play events deduped on `(deviceId, eventId)`.
+- **Ops:** Postgres-only state, pg-boss jobs, readiness probe, GC, `rescan`/`reset-password`/
+  `revoke-sessions`/`unblock` CLI, Docker image, Caddy TLS profile and a backup script.
+
+Known M1 limitation: `PATCH /tracks` edits the index; a full rescan restores the file's embedded
+tags until M3 adds tag writing.
+
+The desktop client implements the M2 core flows (connect, login, library, upload with resume,
+player, playlists, smart rules, metadata review). The Android client and the search/stats/downloads
+surfaces (M3) are not implemented yet. The API contract in
+[`docs/api/openapi.yaml`](docs/api/openapi.yaml) is frozen for v1; `/search` is reserved and
+returns `404`.
+
+## Desktop client
 
 ```bash
-cp .env.example .env      # set POSTGRES_PASSWORD, JWT_SECRET, ADMIN_*
-docker compose -f deploy/docker-compose.yml up -d
-# API on http://localhost:8080 → /api/v1/health
+pnpm dev:api          # or the Compose stack
+pnpm dev:desktop      # Electron + Vite
+pnpm build:desktop    # production bundles
+pnpm --filter @berrydisco/desktop package:linux
 ```
+
+Tokens are generated from `design/tokens.json` with `pnpm tokens`; the CSS/JSON artefacts are
+committed. The main process owns tokens, refresh single-flight, resumable uploads and the loopback
+media proxy; the renderer never receives an access or refresh token.
+
+## Deploy
+
+```bash
+git clone <repo> && cd berrydisco
+cp .env.example deploy/.env
+cd deploy
+# set POSTGRES_PASSWORD, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD in .env
+mkdir -p data/library data/derived data/inbox
+sudo chown -R 1000:1000 data
+docker compose --env-file .env up -d --build
+curl -fsS http://127.0.0.1:8080/api/v1/health
+```
+
+Full instructions, TLS and backups: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md).
+`GET /health` is the unauthenticated liveness probe; `GET /health/ready` requires a Bearer token.
+
+## Develop
+
+```bash
+pnpm install
+pnpm test:db                     # disposable Postgres on 127.0.0.1:55432
+pnpm dev:api                     # tsx watch, port 8080
+pnpm dev:worker                  # import/scan/gc consumer
+pnpm verify                      # docs + contract + typecheck + lint + tests
+pnpm build                       # bundles dist/{server,worker,cli}.js
+```
+
+Useful commands:
+
+```bash
+pnpm cli reset-password --email owner@example.com
+pnpm cli revoke-sessions --all
+pnpm cli rescan --path .
+pnpm cli gc
+```
+
+The API and worker read `.env` via `dotenv`; integration tests use `TEST_DATABASE_URL`.
+Fixtures under `test/fixtures/` are synthetic tones generated with ffmpeg.
 
 ## License
 

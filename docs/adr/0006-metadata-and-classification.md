@@ -48,7 +48,7 @@ query, validated by the same Zod schema the API exposes:
 ```
 
 Fields allowed: `year, addedAt, genre, artist, album, playCount, lastPlayedAt, bitrateMode,
-durationMs, codec`. Ops: `eq, neq, in, gt, gte, lt, lte, withinDays, contains`. No arbitrary
+durationMs, codec, metadataConfidence`. Ops: `eq, neq, in, gt, gte, lt, lte, withinDays, contains`. No arbitrary
 SQL, no user-supplied expressions — the rule set is a closed enum, which keeps it safe and
 explainable ("why is this here?" is answerable in the UI).
 

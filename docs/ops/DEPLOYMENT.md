@@ -32,10 +32,9 @@ sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env
 sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')|" .env
 sudo mkdir -p data/library data/derived data/inbox
 sudo chown -R 1000:1000 data           # PUID:PGID; the container cannot fix this itself
-docker compose --env-file .env pull
-docker compose --env-file .env up -d
+docker compose --env-file .env up -d --build   # or `pull` when using a published image
 docker compose --env-file .env ps      # api reaches "healthy" in up to ~90 s (migrations)
-curl -fsS http://127.0.0.1:8080/api/v1/health/ready | jq
+curl -fsS http://127.0.0.1:8080/api/v1/health | jq   # liveness; readiness needs a Bearer token
 ```
 
 `tr -d '/+='` keeps the password URL-safe: it is embedded verbatim in `DATABASE_URL`. The API
@@ -110,7 +109,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:                               # node 22 global fetch: no curl in the image
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -178,6 +177,10 @@ networks:
   dbnet:
     internal: true                              # postgres has no route off the host
 ```
+
+The checked-in `deploy/docker-compose.yml` adds a `build:` stanza so `docker compose up --build`
+works from a checkout. Remove it when deploying a published image; the image name and tag still
+come from `.env`.
 
 The compromise `security_opt` on postgres is deliberate: the official entrypoint `chown`s `PGDATA`
 as root on first init and needs `CAP_CHOWN`, so it gets `no-new-privileges` without `cap_drop`.
@@ -329,7 +332,7 @@ sed -i 's/^BERRYDISCO_TAG=.*/BERRYDISCO_TAG=1.1.0/' .env
 docker compose pull
 docker compose up -d api           # migrations run here, behind pg_advisory_lock
 docker compose up -d worker caddy
-curl -fsS http://127.0.0.1:8080/api/v1/health/ready | jq
+curl -fsS http://127.0.0.1:8080/api/v1/health | jq   # liveness; readiness needs a Bearer token
 ```
 
 Pin `BERRYDISCO_TAG` to an exact version. `latest` is published, but consuming it means an

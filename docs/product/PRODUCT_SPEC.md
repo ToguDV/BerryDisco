@@ -117,7 +117,7 @@ Each principle has a consequence that can be tested. A principle without one is 
 
 | # | Principle | Testable consequence |
 | --- | --- | --- |
-| P1 | **The library is the user's data, not ours.** | Delete the database, run the rescan job against `data/library`, and the track/album/artist list is identical (play history excepted). Any feature that needs bytes to exist only in Postgres is rejected at review. |
+| P1 | **The library is the user's data, not ours.** | Delete the database, run the rescan job against `data/library`, and the track/album/artist list is identical (play history excepted). M1 caveat: an in-client tag edit lives in the index; a rescan restores the file's embedded tags until M3 writes tags back (see [ADR-0005](../adr/0005-audio-storage-and-streaming.md)). Any feature that needs bytes to exist only in Postgres is rejected at review. |
 | P2 | **Upload is a product path, not an admin script.** | Every accepted file reaches a terminal state (`done` or `failed` with a stable `error_code`) visible in the client within 5 minutes on a LAN. A file with no terminal state after 5 minutes is a P1 bug, not an edge case. |
 | P3 | **One user, one library, no tenancy.** | No endpoint in [`../api/openapi.yaml`](../api/openapi.yaml) accepts a user identifier, and no library query is scoped by user. A second account is a schema migration plus an ADR, not a config flag. |
 | P4 | **Native clients first; no web UI.** | The v1 client surface is Electron and Android only; the CORS allow-list is empty by default, so serving a browser origin is a scope change requiring an ADR. No browser-based player ships before M4. |

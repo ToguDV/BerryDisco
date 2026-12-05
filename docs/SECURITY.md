@@ -298,8 +298,9 @@ one place to look, and the contract wins if the two drift.
 | `GET /search` (M3) | 120 | 1 min | account |
 
 All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
-than retry immediately. The counter store is in-process (single container,
-[ADR-0004](adr/0004-single-user-auth.md)); a restart clears it, which requires host access.
+than retry immediately. Failed-login counters are stored in Postgres (`login_failures`), so a
+restart does not silently clear a lockout and `node dist/cli.js unblock` works across processes;
+the short-window request limiter itself is in-process, which is sufficient for one container.
 Login lockout escalates from 15 minutes to 1 hour after a second cluster of failures within 24 h
 and is clearable with `node dist/cli.js unblock --email <email>` — a lockout that doubles as a
 permanent DoS on the owner is not a control.
@@ -341,7 +342,7 @@ the reason the TTL is 15 rather than 60.
 
 ### 6.1 `resolveLibraryPath()` — the only way to a path
 
-One function, `apps/api/src/lib/paths.ts`, used by the worker through `packages/fs` (planned).
+One function, `packages/fs/src/paths.ts`, used by the API and the worker.
 Order matters; the first failure throws a typed `PathRejected`, and none of these checks ever puts
 a path in a message or a response.
 
