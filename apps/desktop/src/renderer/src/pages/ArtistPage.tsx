@@ -1,0 +1,151 @@
+import type { ReactNode } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ChevronLeft, ListPlus, Mic2, Play } from 'lucide-react';
+import type { Album, Artist } from '@berrydisco/contracts';
+import { get, queryString, type Page } from '../lib/api';
+import { errorMessage } from '../lib/errors';
+import { formatCount, plural } from '../lib/format';
+import { usePlayer } from '../store/player';
+import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
+import { AlbumArtwork } from '../components/Artwork';
+import { TrackTable } from '../components/TrackTable';
+import { Button, EmptyState, ErrorBanner, SkeletonRows } from '../components/ui';
+
+export function ArtistPage(): ReactNode {
+  const { artistId = '' } = useParams();
+  const navigate = useNavigate();
+  const playQueue = usePlayer((state) => state.playQueue);
+  const addToQueue = usePlayer((state) => state.addToQueue);
+
+  const artist = useQuery({
+    queryKey: ['artist', artistId],
+    queryFn: () => get<Artist>(`/artists/${artistId}`),
+    enabled: Boolean(artistId),
+    retry: false,
+  });
+
+  const albums = useInfiniteQuery({
+    queryKey: ['artist-albums', artistId],
+    queryFn: ({ pageParam }) =>
+      get<Page<Album>>(
+        `/albums${queryString({ artistId, limit: 60, sort: 'title', cursor: pageParam || undefined })}`,
+      ),
+    initialPageParam: '',
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: Boolean(artistId),
+    staleTime: 60_000,
+  });
+
+  const tracks = useTrackFeed({ artistId, limit: 100 }, Boolean(artistId));
+  const items = flattenTracks(tracks.data);
+  const albumItems = albums.data?.pages.flatMap((page) => page.items) ?? [];
+
+  if (artist.isPending) return <SkeletonRows count={8} />;
+  if (artist.error || !artist.data) {
+    return (
+      <div className="route">
+        <ErrorBanner message={errorMessage(artist.error instanceof Error ? artist.error.message : 'not_found')} />
+        <Button variant="secondary" icon={<ChevronLeft className="icon" aria-hidden />} onClick={() => navigate(-1)}>
+          Back
+        </Button>
+      </div>
+    );
+  }
+
+  const value = artist.data;
+
+  return (
+    <div className="route">
+      <header className="artist-head">
+        <span className="artist-glyph" aria-hidden>
+          <Mic2 className="icon-xl" />
+        </span>
+        <div className="album-meta-block">
+          <span className="t-label-xs dim">Artist</span>
+          <h1 className="t-display-md">{value.name}</h1>
+          <div className="facts">
+            <span className="t-numeric-md">{plural(value.albumCount, 'album')}</span>
+            <span className="dim">·</span>
+            <span className="t-numeric-md">{plural(value.trackCount, 'track')}</span>
+          </div>
+          <div className="head-actions">
+            <Button
+              variant="primary"
+              icon={<Play className="icon" aria-hidden />}
+              disabled={items.length === 0}
+              onClick={() => playQueue(items, 0, value.name)}
+            >
+              Play artist
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<ListPlus className="icon" aria-hidden />}
+              disabled={items.length === 0}
+              onClick={() => {
+                for (const track of items) addToQueue(track);
+              }}
+            >
+              Add to queue
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {albums.error || tracks.error ? (
+        <ErrorBanner
+          message={errorMessage(
+            (albums.error ?? tracks.error) instanceof Error
+              ? ((albums.error ?? tracks.error) as Error).message
+              : null,
+          )}
+          onRetry={() => {
+            void albums.refetch();
+            void tracks.refetch();
+          }}
+        />
+      ) : null}
+
+      <section className="section">
+        <div className="section-head">
+          <h2 className="t-title-sm">Albums</h2>
+        </div>
+        {albums.isPending ? <SkeletonRows count={4} variant="card" /> : null}
+        {albums.isSuccess && albumItems.length === 0 ? (
+          <EmptyState icon={<Mic2 className="icon-xl" aria-hidden />} title="No albums" />
+        ) : null}
+        {albumItems.length > 0 ? (
+          <div className="album-grid compact">
+            {albumItems.map((album) => (
+              <article className="album-card" key={album.id}>
+                <Link to={`/albums/${album.id}`} className="album-link">
+                  <AlbumArtwork album={album} size="card" />
+                  <span className="album-title">{album.title}</span>
+                  <span className="album-meta t-numeric-md">{album.year ?? '—'}</span>
+                </Link>
+              </article>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="section">
+        <div className="section-head">
+          <h2 className="t-title-sm">Tracks</h2>
+          <span className="t-numeric-md dim">{formatCount(items.length)}</span>
+        </div>
+        {tracks.isPending ? <SkeletonRows count={8} /> : null}
+        {items.length > 0 ? (
+          <TrackTable tracks={items} contextLabel={value.name} label={`Tracks by ${value.name}`} />
+        ) : null}
+        {tracks.hasNextPage ? (
+          <div className="load-more">
+            <Button loading={tracks.isFetchingNextPage} onClick={() => void tracks.fetchNextPage()}>
+              Load more
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}

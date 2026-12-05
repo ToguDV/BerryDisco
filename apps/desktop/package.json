@@ -1,0 +1,67 @@
+{
+  "name": "@berrydisco/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BerryDisco desktop client (Electron + React)",
+  "author": "BerryDisco",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "package": "electron-builder",
+    "package:linux": "electron-builder --linux AppImage",
+    "package:win": "electron-builder --win nsis",
+    "prebuild": "pnpm --filter @berrydisco/design-tokens build"
+  },
+  "dependencies": {
+    "@berrydisco/contracts": "workspace:*",
+    "@berrydisco/design-tokens": "workspace:*",
+    "@tanstack/react-query": "^5.108.5",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "zod": "^3.25.76",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "vite": "^8.4.1"
+  },
+  "build": {
+    "appId": "dev.berrydisco.desktop",
+    "productName": "BerryDisco",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "executableName": "berrydisco"
+  },
+  "desktopName": "berrydisco"
+}

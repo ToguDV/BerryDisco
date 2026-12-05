@@ -1,0 +1,249 @@
+import { dialog, ipcMain, session as electronSession, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { ZodError } from 'zod';
+import {
+  apiRequestInputSchema,
+  connectInputSchema,
+  ipcChannels,
+  loginInputSchema,
+  logoutInputSchema,
+  telemetryEventInputSchema,
+  uploadAddInputSchema,
+  uploadRowInputSchema,
+  type ApiResult,
+  type IpcFailure,
+  type IpcResult,
+} from '@berrydisco/contracts';
+import { NetworkError, SignedOutError, type ApiClient } from './api-client.js';
+import type { SessionManager } from './session-manager.js';
+import type { TelemetryQueue } from './telemetry.js';
+import type { UploadEngine } from './upload-engine.js';
+
+interface IpcContext {
+  api: ApiClient;
+  session: SessionManager;
+  uploads: UploadEngine;
+  telemetry: TelemetryQueue;
+  getWindow: () => BrowserWindow | null;
+  allowedFilter: () => string[];
+}
+
+function toFailure(error: unknown): IpcFailure {
+  if (error instanceof ZodError) return { code: 'invalid_request', status: 422, requestId: null };
+  if (error instanceof SignedOutError) return { code: 'invalid_grant', status: 401, requestId: null };
+  if (error instanceof NetworkError) return { code: error.code, status: null, requestId: null };
+  if (error instanceof Error) {
+    if (
+      error.message === 'upload_not_found' ||
+      error.message === 'upload_not_retryable' ||
+      error.message === 'upload_not_cancellable'
+    ) {
+      return { code: 'conflict', status: 409, requestId: null };
+    }
+    if (error.message === 'invalid_url') {
+      return { code: 'invalid_request', status: 400, requestId: null };
+    }
+  }
+  return { code: 'internal_error', status: null, requestId: null };
+}
+
+function ok<T>(value: T): IpcResult<T> {
+  return { ok: true, value };
+}
+
+function bad(error: unknown): IpcResult<never> {
+  return { ok: false, error: toFailure(error) };
+}
+
+function fromApi<T>(response: Awaited<ReturnType<ApiClient['request']>>): ApiResult<T> {
+  if (response.error) {
+    return {
+      ok: false,
+      error: {
+        code: response.error.code,
+        status: response.error.status,
+        requestId: response.error.requestId,
+      },
+    };
+  }
+  return {
+    ok: true,
+    status: response.status,
+    data: response.data as T,
+    etag: response.etag,
+    notModified: response.notModified,
+  };
+}
+
+function isTrusted(event: IpcMainInvokeEvent): boolean {
+  const url = event.senderFrame?.url ?? '';
+  if (url.startsWith('file://')) return true;
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (devUrl) {
+    try {
+      if (new URL(url).origin === new URL(devUrl).origin) return true;
+    } catch {
+      // Fall through to the deny path.
+    }
+  }
+  return false;
+}
+
+export function registerIpc(context: IpcContext): void {
+  const { api, session, uploads, telemetry, getWindow } = context;
+
+  const handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown> | unknown): void => {
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!isTrusted(event)) return { ok: false, error: { code: 'forbidden', status: 403, requestId: null } };
+      return handler(event, ...args);
+    });
+  };
+
+  handle(ipcChannels.sessionGet, () => session.state());
+
+  handle(ipcChannels.sessionConnect, async (_event, raw) => {
+    try {
+      const input = connectInputSchema.parse(raw);
+      const result = await session.connect(input);
+      return result.ok ? ok(result.value) : { ok: false, error: result.error };
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.sessionLogin, async (_event, raw) => {
+    try {
+      const input = loginInputSchema.parse(raw);
+      const result = await session.login(input);
+      if (!result.ok) return { ok: false, error: result.error } satisfies IpcResult<never>;
+      uploads.pump();
+      return ok(result.value);
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.sessionLogout, async (_event, raw) => {
+    try {
+      const input = logoutInputSchema.parse(raw);
+      const result = await session.logout(input.allDevices === true);
+      telemetry.clear();
+      return result.ok ? ok(result.value) : { ok: false, error: result.error };
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.apiRequest, async (_event, raw) => {
+    try {
+      const input = apiRequestInputSchema.parse(raw);
+      const response = await api.request(input.path, {
+        method: input.method,
+        body: input.body,
+        ...(input.idempotencyKey ? { headers: { 'idempotency-key': input.idempotencyKey } } : {}),
+      });
+      return fromApi(response);
+    } catch (error) {
+      return { ok: false, error: toFailure(error) } satisfies ApiResult<never>;
+    }
+  });
+
+  handle(ipcChannels.uploadList, () => uploads.list());
+
+  handle(ipcChannels.uploadAdd, async (_event, raw) => {
+    try {
+      const input = uploadAddInputSchema.parse(raw);
+      return ok(await uploads.addPaths(input.paths, input.albumHint));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.uploadChooseFiles, async () => {
+    try {
+      const window = getWindow();
+      const options = {
+        title: 'Choose audio files',
+        properties: ['openFile', 'multiSelections'] as const,
+        filters: [{ name: 'Audio', extensions: context.allowedFilter() }],
+      };
+      const result = window
+        ? await dialog.showOpenDialog(window, { ...options, properties: [...options.properties] })
+        : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
+      if (result.canceled || result.filePaths.length === 0) return ok([]);
+      return ok(await uploads.addPaths(result.filePaths));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.uploadChooseFolder, async () => {
+    try {
+      const window = getWindow();
+      const options = {
+        title: 'Choose a folder',
+        properties: ['openDirectory', 'multiSelections'] as const,
+      };
+      const result = window
+        ? await dialog.showOpenDialog(window, { ...options, properties: [...options.properties] })
+        : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
+      if (result.canceled || result.filePaths.length === 0) return ok([]);
+      return ok(await uploads.addPaths(result.filePaths));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.uploadRetry, async (_event, raw) => {
+    try {
+      const { id } = uploadRowInputSchema.parse(raw);
+      return ok(await uploads.retry(id));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.uploadCancel, async (_event, raw) => {
+    try {
+      const { id } = uploadRowInputSchema.parse(raw);
+      return ok(await uploads.cancel(id));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.uploadRemove, async (_event, raw) => {
+    try {
+      const { id } = uploadRowInputSchema.parse(raw);
+      await uploads.remove(id);
+      return ok(null);
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.uploadClearSettled, async () => {
+    try {
+      await uploads.clearSettled();
+      return ok(null);
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  handle(ipcChannels.telemetryEnqueue, (_event, raw) => {
+    const event = telemetryEventInputSchema.parse(raw);
+    telemetry.enqueue(event);
+    return null;
+  });
+
+  handle(ipcChannels.telemetryFlush, async () => {
+    await telemetry.flush();
+    return null;
+  });
+
+  handle(ipcChannels.settingsClearCache, async () => {
+    await electronSession.defaultSession.clearCache();
+    api.clearEtagCache();
+    return null;
+  });
+}

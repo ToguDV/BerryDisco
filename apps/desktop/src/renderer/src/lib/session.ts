@@ -1,0 +1,36 @@
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { SessionState } from '@berrydisco/contracts';
+import { usePlayer } from '../store/player';
+import { useUi } from '../store/ui';
+
+export function useSessionState(): SessionState | undefined {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ['session'],
+    queryFn: () => window.berry.session.get(),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  });
+
+  useEffect(() => {
+    return window.berry.session.onChange((state) => {
+      queryClient.setQueryData(['session'], state);
+      if (!state.signedIn) {
+        usePlayer.getState().clearQueue();
+        useUi.getState().closePanel();
+        useUi.getState().dismissToast();
+        queryClient.removeQueries({
+          predicate: (candidate) => candidate.queryKey[0] !== 'session',
+        });
+      }
+    });
+  }, [queryClient]);
+
+  return query.data;
+}
+
+export function useMediaBaseUrl(): string | null {
+  return useSessionState()?.mediaBaseUrl ?? null;
+}
