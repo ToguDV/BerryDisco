@@ -1,0 +1,16 @@
+{
+  "name": "@berrydisco/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@berrydisco/contracts": "workspace:*",
+    "drizzle-orm": "^0.44.5",
+    "postgres": "^3.4.7",
+    "dotenv": "^17.2.2",
+    "pg-boss": "^12.5.1"
+  }
+}
