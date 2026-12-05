@@ -17,6 +17,9 @@ node_modules/
 .next/
 .out/
 dist/
+!packages/design-tokens/dist/
+!packages/design-tokens/dist/tokens.css
+!packages/design-tokens/dist/tokens.json
 build/
 coverage/
 *.tsbuildinfo

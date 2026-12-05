@@ -62,7 +62,6 @@ function headingsOf(file) {
 }
 
 const files = walk(ROOT);
-const known = new Set(files.map((f) => relative(ROOT, f).split(sep).join('/')));
 
 // --- 1 & 2: links and anchors ------------------------------------------------
 let linkCount = 0;

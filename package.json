@@ -1,0 +1,61 @@
+{
+  "name": "berrydisco",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev:api": "tsx watch apps/api/src/server.ts",
+    "dev:worker": "tsx watch apps/worker/src/worker.ts",
+    "dev:desktop": "pnpm --filter @berrydisco/desktop dev",
+    "build:desktop": "pnpm --filter @berrydisco/desktop build",
+    "tokens": "pnpm --filter @berrydisco/design-tokens build",
+    "start:api": "tsx apps/api/src/server.ts",
+    "start:worker": "tsx apps/worker/src/worker.ts",
+    "cli": "tsx apps/api/src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:unit": "vitest run --exclude '**/test/integration/**'",
+    "test:integration": "vitest run apps/api/test/integration",
+    "db:migrate": "tsx packages/db/src/migrate-cli.ts",
+    "contract:types": "tsx scripts/generate-contract-types.ts",
+    "contract:check": "tsx scripts/check-contract.ts",
+    "docs:check": "node scripts/check-docs.mjs",
+    "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test",
+    "test:db": "bash scripts/test-db.sh",
+    "build": "node scripts/build.mjs",
+    "bench:browse": "tsx scripts/bench-browse.ts",
+    "lint:docs": "node scripts/check-docs.mjs"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.2.0",
+    "@fastify/multipart": "^9.3.0",
+    "@node-rs/argon2": "^2.0.2",
+    "commander": "^14.0.0",
+    "dotenv": "^17.2.2",
+    "drizzle-orm": "^0.44.5",
+    "fastify": "^5.6.1",
+    "jose": "^6.1.0",
+    "music-metadata": "^11.9.0",
+    "pg-boss": "^12.5.1",
+    "postgres": "^3.4.7",
+    "sharp": "^0.34.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.36.0",
+    "@types/node": "^24.5.2",
+    "esbuild": "^0.28.0",
+    "eslint": "^9.36.0",
+    "openapi-typescript": "^7.9.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.44.1",
+    "vitest": "^3.2.4",
+    "yaml": "^2.8.1"
+  }
+}
