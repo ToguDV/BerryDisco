@@ -14,8 +14,8 @@ info:
 
     Auth is a 900 s JWT access token plus a 2592000 s opaque rotating refresh token. Removing
     or renaming a field requires `/api/v2`; within v1 only additive changes are allowed, and
-    clients must ignore unknown response fields. Operations marked `x-berry-milestone` are
-    reserved in the contract and are not implemented by a v1 server.
+    clients must ignore unknown response fields. Operations marked `x-berry-milestone` (currently
+    only `GET /search`) are reserved in the contract and are not implemented by a v1 server.
 
     License: not yet chosen (ADR-0013). Do not redistribute this document under a license
     until that ADR is accepted.
@@ -47,15 +47,12 @@ tags:
     description: Resumable upload sessions and the import jobs they produce.
   - name: Playlists
     description: >-
-      Manual and smart playlists, including item reordering. Reserved for M3; a v1 server does
-      not implement these paths.
-    x-berry-milestone: M3
+      Manual and smart playlists, including item reordering. Smart playlists expose their JSONB
+      rule tree so a client can explain membership without a second request.
   - name: Collections
     description: >-
-      Server-curated and rule-based smart collections. Reserved for M3; a v1 server does not
-      implement these paths. The MVP "Needs review" screen uses
-      `GET /tracks?metadataConfidence=low` instead.
-    x-berry-milestone: M3
+      Server-curated and rule-based smart collections, including the seeded "Needs review"
+      collection. Rules are a closed field/operator enum, never arbitrary expressions.
   - name: Playback
     description: Playback telemetry ingestion (append-only play events).
   - name: Search
@@ -164,6 +161,8 @@ paths:
                   - media.cover
                   - library.patch
                   - library.delete
+                  - playlists.reorder
+                  - collections.smart
                   - tracks.filter.metadataConfidence
                   - playback.events
                 limits:
@@ -1667,7 +1666,6 @@ paths:
     get:
       operationId: listPlaylists
       summary: List playlists
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Returns manual and smart playlists together. `total` is included because the playlist
@@ -1732,7 +1730,6 @@ paths:
     post:
       operationId: createPlaylist
       summary: Create a playlist
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Creates a manual playlist, or a smart playlist when `isSmart` is true. Smart playlists
@@ -1789,7 +1786,6 @@ paths:
     get:
       operationId: getPlaylist
       summary: Read one playlist
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Playlist metadata and rule tree. Items are paged separately by
@@ -1835,7 +1831,6 @@ paths:
     patch:
       operationId: patchPlaylist
       summary: Rename a playlist or change its rules
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Updates `name`, `description`, and, for smart playlists only, `rules`. Manual playlists
@@ -1894,7 +1889,6 @@ paths:
     delete:
       operationId: deletePlaylist
       summary: Delete a playlist
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Deletes the playlist and its items; tracks are never deleted. Returns 404 when the
@@ -1920,7 +1914,6 @@ paths:
     get:
       operationId: listPlaylistItems
       summary: List playlist items in playlist order
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Returns hydrated items ordered by `position` ascending. There is no `sort` parameter on
@@ -2030,7 +2023,6 @@ paths:
     post:
       operationId: addPlaylistItems
       summary: Append tracks to a playlist
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Appends tracks in the given order, or inserts at `position` when supplied. Duplicate
@@ -2096,7 +2088,6 @@ paths:
     patch:
       operationId: replacePlaylistItems
       summary: Reorder playlist items
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Replaces the item order with the supplied list of item ids. The set must equal the
@@ -2162,7 +2153,6 @@ paths:
     delete:
       operationId: removePlaylistItem
       summary: Remove one playlist item
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Removes a single item and closes the gap so positions stay contiguous from zero.
@@ -2192,7 +2182,6 @@ paths:
     get:
       operationId: listCollections
       summary: List smart collections
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Collections are rule-based views over the track index, including server-seeded ones
@@ -2259,7 +2248,6 @@ paths:
     get:
       operationId: listCollectionTracks
       summary: List the tracks in a collection
-      x-berry-milestone: M3
       deprecated: false
       description: >-
         Evaluates the collection's rule tree and returns the matching tracks. The same sort and
@@ -2796,9 +2784,9 @@ components:
       in: query
       required: false
       description: >-
-        Only tracks whose tag-extraction confidence matches. This is an MVP capability
-        (`tracks.filter.metadataConfidence`) and backs the Needs review screen, which in v1 is
-        a filter rather than a smart collection (collections ship in M3).
+        Only tracks whose tag-extraction confidence matches. Backed by the MVP capability
+        `tracks.filter.metadataConfidence`; also the rule behind the seeded "Needs review"
+        collection (`GET /collections`).
       schema:
         type: string
         enum: [low, medium, high]
@@ -4131,7 +4119,7 @@ components:
         dedupeBySha256: {type: boolean, description: Duplicate detection by content digest.}
         rangeStreaming: {type: boolean, description: HTTP Range and 206 responses are supported.}
         transcodeCache: {type: boolean, description: Transcode cache exists (M4).}
-        smartCollections: {type: boolean, description: Rule-based playlists and collections are available (M3).}
+        smartCollections: {type: boolean, description: Rule-based playlists and collections are available.}
         playbackEvents: {type: boolean, description: Playback telemetry ingestion.}
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
         statsDetail: {type: boolean, description: Detailed listening statistics (M3).}
@@ -4169,10 +4157,10 @@ components:
             Stable capability strings. Clients feature-gate on these and must ignore strings
             they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`,
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
-            `media.cover`, `library.patch`, `library.delete`,
-            `tracks.filter.metadataConfidence` and `playback.events`. M3 adds
-            `playlists.reorder`, `collections.smart`, `search`, `stats.detail` and
-            `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
+            `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`,
+            `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds
+            `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and
+            `recommendations`.
           items: {type: string}
         limits:
           $ref: '#/components/schemas/ServerLimits'
@@ -4192,6 +4180,8 @@ components:
           - media.cover
           - library.patch
           - library.delete
+          - playlists.reorder
+          - collections.smart
           - tracks.filter.metadataConfidence
           - playback.events
         limits:

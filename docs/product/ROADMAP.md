@@ -28,14 +28,18 @@ Stated up front so the numbers can be argued with instead of trusted.
 | Milestone | Goal | Ideal weeks | Calendar (with buffer) | Depends on |
 | --- | --- | --- | --- | --- |
 | **M0** | Documentation and contract complete enough to build from | 1.5 | 2 weeks | — |
-| **M1** | Backend MVP: auth, upload → library → stream, deployed by Compose | 7 | 11 weeks | M0 |
-| **M2** | Client MVP: desktop + Android upload, browse, play | 8.5 | 13 weeks | M1 contract frozen |
-| **M3** | Library UX: search, playlists, stats, offline, organise | 7.5 | 12 weeks | M2 |
+| **M1** | Backend MVP: auth, upload → library → stream, playlists, deployed by Compose | 7.5 | 12 weeks | M0 |
+| **M2** | Client MVP: desktop + Android upload, browse, play, playlists | 9 | 14 weeks | M1 contract frozen |
+| **M3** | Library UX: search, stats, offline, organise | 6 | 9 weeks | M2 |
 | **M4** | Analysis and recommendations: features, transcode cache, surfaces | 9 | 14 weeks | M1 `track_features` schema, M3 play events |
 
-Total to `1.0.0` (M2 exit): **17 ideal weeks ≈ 26 calendar weeks**, call it six months of
-evenings. Full roadmap through M4: ~33.5 ideal weeks ≈ 52 calendar weeks. The gap between those
-two numbers is the argument for shipping `1.0.0` at M2 and treating M3/M4 as post-release work.
+Total to `1.0.0` (M2 exit): **18 ideal weeks ≈ 28 calendar weeks**, call it seven months of
+evenings. Full roadmap through M4: ~33 ideal weeks ≈ 51 working weeks, or ~56 calendar weeks once
+the five-week post-`1.0.0` review gap is included. The gap between those numbers is the argument
+for shipping `1.0.0` at M2 and treating M3/M4 as post-release work.
+
+The M1/M2 numbers include playlists and smart collections, promoted from M3 by the owner on
+2026-12-05 (~+0.5 week server, ~+0.5 week client, ~-1.5 weeks removed from M3).
 
 ### M0 — Documentation
 
@@ -72,6 +76,9 @@ schema applied to a real database.
 - `apps/api`: auth (login/refresh/logout/me), library reads, `PATCH /tracks/{id}`, upload endpoints,
   import status, Range streaming, `POST /playback/events` (ingestion only, deduped on `(deviceId, eventId)`),
   `/health`, `/health/ready`, `/server/info`, `/server/stats`.
+- Playlists: CRUD for manual and smart playlists, item append/insert/remove, full-permutation
+  reorder (`PATCH /playlists/{id}/items`), and JSONB rule evaluation compiled to a `tracks` query
+  with a closed field/operator enum ([ADR-0006](../adr/0006-metadata-and-classification.md)).
 - `apps/worker`: `import.upload`, `import.scan`, `media.derivative`, `library.gc` consumers with
   retries and a dead-letter table.
 - CLI: reset a password, rescan `data/library` (the account itself is seeded from env at first
@@ -98,9 +105,12 @@ schema applied to a real database.
 7. A `.wma` upload returns `unsupported_codec`; a duplicate upload returns `alreadyExists: true`.
 8. Browse p95 < 150 ms against a 20,000-track fixture, measured as in `PRODUCT_SPEC.md` §10.1.
 9. Generated TypeScript and Dart clients compile from the committed OpenAPI document in CI.
+10. A playlist is created via the API, 10 tracks are added, the order is replaced by a
+    permutation, and a smart playlist whose rules match 3 fixture tracks returns exactly those 3;
+    an invalid rule returns `validation_failed`.
 
-**Not in M1:** any GUI client, text search, playlists, smart collections, stats surfaces,
-transcoding, offline anything, multi-library or folder watching.
+**Not in M1:** any GUI client, text search, stats surfaces, transcoding, offline anything,
+multi-library or folder watching.
 
 ### M2 — Client MVP
 
@@ -114,6 +124,8 @@ transcoding, offline anything, multi-library or folder watching.
 - `apps/mobile`: Flutter auth, library, upload (foreground service, persisted queue), player with
   `audio_service` notification controls, batched play-event capture (10 events / 30 s, flushed on
   app background), APK artifact.
+- Playlists: create/rename/delete, add and remove tracks, drag reorder (optimistic, rollback on
+  failure), and a rules form for smart collections that shows the evaluated result before saving.
 - Quality: one scripted E2E flow per platform against a containerised server (connect → login →
   upload → browse → play → seek), and an error surface for every stable `code` the client can
   plausibly hit, mapped from the contract rather than written per screen.
@@ -132,8 +144,11 @@ transcoding, offline anything, multi-library or folder watching.
    device with the screen off.
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
    `0.x` snapshot against a copy of the dogfood database.
+6. The playlist flow from AC-26/AC-27 is demonstrated on both clients against the production
+   image: create, add 10 tracks, reorder, define rules, restart the stack, order and membership
+   unchanged.
 
-**Not in M2:** offline downloads, auto-update, search, playlists, stats, transcoding, sharing,
+**Not in M2:** offline downloads, auto-update, search, stats, transcoding, sharing,
 web UI.
 
 ### M3 — Library UX
@@ -141,7 +156,6 @@ web UI.
 **Deliverables**
 
 - `GET /search` with `tsvector` + `unaccent` + `pg_trgm`, ranked, cursor-paginated, typo-tolerant.
-- Playlists (manual) and smart collections (`is_smart`, JSONB rules) with the same UI surface.
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
   `lastPlayedAt` derived from `play_events`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
@@ -209,7 +223,7 @@ proves the hard part — resumable upload, import idempotency, Range streaming �
 tests, where failures are cheap to read.
 
 **M2 before M3.** *Don't optimise before measuring.* M3 is full of things that feel urgent
-(search, playlists, downloads) and are guesses until the owner has used the client for a month. The
+(search, downloads, organise) and are guesses until the owner has used the client for a month. The
 30-day dogfood at M2 exit produces the data that ranks M3 work: which browse screen is actually
 slow, how often uploads fail on mobile data, whether the library is even big enough to need search.
 
@@ -231,8 +245,8 @@ Every milestone ends with a demonstrable path through the whole system, exercise
 | --- | --- |
 | M0 | Open the mockup, read the contract, deploy nothing. |
 | M1 | `curl` an upload, watch the job finish, stream the track with `Range` through Caddy. |
-| M2 | Install the desktop app on a laptop and the APK on a phone, upload from both, play from both. |
-| M3 | Search for a track, put it in a playlist, download the album on the phone, play it in a tunnel. |
+| M2 | Install the desktop app on a laptop and the APK on a phone, upload from both, play from both, build a playlist from the phone. |
+| M3 | Search for a track, download the album on the phone, play it in a tunnel. |
 | M4 | Reject an ALAC file in M1 terms, play it after M4, get 20 explained recommendations. |
 
 Corollaries, enforced at review:
@@ -247,7 +261,7 @@ Corollaries, enforced at review:
 | --- | --- | --- |
 | `0.x.y` | M1, internal M2 snapshots | No compatibility promise. Tags exist so dogfood builds are identifiable; breaking changes are expected and unannounced. `0.x` is not for anyone but the owner. |
 | `1.0.0` | M2 exit | First usable release: auth, upload, browse, play on desktop and Android. `1.0.0` is a promise that `1.x` will not break clients or the database without a migration path. |
-| `1.1.x` | M3 exit, patches until M4 | Additive: search, playlists, smart collections, stats, offline downloads, organise library. Same `/api/v1`; new capability keys. |
+| `1.1.x` | M3 exit, patches until M4 | Additive: search, stats, offline downloads, organise library. Same `/api/v1`; new capability keys. |
 | `2.0.0` | M4 exit, **only if** the API breaks | Audio features and transcode change payload shapes additively; breaking `/api/v1` is not planned. If it happens, the deprecation and overlap policy in [`../api/API.md`](../api/API.md) governs it, and both clients must ship support for v1 and v2 during the overlap. |
 
 Rules that hold at every release:
@@ -290,20 +304,17 @@ steps 2, 4, 5 or 9.
 ## 7. Timeline
 
 ```text
-wk  0       8       16      24      32      40      48
-    |-------|-------|-------|-------|-------|-------|----
-M0      ##
-M1        ###########
-M2                   #############
-1.0                               *
-M3                                ############
-1.1                                           *
-M4                                             ##############
-2.0                                                         *
+wk   0       8       16      24      32      40      48      56
+     |-------|-------|-------|-------|-------|-------|-------|----
+M0   ##
+M1     ############
+M2                 ##############  → 1.0.0
+M3                                     #########  → 1.1.0
+M4                                              ##############  → 2.0.0
 ```
 
 Drawn from the calendar column in §2 at 25 h/week with the 30% buffer; one character is one week.
-`2.0.0` sits at week 52 and only happens if `/api/v1` breaks. The five-week gap after `1.0.0` is
+`2.0.0` sits at week 56 and only happens if `/api/v1` breaks. The five-week gap after `1.0.0` is
 deliberate: it is the window where the owner uses the product without a milestone, and the only
 honest source of M3 priorities.
 

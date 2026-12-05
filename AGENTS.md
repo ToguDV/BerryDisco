@@ -29,14 +29,18 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 4. **No raw visual values.** Colours, spacing, radii, durations come from tokens
    ([ADR-0009](docs/adr/0009-design-token-pipeline.md)). `tokens.json` is the only place a hex
    code lives.
-5. **The filesystem is the payload, Postgres is the index.** Never store audio in the database;
+5. **Restraint is a requirement, not a taste.** No gradients, glows, shimmer or decorative blur;
+   no helper text, subtitles or explainer paragraphs inside the interface. If an element needs a
+   sentence to be understood, redesign or remove it. Full rules: `design/DESIGN.md` §1.1 (R1–R5)
+   and the copy budget in §7. A PR that adds either is rejected with a link to that section.
+6. **The filesystem is the payload, Postgres is the index.** Never store audio in the database;
    never move a user's existing files unless the user explicitly ran "organise library"
    ([ADR-0005](docs/adr/0005-audio-storage-and-streaming.md)).
-6. **Nothing stateful outside Postgres.** No Redis, no S3, no external queue
+7. **Nothing stateful outside Postgres.** No Redis, no S3, no external queue
    ([ADR-0003](docs/adr/0003-postgres-only-state.md)). Proposing one requires a new ADR.
-7. **Secrets never enter the repo or the logs.** No real credentials in fixtures, docs, or tests.
+8. **Secrets never enter the repo or the logs.** No real credentials in fixtures, docs, or tests.
    `JWT_SECRET` must be ≥32 bytes and the server refuses to boot with the example value.
-8. **Generated files are not edited.** `dist/`, `openapi.yaml` (generated half),
+9. **Generated files are not edited.** `dist/`, `openapi.yaml` (generated half),
    `**/generated/**`, `*.g.dart`, `tokens.css`. Change the source and regenerate.
 
 ## 3. When you change X, update Y

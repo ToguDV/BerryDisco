@@ -348,8 +348,8 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
 | Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}` |
-| Playlists (M3) | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — reserved in the contract, implemented in M3 |
-| Collections (M3) | `GET /collections`, `GET /collections/{id}/tracks` — reserved; MVP exposes low-confidence tracks as a `metadataConfidence` filter instead |
+| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
+| Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Playback | `POST /playback/events` |
 | Search | `GET /search` (M3, reserved in the contract) |
 

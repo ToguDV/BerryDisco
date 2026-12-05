@@ -47,7 +47,7 @@ and no screen may show a bare spinner for longer than 400 ms.*
 
 **P4. Numbers are content.**
 Durations, byte counters, bitrates, play counts and percentages change width as they update; in
-proportional type they jitter and the whole table shimmers.
+proportional type they jitter and the whole table jitters.
 → *Therefore every mutable number uses the numeric stack (`numeric-md`), tabular, and never
 letter-spaced.*
 
@@ -68,6 +68,74 @@ The player moves when the user moves it. Ambient animation competes with a wavef
 already visually busy.
 → *Therefore durations are short (80–320 ms), easings are standard, and nothing loops except
 loading indicators and the playing indicator.*
+
+---
+
+### 1.1 Restraint (normative — overrides aesthetics)
+
+These five rules are not preferences. A screen that violates one is not done, however good it
+looks. They exist because the product is used daily, for years, and decoration does not survive
+repetition.
+
+**R1. Nothing needs explaining.**
+If a control, state or field needs a sentence, subtext, helper text or a tooltip paragraph to be
+understood, it does not belong on the screen. Fix the design: remove the element, replace it with
+a conventional icon or shape, or move the decision to where it is obvious. Persistent visible text
+is limited to the name of a thing, a number with a unit, and the label of the action offered.
+Anything else is a design failure wearing copy as a disguise.
+
+- No helper text under inputs. Label plus value is enough; an error replaces the border and is one
+  line, never a paragraph underneath.
+- No subtitles under buttons, no inline "learn more", no onboarding paragraphs.
+- Empty state: icon + at most three words + one action (`Library empty` + Upload).
+- A list row has at most one secondary line, and only data (artist, duration) — never an
+  explanation of the row.
+- Toast: four words (`Upload complete`).
+- Error: one line, twelve words, one action.
+
+*Test:* delete every string that is not a name, a number or an action label. If the screen stops
+working, the design was wrong, not the copy.
+
+**R2. Icons and shapes before words.**
+Encode meaning in a glyph, a filled/hollow shape, a position or a shape+colour pair, not in a text
+badge.
+
+- Icon-only is the default for conventional actions (play, pause, next, search, close, download,
+  remove), always with an accessible name (`aria-label` / Semantics label).
+- Icon + label is allowed only for the primary action of a screen and for create/destroy actions,
+  where a wrong guess is expensive.
+- If an icon would need a sentence to be guessed, it is the wrong icon: use a short label instead.
+  A tooltip is a discovery aid for the glyph, never the explanation of the control.
+- Status is icon/shape/position first; colour is reinforcement, never the only channel.
+
+**R3. No gradients, no glows, no sparkle.**
+Flat fills only.
+
+- No `linear-gradient` or `radial-gradient` in chrome, badges, charts, skeletons or cover
+  placeholders. Real album art is user content and may contain anything; we never add gradient or
+  blur overlays on it.
+- No coloured `box-shadow`, no glow token, no decorative `filter: blur()`, no shimmer, no pulsing
+  dots, no particle effects, no animated equaliser.
+- Elevation is a 1 px border plus the surface ramp. A neutral black shadow is allowed only on true
+  overlays (menu, modal, bottom sheet); nothing on the canvas casts a shadow.
+- Cover placeholders are a flat `color.artwork.*` surface with a monogram or a simple geometric
+  mark.
+
+**R4. Calm by subtraction.**
+One accent colour per screen, one filled primary button visible at a time, one source of emphasis.
+If a screen can lose an element and still complete its task, it loses it.
+
+- No decorative counters, no badges for states an icon already carries, no "new" dots, no
+  dashboard furniture that does not change a decision.
+- No separator between every section; space and the surface ramp group content.
+- Numbers that inform stay (durations, bitrates, counts); numbers that decorate go.
+
+**R5. Density is not decoration.**
+The desktop table is dense because the data is dense: that buys more rows, not micro-labels,
+captions, dividers or explanatory chrome inside the row.
+
+*Review question, asked before adding anything to a screen:* "If I delete this, does the user
+still know what to do?" If yes, delete it.
 
 ---
 
@@ -94,9 +162,10 @@ host, track count. It is not a button that opens a profile; it opens **Settings 
 which is where `/server/info` (version, capabilities, storage) lives.
 
 **Empty state is a first-class first-run state.** A brand-new install has an empty library by
-definition. The empty library screen is the second thing every user sees and must offer exactly
-two paths: upload files now, or read how scanning an existing folder is configured on the server
-(a server-side, docker-mount concern — the client does not invent an endpoint for it).
+definition. It offers exactly one action — upload — because R1 allows one action and no sentence.
+A user who already has a library on disk configures `LIBRARY_SCAN_ROOTS` on the server (a
+docker-mount concern, documented in `docs/ops/DEPLOYMENT.md`); the library fills on the next scan.
+The client does not invent an endpoint, a second button or an empty-state link for it.
 
 ---
 
@@ -122,7 +191,7 @@ the model does.
 │                               │   Artist     header + albums + tracks        │
 │  Needs review  (2)  filter    │   Playlist   header + ordered rows           │
 │                               │   Collection rules + result rows             │
-│ ── Playlists · M3 ──          │   Upload     drawer (over any route)         │
+│ ── Playlists ──              │   Upload     drawer (over any route)         │
 │  Late night                   │   Stats      M3 preview                      │
 │  New in, 30 days              │                                              │
 │  + New playlist               │                                              │
@@ -143,17 +212,16 @@ the model does.
 Routes are addressable (`/tracks`, `/albums/:id`, `/artists/:id`, `/genres/:slug`,
 `/playlists/:id`, `/collections/:id`, `/upload`, `/stats`, `/settings/*`) so that Back, deep
 links and window restore behave. Overlays (queue, upload drawer) are NOT routes: closing the
-drawer returns to the route underneath. In the MVP, `Playlists`, `Collections` and `Stats` render
-with an `M3` pill and a labelled placeholder rather than a dead link; the routes exist from day
-one so deep links never 404 in a confusing way (§4).
+drawer returns to the route underneath. Playlists and collections are MVP; `Stats` renders an
+`M3` pill and a labelled placeholder rather than a dead link. Routes exist from day one so deep
+links never 404 in a confusing way (§4).
 
 ### 3.2 Android (Flutter)
 
 ```
 BOTTOM NAV 72 (4 tabs, always visible when a route is not full-screen)
-  [Library] [Search] [Playlists M3] [Settings]
-  Playlists tab is M3: visible, labelled, opens a placeholder — the nav shape is stable so the
-  MVP does not need a redesign later.
+  [Library] [Search] [Playlists] [Settings]
+  All four tabs are MVP; only Search results depend on `GET /search` (M3), and the tab says so once.
 
 Library tab
   AppBar 56   "Library"                    [search] [filter]
@@ -185,7 +253,7 @@ desktop restores and the phone does not need).
 
 ## 4. Screen inventory
 
-Milestones: **MVP** = M2 client scope, **M3** = stats, search, playlists, offline downloads,
+Milestones: **MVP** = M2 client scope, **M3** = stats, search, offline downloads,
 multi-device resume, **M4** = analysis, transcode, lyrics, recommendations. A screen marked M3 is
 present in navigation on day one but renders the *labelled* placeholder, never a dead link.
 
@@ -198,7 +266,7 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 5 | Album detail | Play or queue a whole album; inspect metadata | Play album | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
 | 6 | Artist detail | See an artist's albums and tracks | Play artist | Both | MVP | E: "No albums under this artist" · L: skeleton header |
 | 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | Both | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
-| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | **M3** | Nav row is present and labelled M3; no dead link in MVP |
+| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line |
 | 9 | Upload | Acquire music: dropzone, per-file queue | Add files | Both | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
 | 10 | Metadata review | Fix low-confidence tags before they rot | Save changes | Both | MVP | E: "Nothing to review" · Err: inline field errors |
 | 11 | Import results | Durable outcome of a batch | Open imported track | Both | MVP | E: n/a · Err: listed per file with reason |
@@ -208,7 +276,7 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3** | Nav row labelled M3 in MVP; E: "No downloads yet" + how to keep offline · Err: storage full banner |
 | 16 | Settings → Devices | Revoke a lost device | Revoke | Both | MVP | L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
-| 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Filter over `metadataConfidence` in MVP, promoted to a smart collection in M3 · E: "Nothing to review — every track has usable tags" |
+| 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
 | 19 | Stats | Plays over time, top artists, composition | (read-only) | Both | **M3** | Whole screen labelled "M3 preview"; charts show "Not enough plays yet" under 30 events |
 | 20 | Search | Cross-entity query | Open result | Android (M3) | **M3** | E: recent + hint · L: 6 skeleton rows · `GET /search` reserved, tab is labelled M3 |
 | 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
@@ -350,10 +418,11 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    with "Server unreachable. Retrying." A downloaded track on Android keeps playing (5.7).
 
 **Shuffle and repeat are M3** (`PRODUCT_SPEC.md` §6.1). In the MVP both controls are present but
-disabled — `opacity.disabled` 0.38, `aria-disabled="true"`, no hover, tooltip "Arrives in M3" —
-and their slots in the transport are reserved so enabling them later does not reflow the player
-bar or the phone transport. Hiding them is not acceptable: the bar would jump by 72 px when they
-land. A queue in the MVP is strictly linear: it plays in order and stops, or repeats nothing.
+disabled — `opacity.disabled` 0.38, `aria-disabled="true"`, no hover, no tooltip sentence (R1);
+accessible name only. Their slots in the transport stay reserved so enabling them later does not
+reflow the player bar or the phone transport. Hiding them is not acceptable: the bar would jump by
+72 px when they land. A queue in the MVP is strictly linear: it plays in order and stops, or
+repeats nothing.
 
 ### 5.7 Offline download (Android · M3)
 
@@ -496,15 +565,11 @@ marketing adjectives — the product is not "powerful", "seamless" or "magical".
 **Person.** Second person for the user, third person for the server. "Your library"; "the server
 could not read this file". Never "we" (there is no we — the user runs it).
 
-**Error formula.** Every error has three parts, in this order, in one or two sentences:
-
-1. **What happened** — observable fact. "The upload stopped at 44 %."
-2. **Why, only if known** — "The connection to the server was lost." Never speculate.
-3. **What to do next** — one imperative. "Check that the server is running, then retry."
-
-The technical code (`error.code`) goes on a third line in `numeric-md` at `text.tertiary`, or in
-a disclosure — never in the first sentence. Codes are copy-controlled strings from `en.json`;
-screens never print a raw stack or an HTTP status as the main message.
+**Error formula (one line, ≤ 12 words).** Icon, what happened, one action: "Upload stopped at
+44 %. Retry". Never a three-sentence explanation. The cause appears only when it is known and
+changes what the user does ("Server unreachable"). The technical code (`error.code`) lives behind
+a disclosure in `numeric-md`; it is never the message and never a second visible line. Errors are
+the one place where a short sentence is allowed; everything else follows R1.
 
 **No blame.** Never "You entered an invalid URL", "You must…", "Invalid input". Use "That address
 doesn't look like a server URL. It should start with `http://` or `https://`." The subject of a
@@ -521,8 +586,21 @@ uploads", "Keep offline", "Remove download". Never "OK", "Yes", "Submit", "Conti
 Loading state keeps the label and adds a spinner ("Importing…" is allowed; the label does not
 collapse to "…").
 
-**Empty states** follow: one sentence of cause, one sentence of next step, one action. "No tracks
-match these filters. Clear the filters to see all 9,214 tracks." — with `Clear filters`.
+**Empty states** are icon + at most three words + one action: a ghost library glyph, `Library
+empty`, and `Upload`. The cause is visible from the screen; it is not restated in a sentence.
+
+**Copy budget.** The limits are normative; exceeding one is a review failure.
+
+| Element | Budget | Example |
+| --- | --- | --- |
+| Screen title | ≤ 3 words | `All tracks` |
+| Button | verb + object, ≤ 3 words | `Import 4 files` |
+| Empty state | icon + ≤ 3 words + one action | glyph · `Library empty` · Upload |
+| Row secondary line | data only, ≤ 2 values | `Halcyon Drift · 6:12` |
+| Toast | ≤ 4 words | `Upload complete` |
+| Error | ≤ 12 words + one action | `Upload stopped at 44 %. Retry` |
+| Tooltip | ≤ 4 words, only for a non-obvious glyph | `Keep offline` |
+| Helper / subtext | **0 words — does not exist** | — |
 
 **Copy that must never exist** (banned strings, enforced by review): "Are you sure?", "Something
 went wrong", "An error occurred", "Welcome back!", "Let's get started", "Enjoy your music!",
@@ -593,20 +671,21 @@ them.
   upload (file dialog), metadata review, queue reorder and confirm dialogs. No hover-only
   affordance carries a unique action.
 - **Reduced motion** — `prefers-reduced-motion: reduce` / `MediaQuery.disableAnimations` sets all
-  durations to 0 ms: sheet slide, artwork crossfade, skeleton shimmer, queue reorder all become
-  cuts. Progress bars keep updating position (they are data, not decoration) but stop easing.
-  No parallax, no marquee, no bouncing.
+  durations to 0 ms: sheet slide, artwork crossfade, queue reorder all become cuts. Progress bars
+  keep updating position (they are data, not decoration) but stop easing. No parallax, no marquee,
+  no bouncing, and no shimmer exists to disable (R3).
 - **Player semantics** — the player is a named `region` ("Player"); the transport buttons are
   buttons with `aria-label` ("Play", "Pause", "Next track"); the seek control is an
   `input[type=range]` with `aria-valuetext` ("1 minute 12 seconds of 3 minutes 40"); the queue
   toggle reports `aria-expanded`; on track change a single `aria-live="polite"` announcement
   reads "Now playing: Nightshift Assembly by Halcyon Drift". Waveforms are `aria-hidden` and
   always sit inside a real range input — a drawn waveform is never the only way to seek.
-- **Colour is never the only signal.** Status, selection, "needs review", offline, upload failure
-  and the playing row each carry an icon and/or a word as well as a hue: offline = crossed-cloud
-  icon + "Offline"; needs review = diamond icon + "Needs review"; playing = animated
-  three-bar indicator + berry text; selected = berry 2 px leading rule + `aria-selected`.
-  Red/green is never the sole difference between two states (deuteranopia-safe check in review).
+- **Colour is never the only signal.** Status, selection, "needs review", offline and upload
+  failure each carry an icon or a shape as well as a hue: offline = crossed-cloud glyph; needs
+  review = diamond glyph; playing = static three-bar mark + berry text; selected = berry 2 px
+  leading rule + `aria-selected`. A short word is shown only where the glyph alone is ambiguous
+  (R2). Red/green is never the sole difference between two states (deuteranopia-safe check in
+  review).
 - **Text scaling** — desktop supports 100–150 % OS scaling without loss of function; Android
   supports font scale 0.85–2.0. At 1.5×, table rows grow (row height becomes `max(48px, 1.5em
   line box)`), columns drop in the documented order (see §9), and no text is clipped or
@@ -615,8 +694,8 @@ them.
   scroll padding equals the bar height, overlays set the content inert.
 - **Accessible authentication** (3.3.8) — no CAPTCHA, no memory test; paste is allowed in both
   password fields; a password manager must work (correct `autocomplete` attributes).
-- **Consistent help** (3.2.6) — "?" and a help entry live in the same place in Settings on both
-  platforms; the upload drawer links to the accepted-formats documentation.
+- **Consistent help** (3.2.6) — one help entry in Settings on both platforms. No inline help
+  links inside flows: a control that needs a link to be understood is redesigned (R1).
 
 ---
 
@@ -665,7 +744,8 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
    recommendations are a collection like any other, labelled with the feature that produced it.
 4. **No autoplay of recommendations.** The queue ends, or repeats. It never slides into content
    the user did not queue.
-5. **No colour-only state.** Every status has an icon and a word (see §8.2).
+5. **No colour-only state.** Status is an icon and a shape; a word appears only where the glyph
+   alone is ambiguous.
 6. **No disappearing errors.** Failures that need a decision are inline and persistent, not a
    six-second toast.
 7. **No spinners over 400 ms.** Skeletons that mirror the layout, with the count of expected
@@ -673,15 +753,16 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
 8. **No modal on modal.** One overlay layer at a time; a confirm from inside a drawer replaces
    the drawer's content or waits for it to close.
 9. **No drag-only action.** Reorder, queue insert and download all have keyboard/menu paths.
-10. **No unlabelled icon buttons.** Every icon-only control has a name and a tooltip.
-11. **No truncation without recourse.** Truncated titles are exposed in full via tooltip
-    (desktop) or the detail panel (both); ellipsis is never the only access to a value.
+10. **No unlabelled icon buttons.** Every icon-only control has an accessible name; a tooltip is
+    added only when the glyph is not conventional (R2).
+11. **No truncation without recourse.** A truncated title is exposed in full on hover/focus
+    (desktop) or in the detail panel (both); ellipsis is never the only access to a value.
 12. **No "quality: high".** Real codec, bitrate, sample rate and size are shown; inventing a
     quality tier hides the user's own data (P1).
 13. **No green = lossless, red = hi-res, or any semantic colour reused as a format badge.**
     Format is a neutral badge with mono values; colour means state.
-14. **No brand gradient on large surfaces or behind body text.** It is for the mark, empty-state
-    illustration and the now-playing ribbon only.
+14. **No gradients, glows or sparkle.** Flat fills only; elevation is a border plus the surface
+    ramp (R3). This bans the former brand gradient, coloured shadows, blur decoration and shimmer.
 15. **No hamburger menu on desktop.** A 248 px sidebar is cheaper than a click.
 16. **No hover-only affordance** for anything that changes state; hover reveals are limited to
     row actions that also appear on focus and on selection.
@@ -691,6 +772,11 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
     (`label-xs`), not a style choice per screen.
 19. **No skippable onboarding tour.** The first screen does one job; there is nothing to tour.
 20. **No mixed units.** Durations are always `m:ss`; never "3.4 minutes", never "204 s".
+21. **No helper text, subtitles or explainer paragraphs inside the interface.** If the control
+    needs one, redesign the control (R1).
+22. **No shimmer, pulsing dots or looping decorative animation.** Skeletons are static blocks;
+    only the play/pause state and a bounded progress bar may animate.
+23. **No toolbar of counters or badges that repeats what the rows already say.**
 
 ---
 

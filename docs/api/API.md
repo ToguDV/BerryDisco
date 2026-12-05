@@ -188,7 +188,7 @@ filter set, which returns 400 `invalid_request` (`details.reason: cursor_query_m
 {"items":[],"nextCursor":"eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0"}
 ```
 
-`total` appears **only** on albums, artists and playlists (M3), where counting is cheap. Tracks,
+`total` appears **only** on albums, artists and playlists, where counting is cheap. Tracks,
 genres, collections and search omit it; use `GET /server/stats` for library totals and never
 simulate a total by paginating.
 
@@ -200,13 +200,12 @@ stable; nulls sort last ascending. The vocabulary is closed:
 | `/tracks`, `/collections/{id}/tracks` | `title`, `artist`, `album`, `year`, `durationMs`, `playCount`, `addedAt` |
 | `/albums` | `title`, `artist`, `year`, `addedAt` |
 | `/artists`, `/genres` | `title` (display name) |
-| `/playlists`, `/collections` (M3) | `title`, `addedAt` |
+| `/playlists`, `/collections` | `title`, `addedAt` |
 
 Filtering uses explicit query parameters, never a query language; all filters combine with AND.
 Tracks accept `albumId`, `artistId`, `albumArtistId`, `genreId`, `codec`, `metadataConfidence`,
 `year`, `fromYear`, `toYear`, `addedAfter`, `addedBefore`; albums accept `artistId`, `year`,
-`addedAfter`. `metadataConfidence=low` is the MVP backing for the "Needs review" screen
-(capability `tracks.filter.metadataConfidence`); playlists and collections are M3.
+`addedAfter`. `metadataConfidence=low` backs the seeded "Needs review" collection.
 ## 7. Upload protocol
 ### 7.1 Two-step and resumable
 
@@ -320,8 +319,8 @@ cannot decode them; a transcode cache is M4.
 ## 9. Server info and capability gating
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
-`capabilities`, never on `version` or `apiVersion`. M3 adds `playlists.reorder`,
-`collections.smart`, `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds
+`capabilities`, never on `version` or `apiVersion`. The MVP advertises `playlists.reorder` and
+`collections.smart`; M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds
 `transcode.cache` and `recommendations`.
 
 | Capability | Meaning |
@@ -335,7 +334,9 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `media.cover` | Cover-art endpoint. |
 | `library.patch` | Tag editing. |
 | `library.delete` | Track deletion including `deleteFiles`. |
-| `tracks.filter.metadataConfidence` | Backs the "Needs review" filter. |
+| `tracks.filter.metadataConfidence` | Backs the "Needs review" collection. |
+| `playlists.reorder` | Playlist CRUD, item reorder by full permutation. |
+| `collections.smart` | Rule-based collections with a closed field/operator enum. |
 | `playback.events` | Playback telemetry ingestion. |
 
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
@@ -345,8 +346,9 @@ without parsing strings. Ignore unknown capabilities and feature keys.
 ## 10. Endpoint reference
 
 Every row links to its `operationId` in `openapi.yaml`. `Auth` = `Bearer` means the header is
-required. `M3` operations are reserved in the contract but **not implemented by a v1 server**
-(`x-berry-milestone: M3`); a v1 server returns 404 and clients must gate on capabilities.
+required. The one `M3` operation (`GET /search`) is reserved in the contract but **not implemented
+by a v1 server** (`x-berry-milestone: M3`); a v1 server returns 404 and clients gate on
+capabilities.
 
 | Tag | operationId | Method and path | Auth | Purpose |
 | --- | --- | --- | --- | --- |
@@ -379,17 +381,17 @@ required. `M3` operations are reserved in the contract but **not implemented by 
 | Uploads | [`cancelUpload`](./openapi.yaml) | `DELETE /uploads/{uploadId}` | Bearer | Discard the session and staged chunks. |
 | Uploads | [`createImport`](./openapi.yaml) | `POST /imports` | Bearer | Single-shot multipart import for scripts. |
 | Uploads | [`getImport`](./openapi.yaml) | `GET /imports/{importId}` | Bearer | Poll status, progress, warnings and error. |
-| Playlists (M3) | [`listPlaylists`](./openapi.yaml) | `GET /playlists` | Bearer | Manual and smart playlists with `total`. |
-| Playlists (M3) | [`createPlaylist`](./openapi.yaml) | `POST /playlists` | Bearer | Create a manual or smart playlist. |
-| Playlists (M3) | [`getPlaylist`](./openapi.yaml) | `GET /playlists/{playlistId}` | Bearer | Playlist metadata and rules. |
-| Playlists (M3) | [`patchPlaylist`](./openapi.yaml) | `PATCH /playlists/{playlistId}` | Bearer | Rename or change smart rules. |
-| Playlists (M3) | [`deletePlaylist`](./openapi.yaml) | `DELETE /playlists/{playlistId}` | Bearer | Delete a playlist; tracks are untouched. |
-| Playlists (M3) | [`listPlaylistItems`](./openapi.yaml) | `GET /playlists/{playlistId}/items` | Bearer | Items in playlist order, hydrated with tracks. |
-| Playlists (M3) | [`addPlaylistItems`](./openapi.yaml) | `POST /playlists/{playlistId}/items` | Bearer | Append or insert tracks. |
-| Playlists (M3) | [`replacePlaylistItems`](./openapi.yaml) | `PATCH /playlists/{playlistId}/items` | Bearer | Reorder by a full permutation of item ids. |
-| Playlists (M3) | [`removePlaylistItem`](./openapi.yaml) | `DELETE /playlists/{playlistId}/items/{itemId}` | Bearer | Remove one item and close the gap. |
-| Collections (M3) | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
-| Collections (M3) | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
+| Playlists | [`listPlaylists`](./openapi.yaml) | `GET /playlists` | Bearer | Manual and smart playlists with `total`. |
+| Playlists | [`createPlaylist`](./openapi.yaml) | `POST /playlists` | Bearer | Create a manual or smart playlist. |
+| Playlists | [`getPlaylist`](./openapi.yaml) | `GET /playlists/{playlistId}` | Bearer | Playlist metadata and rules. |
+| Playlists | [`patchPlaylist`](./openapi.yaml) | `PATCH /playlists/{playlistId}` | Bearer | Rename or change smart rules. |
+| Playlists | [`deletePlaylist`](./openapi.yaml) | `DELETE /playlists/{playlistId}` | Bearer | Delete a playlist; tracks are untouched. |
+| Playlists | [`listPlaylistItems`](./openapi.yaml) | `GET /playlists/{playlistId}/items` | Bearer | Items in playlist order, hydrated with tracks. |
+| Playlists | [`addPlaylistItems`](./openapi.yaml) | `POST /playlists/{playlistId}/items` | Bearer | Append or insert tracks. |
+| Playlists | [`replacePlaylistItems`](./openapi.yaml) | `PATCH /playlists/{playlistId}/items` | Bearer | Reorder by a full permutation of item ids. |
+| Playlists | [`removePlaylistItem`](./openapi.yaml) | `DELETE /playlists/{playlistId}/items/{itemId}` | Bearer | Remove one item and close the gap. |
+| Collections | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
+| Collections | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
 | Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
 | Search (M3) | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Full-text search; 404 on a v1 server. |
 ## 11. Rate limits
@@ -424,8 +426,6 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Playlists (`/playlists*`) | **M3, reserved** | In the contract with `x-berry-milestone: M3`, but a v1 client must not depend on them; a v1 server returns 404. |
-| Collections (`/collections*`) | **M3, reserved** | Same: reserved paths, not implemented. The MVP "Needs review" screen is `GET /tracks?metadataConfidence=low`. |
 | Search (`GET /search`) | M3, reserved | Full-text search with trigram tolerance; 404 on v1, gated by capability `search`. |
 | Stats detail | M3 | Per-genre, per-year and top-track breakdowns; v1 only returns totals from `/server/stats`. |
 | Multi-device resume and device list | M3 | `GET /server/playback` does not exist; only `logout` with `allDevices` manages sessions. |

@@ -71,9 +71,14 @@
   --color-scrim-modal:rgba(7,6,10,0.72);
   --color-scrim-player:rgba(7,6,10,0.56);
 
-  /* gradient */
-  --gradient-brand:linear-gradient(135deg,#F0478B 0%,#8B6CF0 100%);
-  --gradient-artwork-fallback:linear-gradient(150deg,#241F2D 0%,#141219 100%);
+  /* color.artwork — flat monogram backgrounds for cover placeholders (v1.2.0).
+     No multi-stop fill recipes and no accent shadow: both were removed. */
+  --color-artwork-1:#2E2733;
+  --color-artwork-2:#263A38;
+  --color-artwork-3:#3A2B3A;
+  --color-artwork-4:#2B3444;
+  --color-artwork-5:#3B3227;
+  --color-artwork-6:#33263C;
 
   /* font */
   --font-sans:"Bricolage Grotesque","Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -123,7 +128,6 @@
   --shadow-1:0 1px 2px rgba(0,0,0,0.40);
   --shadow-2:0 4px 16px rgba(0,0,0,0.45);
   --shadow-3:0 12px 40px rgba(0,0,0,0.55);
-  --shadow-glow-accent:0 0 24px rgba(240,71,139,0.32);
 
   /* motion */
   --motion-duration-instant:80ms;
@@ -252,16 +256,17 @@
      pressed primary, control border and selected-row surface are now real tokens
      above. No local overrides remain. */
 
-  /* Mock artwork: gradient recipes built only from palette vars. Stands in for
-     real cover art, which the client fetches from /tracks/{id}/cover. */
-  --art-1:linear-gradient(135deg,var(--color-accent-berry-600),var(--color-accent-violet-600) 70%,var(--color-surface-default));
-  --art-2:linear-gradient(160deg,var(--color-accent-violet-500),var(--color-surface-overlay) 68%);
-  --art-3:linear-gradient(115deg,var(--color-accent-teal-500),var(--color-accent-violet-600) 85%);
-  --art-4:radial-gradient(120% 120% at 25% 20%,var(--color-accent-violet-400),var(--color-surface-default) 72%);
-  --art-5:linear-gradient(200deg,var(--color-accent-berry-400),var(--color-surface-raised) 78%);
-  --art-6:linear-gradient(135deg,var(--color-accent-violet-300),var(--color-accent-violet-600) 80%);
-  --art-7:repeating-linear-gradient(45deg,var(--color-surface-overlay) 0 10px,var(--color-surface-raised) 10px 20px);
-  --art-8:radial-gradient(circle at 72% 28%,var(--color-accent-teal-400),transparent 58%),linear-gradient(160deg,var(--color-surface-overlay),var(--color-surface-sunken));
+  /* Mock artwork: flat monogram tiles standing in for real cover art, which the
+     client fetches from /tracks/{id}/cover. Eight assignments over the six flat
+     color.artwork.* tokens: one flat fill, no pattern, no texture (R3). */
+  --art-1:var(--color-artwork-1);
+  --art-2:var(--color-artwork-2);
+  --art-3:var(--color-artwork-3);
+  --art-4:var(--color-artwork-4);
+  --art-5:var(--color-artwork-5);
+  --art-6:var(--color-artwork-6);
+  --art-7:var(--color-artwork-1);
+  --art-8:var(--color-artwork-2);
 }
 
 /* ==========================================================================
@@ -306,7 +311,7 @@ svg{display:block}
    2. SPECIMEN CHROME
    ========================================================================== */
 .spec-head{max-width:1600px;margin:0 auto;padding:var(--space-16) var(--space-10) var(--space-10);display:flex;gap:var(--space-8);align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
-.brandmark{width:64px;height:64px;border-radius:var(--radius-lg);background:var(--gradient-brand);display:grid;place-items:center;box-shadow:var(--shadow-glow-accent);color:var(--color-text-on-accent)}
+.brandmark{width:64px;height:64px;border-radius:var(--radius-lg);background:var(--color-accent-berry-500);display:grid;place-items:center;color:var(--color-text-on-accent)}
 .brandmark svg{width:34px;height:34px}
 .spec-head .who{display:flex;gap:var(--space-4);align-items:center}
 .spec-meta{display:flex;gap:var(--space-6);flex-wrap:wrap;max-width:520px}
@@ -410,9 +415,9 @@ svg{display:block}
 .radius-tile{display:grid;gap:6px;justify-items:center}
 .radius-tile .box{width:56px;height:56px;background:var(--color-surface-raised);border:var(--border-width-hairline) solid var(--color-border-strong);border-radius:var(--r)}
 .radius-tile code{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary)}
-.shadow-row{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-4)}
+.shadow-row{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-4)}
 .shadow-tile{height:72px;border-radius:var(--radius-md);background:var(--color-surface-overlay);display:grid;place-items:end center;padding:var(--space-2);font:var(--type-numeric-md);font-size:11px;color:var(--color-text-secondary);box-shadow:var(--sh)}
-.shadow-tile.accent{box-shadow:var(--shadow-glow-accent)}
+/* Shadow tokens are neutral and belong to overlays; there is no coloured tile. */
 .motion-row{display:grid;grid-template-columns:120px 1fr;gap:var(--space-3);align-items:center;padding:6px 0}
 .motion-row .track-l{height:6px;border-radius:3px;background:var(--color-border-strong);position:relative;overflow:hidden}
 .motion-row .track-l i{position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--color-accent-berry-500);border-radius:3px}
@@ -439,18 +444,16 @@ svg{display:block}
 /* sidebar */
 .sidebar{background:var(--color-surface-default);border-right:var(--border-width-hairline) solid var(--color-border-subtle);display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-4) var(--space-3);min-height:0;overflow:hidden}
 .brand{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-1) var(--space-2) var(--space-3)}
-.brand .glyph{width:28px;height:28px;border-radius:8px;background:var(--gradient-brand);display:grid;place-items:center;color:var(--color-text-on-accent)}
+.brand .glyph{width:28px;height:28px;border-radius:8px;background:var(--color-accent-berry-500);display:grid;place-items:center;color:var(--color-text-on-accent)}
 .brand .glyph svg{width:16px;height:16px}
 .brand .name{font:var(--type-title-sm)}
 .nav-group{display:flex;align-items:center;gap:6px;font:var(--type-label-xs);letter-spacing:0.06em;text-transform:uppercase;color:var(--color-text-tertiary);padding:var(--space-3) var(--space-3) var(--space-1)}
-.m3pill{display:inline-flex;align-items:center;height:16px;padding:0 4px;border:var(--border-width-hairline) solid var(--color-border-subtle);border-radius:var(--radius-xs);color:var(--color-text-secondary);font:var(--type-numeric-md);font-size:11px;line-height:14px;letter-spacing:0;flex:none}
 .nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 var(--space-3);border-radius:var(--radius-sm);color:var(--color-text-secondary);text-decoration:none;position:relative}
 .nav-item:hover{background:var(--color-surface-raised);color:var(--color-text-primary)}
 .nav-item .count{margin-left:auto;font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary)}
 .nav-item.is-active{background:var(--color-surface-raised);color:var(--color-text-primary)}
 .nav-item.is-active .i{color:var(--color-accent-berry-400)}
 .nav-item.is-active::before{content:"";position:absolute;left:2px;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--color-accent-berry-500)}
-.nav-item .m-chip{font:var(--type-numeric-md);font-size:11px;line-height:14px;color:var(--color-text-tertiary);border:var(--border-width-hairline) solid var(--color-border-subtle);border-radius:var(--radius-xs);padding:0 5px;margin-left:auto}
 .sidebar .spacer{flex:1}
 .lib-badge{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);background:var(--color-surface-raised);border:var(--border-width-hairline) solid var(--color-border-subtle);margin-top:var(--space-2)}
 .lib-badge .who{min-width:0}
@@ -494,7 +497,7 @@ svg{display:block}
 .tt .c-title{width:auto}
 .tt .c-idx .t-num{font-size:12px;color:var(--color-text-tertiary)}
 .tcell{display:flex;align-items:center;gap:var(--space-3);min-width:0}
-.art{width:var(--size-artwork-thumb);height:var(--size-artwork-thumb);border-radius:var(--radius-xs);flex:none;display:grid;place-items:center;background:var(--art,var(--gradient-artwork-fallback));font:600 14px/1 var(--font-sans);color:var(--color-text-secondary)}
+.art{width:var(--size-artwork-thumb);height:var(--size-artwork-thumb);border-radius:var(--radius-xs);flex:none;display:grid;place-items:center;background:var(--art,var(--color-artwork-1));font:600 14px/1 var(--font-sans);color:var(--color-text-secondary)}
 .art-56{width:var(--size-artwork-row);height:var(--size-artwork-row);border-radius:var(--radius-sm);font-size:18px}
 .art-168{width:var(--size-artwork-card);height:var(--size-artwork-card);border-radius:var(--radius-md);font-size:48px}
 .art-240{width:var(--size-artwork-detail);height:var(--size-artwork-detail);border-radius:var(--radius-lg);font-size:64px}
@@ -503,11 +506,11 @@ svg{display:block}
 .t-main span{display:block;font:var(--type-body-sm);color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tt tr.is-playing .t-main b{color:var(--color-accent-berry-400)}
 .eq{display:flex;align-items:flex-end;gap:2px;height:13px;justify-content:center}
-.eq i{width:2px;background:var(--color-accent-berry-500);border-radius:1px;animation:eq 900ms var(--motion-easing-standard) infinite alternate}
-.eq i:nth-child(1){height:6px;animation-delay:0ms}
-.eq i:nth-child(2){height:12px;animation-delay:120ms}
-.eq i:nth-child(3){height:8px;animation-delay:240ms}
-@keyframes eq{from{transform:scaleY(0.4)}to{transform:scaleY(1)}}
+/* Playing mark: three static bars, no animation (R3). */
+.eq i{width:2px;background:var(--color-accent-berry-500);border-radius:1px}
+.eq i:nth-child(1){height:6px}
+.eq i:nth-child(2){height:12px}
+.eq i:nth-child(3){height:8px}
 .row-actions{display:flex;gap:2px;justify-content:flex-end;opacity:0;transition:opacity var(--motion-duration-instant) linear}
 .tt tr:hover .row-actions,.tt tr:focus-within .row-actions,.row-actions.show{opacity:1}
 .row-actions .iconbtn{width:28px;height:28px;color:var(--color-text-tertiary)}
@@ -521,7 +524,7 @@ svg{display:block}
 .transport{display:flex;align-items:center;justify-content:center;gap:var(--space-2)}
 .tbtn{width:var(--size-control-md);height:var(--size-control-md);display:grid;place-items:center;border-radius:var(--radius-sm);color:var(--color-text-secondary)}
 .tbtn:hover{color:var(--color-text-primary);background:var(--color-surface-raised)}
-.tbtn.play{width:40px;height:40px;border-radius:var(--radius-pill);background:var(--color-accent-berry-500);color:var(--color-text-on-accent);box-shadow:var(--shadow-1)}
+.tbtn.play{width:40px;height:40px;border-radius:var(--radius-pill);background:var(--color-accent-berry-500);color:var(--color-text-on-accent)}
 .tbtn.play:hover{background:var(--color-accent-berry-400);color:var(--color-text-on-accent)}
 .tbtn[aria-disabled="true"]{opacity:var(--opacity-disabled);pointer-events:none}
 .seek{grid-column:2;display:grid;grid-template-rows:auto auto;gap:2px;min-width:0;margin-top:-2px}
@@ -529,7 +532,7 @@ svg{display:block}
 .seek .rail{position:relative;height:16px;display:flex;align-items:center}
 .seek .rail .track{height:4px;border-radius:2px;background:var(--component-player-progress-track);width:100%;overflow:hidden;display:flex}
 .seek .rail .track i{display:block;height:100%;background:var(--component-player-progress-fill);width:31%}
-.seek .rail .thumb{position:absolute;left:31%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--color-text-primary);box-shadow:var(--shadow-1)}
+.seek .rail .thumb{position:absolute;left:31%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--color-text-primary)}
 .player .right{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2)}
 .volume{display:flex;align-items:center;gap:var(--space-2);width:120px}
 .volume .rail{flex:1;height:4px;border-radius:2px;background:var(--component-player-progress-track);overflow:hidden}
@@ -571,8 +574,8 @@ svg{display:block}
 .progress{height:4px;border-radius:2px;background:var(--color-border-subtle);overflow:hidden;margin-top:6px}
 .progress i{display:block;height:100%;border-radius:2px;background:var(--component-upload-progress-fill)}
 .progress.done i{background:var(--component-upload-progress-success)}
-.progress.indet i{width:35%;animation:indet 1400ms var(--motion-easing-standard) infinite}
-@keyframes indet{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
+/* Static spec render of an indeterminate bar: a fixed 35 % fill, no keyframe. */
+.progress.indet i{width:35%}
 .review{border:var(--border-width-hairline) solid var(--color-border-subtle);border-radius:var(--radius-md);background:var(--color-surface-default);padding:var(--space-4);display:grid;gap:var(--space-3)}
 .review .rhead{display:flex;align-items:center;gap:var(--space-3)}
 .review h3{font:var(--type-title-sm);margin-right:auto}
@@ -602,8 +605,9 @@ svg{display:block}
 .chart{display:grid;grid-template-columns:28px 1fr;gap:var(--space-2);height:180px}
 .chart .yaxis{display:flex;flex-direction:column;justify-content:space-between;font:var(--type-numeric-md);font-size:10px;color:var(--color-text-tertiary);text-align:right}
 .chart .plot{display:flex;align-items:flex-end;gap:4px;border-bottom:var(--border-width-hairline) solid var(--color-border-strong);padding-bottom:2px;min-width:0}
-.chart .plot i{flex:1;height:var(--h);background:linear-gradient(180deg,var(--color-accent-violet-400),var(--color-accent-violet-600));border-radius:2px 2px 0 0;min-height:2px}
-.chart .plot i.peak{background:linear-gradient(180deg,var(--color-accent-berry-400),var(--color-accent-berry-600))}
+.chart .plot i{flex:1;height:var(--h);background:var(--color-accent-violet-500);border-radius:2px 2px 0 0;min-height:2px}
+/* Flat bars only: height is the data, the fill is one token. */
+.chart .plot i.peak{background:var(--color-accent-berry-500)}
 .xaxis{display:flex;justify-content:space-between;font:var(--type-numeric-md);font-size:10px;color:var(--color-text-tertiary);margin-top:6px}
 .artists{display:grid;gap:var(--space-3)}
 .arow{display:grid;grid-template-columns:1fr auto;gap:4px var(--space-3);align-items:center;font:var(--type-body-sm)}
@@ -617,24 +621,19 @@ svg{display:block}
 .legend div{display:flex;align-items:center;gap:6px;font:var(--type-body-sm);color:var(--color-text-secondary)}
 .legend .sq{width:8px;height:8px;border-radius:2px;background:var(--c)}
 .legend .v{margin-left:auto;font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary)}
-.m3banner{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);border:var(--border-width-hairline) solid var(--color-border-subtle);background:var(--color-surface-default);font:var(--type-body-sm);color:var(--color-text-secondary);margin-bottom:var(--space-4)}
-.m3banner .badge{margin-left:auto}
 .emptybox{display:grid;place-items:center;text-align:center;gap:var(--space-2);padding:var(--space-10) var(--space-6);border:1px dashed var(--color-border-subtle);border-radius:var(--radius-md)}
 .emptybox h3{font:var(--type-title-md)}
 .emptybox p{font:var(--type-body-sm);color:var(--color-text-secondary);max-width:52ch}
 
 /* connect / login */
-.gate{flex:1;display:grid;place-items:center;padding:var(--space-10);background:radial-gradient(80% 60% at 50% 0%,var(--color-surface-default),var(--color-surface-canvas) 70%)}
-.gate .card{width:440px;background:var(--color-surface-default);border:var(--border-width-hairline) solid var(--color-border-subtle);border-radius:var(--radius-lg);padding:var(--space-8);display:grid;gap:var(--space-5);box-shadow:var(--shadow-3)}
-.gate .glyph{width:48px;height:48px;border-radius:var(--radius-md);background:var(--gradient-brand);display:grid;place-items:center;color:var(--color-text-on-accent)}
+.gate{flex:1;display:grid;place-items:center;padding:var(--space-10);background:var(--color-surface-canvas)}
+.gate .card{width:440px;background:var(--color-surface-default);border:var(--border-width-hairline) solid var(--color-border-subtle);border-radius:var(--radius-lg);padding:var(--space-8);display:grid;gap:var(--space-5)}
+.gate .glyph{width:48px;height:48px;border-radius:var(--radius-md);background:var(--color-accent-berry-500);display:grid;place-items:center;color:var(--color-text-on-accent)}
 .gate .glyph svg{width:26px;height:26px}
 .gate h1{font:var(--type-display-md);letter-spacing:-0.02em;margin-top:var(--space-2)}
-.gate .lede{font:var(--type-body-sm);color:var(--color-text-secondary);margin-top:4px}
 .gate .form{display:grid;gap:var(--space-3)}
 .reach{display:flex;align-items:center;gap:6px;font:var(--type-body-sm);color:var(--color-text-secondary)}
 .reach .mono{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary);margin-left:auto}
-.gate .foot{display:flex;gap:var(--space-3);align-items:center;justify-content:space-between;font:var(--type-body-sm);color:var(--color-text-tertiary)}
-.gate .foot a{color:var(--color-accent-berry-400);text-decoration:none}
 .gate .server-summary{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);background:var(--color-surface-raised);border:var(--border-width-hairline) solid var(--color-border-subtle);font:var(--type-numeric-md);font-size:12px;color:var(--color-text-secondary)}
 .gate .server-summary .edit{margin-left:auto;font:var(--type-label-md);color:var(--color-accent-berry-400)}
 
@@ -643,7 +642,7 @@ svg{display:block}
    ========================================================================== */
 .phones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-10) var(--space-8);max-width:940px;margin:0 auto;justify-items:center}
 .phone-wrap{display:grid;gap:var(--space-3);justify-items:center}
-.phone{width:calc(390px + 16px);border-radius:44px;background:var(--color-base-black);padding:8px;border:var(--border-width-hairline) solid var(--color-border-strong);box-shadow:var(--shadow-3)}
+.phone{width:calc(390px + 16px);border-radius:44px;background:var(--color-base-black);padding:8px;border:var(--border-width-hairline) solid var(--color-border-strong)}
 .screen{width:390px;height:844px;border-radius:36px;overflow:hidden;background:var(--color-surface-canvas);display:flex;flex-direction:column;position:relative;color:var(--color-text-primary)}
 .statusbar{height:24px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-5);font:var(--type-numeric-md);font-size:11px;color:var(--color-text-secondary)}
 .statusbar .right{display:flex;align-items:center;gap:4px}
@@ -678,7 +677,6 @@ svg{display:block}
 .bnav{flex:none;height:var(--layout-mobile-bottom-nav-height);display:grid;grid-template-columns:repeat(4,1fr);background:var(--color-surface-sunken);border-top:var(--border-width-hairline) solid var(--color-border-subtle)}
 .bnav a{display:grid;place-items:center;align-content:center;gap:2px;text-decoration:none;color:var(--color-text-tertiary);font:var(--type-label-md);font-size:11px;position:relative}
 .bnav a .i{width:24px;height:24px;stroke-width:1.5}
-.bnav a .m3pill{position:absolute;top:6px;right:calc(50% - 32px);height:16px}
 .bnav a.is-active{color:var(--color-accent-berry-400)}
 .bnav a.is-active::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:22px;height:2px;border-radius:0 0 2px 2px;background:var(--color-accent-berry-500)}
 .bnav a.is-active span{color:var(--color-text-primary)}
@@ -687,7 +685,7 @@ svg{display:block}
 .np{flex:1;display:flex;flex-direction:column;min-height:0;padding:0 var(--space-4)}
 .np-head{display:flex;align-items:center;gap:var(--space-2);height:48px;flex:none}
 .np-head .ctx{flex:1;text-align:center;font:var(--type-label-xs);letter-spacing:0.06em;text-transform:uppercase;color:var(--color-text-tertiary)}
-.np-art{width:280px;height:280px;border-radius:var(--radius-lg);margin:var(--space-3) auto var(--space-4);background:var(--art);display:grid;place-items:center;font:600 88px/1 var(--font-sans);color:var(--color-text-secondary);box-shadow:var(--shadow-3);flex:none}
+.np-art{width:280px;height:280px;border-radius:var(--radius-lg);margin:var(--space-3) auto var(--space-4);background:var(--art);display:grid;place-items:center;font:600 88px/1 var(--font-sans);color:var(--color-text-secondary);flex:none}
 .np-title{font:var(--type-title-lg);letter-spacing:-0.01em}
 .np-artist{font:var(--type-body-md);color:var(--color-text-secondary);margin-top:2px}
 .np-wave{display:flex;align-items:flex-end;gap:2px;height:44px;margin-top:var(--space-4)}
@@ -696,7 +694,7 @@ svg{display:block}
 .np-times{display:flex;justify-content:space-between;font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary);margin-top:6px}
 .np-transport{display:flex;align-items:center;justify-content:space-between;margin-top:var(--space-3)}
 .np-transport .tbtn{width:48px;height:48px;color:var(--color-text-secondary)}
-.np-transport .tbtn.play{width:var(--size-control-xl);height:var(--size-control-xl);box-shadow:var(--shadow-2)}
+.np-transport .tbtn.play{width:var(--size-control-xl);height:var(--size-control-xl)}
 .np-secondary{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-3)}
 .np-secondary .keep{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 var(--space-3);border-radius:var(--radius-pill);border:var(--border-width-hairline) solid var(--color-accent-teal-500);color:var(--color-accent-teal-500);font:var(--type-label-md);font-size:12px}
 .np-tabs{display:flex;gap:var(--space-4);align-items:center;border-bottom:var(--border-width-hairline) solid var(--color-border-subtle);margin-top:var(--space-4);flex:none}
@@ -729,15 +727,12 @@ svg{display:block}
 
 /* android login */
 .and-login{flex:1;display:flex;flex-direction:column;padding:0 var(--space-5);min-height:0}
-.and-login .glyph{width:44px;height:44px;border-radius:var(--radius-md);background:var(--gradient-brand);display:grid;place-items:center;color:var(--color-text-on-accent);margin-top:var(--space-8)}
+.and-login .glyph{width:44px;height:44px;border-radius:var(--radius-md);background:var(--color-accent-berry-500);display:grid;place-items:center;color:var(--color-text-on-accent);margin-top:var(--space-8)}
 .and-login .glyph svg{width:24px;height:24px}
 .and-login h1{font:var(--type-display-md);letter-spacing:-0.02em;margin-top:var(--space-5)}
-.and-login .lede{font:var(--type-body-sm);color:var(--color-text-secondary);margin-top:6px}
 .and-login .form{display:grid;gap:var(--space-3);margin-top:var(--space-6)}
 .and-login .input{height:var(--size-control-lg)}
 .and-login .btn{margin-top:var(--space-2)}
-.and-login .hint{font:var(--type-body-sm);color:var(--color-text-tertiary);margin-top:var(--space-4);display:flex;gap:6px;align-items:flex-start}
-.and-login .hint .i{width:16px;height:16px;margin-top:1px;flex:none}
 .and-login .spacer{flex:1}
 .and-login .bottom{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary);text-align:center;padding-bottom:var(--space-5)}
 
@@ -755,9 +750,8 @@ svg{display:block}
 .err-banner .msg{font:var(--type-body-sm);color:var(--color-text-secondary);min-width:0}
 .err-banner .msg b{display:block;color:var(--color-text-primary);font:var(--type-title-sm);font-size:14px;margin-bottom:2px}
 .err-banner .code{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary);margin-top:4px}
-.sk{background:var(--color-surface-raised);border-radius:var(--radius-xs);position:relative;overflow:hidden;opacity:0.6}
-.sk::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--color-surface-overlay),transparent);animation:shimmer 1200ms linear infinite}
-@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+/* Skeletons are static flat blocks: no sweep, no shimmer (R3). */
+.sk{background:var(--color-surface-raised);border-radius:var(--radius-xs);opacity:0.6}
 .sk-line{height:10px;border-radius:3px}
 .sk-row{display:grid;grid-template-columns:40px minmax(0,1fr) 80px;gap:var(--space-3);align-items:center;padding:var(--space-2) 0}
 .sk-art{width:40px;height:40px;border-radius:var(--radius-xs)}
@@ -787,7 +781,6 @@ svg{display:block}
    ========================================================================== */
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:var(--motion-reduced-motion-override) !important;animation-iteration-count:1 !important;transition-duration:var(--motion-reduced-motion-override) !important}
-  .sk::after{display:none}
 }
 @media (max-width:900px){
   .phones{grid-template-columns:1fr}
@@ -863,8 +856,8 @@ svg{display:block}
 <div class="readme">
   <p><b>How to read this mockup.</b> This is a single self-contained specification artefact: no build step, no network requests, no web fonts, no script. Open it from <code>file://</code> and everything renders.</p>
   <p><b>It is not production CSS.</b> The <code>:root</code> block mirrors <code>design/tokens.json</code>, which is normative. Where a value here disagrees with that file, the file is right. Frames are fixed at 1440×900 and 390×844 and scaled with a CSS transform, so what you see is real component geometry, not a responsive approximation.</p>
-  <p><b>What is deliberately absent.</b> Light theme (not before M3), real cover art (gradients stand in for <code>/tracks/{id}/cover</code>), live audio, and every interaction that needs JavaScript.</p>
-  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, upload with metadata review, play and queue. M3 previews: stats, search, playlists, offline downloads. M4 previews: lyrics and recommendations. Every non-MVP surface carries an “M3” pill or a preview badge — that label is the spec, not decoration.</p>
+  <p><b>What is deliberately absent.</b> Light theme, real cover art (flat monogram tiles stand in for <code>/tracks/{id}/cover</code>), live audio, and every interaction that needs JavaScript.</p>
+  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. Later: stats, search and offline downloads (M3), lyrics (M4) — the milestone is named in the frame caption, never inside the UI.</p>
 </div>
 
 <nav class="spec-nav" aria-label="Specimen sections">
@@ -886,7 +879,7 @@ svg{display:block}
     <div>
       <div class="t-label-xs eyebrow">Section 01</div>
       <h2>Identity and token overview</h2>
-      <p>Near-black plum canvas, one berry accent for action, violet for progress and analysis, teal reserved for waveform and offline. Everything below is generated from <code>tokens.json</code>; the swatch labels are the DTCG paths.</p>
+      <p>One berry accent for action, violet for progress and analysis, teal only for waveform and offline; swatch labels are the DTCG paths.</p>
     </div>
     <div class="sec-tools">
       <span class="badge badge-teal"><svg class="i"><use href="#i-check"/></svg>Dark only</span>
@@ -939,7 +932,6 @@ svg{display:block}
         <div class="sw" style="--sw:var(--color-accent-violet-400)"><div class="chip"></div><div><b>Violet 400</b><code>color.accent.violet.400</code></div></div>
         <div class="sw" style="--sw:var(--color-accent-violet-500)"><div class="chip"></div><div><b>Violet 500</b><code>color.accent.violet.500</code></div></div>
         <div class="sw" style="--sw:var(--color-accent-teal-500)"><div class="chip"></div><div><b>Teal 500 · offline</b><code>color.accent.teal.500</code></div></div>
-        <div class="sw" style="--sw:var(--gradient-brand)"><div class="chip"></div><div><b>Brand gradient</b><code>gradient.brand</code></div></div>
       </div>
     </div>
 
@@ -965,6 +957,18 @@ svg{display:block}
       </div>
     </div>
 
+    <div class="ramp">
+      <h3>Cover placeholders · flat</h3>
+      <div class="swatches">
+        <div class="sw" style="--sw:var(--color-artwork-1)"><div class="chip"></div><div><b>Artwork 1</b><code>color.artwork.1</code></div></div>
+        <div class="sw" style="--sw:var(--color-artwork-2)"><div class="chip"></div><div><b>Artwork 2</b><code>color.artwork.2</code></div></div>
+        <div class="sw" style="--sw:var(--color-artwork-3)"><div class="chip"></div><div><b>Artwork 3</b><code>color.artwork.3</code></div></div>
+        <div class="sw" style="--sw:var(--color-artwork-4)"><div class="chip"></div><div><b>Artwork 4</b><code>color.artwork.4</code></div></div>
+        <div class="sw" style="--sw:var(--color-artwork-5)"><div class="chip"></div><div><b>Artwork 5</b><code>color.artwork.5</code></div></div>
+        <div class="sw" style="--sw:var(--color-artwork-6)"><div class="chip"></div><div><b>Artwork 6</b><code>color.artwork.6</code></div></div>
+      </div>
+    </div>
+
   </div>
 
   <h3 class="t-label-xs" style="color:var(--color-text-tertiary);margin:var(--space-10) 0 var(--space-3)">Type scale</h3>
@@ -974,9 +978,9 @@ svg{display:block}
     <div class="type-row"><div class="meta"><b>title-lg</b>20 / 28 · 600</div><div class="sample"><span class="t-title-lg">All tracks</span></div></div>
     <div class="type-row"><div class="meta"><b>title-md</b>17 / 24 · 600</div><div class="sample"><span class="t-title-md">Upload 4 files</span></div></div>
     <div class="type-row"><div class="meta"><b>title-sm</b>15 / 20 · 600</div><div class="sample"><span class="t-title-sm">Nightshift Assembly</span></div></div>
-    <div class="type-row"><div class="meta"><b>body-lg</b>15 / 22 · 400</div><div class="sample"><span class="t-body-lg muted">Drop files anywhere in the window. Uploads survive closing this drawer.</span></div></div>
+    <div class="type-row"><div class="meta"><b>body-lg</b>15 / 22 · 400</div><div class="sample"><span class="t-body-lg muted">Vermilion Hours · Sable Meridian · 8 tracks · 45:53</span></div></div>
     <div class="type-row"><div class="meta"><b>body-md</b>14 / 20 · 400</div><div class="sample"><span class="t-body-md">Halcyon Drift · Deep house · 2024</span></div></div>
-    <div class="type-row"><div class="meta"><b>body-sm</b>13 / 18 · 400</div><div class="sample"><span class="t-body-sm muted">Added 12 Nov 2026 from the desktop uploader</span></div></div>
+    <div class="type-row"><div class="meta"><b>body-sm</b>13 / 18 · 400</div><div class="sample"><span class="t-body-sm muted">Added 12 Nov 2026 · FLAC 16/44.1 · 1,411 kbps</span></div></div>
     <div class="type-row"><div class="meta"><b>label-md</b>13 / 16 · 500</div><div class="sample"><span class="t-label-md">Add to queue</span></div></div>
     <div class="type-row"><div class="meta"><b>label-xs</b>11 / 14 · 600 · +0.06em</div><div class="sample"><span class="t-label-xs dim">Title · Album · Genre · Bitrate</span></div></div>
     <div class="type-row"><div class="meta"><b>numeric-md</b>13 / 18 · mono</div><div class="sample"><span class="t-num">182.4 MB / 412.8 MB · 44 % · 6:12 · 1,411 kbps</span></div></div>
@@ -996,7 +1000,7 @@ svg{display:block}
       <div class="space-row"><code>space.12 · 48</code><div class="bar" style="--w:48px"></div><code class="dim">48</code></div>
       <div class="space-row"><code>space.16 · 64</code><div class="bar" style="--w:64px"></div><code class="dim">64</code></div>
       <div class="space-row"><code>space.20 · 80</code><div class="bar" style="--w:80px"></div><code class="dim">80</code></div>
-      <p class="swatch-note" style="margin-top:var(--space-3)">Density is expressed through component padding tokens, never through ad-hoc gaps. 20 px is reserved for Android section rhythm.</p>
+      <p class="swatch-note" style="margin-top:var(--space-3)">Density comes from component padding tokens, never from ad-hoc gaps.</p>
     </div>
 
     <div class="panel">
@@ -1013,7 +1017,6 @@ svg{display:block}
         <div class="shadow-tile" style="--sh:var(--shadow-1)">1</div>
         <div class="shadow-tile" style="--sh:var(--shadow-2)">2</div>
         <div class="shadow-tile" style="--sh:var(--shadow-3)">3</div>
-        <div class="shadow-tile accent">glow</div>
       </div>
       <div class="motion-row"><code>instant · 80</code><div class="track-l"><i style="--w:8%"></i></div><code class="dim">hover</code></div>
       <div class="motion-row"><code>fast · 140</code><div class="track-l"><i style="--w:16%"></i></div><code class="dim">menus</code></div>
@@ -1037,7 +1040,7 @@ svg{display:block}
     <div>
       <div class="t-label-xs eyebrow">Section 02</div>
       <h2>Desktop · Electron · 1440 × 900</h2>
-      <p>Persistent 248 px sidebar, 56 px topbar, 88 px player bar. Rows are 48 px; every column is real data. Frames are scaled to 70 % with a CSS transform — the geometry inside is unmodified.</p>
+      <p>248 px sidebar, 56 px topbar, 88 px player bar, 48 px rows, all real data; frames are scaled to 70 % by transform, geometry unchanged.</p>
     </div>
   </div>
 
@@ -1047,7 +1050,7 @@ svg{display:block}
     <div class="frame-block">
       <div class="frame-cap">
         <b>2.1 Connect to server</b>
-        <span>First run. One card, no wizard, health check on blur. The caution chip appears for plain-HTTP hosts that are not loopback or LAN.</span>
+        <span>First run; health check on blur, caution only for non-LAN plain HTTP.</span>
         <span class="tag badge">MVP</span>
       </div>
       <div class="desk">
@@ -1057,7 +1060,6 @@ svg{display:block}
               <div>
                 <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v2M20 12h-2"/></svg></div>
                 <h1>Connect to your server</h1>
-                <p class="lede">BerryDisco runs on a machine you control. Enter the address it is reachable at.</p>
               </div>
               <div class="form">
                 <div class="field">
@@ -1072,17 +1074,13 @@ svg{display:block}
                 <div class="field field-error">
                   <label for="pw">Password</label>
                   <div class="input"><input id="pw" type="password" value="············"></div>
-                  <p class="field-note error"><svg class="i"><use href="#i-alert"/></svg>That password doesn’t match this account. Try again.</p>
+                  <p class="field-note error"><svg class="i"><use href="#i-alert"/></svg>That password doesn’t match this account.</p>
                 </div>
                 <button class="btn btn-primary btn-lg btn-block">Connect<svg class="i"><use href="#i-chev-left"/></svg></button>
               </div>
               <div class="callout">
                 <svg class="i"><use href="#i-alert"/></svg>
-                <p><b>Unencrypted connection.</b> This address is plain HTTP and is not on a private network. Use HTTPS through a reverse proxy if the server is exposed to the internet.</p>
-              </div>
-              <div class="foot">
-                <span>No account yet? It is created from <code class="t-num">ADMIN_EMAIL</code> on first boot.</span>
-                <a href="#">Deployment docs</a>
+                <p>Unencrypted connection</p>
               </div>
             </div>
           </div>
@@ -1094,7 +1092,7 @@ svg{display:block}
     <div class="frame-block">
       <div class="frame-cap">
         <b>2.2 Library · Tracks</b>
-        <span>Dense 48 px table, eight columns, virtualised. Row 1 is playing (berry title + equaliser), row 3 is selected (berry tint + 3 px rule). Hover actions appear on focus too.</span>
+        <span>Dense 48 px virtualised table; row 1 is playing (berry title + static 3-bar mark), row 3 is selected.</span>
         <span class="tag badge">MVP</span>
       </div>
       <div class="desk">
@@ -1112,13 +1110,13 @@ svg{display:block}
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-mic"/></svg>Artists<span class="count">318</span></a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-tag"/></svg>Genres<span class="count">41</span></a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-diamond"/></svg>Needs review<span class="count">2</span></a>
-              <div class="nav-group">Playlists<span class="m3pill">M3</span></div>
+              <div class="nav-group">Playlists</div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-note"/></svg>Late night</a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-plus"/></svg>New in, 30 days</a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-plus"/></svg>New playlist</a>
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload<span class="count">4</span></a>
-              <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats<span class="m-chip">M3</span></a>
+              <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
               <div class="lib-badge">
                 <span class="dot"></span>
                 <div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div>
@@ -1138,7 +1136,7 @@ svg{display:block}
                 <div class="page-head">
                   <div>
                     <h1>All tracks</h1>
-                    <div class="sub">9,214 tracks · 412.8 GB · sorted by added, newest first</div>
+                    <div class="sub">9,214 tracks · 412.8 GB</div>
                   </div>
                   <div class="tools">
                     <button class="chip">Comfortable<svg class="i i-sm"><use href="#i-chev-down"/></svg></button>
@@ -1229,7 +1227,7 @@ svg{display:block}
                     </tr>
                     <tr>
                       <td class="c-idx"><span class="t-num">12</span></td>
-                      <td><div class="tcell"><div class="art" style="--art:var(--gradient-artwork-fallback)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span>Vellum Choir</span></div></div></td>
+                      <td><div class="tcell"><div class="art" style="--art:var(--color-artwork-1)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span>Vellum Choir</span></div></div></td>
                       <td class="dim">—</td><td><span class="needs" style="display:inline-flex;align-items:center;gap:4px;color:var(--color-semantic-warning)"><svg class="i i-sm" style="width:12px;height:12px"><use href="#i-diamond"/></svg>Unsorted</span></td>
                       <td class="t-num">WAV 16/44.1</td><td class="c-num">1,411 kbps</td><td class="c-num c-dur">3:07</td>
                       <td class="c-act"><div class="row-actions show"><button class="iconbtn" aria-label="Review metadata" style="color:var(--color-semantic-warning)"><svg class="i i-sm"><use href="#i-diamond"/></svg></button></div></td>
@@ -1262,7 +1260,7 @@ svg{display:block}
             <div style="grid-column:2;display:grid;gap:2px;margin-top:-30px">
               <div class="rail" style="position:relative;height:14px;display:flex;align-items:center">
                 <div class="track" style="height:4px;border-radius:2px;background:var(--component-player-progress-track);width:100%;display:flex;overflow:hidden"><i style="display:block;height:100%;width:31%;background:var(--component-player-progress-fill)"></i></div>
-                <span class="thumb" style="position:absolute;left:31%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--color-text-primary);box-shadow:var(--shadow-1)"></span>
+                <span class="thumb" style="position:absolute;left:31%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--color-text-primary)"></span>
               </div>
             </div>
           </div>
@@ -1274,7 +1272,7 @@ svg{display:block}
     <div class="frame-block">
       <div class="frame-cap">
         <b>2.3 Album detail</b>
-        <span>240 px artwork, fixed. Header actions: Play is the only primary. Disk path is visible because the library belongs to the user, not the app.</span>
+        <span>240 px fixed artwork; Play is the only primary; the disk path is data the owner can act on.</span>
         <span class="tag badge">MVP</span>
       </div>
       <div class="desk">
@@ -1288,12 +1286,12 @@ svg{display:block}
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-mic"/></svg>Artists<span class="count">318</span></a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-tag"/></svg>Genres<span class="count">41</span></a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-diamond"/></svg>Needs review<span class="count">2</span></a>
-              <div class="nav-group">Playlists<span class="m3pill">M3</span></div>
+              <div class="nav-group">Playlists</div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-note"/></svg>Late night</a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-plus"/></svg>New in, 30 days</a>
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload<span class="count">4</span></a>
-              <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats<span class="m-chip">M3</span></a>
+              <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
               <div class="lib-badge"><span class="dot"></span><div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div></div>
             </aside>
             <div class="main">
@@ -1368,7 +1366,7 @@ svg{display:block}
     <div class="frame-block">
       <div class="frame-cap">
         <b>2.4 Upload drawer</b>
-        <span>Dropzone, per-file byte progress, metadata review and the duplicate-detected state in one surface. Violet means upload progress; berry is never used for it.</span>
+        <span>Dropzone, per-file byte progress, metadata review and duplicate state in one surface; violet is upload progress.</span>
         <span class="tag badge">MVP</span>
       </div>
       <div class="desk">
@@ -1382,7 +1380,7 @@ svg{display:block}
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-mic"/></svg>Artists<span class="count">318</span></a>
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload<span class="count">4</span></a>
-              <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats<span class="m-chip">M3</span></a>
+              <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
               <div class="lib-badge"><span class="dot"></span><div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div></div>
             </aside>
             <div class="main">
@@ -1441,7 +1439,7 @@ svg{display:block}
               </div>
               <div class="dropzone">
                 <svg class="i i-lg"><use href="#i-upload"/></svg>
-                <div><b>Drop files anywhere in the window</b><span>FLAC, MP3, M4A, AAC, OGG, OPUS, WAV, AIFF · up to 2 GB per file</span></div>
+                <div><b>Drop files</b></div>
               </div>
             </div>
             <div class="drawer-body">
@@ -1464,7 +1462,7 @@ svg{display:block}
                   <div class="fico"><svg class="i"><use href="#i-refresh"/></svg></div>
                   <div style="min-width:0">
                     <div class="name">Low Orbit Prayer.mp3</div>
-                    <div class="sub">MP3 · 11.2 MB · reading tags and artwork</div>
+                    <div class="sub">MP3 · 11.2 MB</div>
                     <div class="progress indet"><i></i></div>
                   </div>
                   <span class="badge badge-info">Processing</span>
@@ -1473,8 +1471,7 @@ svg{display:block}
                   <div class="fico" style="color:var(--color-semantic-danger)"><svg class="i"><use href="#i-alert"/></svg></div>
                   <div style="min-width:0">
                     <div class="name">Halcyon Drift — Live at Pool.ape</div>
-                    <div class="sub" style="color:var(--color-semantic-danger)">This file type isn’t supported yet.</div>
-                    <div class="sub">ALAC, APE, WMA and DSD arrive in M4.</div>
+                    <div class="sub" style="color:var(--color-semantic-danger)">Unsupported format</div>
                   </div>
                   <button class="iconbtn iconbtn-sm" aria-label="Remove file"><svg class="i i-sm"><use href="#i-x"/></svg></button>
                 </div>
@@ -1482,13 +1479,13 @@ svg{display:block}
 
               <div class="review">
                 <div class="rhead">
-                  <div class="art art-56" style="--art:var(--gradient-artwork-fallback)">N</div>
+                  <div class="art art-56" style="--art:var(--color-artwork-1)">N</div>
                   <h3>Untitled (Nagoya)</h3>
                   <span class="badge badge-warning"><svg class="i"><use href="#i-diamond"/></svg>Low confidence</span>
                 </div>
                 <div class="callout">
                   <svg class="i"><use href="#i-alert"/></svg>
-                  <p><b>Already in library.</b> Same SHA-256 as a 320 kbps MP3 added 4 Oct.</p>
+                  <p><b>Already in library</b></p>
                   <div class="inline-actions"><button class="btn btn-ghost btn-sm">Open</button><span class="badge">Skip · on</span></div>
                 </div>
                 <div class="rgrid">
@@ -1497,12 +1494,12 @@ svg{display:block}
                   <div class="field"><label for="r-album">Album</label><div class="input"><input id="r-album" value="Sinkhole Waltz"></div></div>
                   <div class="field"><label for="r-aartist">Album artist</label><div class="input"><input id="r-aartist" value="Vellum Choir"></div></div>
                   <div class="field"><label for="r-year">Year</label><div class="input invalid"><input id="r-year" value="" placeholder="Required"></div>
-                    <p class="field-note error"><svg class="i"><use href="#i-alert"/></svg>Year must be between 1900 and 2026.</p></div>
+                    <p class="field-note error"><svg class="i"><use href="#i-alert"/></svg>Year must be 1900–2026</p></div>
                   <div class="field"><label for="r-genre">Genre</label><div class="input"><input id="r-genre" value="Unsorted"></div></div>
                   <div class="field"><label for="r-track">Track no</label><div class="input"><input id="r-track" class="t-num" value="7"></div></div>
                   <div class="field"><label for="r-disc">Disc no</label><div class="input"><input id="r-disc" class="t-num" value="1"></div></div>
                 </div>
-                <div class="sub t-num" style="color:var(--color-text-tertiary);font-size:11px">WAV 16/44.1 · 1,411 kbps · 44.1 kHz · stereo · 31.6 MB · metadata confidence low</div>
+                <div class="sub t-num" style="color:var(--color-text-tertiary);font-size:11px">WAV 16/44.1 · 1,411 kbps · 44.1 kHz · stereo · 31.6 MB</div>
               </div>
             </div>
             <div class="drawer-foot">
@@ -1520,7 +1517,7 @@ svg{display:block}
     <div class="frame-block" id="stats">
       <div class="frame-cap">
         <b>2.5 Stats dashboard — M3 preview</b>
-        <span>Shown inside the M3 boundary on purpose: navigation already reserves the destination, the screen states the milestone, and the charts are CSS only.</span>
+        <span>Later feature (M3): the destination keeps its slot in navigation now, charts are CSS only.</span>
         <span class="tag badge badge-warning">M3 preview</span>
       </div>
       <div class="desk">
@@ -1534,26 +1531,24 @@ svg{display:block}
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-mic"/></svg>Artists<span class="count">318</span></a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-tag"/></svg>Genres<span class="count">41</span></a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-diamond"/></svg>Needs review<span class="count">2</span></a>
-              <div class="nav-group">Playlists<span class="m3pill">M3</span></div>
+              <div class="nav-group">Playlists</div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-note"/></svg>Late night</a>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-plus"/></svg>New in, 30 days</a>
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload</a>
-              <a class="nav-item is-active" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats<span class="m-chip">M3</span></a>
+              <a class="nav-item is-active" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
               <div class="lib-badge"><span class="dot"></span><div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div></div>
             </aside>
             <div class="main">
               <div class="topbar">
                 <div class="search"><svg class="i i-sm"><use href="#i-search"/></svg><input type="search" placeholder="Search titles, artists, albums"><kbd>/</kbd></div>
                 <div class="push"></div>
-                <span class="badge badge-warning">M3 preview</span>
               </div>
               <div class="content">
                 <div class="page-head">
                   <div><h1>Listening</h1><div class="sub">from play_events · 1 Oct – 30 Nov 2026 · 1,284 events</div></div>
                   <div class="tools"><button class="chip">Last 30 days<svg class="i i-sm"><use href="#i-chev-down"/></svg></button><button class="iconbtn" aria-label="Export"><svg class="i"><use href="#i-download"/></svg></button></div>
                 </div>
-                <div class="m3banner"><svg class="i i-sm"><use href="#i-alert"/></svg>Statistics read directly from the append-only play log. Trends and recommendations are M4.<span class="badge badge-warning">Ships in M3</span></div>
                 <div class="kpis">
                   <div class="kpi"><div class="k">Plays · 30 days</div><div class="v">1,284</div><div class="d">+ 18 % vs. previous</div></div>
                   <div class="kpi"><div class="k">Listening time</div><div class="v">86.4 h</div><div class="d">avg. 2 h 53 m / day</div></div>
@@ -1604,11 +1599,10 @@ svg{display:block}
                   <div class="card">
                     <h3>Library health<span>index state</span></h3>
                     <div class="artists">
-                      <div class="arow"><span class="n">Tracks with high-confidence tags</span><span class="c">8,946</span><span class="bar" style="grid-column:1/-1"><i style="--w:97%;background:var(--color-semantic-success)"></i></span></div>
+                      <div class="arow"><span class="n">High-confidence tags</span><span class="c">8,946</span><span class="bar" style="grid-column:1/-1"><i style="--w:97%;background:var(--color-semantic-success)"></i></span></div>
                       <div class="arow"><span class="n">Needs review</span><span class="c">2</span><span class="bar" style="grid-column:1/-1"><i style="--w:6%;background:var(--color-semantic-warning)"></i></span></div>
-                      <div class="arow"><span class="n">Unsupported containers, rejected at import</span><span class="c">14</span><span class="bar" style="grid-column:1/-1"><i style="--w:12%;background:var(--color-accent-berry-600)"></i></span></div>
+                      <div class="arow"><span class="n">Unsupported containers</span><span class="c">14</span><span class="bar" style="grid-column:1/-1"><i style="--w:12%;background:var(--color-accent-berry-600)"></i></span></div>
                     </div>
-                    <p class="t-num" style="font-size:11px;color:var(--color-text-tertiary);margin-top:var(--space-3)">ALAC · APE · WMA · DSD are rejected until transcoding lands in M4.</p>
                   </div>
                 </div>
               </div>
@@ -1640,7 +1634,7 @@ svg{display:block}
     <div>
       <div class="t-label-xs eyebrow">Section 03</div>
       <h2>Android · Flutter · 390 × 844</h2>
-      <p>Touch targets are 48 dp minimum, rows are 64 dp, and the transport is never more than one gesture away. Same tokens, same states, different geometry — no desktop layout was shrunk to get here.</p>
+      <p>48 dp touch targets, 64 dp rows, transport one gesture away; same tokens and states, different geometry.</p>
     </div>
   </div>
 
@@ -1654,7 +1648,6 @@ svg{display:block}
           <div class="and-login">
             <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v2M20 12h-2"/></svg></div>
             <h1>Connect to your server</h1>
-            <p class="lede">Use the address and account you set up on the machine running BerryDisco.</p>
             <div class="form">
               <div class="field">
                 <label for="asrv">Server URL</label>
@@ -1665,13 +1658,12 @@ svg{display:block}
               <div class="field"><label for="apw">Password</label><div class="input"><input id="apw" type="password" value="············"></div></div>
               <button class="btn btn-primary btn-lg btn-block">Sign in</button>
             </div>
-            <p class="hint"><svg class="i"><use href="#i-alert"/></svg>No response? Confirm the container is running and that port 8080 is reachable from this network.</p>
             <div class="spacer"></div>
-            <p class="bottom">berrydisco 0.1.4 · self-hosted</p>
+            <p class="bottom">berrydisco 0.1.4</p>
           </div>
         </div>
       </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.1 Connect / login</b><span>Health check runs on blur. Tap targets 48 dp; fields 44 dp tall.</span></div>
+      <div class="frame-cap" style="max-width:390px"><b>3.1 Connect / login</b><span>Health check on blur; 48 dp targets, 44 dp fields.</span></div>
     </div>
 
     <!-- 3.2 LIBRARY -->
@@ -1703,7 +1695,7 @@ svg{display:block}
               <div class="and-row"><div class="art" style="--art:var(--art-5)">T</div><div class="t-main"><b>Tape Weather</b><span>Mira Lehn · 8:26</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
               <div class="and-row"><div class="art" style="--art:var(--art-6)">A</div><div class="t-main"><b>Atlantic Bowling Club</b><span>Atlas Moth · 5:12</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
               <div class="and-row"><div class="art" style="--art:var(--art-7)">B</div><div class="t-main"><b>Blue Hour Interchange</b><span>Nao Ferreira · 4:18</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--gradient-artwork-fallback)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span class="needs"><svg class="i" style="width:12px;height:12px"><use href="#i-diamond"/></svg>Needs review</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
+              <div class="and-row"><div class="art" style="--art:var(--color-artwork-1)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span>Vellum Choir · 3:07</span></div><div class="tail" style="color:var(--color-semantic-warning)"><svg class="i" role="img" aria-label="Needs review"><use href="#i-diamond"/></svg></div></div>
             </div>
           </div>
           <div class="mini" style="position:relative">
@@ -1715,8 +1707,8 @@ svg{display:block}
           </div>
           <nav class="bnav" aria-label="Primary">
             <a class="is-active" href="#android"><svg class="i"><use href="#i-disc"/></svg><span>Library</span></a>
-            <a href="#android"><svg class="i"><use href="#i-search"/></svg><span>Search</span><span class="m3pill">M3</span></a>
-            <a href="#android"><svg class="i"><use href="#i-list"/></svg><span>Playlists</span><span class="m3pill">M3</span></a>
+            <a href="#android"><svg class="i"><use href="#i-search"/></svg><span>Search</span></a>
+            <a href="#android"><svg class="i"><use href="#i-list"/></svg><span>Playlists</span></a>
             <a href="#android"><svg class="i"><use href="#i-sliders"/></svg><span>Settings</span></a>
           </nav>
         </div>
@@ -1732,7 +1724,7 @@ svg{display:block}
           <div class="np">
             <div class="np-head">
               <button class="iconbtn" aria-label="Collapse player"><svg class="i i-lg"><use href="#i-chev-down"/></svg></button>
-              <div class="ctx">Playing from library</div>
+              <div class="ctx">Library</div>
               <button class="iconbtn" aria-label="More actions"><svg class="i i-lg"><use href="#i-more"/></svg></button>
             </div>
             <div class="np-art" style="--art:var(--art-3)">V</div>
@@ -1753,13 +1745,13 @@ svg{display:block}
               <button class="tbtn" aria-label="Repeat" aria-disabled="true"><svg class="i"><use href="#i-repeat"/></svg></button>
             </div>
             <div class="np-secondary">
-              <span class="keep"><svg class="i i-sm"><use href="#i-check"/></svg>Downloaded · 42.1 MB<span class="m3pill" style="margin-left:2px">M3</span></span>
+              <span class="keep"><svg class="i i-sm"><use href="#i-check"/></svg>Downloaded · 42.1 MB</span>
               <button class="iconbtn" aria-label="Add to queue"><svg class="i"><use href="#i-plus"/></svg></button>
               <button class="iconbtn" aria-label="More actions"><svg class="i"><use href="#i-more"/></svg></button>
             </div>
             <div class="np-tabs">
               <span class="tab on">Queue</span>
-              <span class="tab">Lyrics <span class="badge badge-mono">M4</span></span>
+              <span class="tab">Lyrics</span>
               <span class="tab">Details</span>
             </div>
             <div class="np-queue">
@@ -1771,7 +1763,7 @@ svg{display:block}
           </div>
         </div>
       </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.3 Now playing</b><span>Waveform is decorative until M4 peaks land — the range input underneath is the real seek control. “Keep offline” shows the teal, downloaded state.</span></div>
+      <div class="frame-cap" style="max-width:390px"><b>3.3 Now playing</b><span>The waveform is a decorative envelope over a real range input; real peaks and offline downloads arrive in M3/M4.</span></div>
     </div>
 
     <!-- 3.4 UPLOAD SHEET -->
@@ -1792,15 +1784,14 @@ svg{display:block}
           <div class="mini" style="position:relative"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift</span></div><button class="iconbtn" aria-label="Play"><svg class="i i-fill"><use href="#i-play"/></svg></button><button class="iconbtn" aria-label="Next"><svg class="i i-fill"><use href="#i-next"/></svg></button><div class="prog"><i></i></div></div>
           <nav class="bnav" aria-label="Primary">
             <a class="is-active" href="#android"><svg class="i"><use href="#i-disc"/></svg><span>Library</span></a>
-            <a href="#android"><svg class="i"><use href="#i-search"/></svg><span>Search</span><span class="m3pill">M3</span></a>
-            <a href="#android"><svg class="i"><use href="#i-list"/></svg><span>Playlists</span><span class="m3pill">M3</span></a>
+            <a href="#android"><svg class="i"><use href="#i-search"/></svg><span>Search</span></a>
+            <a href="#android"><svg class="i"><use href="#i-list"/></svg><span>Playlists</span></a>
             <a href="#android"><svg class="i"><use href="#i-sliders"/></svg><span>Settings</span></a>
           </nav>
           <div class="sheet-scrim" aria-hidden="true"></div>
           <div class="sheet" role="dialog" aria-label="Upload to library">
             <div class="handle" aria-hidden="true"></div>
             <h2>Upload to library</h2>
-            <p class="sub">Files keep their original bytes. Tags are read on the server after upload.</p>
             <div class="sources">
               <button class="source primary"><svg class="i i-lg"><use href="#i-folder"/></svg>Choose files</button>
               <button class="source"><svg class="i i-lg"><use href="#i-upload"/></svg>From share sheet</button>
@@ -1813,12 +1804,12 @@ svg{display:block}
               </div>
               <div class="uprow">
                 <div class="fico"><svg class="i i-sm"><use href="#i-refresh"/></svg></div>
-                <div style="min-width:0"><div class="name">Low Orbit Prayer.mp3</div><div class="sub">11.2 MB · reading tags</div><div class="progress indet"><i></i></div></div>
+                <div style="min-width:0"><div class="name">Low Orbit Prayer.mp3</div><div class="sub">11.2 MB</div><div class="progress indet"><i></i></div></div>
                 <span class="badge badge-info">Processing</span>
               </div>
               <div class="uprow">
                 <div class="fico" style="color:var(--color-semantic-danger)"><svg class="i i-sm"><use href="#i-alert"/></svg></div>
-                <div style="min-width:0"><div class="name">Pool Session.ape</div><div class="sub" style="color:var(--color-semantic-danger)">This file type isn’t supported yet.</div><div class="sub">M4 adds ALAC, APE, WMA, DSD.</div></div>
+                <div style="min-width:0"><div class="name">Pool Session.ape</div><div class="sub" style="color:var(--color-semantic-danger)">Unsupported format</div></div>
                 <button class="iconbtn iconbtn-sm" aria-label="Remove"><svg class="i i-sm"><use href="#i-x"/></svg></button>
               </div>
             </div>
@@ -1827,11 +1818,10 @@ svg{display:block}
               <button class="btn btn-ghost btn-sm">Background</button>
               <button class="btn btn-primary btn-sm">Keep uploading</button>
             </div>
-            <p class="t-num" style="font-size:11px;color:var(--color-text-tertiary)">Uploads continue while the app is in the background. Wi-Fi only is on.</p>
           </div>
         </div>
       </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.4 Upload sheet</b><span>Reached from the share target or the library overflow. Same rows, same copy as desktop; 44 dp controls, sheet handle 36×4.</span></div>
+      <div class="frame-cap" style="max-width:390px"><b>3.4 Upload sheet</b><span>Share target or library overflow; same rows as desktop, 44 dp controls, 36×4 handle.</span></div>
     </div>
 
   </div>
@@ -1845,7 +1835,7 @@ svg{display:block}
     <div>
       <div class="t-label-xs eyebrow">Section 04</div>
       <h2>State gallery</h2>
-      <p>Seven states that every screen must design before it is considered done. Each tile is a real component composition, not a diagram — the same markup appears inside the frames above.</p>
+      <p>Every state a screen must design; each tile is a real component composition, not a diagram.</p>
     </div>
   </div>
 
@@ -1855,21 +1845,13 @@ svg{display:block}
     <div class="state">
       <div class="state-head"><b>Empty library</b><span class="badge">MVP</span></div>
       <div class="state-body">
-        <div style="display:flex;gap:8px">
-          <div class="art" style="--art:var(--gradient-artwork-fallback);opacity:.55">H</div>
-          <div class="art" style="--art:var(--art-1);opacity:.4">V</div>
-          <div class="art" style="--art:var(--art-3);opacity:.3">T</div>
-        </div>
-        <div style="display:grid;gap:6px">
-          <div class="t-title-md">Your library is empty</div>
-          <p class="t-body-sm muted">Upload audio from this device, or let the server index a folder you already have on disk. Nothing is pre-loaded.</p>
-        </div>
+        <svg class="i i-xl dim" role="img" aria-label="Library"><use href="#i-disc"/></svg>
+        <div class="t-title-md">Library empty</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm"><svg class="i"><use href="#i-upload"/></svg>Upload files</button>
-          <button class="btn btn-ghost btn-sm">Scanning docs</button>
+          <button class="btn btn-primary btn-sm"><svg class="i"><use href="#i-upload"/></svg>Upload</button>
         </div>
       </div>
-      <p class="state-note">Two paths only. Scanning is configured on the server (docker mount), so it links to documentation instead of an endpoint.</p>
+      <p class="state-note">Icon, three words, one action: scanning is a server-side job and never a second button.</p>
     </div>
 
     <!-- loading -->
@@ -1880,9 +1862,9 @@ svg{display:block}
         <div class="sk-row"><div class="sk sk-art"></div><div style="display:grid;gap:6px"><div class="sk sk-line" style="width:44%"></div><div class="sk sk-line" style="width:28%;height:8px"></div></div><div class="sk sk-line" style="width:80%"></div></div>
         <div class="sk-row"><div class="sk sk-art"></div><div style="display:grid;gap:6px"><div class="sk sk-line" style="width:66%"></div><div class="sk sk-line" style="width:38%;height:8px"></div></div><div class="sk sk-line" style="width:80%"></div></div>
         <div class="sk-row"><div class="sk sk-art"></div><div style="display:grid;gap:6px"><div class="sk sk-line" style="width:52%"></div><div class="sk sk-line" style="width:30%;height:8px"></div></div><div class="sk sk-line" style="width:80%"></div></div>
-        <p class="t-body-sm dim" role="status">Loading library · 9,214 tracks</p>
+        <p class="sr" role="status">Loading library · 9,214 tracks</p>
       </div>
-      <p class="state-note">Skeletons mirror the final layout and appear after 400 ms only. Reduced motion: static blocks, no shimmer, label stays.</p>
+      <p class="state-note">Mirrors the final layout, appears after 400 ms, and never moves: static blocks in every motion setting.</p>
     </div>
 
     <!-- error -->
@@ -1893,22 +1875,21 @@ svg{display:block}
           <svg class="i"><use href="#i-wifi-off"/></svg>
           <div class="msg">
             <b>The server isn’t responding</b>
-            Showing the library as it was 2 minutes ago. New uploads can’t start until it is back.
-            <div class="code">net.unreachable · GET /tracks · 2 retries</div>
+            <div class="code">as of 2 minutes ago · 2 retries</div>
           </div>
         </div>
         <div class="mini-state-rows">
           <div class="msrow" style="opacity:.55"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift</span></div><span class="tail">6:12</span></div>
           <div class="msrow" style="opacity:.55"><div class="art" style="--art:var(--art-3)">V</div><div class="t-main"><b>Vermilion Hours</b><span>Sable Meridian</span></div><span class="tail">7:04</span></div>
         </div>
-        <div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm"><svg class="i"><use href="#i-refresh"/></svg>Retry</button><button class="btn btn-ghost btn-sm">Server settings</button></div>
+        <div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm"><svg class="i"><use href="#i-refresh"/></svg>Retry</button></div>
       </div>
-      <p class="state-note">Fact, then consequence, then one action. Stale data is labelled with its age, never silently presented as live.</p>
+      <p class="state-note">One line, the age of the stale data, one action.</p>
     </div>
 
     <!-- offline -->
     <div class="state">
-      <div class="state-head"><b>Offline · Android</b><span class="badge badge-warning">M3 preview</span></div>
+      <div class="state-head"><b>Offline · Android</b><span class="badge">M3</span></div>
       <div class="state-body">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="offchip"><svg class="i" style="width:14px;height:14px"><use href="#i-wifi-off"/></svg>Offline · 412 tracks cached</span>
@@ -1916,11 +1897,10 @@ svg{display:block}
         </div>
         <div class="mini-state-rows">
           <div class="msrow"><div class="art" style="--art:var(--art-4)">L</div><div class="t-main"><b>Low Orbit Prayer</b><span>Kessler Ghost · 320 kbps MP3</span></div><span class="badge badge-teal">Offline</span></div>
-          <div class="msrow is-off" style="opacity:.5"><div class="art" style="--art:var(--art-5)">T</div><div class="t-main"><b>Tape Weather</b><span>Needs connection to stream</span></div><svg class="i i-sm dim"><use href="#i-alert"/></svg></div>
+          <div class="msrow is-off" style="opacity:.5"><div class="art" style="--art:var(--art-5)">T</div><div class="t-main"><b>Tape Weather</b><span>Mira Lehn · 8:26</span></div><svg class="i i-sm dim"><use href="#i-alert"/></svg></div>
         </div>
-        <p class="t-body-sm muted">Playback of downloaded tracks continues; rows without a local file stay visible but inert.</p>
       </div>
-      <p class="state-note">M3 preview: downloads are explicit, per track, and never pre-cached. Row, copy and colour are specified now so the M3 build does not redesign them; no MVP build shows a download action.</p>
+      <p class="state-note">Offline downloads are a later feature: explicit, per track, never pre-cached.</p>
     </div>
 
     <!-- upload in progress -->
@@ -1928,10 +1908,10 @@ svg{display:block}
       <div class="state-head"><b>Upload in progress</b><span class="badge">MVP</span></div>
       <div class="state-body" style="gap:8px">
         <div class="uprow" style="padding:8px"><div class="fico"><svg class="i"><use href="#i-upload"/></svg></div><div style="min-width:0"><div class="name">Vermilion Hours.flac</div><div class="sub">182.4 MB / 412.8 MB · 44 %</div><div class="progress"><i style="width:44%"></i></div></div><button class="iconbtn iconbtn-sm" aria-label="Pause"><svg class="i i-sm"><use href="#i-pause"/></svg></button></div>
-        <div class="uprow" style="padding:8px"><div class="fico"><svg class="i"><use href="#i-refresh"/></svg></div><div style="min-width:0"><div class="name">Low Orbit Prayer.mp3</div><div class="sub">11.2 MB · reading tags and artwork</div><div class="progress indet"><i></i></div></div><span class="badge badge-info">Processing</span></div>
-        <div class="uprow" style="padding:8px"><div class="fico"><svg class="i"><use href="#i-note"/></svg></div><div style="min-width:0"><div class="name">Maybe Next Year.flac</div><div class="sub">0 B / 88.1 MB · queued</div><div class="progress"><i style="width:0"></i></div></div><span class="badge">Queued</span></div>
+        <div class="uprow" style="padding:8px"><div class="fico"><svg class="i"><use href="#i-refresh"/></svg></div><div style="min-width:0"><div class="name">Low Orbit Prayer.mp3</div><div class="sub">11.2 MB</div><div class="progress indet"><i></i></div></div><span class="badge badge-info">Processing</span></div>
+        <div class="uprow" style="padding:8px"><div class="fico"><svg class="i"><use href="#i-note"/></svg></div><div style="min-width:0"><div class="name">Maybe Next Year.flac</div><div class="sub">0 B / 88.1 MB</div><div class="progress"><i style="width:0"></i></div></div><span class="badge">Queued</span></div>
       </div>
-      <p class="state-note">Violet is upload progress, not berry. Determinate bars carry bytes and percent; processing is indeterminate and named.</p>
+      <p class="state-note">Violet is upload progress; determinate bars carry bytes and percent.</p>
     </div>
 
     <!-- upload failed -->
@@ -1940,16 +1920,16 @@ svg{display:block}
       <div class="state-body" style="gap:8px">
         <div class="uprow" style="padding:8px;border-color:var(--color-semantic-danger)">
           <div class="fico" style="color:var(--color-semantic-danger)"><svg class="i"><use href="#i-alert"/></svg></div>
-          <div style="min-width:0"><div class="name">Pool Session.ape</div><div class="sub" style="color:var(--color-semantic-danger)">This file type isn’t supported yet.</div><div class="sub">M4 adds ALAC, APE, WMA and DSD.</div></div>
+          <div style="min-width:0"><div class="name">Pool Session.ape</div><div class="sub" style="color:var(--color-semantic-danger)">Unsupported format</div></div>
           <div style="display:flex;gap:4px"><button class="btn btn-ghost btn-sm">Remove</button></div>
         </div>
         <div class="uprow" style="padding:8px">
           <div class="fico"><svg class="i"><use href="#i-wifi-off"/></svg></div>
-          <div style="min-width:0"><div class="name">Tape Weather.flac</div><div class="sub">Connection lost. Retrying in 8 s · 212.0 MB acknowledged</div><div class="progress"><i style="width:62%;background:var(--color-semantic-warning)"></i></div></div>
+          <div style="min-width:0"><div class="name">Tape Weather.flac</div><div class="sub">Retrying · 8 s · 212.0 MB</div><div class="progress"><i style="width:62%;background:var(--color-semantic-warning)"></i></div></div>
           <button class="btn btn-ghost btn-sm">Retry now</button>
         </div>
       </div>
-      <p class="state-note">Rows stay until dismissed. Retry resumes from the last acknowledged chunk; an unsupported codec offers no retry at all.</p>
+      <p class="state-note">Rows stay until dismissed; an unsupported codec offers no retry at all.</p>
     </div>
 
     <!-- needs review -->
@@ -1958,12 +1938,11 @@ svg{display:block}
       <div class="state-body">
         <div style="display:flex;align-items:center;gap:8px"><span class="t-label-xs dim">Collection · needs review</span><span class="badge badge-warning" style="margin-left:auto"><svg class="i"><use href="#i-diamond"/></svg>2 tracks</span></div>
         <div class="mini-state-rows">
-          <div class="msrow"><div class="art" style="--art:var(--gradient-artwork-fallback)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span>No album · no year · filename parsed</span></div><button class="btn btn-secondary btn-sm">Review</button></div>
-          <div class="msrow"><div class="art" style="--art:var(--art-7)">0</div><div class="t-main"><b>01 - Track 01</b><span>No artist · low confidence</span></div><button class="btn btn-secondary btn-sm">Review</button></div>
+          <div class="msrow"><div class="art" style="--art:var(--color-artwork-1)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span>No album · no year</span></div><button class="btn btn-secondary btn-sm">Review</button></div>
+          <div class="msrow"><div class="art" style="--art:var(--art-7)">0</div><div class="t-main"><b>01 - Track 01</b><span>No artist</span></div><button class="btn btn-secondary btn-sm">Review</button></div>
         </div>
-        <p class="t-body-sm muted">Tracks with low metadata confidence surface here instead of being filed silently.</p>
       </div>
-      <p class="state-note">The diamond icon and the words “needs review” carry the meaning; warning colour is reinforcement, not the signal.</p>
+      <p class="state-note">The diamond and the two words carry the meaning; warning colour is reinforcement.</p>
     </div>
 
     <!-- status system -->
@@ -1976,15 +1955,13 @@ svg{display:block}
           <span class="badge"><span class="dot dot-sync"></span>Syncing</span>
           <span class="badge badge-danger"><span class="dot dot-error"></span>Error</span>
           <span class="badge badge-warning"><svg class="i"><use href="#i-diamond"/></svg>Needs review</span>
-          <span class="badge badge-teal"><svg class="i"><use href="#i-check"/></svg>Downloaded · M3</span>
+          <span class="badge badge-teal"><svg class="i"><use href="#i-check"/></svg>Downloaded</span>
           <span class="badge badge-success"><svg class="i"><use href="#i-check"/></svg>Imported</span>
           <span class="badge">Duplicate</span>
           <span class="badge badge-berry">Active filter</span>
         </div>
-        <p class="t-body-sm muted">Every status is a word plus an icon or dot. Colour is never the only difference, so the set survives deuteranopia and grayscale printing.</p>
-        <p class="t-body-sm dim">Offline text uses <code class="t-num">color.status.offline</code> (3.89:1 on raised) — icon-safe, and always accompanied by the word.</p>
       </div>
-      <p class="state-note">Contrast: success 11.17:1, warning 10.79:1, danger 6.52:1, info 9.12:1, teal 10.57:1 on canvas.</p>
+      <p class="state-note">Each state is a glyph plus at most two words, never colour alone; on canvas success 11.17:1, warning 10.79:1, danger 6.52:1, info 9.12:1, teal 10.57:1.</p>
     </div>
 
   </div>
@@ -1998,26 +1975,26 @@ svg{display:block}
     <div>
       <div class="t-label-xs eyebrow">Section 05</div>
       <h2>Annotation notes</h2>
-      <p>Why the frames look the way they do, and which rule each visible decision is defending. Rule numbers point at <code>DESIGN.md</code> and <code>DESIGN_SYSTEM.md</code>.</p>
+      <p>Which rule each visible decision is defending; rule numbers point at <code>DESIGN.md</code> and <code>DESIGN_SYSTEM.md</code>.</p>
     </div>
   </div>
 
   <div class="notes">
-    <div class="note"><span class="id">A1</span><p><b>Library badge, not an account.</b> The only persistent identity element is the server name plus connection state plus track count. No avatar, no profile menu, no “signed in as” — single user means the person is never part of the UI.</p></div>
-    <div class="note"><span class="id">A2</span><p><b>48 px rows, 40 px thumbnails.</b> Density is the design: eight columns, roughly 40 tracks per screen at 1440×900. Compact mode drops the artwork column rather than shrinking a 40 px token into a 36 px row.</p></div>
-    <div class="note"><span class="id">A3</span><p><b>Two accents, two jobs.</b> Berry marks action, position and the playing row. Violet marks upload progress and analysis. Teal is reserved for waveform and offline. Reusing berry for uploads would make the product feel like everything is the primary action.</p></div>
-    <div class="note"><span class="id">A4</span><p><b>Player bar sits on sunken.</b> It is structure, not a floating layer: 88 px, hairline separator, no shadow. Shadow on a docked bar in a dark theme reads as a rendering bug.</p></div>
-    <div class="note"><span class="id">A5</span><p><b>Near-black on berry, never white.</b> <code>text.on-accent</code> measures 5.57:1 on berry.500; white measures 3.51:1 and fails AA. The rule is arithmetic, not taste.</p></div>
-    <div class="note"><span class="id">A6</span><p><b>Pressed primary is <code>#EB6698</code>, a real token.</b> tokens.json v1.1.0 replaced berry.600 here: 3.71:1 against its own label failed AA, 6.42:1 passes. berry.600 remains a primitive for borders and insets and is never a fill under text.</p></div>
-    <div class="note"><span class="id">A7</span><p><b>The waveform is a hint.</b> Peaks require audio analysis (M4). Until then the bars are a decorative envelope over a real range input, and nothing in the UI claims beat-accurate detail.</p></div>
-    <div class="note"><span class="id">A8</span><p><b>No network, no fonts.</b> The specimen uses <code>system-ui</code>; the shipping clients bundle Bricolage Grotesque, Inter and JetBrains Mono. If the page is opened offline, nothing changes — that is the test.</p></div>
-    <div class="note"><span class="id">A9</span><p><b>Milestones are visible.</b> Stats carries an M3 chip in the nav and a banner in the body; Lyrics carries an M4 chip. A destination that ships later is labelled, never a dead link or a fake screen.</p></div>
-    <div class="note"><span class="id">A10</span><p><b>File facts are content.</b> Codec, bitrate, sample rate, size and the on-disk path are readable. Hiding them behind “quality: high” would contradict the premise that the library is the user’s.</p></div>
-    <div class="note"><span class="id">A11</span><p><b>Duplicate detection is a first-class state.</b> A SHA-256 match becomes a neutral “Already in library” badge with a link to the existing track — not an error, and not a silent skip.</p></div>
-    <div class="note"><span class="id">A12</span><p><b>Contrast is fixed at the token layer.</b> D-01 (<code>text.tertiary</code> #8B8297, 5.39:1), D-02 (pressed #EB6698, 6.42:1) and D-03 (<code>border.control</code> #665C74, 3.15:1) shipped in tokens v1.1.0 and every frame renders the corrected values. Forbidden pairs stay forbidden: white on berry (3.51:1) and primary text on berry (3.17:1).</p></div>
-    <div class="note"><span class="id">A13</span><p><b>Playlists are M3.</b> The desktop group and the Android tab keep their place in the navigation so the shape never moves, but both carry an “M3” pill and no MVP build opens a playlist route. Needs review is not a playlist: it is an MVP filter over <code>metadataConfidence</code> and lives in Browse.</p></div>
-    <div class="note"><span class="id">A14</span><p><b>Offline downloads are M3.</b> No MVP row shows a download affordance or an “Offline” chip; the now-playing chip, the offline state tile and the status reference carry the milestone label instead.</p></div>
-    <div class="note"><span class="id">A15</span><p><b>Shuffle and repeat are M3.</b> Both render disabled — <code>opacity.disabled</code> 0.38, <code>aria-disabled="true"</code>, no pointer events — and keep their slots in the transport, so enabling them later does not reflow the player bar or the phone transport.</p></div>
+    <div class="note"><span class="id">A1</span><p><b>Library badge, not an account.</b> The only persistent identity element is the server name, connection state and track count.</p></div>
+    <div class="note"><span class="id">A2</span><p><b>48 px rows, 40 px thumbnails.</b> Density buys about 40 tracks per screen; compact mode drops the artwork column instead of shrinking the token.</p></div>
+    <div class="note"><span class="id">A3</span><p><b>Two accents, two jobs.</b> Berry is action and position, violet is progress and analysis, teal is waveform and offline.</p></div>
+    <div class="note"><span class="id">A4</span><p><b>Player bar sits on sunken.</b> It is structure, not a layer: 88 px with a hairline and no shadow.</p></div>
+    <div class="note"><span class="id">A5</span><p><b>Near-black on berry, never white.</b> <code>text.on-accent</code> measures 5.57:1 on berry.500; white measures 3.51:1 and fails AA.</p></div>
+    <div class="note"><span class="id">A6</span><p><b>Pressed primary is <code>#EB6698</code>, a real token.</b> It measures 6.42:1 with its own label, where berry.600 measured 3.71:1 and failed.</p></div>
+    <div class="note"><span class="id">A7</span><p><b>The waveform is a hint.</b> It is a decorative envelope over a real range input, so nothing claims beat-accurate peaks.</p></div>
+    <div class="note"><span class="id">A8</span><p><b>No network, no fonts.</b> The page renders identically offline, and that is the test.</p></div>
+    <div class="note"><span class="id">A9</span><p><b>Milestones live in the caption.</b> A later destination keeps its navigation slot and carries no chip inside the UI.</p></div>
+    <div class="note"><span class="id">A10</span><p><b>File facts are content.</b> Codec, bitrate, sample rate, size and the on-disk path stay readable because the library is the user’s.</p></div>
+    <div class="note"><span class="id">A11</span><p><b>Duplicate detection is a first-class state.</b> A SHA-256 match becomes a neutral <code>Already in library</code> plus an Open action, never an error.</p></div>
+    <div class="note"><span class="id">A12</span><p><b>Contrast is fixed at the token layer.</b> D-01, D-02 and D-03 shipped in tokens v1.1.0, and white on berry (3.51:1) stays forbidden.</p></div>
+    <div class="note"><span class="id">A13</span><p><b>Playlists are MVP.</b> The desktop group and the Android tab carry no milestone label and open a real route; Needs review stays a Browse filter.</p></div>
+    <div class="note"><span class="id">A14</span><p><b>Offline downloads arrive later.</b> No MVP row shows a download affordance; the milestone is named in the caption only.</p></div>
+    <div class="note"><span class="id">A15</span><p><b>Shuffle and repeat are disabled.</b> They render at 38 % with <code>aria-disabled</code> so enabling them later does not reflow the transport.</p></div>
   </div>
 </section>
 

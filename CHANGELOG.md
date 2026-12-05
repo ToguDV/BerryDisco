@@ -29,7 +29,13 @@ are met (first `1.0.0`).
 
 ### Changed
 
-- Nothing yet — no application code exists at this point.
+- **Scope: playlists and smart collections moved from M3 into the MVP** (owner decision,
+  2026-12-05). The API no longer marks `/playlists*` and `/collections*` as reserved; AC-26–AC-29
+  define their acceptance. Roadmap effort and totals were re-estimated accordingly.
+- **Design policy: restraint is normative.** `DESIGN.md` gains rules R1–R5 and a copy budget:
+  no gradients, glows, shimmer or decorative blur; no helper text, subtitles or explainer
+  paragraphs in the interface; icons and shapes before words. Tokens v1.2.0 removes the gradient
+  group and `shadow.glow-accent` and adds flat cover colours (`color.artwork.*`).
 
 ### Deprecated
 

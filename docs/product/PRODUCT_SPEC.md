@@ -130,9 +130,9 @@ M0 is this documentation set; it ships nothing executable.
 | Milestone | In scope | Deferred, with destination |
 | --- | --- | --- |
 | **M0 — Documentation** | Product spec, roadmap, architecture, ADRs, API contract, design system, ops/security/QA docs, mockups | Everything executable |
-| **M1 — Backend MVP** | Fastify API + worker + Postgres in Compose; auth (account seeded from env at boot); upload → import pipeline; library read API (tracks/albums/artists/genres); Range streaming; play-event ingestion (no stats surface yet); CLI for password reset and library rescan; frozen `/api/v1` contract | Clients (M2), text search (M3), playlists (M3), stats surfaces (M3), transcoding (M4) |
-| **M2 — Client MVP** | Electron and Flutter clients: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue, batched play-event capture | Offline downloads (M3), auto-update (M3), search (M3), stats surfaces (M3) |
-| **M3 — Library UX** | Text search, playlists, smart collections, play stats surfaces, offline downloads, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume, offline mutation queue for playlist edits | Audio analysis (M4), transcoding (M4), recommendations (M4) |
+| **M1 — Backend MVP** | Fastify API + worker + Postgres in Compose; auth (account seeded from env at boot); upload → import pipeline; library read API (tracks/albums/artists/genres); playlists and smart collections (CRUD, item order, rule evaluation); Range streaming; play-event ingestion (no stats surface yet); CLI for password reset and library rescan; frozen `/api/v1` contract | Clients (M2), text search (M3), stats surfaces (M3), transcoding (M4) |
+| **M2 — Client MVP** | Electron and Flutter clients: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue, playlist create/reorder and smart-collection rules form, batched play-event capture | Offline downloads (M3), auto-update (M3), search (M3), stats surfaces (M3) |
+| **M3 — Library UX** | Text search, play stats surfaces, offline downloads, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume, offline mutation queue for playlist edits | Audio analysis (M4), transcoding (M4), recommendations (M4) |
 | **M4 — Analysis and recommendations** | Audio feature extraction (`essentia.js`), transcode cache for ALAC/APE/WMA/DSD, recommendation surfaces built on features + play history | Anything that adds a stateful service; cloud enrichment as a default |
 
 ### 6.1 Deferral register
@@ -142,7 +142,7 @@ Every deferral names where the item went and why. "Later" is not a reason.
 | Item | Moved | Reason |
 | --- | --- | --- |
 | Text search (`GET /search`) | M1 → M3 | Browse + cursor pagination + trigram filters cover 20k tracks. Search ranking needs tuning time that does not gate upload/play. The path is reserved in the contract so M3 is additive. |
-| Playlists and smart collections | M1 → M3 | The schema is designed for them ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §6) and the contract reserves the paths (§7); the implementation and client surface ship in M3, once there is play history to build on. |
+| Playlists and smart collections | **In the MVP** (promoted 2026-12-05) | Owner decision: a library without playlists is not a music app, and the schema was already designed for it. Cost accepted: ~1 week across M1/M2. Offline *editing* of playlists stays M3. |
 | Play history surfaces and stats | Surfaces M1 → M3; capture from M2 | Stats screens with < 100 plays are noise, so the UI waits. But the *events* are cheap and idempotent (one batched endpoint, deduped on `(deviceId, eventId)` — [ADR-0007](../adr/0007-client-state-and-offline.md)), and waiting would throw away the M2 dogfood month — the exact data that should rank M3 work and seed M4 recommendations. Decision: capture from M2, surface in M3. If the M2 client slips, capture slips with it; no backfill is invented. |
 | Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), proposed). |
 | Transcode cache (ALAC, APE, WMA, DSD) | → M4 | Live transcoding costs CPU on a Pi and adds TTFB. Until then, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
@@ -156,6 +156,11 @@ Every deferral names where the item went and why. "Later" is not a reason.
 | TOTP second factor | → post-1.0 | Designed for in ADR-0004, disabled row shown in the UI. Single-user server behind TLS has a smaller threat surface than the work implies. |
 | Prometheus `/metrics` | → M3 | Env-flagged and off by default. Logs plus `/health/ready` are enough to operate one instance ([ADR-0011](../adr/0011-observability-and-backups.md)). |
 | Read-only web player (PWA) | → beyond M4 | Competes for maintenance with two native clients for a use case the desktop client already covers. Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
+
+**Promotions** (owner decisions, recorded here because they change the acceptance surface, not just
+a date): on 2026-12-05, **playlists and smart collections were promoted from M3 into the MVP**
+(AC-26–AC-29), and **play-event capture moved from M3 to M2** (no stats UI until M3). The deferred
+item that remains is offline *editing* of playlists, which needs the idempotent mutation queue.
 
 ## 7. MVP feature set and acceptance criteria
 
@@ -224,7 +229,8 @@ source of truth.
 
 - **AC-13** Given an untagged file named `01 - Track 01.mp3`, when the import completes, then the
   track exists with `metadataConfidence: low`, filename-derived title, and is reachable through
-  the "Needs review" filter (a smart collection in M3); the owner can see which field was guessed.
+  the "Needs review" filter; the same rules are expressible as a seeded smart collection now that the
+  rules engine ships in the MVP. The owner can see which field was guessed.
 - **AC-14** Given a track in the library, when the owner edits title, artist, album, year or track
   number, then the change is visible in list and detail within 2 s, survives a server restart, and
   does **not** rename the file on disk. Renaming is an explicit M3 action, never a side effect.
@@ -284,6 +290,23 @@ source of truth.
   2.7× the 20k budget, which is the headroom accepted before the query design is revisited. The
   150 ms target in AC-15 is specified at 20,000 tracks. The documented envelope is ≤ 100,000
   tracks, ≤ 2 GB per file, ≤ 4 h per file, 8 accepted extensions.
+
+### 7.11 Playlists and smart collections
+
+- **AC-26** Given a manual playlist with 10 tracks, when the owner drags item 3 to position 1 and
+  reloads the client, then the new order is served by the API, the permutation contains every item
+  exactly once, and neither a track nor an item disappears.
+- **AC-27** Given a smart playlist with `year >= 2010 AND genre = techno`, when a matching track is
+  imported, then it appears on the next read without any background job; when a track is re-tagged
+  so it no longer matches, it disappears. The active rules are visible in the client, and an
+  invalid rule (unknown field, wrong value type) is rejected with `validation_failed` naming the
+  field — it never returns an empty playlist silently.
+- **AC-28** Given a playlist with 500 items, when the owner reorders it, then the API answers in
+  under 300 ms, the client applies the new order optimistically, and a failed request restores the
+  previous order with an explicit message (playlist edits are online-only in the MVP).
+- **AC-29** Given a track that belongs to 3 playlists, when the track is deleted, then it is
+  removed from all 3, each playlist's `itemCount` and `durationMs` are recalculated, and deleting a
+  playlist itself deletes no tracks.
 
 ## 8. Non-goals
 
@@ -363,7 +386,7 @@ differentiator is not working) and **does the owner reopen the client without be
 | **License undecided** ([ADR-0013](../adr/0013-license.md), open) | Blocks public release, contribution terms and any hosted offering; changing it later requires consent from every contributor | Decide before the `1.0.0` tag, not before M2. Default leaning: AGPL-3.0 if a hosted instance is plausible, MIT if adoption matters more. Record it in the ADR and add a `LICENSE` file in the same PR. |
 | **Metadata quality** — 10% of a real library has absent or wrong tags; users blame the product | "It filed my album under Unknown Artist" is the fastest way to lose the persona | Filename fallback, metadata confidence, a "Needs review" collection, in-client `PATCH`, and genre aliases ([ADR-0006](../adr/0006-metadata-and-classification.md)). Optional MusicBrainz enrichment only if the low-confidence share stays > 15% after M2. |
 | **Hosting security** — the server is often on a public port | A single-user server with a weak password and no TLS is a file-disclosure incident | Caddy TLS profile in Compose, no insecure defaults (`JWT_SECRET` and `POSTGRES_PASSWORD` mandatory, boot refuses examples), Argon2id, login rate limits, upload allow-list, `no-new-privileges` ([`../SECURITY.md`](../SECURITY.md)). |
-| **Scope creep** — every conversation suggests "just add" playlists/search/web/share | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
+| **Scope creep** — every conversation suggests "just add" search/web/share/social | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
 | **Solo maintainer burnout** | Project stalls at 70%, which is worse than not starting | Fixed scope per milestone, M3/M4 explicitly negotiable after 1.0, effort estimates with 30% buffer ([`ROADMAP.md`](ROADMAP.md)), no external deadline, and a 1.0 that is useful without stats or recommendations. |
 | **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with an M4 date, and the allow-list is enforced at import so nothing silently disappears. |
 | **Android background upload** — Doze and OEM battery policies kill long uploads | Large uploads fail on real devices, not in the debug build | Foreground service during active uploads, persisted queue, resume on next launch, and AC-09 tested on a physical device with the screen off, not just the emulator. |

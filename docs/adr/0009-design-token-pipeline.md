@@ -55,9 +55,9 @@ Rules:
 
 **Negative / accepted costs**
 - Codegen adds a step to the loop; mitigated by committing artefacts and a watch mode.
-- DTCG is a draft spec; Style Dictionary handles it, but exotic types (gradients, shadows with
-  multiple layers) need custom transforms. We accept custom transforms for `gradient` and
-  `shadow` rather than flattening the spec.
+- DTCG is a draft spec; Style Dictionary handles it, but exotic types (shadows with multiple
+  layers) need custom transforms. Gradients were removed in tokens v1.2.0 by the restraint policy
+  (`design/DESIGN.md` R3), so `shadow` is the only remaining exotic type.
 - `ThemeExtension` requires `copyWith`/`lerp` boilerplate; generated, so only reviewed once.
 
 **Follow-up**
