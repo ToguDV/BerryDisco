@@ -41,8 +41,8 @@ exists: no enumeration signal, no signup, no password reset endpoint. Five faile
 
 `POST /auth/refresh` with `{refreshToken}` invalidates the presented token and returns a new
 pair. It is deliberately **not idempotent**: retrying with the old token is indistinguishable
-from replaying a stolen token and is treated as reuse. Every refresh failure — unknown, expired,
-revoked or reused — returns 401 `invalid_grant` with no distinguishing detail, so a caller can
+from replaying a stolen token and is treated as reuse. Every refresh failure - unknown, expired,
+revoked or reused - returns 401 `invalid_grant` with no distinguishing detail, so a caller can
 never tell whether detection fired. Reuse revokes the token family; a client signed out remotely
 (for example by `logout` with `allDevices: true`) learns it on its next refresh through the same
 code. Client rule: **any 401 from refresh wipes local tokens and shows the login screen.**
@@ -165,7 +165,7 @@ structured context, never a stack trace; `requestId` matches `X-Request-Id`.
 | `token_expired` | 401 | Access token past its 900 s lifetime. | Refresh, retry once. |
 | `invalid_credentials` | 401 | Login failed; account existence not revealed. | Generic message, back off. |
 | `invalid_grant` | 401 | Any refresh failure: unknown, expired, revoked or reused. | Wipe tokens, login. Never retry. |
-| `forbidden` | 403 | Authenticated but not allowed. | Hide the action. |
+| `forbidden` | 403 | Reserved; no v1 operation returns it in a single-user model. | Treat as a hard failure. |
 | `not_found` | 404 | Resource absent, expired upload session, or endpoint not implemented by this server. | Drop from cache or hide feature. |
 | `conflict` | 409 | Smart-playlist mutation, upload already completed, idempotency key body mismatch. | Re-read state, then retry if appropriate. |
 | `duplicate_track` | 409 | Digest already indexed; `details.existingTrackId`. | Link the existing track. |
@@ -220,7 +220,7 @@ Tracks accept `albumId`, `artistId`, `albumArtistId`, `genreId`, `codec`, `metad
 4. Poll `GET /imports/{importId}`; while `queued` or `running` it returns `Retry-After: 1`.
 5. `DELETE /uploads/{uploadId}` cancels and discards staged chunks.
 
-Resume after a crash or restart with `GET /uploads/{uploadId}` → `receivedChunks`; upload only
+Resume after a crash or restart with `GET /uploads/{uploadId}` -> `receivedChunks`; upload only
 the missing indexes. Sessions expire after 48 hours of inactivity (404 on later use).
 
 ```mermaid
@@ -314,7 +314,7 @@ headers and status (200 or 206) without a body.
 `GET /tracks/{trackId}/download` returns the same bytes with `Content-Disposition: attachment`
 and an RFC 5987 `filename*`; it is how clients materialise a "keep offline" copy.
 `GET /tracks/{trackId}/cover` returns `image/jpeg` or `image/png`, supports `If-None-Match`, and
-returns 404 `details.reason: no_cover` when the track has no art — render a placeholder, never
+returns 404 `details.reason: no_cover` when the track has no art - render a placeholder, never
 retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) because the clients
 cannot decode them; a transcode cache is M4.
 ## 9. Server info and capability gating
@@ -432,7 +432,7 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
 | Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
-| Other omissions | — | No scan trigger, no `?ids=` batch fetch, no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
+| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch, no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
 ## 14. Client integration checklist
 
@@ -450,4 +450,4 @@ Both clients must implement all of this before shipping.
 10. **Cursor pagination.** Follow `nextCursor` until `null`; never construct a cursor, persist one across a filter change, or assume `total` exists. Use `limit=200` for bulk hydration.
 11. **Capability gating.** Fetch `/server/info` after login, cache for the session, ignore unknown capabilities and keys, and hide M3/M4 surfaces when the capability is absent. Never branch on `version`.
 12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry.
-13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate ±60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.
+13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.

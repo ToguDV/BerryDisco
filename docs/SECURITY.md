@@ -342,8 +342,8 @@ the reason the TTL is 15 rather than 60.
 ### 6.1 `resolveLibraryPath()` — the only way to a path
 
 One function, `apps/api/src/lib/paths.ts`, used by the worker through `packages/fs` (planned).
-Order matters; the first failure throws a typed `PathRejected` mapping to `400 invalid_path` with
-no path in the message.
+Order matters; the first failure throws a typed `PathRejected`, and none of these checks ever puts
+a path in a message or a response.
 
 1. Input is a string of 1–1024 bytes of valid UTF-8; reject `Buffer`, numbers, objects.
 2. Reject `\u0000` and any C0/C1 control character.
@@ -363,8 +363,8 @@ no path in the message.
 A `PathRejected` never becomes a user-visible error code. Client-supplied names do not reach this
 function at all (unknown fields are rejected with `422 validation_failed`,
 [API §4.5](api/API.md)), so a rejection on a stored path means the database or the filesystem was
-tampered with: answer `500 internal_error`, log `path.rejected` with the offending input, and never
-echo the path back.
+tampered with: answer `500 internal_error`, log `path.rejected` with the SHA-256 of the offending
+input plus the failing step number, and never echo the path back.
 
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
 fine. A scan that meets a symlink logs `scan.symlink_skipped` and counts it in the job result.
@@ -590,7 +590,7 @@ Two-key window so rotation does not log everyone out mid-stream: set `JWT_SECRET
 current value and `JWT_SECRET` to the new one; restart; the verifier accepts both while the signer
 uses only the new key; wait ≥ 16 minutes (900 s TTL + 60 s tolerance); remove the previous key and
 restart. All access tokens become invalid immediately — `jose` rejects the signature, clients see
-`401 invalid_token`, and a correct client refreshes transparently because the refresh token is
+`401 unauthorized`, and a correct client refreshes transparently because the refresh token is
 unaffected. **A key rotation is not a revocation mechanism** (§5.4). If the key leaked, rotate
 **and** `revoke-sessions --all`; if it leaked because the host was owned, assume the refresh tokens
 leaked too.
