@@ -1,0 +1,37 @@
+{
+	email {$ACME_EMAIL}
+	admin 127.0.0.1:2019
+}
+
+{$CADDY_DOMAIN} {
+	# Never compress audio: doubles CPU for no gain and breaks seeking in some players.
+	@compressible not {
+		header Content-Type audio/*
+	}
+	encode @compressible zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# 2 GB audio + multipart overhead. Keep >= MAX_UPLOAD_MB.
+	@uploads path /api/v1/uploads/* /api/v1/imports
+	request_body @uploads {
+		max_size 2200MB
+	}
+
+	# Streaming: no buffering, Range passes through untouched.
+	@stream path /api/v1/tracks/*/stream /api/v1/tracks/*/download
+	reverse_proxy @stream api:8080 {
+		flush_interval -1
+	}
+
+	reverse_proxy api:8080 {
+		flush_interval -1
+	}
+
+	log {
+		format json
+	}
+}
