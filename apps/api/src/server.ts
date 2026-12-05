@@ -1,0 +1,50 @@
+import 'dotenv/config';
+import { loadConfig } from './config.js';
+import { createSql, migrate, startBoss } from '@berrydisco/db';
+import { ensureAdminUser } from './lib/auth.js';
+import { buildApp } from './app.js';
+
+const config = loadConfig();
+const sql = createSql(config.DATABASE_URL, {
+  max: config.DATABASE_POOL_MAX,
+  applicationName: 'berrydisco-api',
+});
+
+const log = {
+  info: (obj: object, msg?: string) => console.log(msg ?? '', obj),
+  warn: (obj: object, msg?: string) => console.warn(msg ?? '', obj),
+  error: (obj: object, msg?: string) => console.error(msg ?? '', obj),
+};
+
+try {
+  const applied = await migrate(sql);
+  if (applied.length) log.info({ applied }, 'migrations applied');
+  await ensureAdminUser(sql, config);
+
+  const boss = await startBoss(config.DATABASE_URL, log);
+  const enqueue = async (queue: string, data: object) =>
+    boss.send(queue, data, { retryLimit: 3, retryDelay: 30, retryBackoff: true });
+
+  const app = await buildApp({
+    sql,
+    config,
+    enqueue: enqueue as never,
+  });
+
+  await app.listen({ host: config.HOST, port: config.PORT });
+  log.info({ host: config.HOST, port: config.PORT }, 'BerryDisco API listening');
+
+  const shutdown = async (signal: string) => {
+    log.info({ signal }, 'shutting down');
+    await app.close().catch(() => undefined);
+    await boss.stop({ graceful: true, timeout: 10_000 }).catch(() => undefined);
+    await sql.end({ timeout: 10 }).catch(() => undefined);
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+} catch (error) {
+  console.error(`Fatal: ${(error as Error).message}`);
+  await sql.end({ timeout: 5 }).catch(() => undefined);
+  process.exit(1);
+}

@@ -1,0 +1,460 @@
+import { createHash } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import {
+  CHUNK_SIZE_BYTES,
+  completeUploadSchema,
+  uploadInitSchema,
+  type ImportJob,
+  type UploadSession,
+} from '@berrydisco/contracts';
+import { uuidv7 } from '@berrydisco/db';
+import { isAllowedExtension, sanitizeDisplayFilename } from '@berrydisco/fs';
+import type { AppContext } from '../context.js';
+import { consume, parseBody, parseUuidParam, requireAuth } from '../context.js';
+import { errors } from '../lib/errors.js';
+import { withIdempotency } from '../lib/idempotency.js';
+import {
+  assertFreeSpace,
+  chunkPath,
+  ensureUploadDirectory,
+  expectedChunkCount,
+  hashUploadChunks,
+  parseContentRange,
+  removeUploadDirectory,
+  uploadDirectory,
+} from '../lib/uploads.js';
+import {
+  createImportJob,
+  createUploadRecord,
+  getImportJob,
+  getUploadRecord,
+  mapImportJob,
+  mapUploadSession,
+  markUploadCancelled,
+  markUploadCompleted,
+  markUploadExpired,
+  recordChunk,
+} from '../repositories/uploads.js';
+
+const CHUNK_BODY_LIMIT = CHUNK_SIZE_BYTES + 1;
+
+function extensionOf(filename: string): string {
+  const dot = filename.lastIndexOf('.');
+  return dot === -1 ? '' : filename.slice(dot + 1).toLowerCase();
+}
+
+function requireOpenUpload(
+  row: NonNullable<Awaited<ReturnType<typeof getUploadRecord>>>,
+): void {
+  if (row.status === 'completed') {
+    throw errors.conflict('This upload session is already completed.', {
+      reason: 'upload_already_completed',
+    });
+  }
+  if (row.status === 'cancelled' || row.status === 'expired') {
+    throw errors.conflict('This upload session is no longer open.', {
+      reason: 'upload_not_open',
+    });
+  }
+}
+
+export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: CHUNK_BODY_LIMIT },
+    (_request, body, done) => done(null, body),
+  );
+
+  app.post('/uploads', async (request, reply) => {
+    requireAuth(request);
+    consume(ctx, `uploads:${request.auth!.userId}`, 60, 3600);
+    const body = parseBody(uploadInitSchema, request.body);
+
+    const size = body.sizeBytes;
+    if (size > ctx.config.maxUploadBytes) {
+      throw errors.payloadTooLarge('The file exceeds limits.maxUploadBytes.', {
+        maxUploadBytes: ctx.config.maxUploadBytes,
+      });
+    }
+    const extension = extensionOf(body.filename);
+    if (!isAllowedExtension(body.filename, ctx.config.allowedCodecs)) {
+      throw errors.unsupportedCodec(
+        `The .${extension || 'unknown'} container is not supported. Allowed: ${ctx.config.allowedCodecs.join(', ')}.`,
+        { detectedCodec: extension || 'unknown', allowedCodecs: ctx.config.allowedCodecs },
+      );
+    }
+
+    let duplicateTrackId: string | null = null;
+    if (body.sha256) {
+      const rows = await ctx.sql<{ id: string }[]>`
+        SELECT id FROM tracks WHERE sha256 = ${body.sha256} LIMIT 1
+      `;
+      duplicateTrackId = rows[0]?.id ?? null;
+    }
+    if (!duplicateTrackId) await assertFreeSpace(ctx);
+
+    return withIdempotency(ctx.sql, request, reply, async () => {
+      const row = await createUploadRecord(ctx.sql, {
+        filename: sanitizeDisplayFilename(body.filename),
+        sizeBytes: size,
+        contentType: body.contentType ?? null,
+        sha256: body.sha256 ?? null,
+        albumHint: body.albumHint ?? null,
+        chunkCount: expectedChunkCount(size),
+        duplicateTrackId,
+      });
+      const session: UploadSession = mapUploadSession(row);
+      return { status: 201, body: session };
+    });
+  });
+
+  app.get('/uploads/:uploadId', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { uploadId: string }).uploadId, 'upload');
+    const row = await getUploadRecord(ctx.sql, id);
+    if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
+    if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
+      await markUploadExpired(ctx.sql, id);
+      await removeUploadDirectory(ctx, id);
+      throw errors.notFound('The upload session has expired.', {
+        resource: 'upload',
+        id,
+        reason: 'upload_expired',
+      });
+    }
+    return reply.code(200).send(mapUploadSession(row));
+  });
+
+  app.put(
+    '/uploads/:uploadId/chunks/:index',
+    { },
+    async (request, reply) => {
+      requireAuth(request);
+      const params = request.params as { uploadId: string; index: string };
+      const id = parseUuidParam(params.uploadId, 'upload');
+      consume(ctx, `chunks:${id}`, 1200, 3600);
+
+      const row = await getUploadRecord(ctx.sql, id);
+      if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
+      if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
+        await markUploadExpired(ctx.sql, id);
+        await removeUploadDirectory(ctx, id);
+        throw errors.notFound('The upload session has expired.', {
+          resource: 'upload',
+          id,
+          reason: 'upload_expired',
+        });
+      }
+      requireOpenUpload(row);
+      if (row.duplicate_track_id) {
+        throw errors.conflict('This upload is already in the library.', {
+          reason: 'already_exists',
+          existingTrackId: row.duplicate_track_id,
+        });
+      }
+
+      const index = Number(params.index);
+      if (!Number.isInteger(index) || index < 0 || index >= row.chunk_count) {
+        throw errors.invalidRequest('Chunk index is outside the session.', {
+          reason: 'chunk_index_out_of_range',
+        });
+      }
+      const contentRange = request.headers['content-range'];
+      if (!contentRange || Array.isArray(contentRange)) {
+        throw errors.invalidRequest('Content-Range is required on chunk uploads.', {
+          reason: 'missing_content_range',
+        });
+      }
+      const range = parseContentRange(contentRange);
+      const expectedStart = index * row.chunk_size;
+      const expectedEnd = Math.min(expectedStart + row.chunk_size - 1, Number(row.declared_size) - 1);
+      if (
+        range.start !== expectedStart ||
+        range.end !== expectedEnd ||
+        range.total !== Number(row.declared_size)
+      ) {
+        throw errors.invalidRequest('Content-Range does not match this chunk.', {
+          reason: 'content_range_mismatch',
+          expectedStart,
+          expectedEnd,
+          expectedTotal: Number(row.declared_size),
+        });
+      }
+
+      const body = request.body;
+      if (!Buffer.isBuffer(body)) {
+        throw errors.invalidRequest('Chunk bodies must be application/octet-stream.', {
+          reason: 'invalid_chunk_body',
+        });
+      }
+      const expectedLength = range.end - range.start + 1;
+      if (body.length !== expectedLength) {
+        throw errors.invalidRequest('Chunk length does not match Content-Range.', {
+          reason: 'content_range_length_mismatch',
+          expectedLength,
+          receivedLength: body.length,
+        });
+      }
+      if (body.length > CHUNK_SIZE_BYTES) {
+        throw errors.payloadTooLarge('A chunk may not exceed 8 MiB.', {
+          maxChunkBytes: CHUNK_SIZE_BYTES,
+        });
+      }
+
+      const sha256 = createHash('sha256').update(body).digest('hex');
+      const target = chunkPath(ctx, id, index);
+      await ensureUploadDirectory(ctx, id);
+
+      const stored = await ctx.sql<{ sha256: string; size: number }[]>`
+        SELECT sha256, size FROM upload_chunks WHERE upload_id = ${id} AND idx = ${index}
+      `;
+      if (stored[0]) {
+        if (stored[0].sha256 !== sha256 || Number(stored[0].size) !== body.length) {
+          throw errors.conflict('This chunk is already stored with different bytes.', {
+            reason: 'chunk_mismatch',
+          });
+        }
+        const present = await stat(target).catch(() => null);
+        if (present) return reply.code(204).send();
+      }
+      const temp = join(uploadDirectory(ctx, id), `.${index}.${uuidv7()}.tmp`);
+      await new Promise<void>((resolve, reject) => {
+        const out = createWriteStream(temp, { flags: 'wx', mode: 0o640 });
+        out.once('error', reject);
+        out.once('finish', resolve);
+        out.end(body);
+      });
+      await rename(temp, target);
+
+      const result = await recordChunk(ctx.sql, id, index, body.length, sha256);
+      if (result === 'existing-different') {
+        throw errors.conflict('This chunk is already stored with different bytes.', {
+          reason: 'chunk_mismatch',
+        });
+      }
+      return reply.code(204).send();
+    },
+  );
+
+  app.delete('/uploads/:uploadId', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { uploadId: string }).uploadId, 'upload');
+    const row = await getUploadRecord(ctx.sql, id);
+    if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
+    if (row.status === 'completed') {
+      throw errors.conflict('A completed upload cannot be cancelled.', {
+        reason: 'upload_already_completed',
+      });
+    }
+    await markUploadCancelled(ctx.sql, id);
+    await removeUploadDirectory(ctx, id);
+    return reply.code(204).send();
+  });
+
+  app.post('/uploads/:uploadId/complete', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { uploadId: string }).uploadId, 'upload');
+    const body = parseBody(completeUploadSchema, request.body);
+
+    return withIdempotency(ctx.sql, request, reply, async () => {
+      const row = await getUploadRecord(ctx.sql, id);
+      if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
+      if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
+        await markUploadExpired(ctx.sql, id);
+        await removeUploadDirectory(ctx, id);
+        throw errors.notFound('The upload session has expired.', {
+          resource: 'upload',
+          id,
+          reason: 'upload_expired',
+        });
+      }
+      if (row.status !== 'open') {
+        throw errors.conflict(
+          row.status === 'completed'
+            ? 'This upload session is already completed.'
+            : 'This upload session is no longer open.',
+          { reason: row.status === 'completed' ? 'upload_already_completed' : 'upload_not_open' },
+        );
+      }
+      if (row.duplicate_track_id) {
+        return {
+          status: 201,
+          body: mapUploadSession(row),
+        };
+      }
+
+      const size = Number(row.declared_size);
+      const complete =
+        row.receivedChunks.length === row.chunk_count && Number(row.bytes_received) === size;
+      if (!complete) {
+        throw errors.invalidRequest('The upload is missing one or more chunks.', {
+          reason: 'upload_incomplete',
+          receivedChunks: row.receivedChunks,
+          chunkCount: row.chunk_count,
+          receivedBytes: Number(row.bytes_received),
+          sizeBytes: size,
+        });
+      }
+
+      let actualSha: string;
+      try {
+        actualSha = await hashUploadChunks(ctx, id, row.chunk_count);
+      } catch {
+        throw errors.invalidRequest('The upload is missing one or more chunk files.', {
+          reason: 'upload_incomplete',
+        });
+      }
+      if (
+        (body.sha256 && body.sha256 !== actualSha) ||
+        (row.sha256_declared && row.sha256_declared !== actualSha)
+      ) {
+        await markUploadCancelled(ctx.sql, id);
+        await removeUploadDirectory(ctx, id);
+        throw errors.validation('The file digest does not match the declared sha256.', {
+          reason: 'checksum_mismatch',
+          expectedSha256: body.sha256 ?? row.sha256_declared,
+          actualSha256: actualSha,
+        });
+      }
+
+      const duplicate = await ctx.sql<{ id: string }[]>`
+        SELECT id FROM tracks WHERE sha256 = ${actualSha} LIMIT 1
+      `;
+      if (duplicate[0]) {
+        await markUploadCompleted(ctx.sql, id, actualSha, duplicate[0].id);
+        await removeUploadDirectory(ctx, id);
+        return {
+          status: 409,
+          body: {
+            error: {
+              code: 'duplicate_track',
+              message: 'This file is already in your library.',
+              details: { existingTrackId: duplicate[0].id },
+              requestId: request.id,
+            },
+          },
+        };
+      }
+
+      await markUploadCompleted(ctx.sql, id, actualSha, null);
+      const importRow = await createImportJob(ctx.sql, id);
+      await ctx.enqueue('import.upload', { importId: importRow.id, uploadId: id });
+      const job: ImportJob = mapImportJob(importRow);
+      return {
+        status: 202,
+        body: job,
+        headers: { 'Retry-After': '1' },
+      };
+    });
+  });
+
+  app.get('/imports/:importId', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { importId: string }).importId, 'import');
+    const job = await getImportJob(ctx.sql, id);
+    if (!job) throw errors.notFound('The import job does not exist.', { resource: 'import', id });
+    if (job.status === 'queued' || job.status === 'running') {
+      reply.header('retry-after', '1');
+    }
+    return reply.code(200).send(job);
+  });
+
+  app.post('/imports', async (request, reply) => {
+    requireAuth(request);
+    consume(ctx, `imports:${request.auth!.userId}`, 60, 3600);
+    await assertFreeSpace(ctx);
+
+    const part = await request.file();
+    if (!part) {
+      throw errors.validation('A file part is required.', {
+        fields: [{ path: 'file', message: 'missing file' }],
+      });
+    }
+    const filename = sanitizeDisplayFilename(part.filename || 'upload');
+    if (!isAllowedExtension(filename, ctx.config.allowedCodecs)) {
+      part.file.resume();
+      throw errors.unsupportedCodec(
+        `The .${extensionOf(filename) || 'unknown'} container is not supported.`,
+        { detectedCodec: extensionOf(filename) || 'unknown', allowedCodecs: ctx.config.allowedCodecs },
+      );
+    }
+
+    const uploadId = uuidv7();
+    await mkdir(uploadDirectory(ctx, uploadId), { recursive: true, mode: 0o750 });
+    const target = join(uploadDirectory(ctx, uploadId), '0.part');
+    const hash = createHash('sha256');
+    let bytes = 0;
+    try {
+      const out = createWriteStream(target, { flags: 'wx', mode: 0o640 });
+      for await (const raw of part.file) {
+        const chunk = Buffer.from(raw as Buffer);
+        bytes += chunk.length;
+        if (bytes > ctx.config.maxUploadBytes) {
+          out.destroy();
+          await rm(target, { force: true });
+          throw errors.payloadTooLarge('The file exceeds limits.maxUploadBytes.', {
+            maxUploadBytes: ctx.config.maxUploadBytes,
+          });
+        }
+        hash.update(chunk);
+        if (!out.write(chunk)) {
+          await new Promise<void>((resolve, reject) => {
+            const onDrain = () => {
+              out.off('error', onError);
+              resolve();
+            };
+            const onError = (error: Error) => {
+              out.off('drain', onDrain);
+              reject(error);
+            };
+            out.once('drain', onDrain);
+            out.once('error', onError);
+          });
+        }
+      }
+      await new Promise<void>((resolve, reject) => {
+        const onFinish = () => {
+          out.off('error', onError);
+          resolve();
+        };
+        const onError = (error: Error) => {
+          out.off('finish', onFinish);
+          reject(error);
+        };
+        out.once('finish', onFinish);
+        out.once('error', onError);
+        out.end();
+      });
+    } catch (error) {
+      await removeUploadDirectory(ctx, uploadId);
+      throw error;
+    }
+
+    const sha256 = hash.digest('hex');
+    const existing = await ctx.sql<{ id: string }[]>`
+      SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
+    `;
+    if (existing[0]) {
+      await removeUploadDirectory(ctx, uploadId);
+      throw errors.duplicateTrack('This file is already in your library.', existing[0].id);
+    }
+
+    await createUploadRecord(ctx.sql, {
+      id: uploadId,
+      filename,
+      sizeBytes: bytes,
+      contentType: part.mimetype,
+      sha256,
+      chunkCount: 1,
+      status: 'completed',
+    });
+    await markUploadCompleted(ctx.sql, uploadId, sha256, null);
+    const importRow = await createImportJob(ctx.sql, uploadId);
+    await ctx.enqueue('import.upload', { importId: importRow.id, uploadId });
+    const job: ImportJob = mapImportJob(importRow);
+    return reply.code(202).header('retry-after', '1').send(job);
+  });
+}

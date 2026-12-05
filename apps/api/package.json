@@ -1,0 +1,26 @@
+{
+  "name": "@berrydisco/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/app.ts"
+  },
+  "dependencies": {
+    "@berrydisco/config": "workspace:*",
+    "@berrydisco/contracts": "workspace:*",
+    "@berrydisco/db": "workspace:*",
+    "@berrydisco/fs": "workspace:*",
+    "@fastify/cors": "^11.2.0",
+    "@fastify/multipart": "^9.3.0",
+    "@node-rs/argon2": "^2.0.2",
+    "commander": "^14.0.0",
+    "dotenv": "^17.2.2",
+    "fastify": "^5.6.1",
+    "jose": "^6.1.0",
+    "pg-boss": "^12.5.1",
+    "postgres": "^3.4.7",
+    "tsx": "^4.20.6",
+    "zod": "^3.25.76"
+  }
+}

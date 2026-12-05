@@ -1,0 +1,359 @@
+import type { Album, AlbumQuery, Artist, ArtistQuery, Genre, GenreQuery } from '@berrydisco/contracts';
+import type { Sql, SqlFragment } from '@berrydisco/db';
+import { errors } from '../lib/errors.js';
+import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
+import { joinFragments } from '../lib/sql.js';
+import { requiredIso } from '../lib/time.js';
+
+type Fragment = SqlFragment;
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+  total: number;
+}
+
+function directionOf(sort: string): { field: string; direction: 'ASC' | 'DESC' } {
+  const descending = sort.startsWith('-');
+  return { field: descending ? sort.slice(1) : sort, direction: descending ? 'DESC' : 'ASC' };
+}
+
+function order(sql: Sql, direction: 'ASC' | 'DESC'): Fragment {
+  return direction === 'ASC' ? sql`ASC` : sql`DESC`;
+}
+
+function typedValue(field: string, value: string | number): string | number | Date {
+  if (field === 'year') return Number(value);
+  if (field === 'addedAt') return new Date(String(value));
+  return String(value);
+}
+
+function cursorCondition(
+  sql: Sql,
+  expr: Fragment,
+  idExpr: Fragment,
+  field: string,
+  direction: 'ASC' | 'DESC',
+  cursor: string | null,
+  fingerprint: string,
+): Fragment | null {
+  if (!cursor) return null;
+  const payload = decodeCursor(cursor, fingerprint);
+  if (payload.k === null) {
+    return direction === 'ASC'
+      ? sql`(${expr} IS NULL AND ${idExpr} > ${payload.id})`
+      : sql`(${expr} IS NULL AND ${idExpr} < ${payload.id})`;
+  }
+  const value = typedValue(field, payload.k);
+  if (direction === 'ASC') {
+    return sql`(
+      (${expr} > ${value as string | number | Date})
+      OR (${expr} = ${value as string | number | Date} AND ${idExpr} > ${payload.id})
+      OR (${expr} IS NULL)
+    )`;
+  }
+  return sql`(
+    (${expr} < ${value as string | number | Date})
+    OR (${expr} = ${value as string | number | Date} AND ${idExpr} < ${payload.id})
+    OR (${expr} IS NULL)
+  )`;
+}
+
+function cursorK(value: unknown, field: string): string | number | null {
+  if (value == null) return null;
+  if (value instanceof Date) return value.toISOString();
+  if (field === 'year') return Number(value);
+  return String(value);
+}
+
+interface RawAlbumRow {
+  id: string;
+  title: string;
+  album_artist_id: string;
+  album_artist_name: string;
+  year: number | null;
+  track_count: number;
+  duration_ms: number | string;
+  added_at: Date | string;
+  cover_sha256: string | null;
+  sort_value: string | number | Date | null;
+  total: string | number;
+}
+
+function mapAlbum(row: RawAlbumRow): Album {
+  return {
+    id: row.id,
+    title: row.title,
+    albumArtistId: row.album_artist_id,
+    albumArtistName: row.album_artist_name,
+    year: row.year,
+    trackCount: Number(row.track_count),
+    durationMs: Number(row.duration_ms),
+    addedAt: requiredIso(row.added_at),
+    hasCover: Boolean(row.cover_sha256),
+  };
+}
+
+export async function listAlbums(sql: Sql, query: AlbumQuery): Promise<Page<Album>> {
+  const { field, direction } = directionOf(query.sort);
+  const expr =
+    field === 'artist'
+      ? sql`aa.name_key`
+      : field === 'year'
+        ? sql`al.year`
+        : field === 'addedAt'
+          ? sql`agg.added_at`
+          : sql`al.title_key`;
+
+  const fingerprint = queryFingerprint({
+    sort: query.sort,
+    artistId: query.artistId ?? null,
+    year: query.year ?? null,
+    addedAfter: query.addedAfter ?? null,
+  });
+
+  const conditions: Fragment[] = [sql`agg.track_count > 0`];
+  if (query.artistId) conditions.push(sql`al.album_artist_id = ${query.artistId}`);
+  if (query.year !== undefined) conditions.push(sql`al.year = ${query.year}`);
+  if (query.addedAfter) conditions.push(sql`agg.added_at >= ${new Date(query.addedAfter)}`);
+
+  const totalRows = await sql<{ count: number }[]>`
+    SELECT count(*)::int AS count
+    FROM albums al
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count, max(t.added_at) AS added_at
+      FROM tracks t WHERE t.album_id = al.id
+    ) agg ON true
+    WHERE ${joinFragments(sql, conditions, sql`AND`)}
+  `;
+
+  const cursor = cursorCondition(
+    sql,
+    expr,
+    sql`al.id`,
+    field,
+    direction,
+    query.cursor ?? null,
+    fingerprint,
+  );
+  if (cursor) conditions.push(cursor);
+
+  const rows = await sql<RawAlbumRow[]>`
+    SELECT al.id, al.title, al.album_artist_id, aa.name AS album_artist_name, al.year,
+           al.cover_sha256, agg.track_count::int, agg.duration_ms, agg.added_at,
+           ${expr} AS sort_value
+    FROM albums al
+    JOIN artists aa ON aa.id = al.album_artist_id
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count,
+             COALESCE(sum(t.duration_ms), 0)::bigint AS duration_ms,
+             max(t.added_at) AS added_at
+      FROM tracks t WHERE t.album_id = al.id
+    ) agg ON true
+    WHERE ${joinFragments(sql, conditions, sql`AND`)}
+    ORDER BY ${expr} ${order(sql, direction)} NULLS LAST, al.id ${order(sql, direction)}
+    LIMIT ${query.limit + 1}
+  `;
+
+  const hasMore = rows.length > query.limit;
+  const items = hasMore ? rows.slice(0, query.limit) : rows;
+  const last = items[items.length - 1];
+  return {
+    items: items.map(mapAlbum),
+    nextCursor:
+      hasMore && last
+        ? encodeCursor({ k: cursorK(last.sort_value, field), id: last.id, q: fingerprint })
+        : null,
+    total: Number(totalRows[0]?.count ?? 0),
+  };
+}
+
+export async function getAlbum(sql: Sql, id: string): Promise<Album | null> {
+  const rows = await sql<RawAlbumRow[]>`
+    SELECT al.id, al.title, al.album_artist_id, aa.name AS album_artist_name, al.year,
+           al.cover_sha256, agg.track_count::int, agg.duration_ms, agg.added_at,
+           NULL AS sort_value, 1 AS total
+    FROM albums al
+    JOIN artists aa ON aa.id = al.album_artist_id
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count,
+             COALESCE(sum(t.duration_ms), 0)::bigint AS duration_ms,
+             max(t.added_at) AS added_at
+      FROM tracks t WHERE t.album_id = al.id
+    ) agg ON true
+    WHERE al.id = ${id} AND agg.track_count > 0
+  `;
+  return rows[0] ? mapAlbum(rows[0]) : null;
+}
+
+interface RawArtistRow {
+  id: string;
+  name: string;
+  sort_name: string;
+  album_count: number;
+  track_count: number;
+  sort_value: string | null;
+  total: string | number;
+}
+
+function mapArtist(row: RawArtistRow): Artist {
+  return {
+    id: row.id,
+    name: row.name,
+    sortName: row.sort_name,
+    albumCount: Number(row.album_count),
+    trackCount: Number(row.track_count),
+  };
+}
+
+export async function listArtists(sql: Sql, query: ArtistQuery): Promise<Page<Artist>> {
+  const { direction } = directionOf(query.sort);
+  const fingerprint = queryFingerprint({ sort: query.sort });
+  const conditions: Fragment[] = [sql`ac.album_count + tc.track_count > 0`];
+
+  const totalRows = await sql<{ count: number }[]>`
+    SELECT count(*)::int AS count
+    FROM artists a
+    JOIN LATERAL (
+      SELECT count(*)::int AS album_count FROM albums al WHERE al.album_artist_id = a.id
+    ) ac ON true
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
+    ) tc ON true
+    WHERE ${joinFragments(sql, conditions, sql`AND`)}
+  `;
+
+  const cursor = cursorCondition(
+    sql,
+    sql`a.name_key`,
+    sql`a.id`,
+    'title',
+    direction,
+    query.cursor ?? null,
+    fingerprint,
+  );
+  if (cursor) conditions.push(cursor);
+
+  const rows = await sql<RawArtistRow[]>`
+    SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
+           a.name_key AS sort_value
+    FROM artists a
+    JOIN LATERAL (
+      SELECT count(*)::int AS album_count FROM albums al WHERE al.album_artist_id = a.id
+    ) ac ON true
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
+    ) tc ON true
+    WHERE ${joinFragments(sql, conditions, sql`AND`)}
+    ORDER BY a.name_key ${order(sql, direction)}, a.id ${order(sql, direction)}
+    LIMIT ${query.limit + 1}
+  `;
+
+  const hasMore = rows.length > query.limit;
+  const items = hasMore ? rows.slice(0, query.limit) : rows;
+  const last = items[items.length - 1];
+  return {
+    items: items.map(mapArtist),
+    nextCursor:
+      hasMore && last
+        ? encodeCursor({ k: cursorK(last.sort_value, 'title'), id: last.id, q: fingerprint })
+        : null,
+    total: Number(totalRows[0]?.count ?? 0),
+  };
+}
+
+export async function getArtist(sql: Sql, id: string): Promise<Artist | null> {
+  const rows = await sql<RawArtistRow[]>`
+    SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
+           NULL AS sort_value, 1 AS total
+    FROM artists a
+    JOIN LATERAL (
+      SELECT count(*)::int AS album_count FROM albums al WHERE al.album_artist_id = a.id
+    ) ac ON true
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
+    ) tc ON true
+    WHERE a.id = ${id}
+  `;
+  return rows[0] ? mapArtist(rows[0]) : null;
+}
+
+interface RawGenreRow {
+  id: string;
+  slug: string;
+  name: string;
+  track_count: number;
+  sort_value: string | null;
+  total: string | number;
+}
+
+function mapGenre(row: RawGenreRow): Genre {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    trackCount: Number(row.track_count),
+  };
+}
+
+export async function listGenres(sql: Sql, query: GenreQuery): Promise<Page<Genre>> {
+  const { direction } = directionOf(query.sort);
+  const fingerprint = queryFingerprint({ sort: query.sort });
+  const conditions: Fragment[] = [sql`tc.track_count > 0`];
+  const cursor = cursorCondition(
+    sql,
+    sql`lower(g.name)`,
+    sql`g.id`,
+    'title',
+    direction,
+    query.cursor ?? null,
+    fingerprint,
+  );
+  if (cursor) conditions.push(cursor);
+
+  const rows = await sql<RawGenreRow[]>`
+    SELECT g.id, g.slug, g.name, tc.track_count::int, lower(g.name) AS sort_value,
+           count(*) OVER() AS total
+    FROM genres g
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count FROM tracks t WHERE t.genre_id = g.id
+    ) tc ON true
+    WHERE ${joinFragments(sql, conditions, sql`AND`)}
+    ORDER BY lower(g.name) ${order(sql, direction)}, g.id ${order(sql, direction)}
+    LIMIT ${query.limit + 1}
+  `;
+
+  const hasMore = rows.length > query.limit;
+  const items = hasMore ? rows.slice(0, query.limit) : rows;
+  const last = items[items.length - 1];
+  return {
+    items: items.map(mapGenre),
+    nextCursor:
+      hasMore && last
+        ? encodeCursor({ k: cursorK(last.sort_value, 'title'), id: last.id, q: fingerprint })
+        : null,
+    total: Number(rows[0]?.total ?? 0),
+  };
+}
+
+export async function getGenre(sql: Sql, id: string): Promise<Genre | null> {
+  const rows = await sql<RawGenreRow[]>`
+    SELECT g.id, g.slug, g.name, tc.track_count::int, NULL AS sort_value, 1 AS total
+    FROM genres g
+    JOIN LATERAL (
+      SELECT count(*)::int AS track_count FROM tracks t WHERE t.genre_id = g.id
+    ) tc ON true
+    WHERE g.id = ${id}
+  `;
+  return rows[0] ? mapGenre(rows[0]) : null;
+}
+
+export async function renameGenre(sql: Sql, id: string, name: string): Promise<Genre> {
+  const clean = name.trim();
+  if (!clean) throw errors.validation('The genre name must not be empty.');
+  const updated = await sql<{ id: string }[]>`
+    UPDATE genres SET name = ${clean} WHERE id = ${id} RETURNING id
+  `;
+  if (!updated[0]) throw errors.notFound('The requested genre does not exist.', { resource: 'genre', id });
+  return (await getGenre(sql, id)) as Genre;
+}

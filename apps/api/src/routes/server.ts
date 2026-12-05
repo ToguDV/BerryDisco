@@ -1,0 +1,116 @@
+import { access } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import type { FastifyInstance } from 'fastify';
+import {
+  API_VERSION,
+  CAPABILITIES,
+  SERVER_VERSION,
+  type ServerInfo,
+  type ServerStats,
+} from '@berrydisco/contracts';
+import type { AppContext } from '../context.js';
+import { clientIp, consume, requireAuth } from '../context.js';
+import { errors } from '../lib/errors.js';
+import { sendJson } from '../lib/etag.js';
+import { nowIso } from '../lib/time.js';
+import { statsForServer } from '../repositories/play-events.js';
+
+export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.get('/health', { config: { public: true } }, async (request, reply) => {
+    consume(ctx, `health:${clientIp(request)}`, 60, 60);
+    reply.header('cache-control', 'no-store');
+    return reply.code(200).send({
+      status: 'ok',
+      version: SERVER_VERSION,
+      uptimeSec: Math.floor(process.uptime()),
+      time: nowIso(),
+    });
+  });
+
+  app.get('/health/ready', async (request, reply) => {
+    requireAuth(request);
+    consume(ctx, `ready:${request.auth!.userId}`, 60, 60);
+    reply.header('cache-control', 'no-store');
+
+    const checks: Record<string, { status: string; latencyMs?: number; detail?: string }> = {};
+    let degraded = false;
+    const started = performance.now();
+    try {
+      await ctx.sql`SELECT 1`;
+      checks.database = { status: 'up', latencyMs: Math.round(performance.now() - started) };
+    } catch {
+      degraded = true;
+      checks.database = { status: 'down', detail: 'database unreachable' };
+    }
+
+    try {
+      await access(ctx.config.dataDir, constants.W_OK);
+      checks.storage = { status: 'up' };
+    } catch {
+      degraded = true;
+      checks.storage = { status: 'down', detail: 'data directory is not writable' };
+    }
+
+    let queued = 0;
+    try {
+      const rows = await ctx.sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM import_jobs WHERE status IN ('queued', 'running')
+      `;
+      queued = Number(rows[0]?.count ?? 0);
+      checks.jobs = { status: 'up' };
+    } catch {
+      degraded = true;
+      checks.jobs = { status: 'down', detail: 'job table unreachable' };
+    }
+
+    if (degraded) {
+      throw errors.unavailable('One or more dependencies are not ready.', {
+        readiness: checks,
+      });
+    }
+
+    return reply.code(200).send({
+      status: 'ready',
+      version: SERVER_VERSION,
+      time: nowIso(),
+      checks: { ...checks, jobs: { ...checks.jobs, queued } },
+    });
+  });
+
+  app.get('/server/info', async (_request, reply) => {
+    const info: ServerInfo = {
+      name: ctx.config.SERVER_NAME,
+      version: SERVER_VERSION,
+      apiVersion: API_VERSION,
+      capabilities: [...CAPABILITIES],
+      limits: {
+        maxUploadBytes: ctx.config.maxUploadBytes,
+        allowedCodecs: ctx.config.allowedCodecs,
+        maxTrackDurationSec: ctx.config.maxTrackDurationSec,
+      },
+      features: {
+        uploadResume: true,
+        dedupeBySha256: true,
+        rangeStreaming: true,
+        transcodeCache: false,
+        smartCollections: true,
+        playbackEvents: true,
+        search: false,
+        statsDetail: false,
+        multiDeviceResume: false,
+        externalEnrichment: false,
+        recommendations: false,
+        totp: false,
+      },
+    };
+    return reply.code(200).send(info);
+  });
+
+  app.get('/server/stats', async (request, reply) => {
+    requireAuth(request);
+    const stats = await statsForServer(ctx.sql);
+    const body: ServerStats = { ...stats, generatedAt: nowIso() };
+    // generatedAt changes every request; the validator must not.
+    return sendJson(request, reply, body, 200, stats);
+  });
+}

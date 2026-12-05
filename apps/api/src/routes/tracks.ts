@@ -1,0 +1,45 @@
+import type { FastifyInstance } from 'fastify';
+import { trackPatchSchema, trackQuerySchema } from '@berrydisco/contracts';
+import type { AppContext } from '../context.js';
+import { consume, parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.js';
+import { sendJson } from '../lib/etag.js';
+import {
+  deleteTrack,
+  listTracks,
+  patchTrack,
+  requireTrack,
+} from '../repositories/tracks.js';
+
+export function registerTrackRoutes(app: FastifyInstance, ctx: AppContext): void {
+  app.get('/tracks', async (request, reply) => {
+    requireAuth(request);
+    consume(ctx, `tracks:${request.auth!.userId}`, 600, 60);
+    const query = parseQuery(trackQuerySchema, request.query);
+    const page = await listTracks(ctx.sql, { query });
+    return sendJson(request, reply, page);
+  });
+
+  app.get('/tracks/:trackId', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { trackId: string }).trackId, 'track');
+    const track = await requireTrack(ctx.sql, id);
+    return sendJson(request, reply, track);
+  });
+
+  app.patch('/tracks/:trackId', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { trackId: string }).trackId, 'track');
+    const patch = parseBody(trackPatchSchema, request.body);
+    const track = await patchTrack(ctx.sql, id, patch);
+    return reply.code(200).send(track);
+  });
+
+  app.delete('/tracks/:trackId', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { trackId: string }).trackId, 'track');
+    const query = request.query as { deleteFiles?: string };
+    const deleteFiles = query.deleteFiles === 'true' || query.deleteFiles === '1';
+    await deleteTrack(ctx.sql, id, deleteFiles, ctx.libraryRoot);
+    return reply.code(204).send();
+  });
+}

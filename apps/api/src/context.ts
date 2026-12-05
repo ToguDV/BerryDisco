@@ -1,0 +1,93 @@
+import type { FastifyRequest } from 'fastify';
+import type { output, ZodTypeAny } from 'zod';
+import type { QueueName } from '@berrydisco/db';
+import type { JobEnvelope, Sql } from '@berrydisco/db';
+import type { AppConfig } from './config.js';
+import { derivedDir, inboxDir, libraryDir } from './config.js';
+import { errors, zodToDetails } from './lib/errors.js';
+import type { AuthService } from './lib/auth.js';
+import type { RateLimiter } from './lib/rate-limit.js';
+
+export type EnqueueFn = (queue: QueueName, data: JobEnvelope) => Promise<string | null>;
+
+export interface AppContext {
+  sql: Sql;
+  config: AppConfig;
+  auth: AuthService;
+  limiter: RateLimiter;
+  enqueue: EnqueueFn;
+  libraryRoot: string;
+  derivedRoot: string;
+  inboxRoot: string;
+}
+
+export function createContext(
+  sql: Sql,
+  config: AppConfig,
+  auth: AuthService,
+  limiter: RateLimiter,
+  enqueue: EnqueueFn,
+): AppContext {
+  return {
+    sql,
+    config,
+    auth,
+    limiter,
+    enqueue,
+    libraryRoot: libraryDir(config),
+    derivedRoot: derivedDir(config),
+    inboxRoot: inboxDir(config),
+  };
+}
+
+/** Query parameters are validated with 400s: the contract lists no 422 on GETs. */
+export function parseQuery<S extends ZodTypeAny>(schema: S, value: unknown): output<S> {
+  const parsed = schema.safeParse(value ?? {});
+  if (!parsed.success) {
+    throw errors.invalidRequest('One or more query parameters are invalid.', zodToDetails(parsed.error));
+  }
+  return parsed.data;
+}
+
+/** Request bodies are validated with 422 and a field list. */
+export function parseBody<S extends ZodTypeAny>(schema: S, value: unknown): output<S> {
+  const parsed = schema.safeParse(value ?? {});
+  if (!parsed.success) {
+    throw errors.validation('The request body failed schema validation.', zodToDetails(parsed.error));
+  }
+  return parsed.data;
+}
+
+/** Auth routes document 400 (not 422) for malformed bodies. */
+export function parseAuthBody<S extends ZodTypeAny>(schema: S, value: unknown): output<S> {
+  const parsed = schema.safeParse(value ?? {});
+  if (!parsed.success) {
+    throw errors.invalidRequest('The request body is malformed.', zodToDetails(parsed.error));
+  }
+  return parsed.data;
+}
+
+export function clientIp(request: FastifyRequest): string {
+  return request.ip || request.socket.remoteAddress || 'unknown';
+}
+
+export function consume(
+  ctx: AppContext,
+  key: string,
+  limit: number,
+  windowSeconds: number,
+): void {
+  const retryAfter = ctx.limiter.consume(key, limit, windowSeconds);
+  if (retryAfter > 0) throw errors.rateLimited(retryAfter);
+}
+
+export function requireAuth(request: FastifyRequest): void {
+  if (!request.auth) throw errors.unauthorized();
+}
+
+export function parseUuidParam(value: unknown, resource: string): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    throw errors.notFound(`The requested ${resource} does not exist.`, { resource });
+  }
+  return value;
+}
