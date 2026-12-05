@@ -1,0 +1,453 @@
+# BerryDisco HTTP API v1
+
+Status: **normative contract, frozen for v1**. [`openapi.yaml`](./openapi.yaml) is the
+machine-readable source; this document explains intent, conventions and client obligations.
+When they disagree, one of them is a bug and both change in the same pull request.
+## 1. Purpose and audience
+
+This is the contract from which both clients are generated (Electron/TypeScript and
+Flutter/Dart) and the specification the Fastify server implements. It tells a client engineer
+what to send, what can fail and what is safe to retry, and a server engineer the exact status
+codes, headers and transitions. BerryDisco is single-user and self-hosted but routinely exposed
+through a reverse proxy: "single-user" means one account behind strong authentication.
+## 2. Base URL and environments
+
+| Environment | Base URL | Notes |
+| --- | --- | --- |
+| Local development | `http://localhost:8080/api/v1` | No TLS; loopback or trusted LAN only. |
+| Self-hosted | `https://{host}/api/v1` | TLS terminated by Caddy/Traefik; the API speaks HTTP on `:8080`. |
+
+JSON is the only body format except binary chunks (`application/octet-stream`), multipart
+imports and media bytes. A client stores one base URL per configured server.
+## 3. Authentication
+### 3.1 Tokens
+
+| Token | Format | Lifetime | Storage | Rotation |
+| --- | --- | --- | --- | --- |
+| Access | HS256 JWT, `aud: berrydisco-client` | 900 s | Client memory only | Reissued by refresh |
+| Refresh | 32 random bytes, base64url, opaque | 2592000 s (30 days) | Platform keystore | Rotated on every use |
+
+Send the access token as `Authorization: Bearer <accessToken>` everywhere except `GET /health`,
+`POST /auth/login` and `POST /auth/refresh`. Refresh tokens are stored server-side as SHA-256
+hashes, bound to a client-generated `deviceId`; presenting a rotated token revokes the whole
+token family (theft detection).
+### 3.2 Login
+
+`POST /auth/login` with `{email, password, deviceId?, deviceName?, platform?}` returns
+`AuthTokens`. Every failure returns 401 `invalid_credentials`, whether or not the account
+exists: no enumeration signal, no signup, no password reset endpoint. Five failed attempts per
+15 minutes per IP plus account are allowed before 429 `rate_limited`.
+### 3.3 Refresh rotation and uniform failure
+
+`POST /auth/refresh` with `{refreshToken}` invalidates the presented token and returns a new
+pair. It is deliberately **not idempotent**: retrying with the old token is indistinguishable
+from replaying a stolen token and is treated as reuse. Every refresh failure — unknown, expired,
+revoked or reused — returns 401 `invalid_grant` with no distinguishing detail, so a caller can
+never tell whether detection fired. Reuse revokes the token family; a client signed out remotely
+(for example by `logout` with `allDevices: true`) learns it on its next refresh through the same
+code. Client rule: **any 401 from refresh wipes local tokens and shows the login screen.**
+### 3.4 Logout and current user
+
+`POST /auth/logout` with `{refreshToken?, allDevices?}` returns 204; `allDevices: true` revokes
+every refresh token of the account, while access tokens stay valid until they expire (at most
+900 s). `GET /auth/me` returns the account and is a cheap token-validity probe after a restart.
+### 3.5 Login, rotation and reuse detection
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Legit client
+  participant A as API
+  participant X as Attacker with R1
+  C->>A: POST /auth/login {email, password, deviceId}
+  A-->>C: 200 {accessToken (900 s), refreshToken R1 (30 d)}
+  C->>A: POST /auth/refresh {refreshToken: R1}
+  A->>A: rotate R1 -> R2, mark R1 rotated
+  A-->>C: 200 {accessToken, refreshToken R2}
+  X->>A: POST /auth/refresh {refreshToken: R1}
+  A->>A: reuse detected, revoke family
+  A-->>X: 401 invalid_grant
+  C->>A: POST /auth/refresh {refreshToken: R2}
+  A-->>C: 401 invalid_grant
+  Note over C: wipe tokens, login screen
+```
+### 3.6 Access-token expiry from the client's perspective
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant H as HTTP layer
+  participant M as Refresh mutex
+  participant A as API
+  H->>A: GET /albums (Bearer expired)
+  A-->>H: 401 token_expired
+  H->>M: acquire single-flight refresh
+  alt no refresh in flight
+    M->>A: POST /auth/refresh {R}
+    A-->>M: 200 {accessToken, R'}
+    M->>M: persist R' atomically
+  else another request is already refreshing
+    M-->>H: wait for the in-flight result
+  end
+  M-->>H: new access token
+  H->>A: retry the request exactly once
+  A-->>H: 200
+  Note over H: a second 401, or any refresh 401, wipes tokens and routes to login
+```
+## 4. Conventions
+### 4.1 Values
+
+| Kind | Rule | Example |
+| --- | --- | --- |
+| Identifiers | UUIDv7, always a JSON string | `0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11` |
+| Timestamps | ISO-8601 UTC with `Z` | `2026-12-05T10:15:00Z` |
+| Durations | Integer milliseconds, suffix `Ms` | `durationMs: 293000` |
+| Sizes | Integer bytes | `sizeBytes`, `fileSizeBytes`, `maxUploadBytes` |
+| Fields | camelCase ASCII; `null`, never `""`, for unknown text | `albumArtistName`, `lastPlayedAt` |
+| Enumerations | Lowercase snake or kebab values | `lossless`, `drum-and-bass` |
+### 4.2 Transport headers
+
+| Header | Direction | Rule |
+| --- | --- | --- |
+| `Authorization` | Request | `Bearer <accessToken>` on every authenticated call. |
+| `X-Request-Id` | Response | On every response; log it and show it in error reports. |
+| `Content-Type` | Both | `application/json` except binary and multipart. |
+| `Idempotency-Key` | Request | Creating POSTs; UUIDv7, retained 24 h. |
+| `Idempotent-Replay` | Response | `true` when replayed from a stored key. |
+| `Retry-After` | Response | Seconds, on 429, 503 and while an import is queued or running. |
+| `Deprecation`, `Sunset` | Response | Only when an operation or field is deprecated (Section 12). |
+### 4.3 Conditional requests and caching
+
+List and detail GETs return a weak `ETag` such as `W/"7f3c9a21b84d0e5f"`; treat it as opaque and
+send it in `If-None-Match`. A match returns 304 with no body and the same ETag. A write changes
+the ETag, so staleness is detectable without polling.
+
+| Resource | `Cache-Control` |
+| --- | --- |
+| `/auth/*` | `private, no-store` |
+| List and detail JSON | revalidate with ETag; do not invent TTLs |
+| Audio (`/stream`, `/download`) | `private, max-age=0, must-revalidate` |
+| Cover art | `private, max-age=86400` |
+| `/health`, `/health/ready` | `no-store` |
+### 4.4 Idempotency
+
+`Idempotency-Key` is required on `POST /uploads`, `POST /uploads/{id}/complete`,
+`POST /playlists` and `POST /playlists/{id}/items`, and recommended on `POST /imports`. The
+server stores the key and original response for 24 hours: replaying the same key with the same
+body returns the original response plus `Idempotent-Replay: true`, while reusing it with a
+different body returns 409 `conflict` (`details.reason: idempotency_key_payload_mismatch`).
+Naturally idempotent operations (chunk PUT by index, reorder, deletes) need no key. Never key or
+retry `POST /auth/refresh`.
+### 4.5 Validation and unknown fields
+
+Unknown **response** fields, `details` keys and capability strings must be ignored; that is how
+v1 stays additive. Unknown **request body** fields are rejected with 422 `validation_failed` so
+client bugs surface early. Unknown query parameters are ignored, and unknown enum values in
+responses must map to a local fallback (`unknown`), never crash the client.
+## 5. Errors
+
+Every error except 304 and 416 uses one envelope:
+
+```json
+{"error":{"code":"not_found","message":"The requested track does not exist.",
+  "details":{"resource":"track","id":"0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1aff"},
+  "requestId":"0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0a"}}
+```
+
+`code` is stable and machine-readable; `message` is human-facing and may change; `details` is
+structured context, never a stack trace; `requestId` matches `X-Request-Id`.
+
+| Code | HTTP | Meaning | Client action |
+| --- | --- | --- | --- |
+| `invalid_request` | 400 | Malformed or contradictory parameters (bad sort, cursor/query mismatch, wrong range window). | Fix; do not retry unchanged. |
+| `validation_failed` | 422 | Schema validation failed; `details.fields` lists paths. | Show field errors. |
+| `unauthorized` | 401 | Missing, malformed or revoked access token. | Refresh once, retry once. |
+| `token_expired` | 401 | Access token past its 900 s lifetime. | Refresh, retry once. |
+| `invalid_credentials` | 401 | Login failed; account existence not revealed. | Generic message, back off. |
+| `invalid_grant` | 401 | Any refresh failure: unknown, expired, revoked or reused. | Wipe tokens, login. Never retry. |
+| `forbidden` | 403 | Authenticated but not allowed. | Hide the action. |
+| `not_found` | 404 | Resource absent, expired upload session, or endpoint not implemented by this server. | Drop from cache or hide feature. |
+| `conflict` | 409 | Smart-playlist mutation, upload already completed, idempotency key body mismatch. | Re-read state, then retry if appropriate. |
+| `duplicate_track` | 409 | Digest already indexed; `details.existingTrackId`. | Link the existing track. |
+| `payload_too_large` | 413 | Exceeds `maxUploadBytes`, or a chunk exceeds 8 MiB. | Reject locally. |
+| `unsupported_codec` | 415 | Codec outside `limits.allowedCodecs`. | Reject with an explanation. |
+| `rate_limited` | 429 | Limit exceeded. | Wait `Retry-After`, then back off exponentially. |
+| `internal_error` | 500 | Unhandled server error. | Retry once with backoff; report `requestId`. |
+| `service_unavailable` | 503 | Dependency down, shutting down, or not ready. | Retry after `Retry-After`. |
+| `import_failed` | 422 | Synchronous import rejection on `POST /imports`; async failures use `ImportJob.error`. | Show the reason. |
+
+A 416 carries no JSON body: it returns `Content-Range: bytes */<size>` so media players recover.
+A 304 has no body either.
+## 6. Pagination, sorting and filtering
+
+Cursor pagination only. `?limit=` defaults to 50 and is capped at 200; `?cursor=` is an opaque
+base64url token from `nextCursor`; never construct, decode or reuse it with a different sort or
+filter set, which returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`).
+
+```json
+{"items":[],"nextCursor":"eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0"}
+```
+
+`total` appears **only** on albums, artists and playlists (M3), where counting is cheap. Tracks,
+genres, collections and search omit it; use `GET /server/stats` for library totals and never
+simulate a total by paginating.
+
+Sorting is `?sort=field` or `?sort=-field` for descending; ties break on id, which keeps cursors
+stable; nulls sort last ascending. The vocabulary is closed:
+
+| Endpoint | Allowed values |
+| --- | --- |
+| `/tracks`, `/collections/{id}/tracks` | `title`, `artist`, `album`, `year`, `durationMs`, `playCount`, `addedAt` |
+| `/albums` | `title`, `artist`, `year`, `addedAt` |
+| `/artists`, `/genres` | `title` (display name) |
+| `/playlists`, `/collections` (M3) | `title`, `addedAt` |
+
+Filtering uses explicit query parameters, never a query language; all filters combine with AND.
+Tracks accept `albumId`, `artistId`, `albumArtistId`, `genreId`, `codec`, `metadataConfidence`,
+`year`, `fromYear`, `toYear`, `addedAfter`, `addedBefore`; albums accept `artistId`, `year`,
+`addedAfter`. `metadataConfidence=low` is the MVP backing for the "Needs review" screen
+(capability `tracks.filter.metadataConfidence`); playlists and collections are M3.
+## 7. Upload protocol
+### 7.1 Two-step and resumable
+
+1. `POST /uploads` with `{filename, sizeBytes, sha256?, contentType?, albumHint?}` returns 201
+   with `uploadId`, `chunkSizeBytes` (8388608), `chunkCount`, `receivedBytes`, `alreadyExists`
+   and `existingTrackId`. If `alreadyExists` is true, stop.
+2. `PUT /uploads/{uploadId}/chunks/{index}` with raw bytes and
+   `Content-Range: bytes <start>-<end>/<total>` returns 204. Repeating a stored index with
+   identical bytes is a no-op; different bytes return 409.
+3. `POST /uploads/{uploadId}/complete` (optional `{sha256}`) returns 202 with an `ImportJob`.
+4. Poll `GET /imports/{importId}`; while `queued` or `running` it returns `Retry-After: 1`.
+5. `DELETE /uploads/{uploadId}` cancels and discards staged chunks.
+
+Resume after a crash or restart with `GET /uploads/{uploadId}` → `receivedChunks`; upload only
+the missing indexes. Sessions expire after 48 hours of inactivity (404 on later use).
+
+```mermaid
+stateDiagram-v2
+  state "open (accepting chunks)" as Open
+  state "cancelled" as Cancelled
+  state "expired" as Expired
+  state "completed (import queued)" as Completed
+  state "duplicate (409)" as Duplicate
+  [*] --> Open: POST /uploads -> 201
+  Open --> Open: PUT chunk -> 204 (retry-safe)
+  Open --> Completed: POST /complete -> 202
+  Open --> Cancelled: DELETE /uploads/{id} -> 204
+  Open --> Expired: 48 h idle
+  Open --> Duplicate: sha256 already indexed -> 409
+  Completed --> [*]: import job runs separately
+```
+### 7.2 Deduplication
+
+`tracks.sha256` is unique. A digest known at init returns 201 with `alreadyExists: true` and no
+bytes are needed; a digest only known at completion makes `complete` return 409
+`duplicate_track` with `details.existingTrackId`. Both mean "already in the library"; neither
+creates a second track.
+### 7.3 Limits
+
+`server/info` advertises `limits.maxUploadBytes` (2 GiB in the reference configuration),
+`limits.allowedCodecs` (`flac, mp3, m4a, aac, ogg, opus, wav, aiff`) and
+`limits.maxTrackDurationSec` (4 hours). Oversized requests return 413, disallowed codecs 415.
+There is no transcode in v1: unsupported codecs are rejected at import, never at play time.
+### 7.4 curl walkthrough
+
+The example imports a 20 MiB file: three chunks, 8 MiB + 8 MiB + 4 MiB.
+
+```bash
+BASE="$SERVER/api/v1"; TOKEN="$ACCESS_TOKEN"; FILE=track.flac
+SIZE=$(stat -c%s "$FILE"); SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
+# 1. Init. The Idempotency-Key makes an interrupted init safe to retry.
+curl -sS -X POST "$BASE/uploads" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d "{\"filename\":\"$(basename "$FILE")\",\"sizeBytes\":$SIZE,\"sha256\":\"$SHA\",\"contentType\":\"audio/flac\"}"
+# -> 201 {"uploadId":"0194...a81","chunkSizeBytes":8388608,"chunkCount":3,"alreadyExists":false}
+UPLOAD_ID=0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a81; CS=8388608
+split -b "$CS" -d -a 3 "$FILE" /tmp/chunk.
+# 2. Three chunks; start must equal index * chunkSizeBytes.
+for i in 0 1 2; do
+  start=$((i*CS)); end=$(( (i+1)*CS - 1 )); [ "$end" -ge "$SIZE" ] && end=$((SIZE-1))
+  curl -sS -o /dev/null -w "chunk $i: %{http_code}\n" -X PUT \
+    "$BASE/uploads/$UPLOAD_ID/chunks/$i" -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/octet-stream' \
+    -H "Content-Range: bytes $start-$end/$SIZE" --data-binary @$(printf '/tmp/chunk.%03d' "$i")
+done
+# -> chunk 0: 204, chunk 1: 204, chunk 2: 204; resume with GET /uploads/$UPLOAD_ID
+# 3. Complete; 409 duplicate_track means sha256 is already indexed.
+curl -sS -X POST "$BASE/uploads/$UPLOAD_ID/complete" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" -d "{\"sha256\":\"$SHA\"}"
+IMPORT_ID=0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91
+# 4. Poll until a terminal status, honouring Retry-After (1 s, then 5 s).
+curl -sS "$BASE/imports/$IMPORT_ID" -H "Authorization: Bearer $TOKEN"
+```
+
+`POST /imports` is a single-request multipart convenience for scripts only: no resume, no
+chunking, capped by the same limits; neither client may use it.
+## 8. Streaming and caching
+
+`GET` and `HEAD /tracks/{trackId}/stream` serve the stored original.
+
+| Header | Value | Purpose |
+| --- | --- | --- |
+| `Accept-Ranges` | `bytes` | Seek support is always advertised. |
+| `Content-Type` | Container-derived, e.g. `audio/flac` | Never assume MP3. |
+| `Content-Length` | Range length or file size | Byte accounting. |
+| `Content-Range` | `bytes <start>-<end>/<size>` on 206 and 416 | Resume and recovery. |
+| `ETag` | Weak, opaque, id + digest derived | Cheap revalidation. |
+| `Cache-Control` | `private, max-age=0, must-revalidate` | Never serve a stale file after re-import. |
+| `Content-Disposition` | `inline` on stream, `attachment` on download | Play versus save. |
+
+Only single ranges are supported: a multi-range request (`bytes=0-99,200-299`) is answered with
+200 and the whole file, which is legal and keeps the handler simple. `HEAD` returns the same
+headers and status (200 or 206) without a body.
+
+| Request | Status | Key headers |
+| --- | --- | --- |
+| no `Range` | 200 | `Content-Length: 30015488`, `Accept-Ranges: bytes` |
+| `Range: bytes=0-1048575` | 206 | `Content-Range: bytes 0-1048575/30015488`, `Content-Length: 1048576` |
+| `Range: bytes=1048576-` | 206 | `Content-Range: bytes 1048576-30015487/30015488` |
+| `Range: bytes=-65536` | 206 | Last 65536 bytes |
+| `Range: bytes=999999999-` | 416 | `Content-Range: bytes */30015488`, no body |
+| `If-None-Match: W/"7f3c9a21b84d0e5f"` | 304 | Matching ETag, no body |
+| `Range` on `HEAD` | 206 | Headers only, no body |
+
+`GET /tracks/{trackId}/download` returns the same bytes with `Content-Disposition: attachment`
+and an RFC 5987 `filename*`; it is how clients materialise a "keep offline" copy.
+`GET /tracks/{trackId}/cover` returns `image/jpeg` or `image/png`, supports `If-None-Match`, and
+returns 404 `details.reason: no_cover` when the track has no art — render a placeholder, never
+retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) because the clients
+cannot decode them; a transcode cache is M4.
+## 9. Server info and capability gating
+
+Call `GET /server/info` after login and cache it for the session. Gate behaviour on
+`capabilities`, never on `version` or `apiVersion`. M3 adds `playlists.reorder`,
+`collections.smart`, `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds
+`transcode.cache` and `recommendations`.
+
+| Capability | Meaning |
+| --- | --- |
+| `auth.refresh-rotation` | Rotating refresh tokens with family revocation. |
+| `upload.chunked` | Two-step resumable upload. |
+| `upload.resume` | `GET /uploads/{id}` and `receivedChunks`. |
+| `upload.dedupe` | sha256 duplicate detection. |
+| `stream.range` | Range requests, 206 and 416. |
+| `stream.etag` | ETag revalidation on media. |
+| `media.cover` | Cover-art endpoint. |
+| `library.patch` | Tag editing. |
+| `library.delete` | Track deletion including `deleteFiles`. |
+| `tracks.filter.metadataConfidence` | Backs the "Needs review" filter. |
+| `playback.events` | Playback telemetry ingestion. |
+
+`features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
+`rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
+`multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`) so a UI can hide a screen
+without parsing strings. Ignore unknown capabilities and feature keys.
+## 10. Endpoint reference
+
+Every row links to its `operationId` in `openapi.yaml`. `Auth` = `Bearer` means the header is
+required. `M3` operations are reserved in the contract but **not implemented by a v1 server**
+(`x-berry-milestone: M3`); a v1 server returns 404 and clients must gate on capabilities.
+
+| Tag | operationId | Method and path | Auth | Purpose |
+| --- | --- | --- | --- | --- |
+| Auth | [`login`](./openapi.yaml) | `POST /auth/login` | None | Exchange email and password for a token pair. |
+| Auth | [`refreshToken`](./openapi.yaml) | `POST /auth/refresh` | None | Rotate the refresh token; any failure is `invalid_grant`. |
+| Auth | [`logout`](./openapi.yaml) | `POST /auth/logout` | Bearer | Revoke one refresh token, or every device. |
+| Auth | [`getCurrentUser`](./openapi.yaml) | `GET /auth/me` | Bearer | The single account behind the token. |
+| Server | [`getHealth`](./openapi.yaml) | `GET /health` | None | Liveness only; no dependency checks. |
+| Server | [`getReadiness`](./openapi.yaml) | `GET /health/ready` | Bearer | Database, queue and storage checks; 503 when degraded. |
+| Server | [`getServerInfo`](./openapi.yaml) | `GET /server/info` | Bearer | Capabilities, limits and feature flags. |
+| Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters only; detail is M3. |
+| Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
+| Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
+| Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre. |
+| Library | [`deleteTrack`](./openapi.yaml) | `DELETE /tracks/{trackId}` | Bearer | Delete the row; `?deleteFiles=false` by default. |
+| Media | [`streamTrack`](./openapi.yaml) | `GET /tracks/{trackId}/stream` | Bearer | Original bytes with Range, ETag and 206/416. |
+| Media | [`headTrackStream`](./openapi.yaml) | `HEAD /tracks/{trackId}/stream` | Bearer | Same headers, no body. |
+| Media | [`downloadTrack`](./openapi.yaml) | `GET /tracks/{trackId}/download` | Bearer | Same bytes as an attachment. |
+| Media | [`getTrackCover`](./openapi.yaml) | `GET /tracks/{trackId}/cover` | Bearer | Embedded cover art, 304-capable. |
+| Browse | [`listAlbums`](./openapi.yaml) | `GET /albums` | Bearer | Albums with `total`, filterable by artist and year. |
+| Browse | [`getAlbum`](./openapi.yaml) | `GET /albums/{albumId}` | Bearer | Album metadata and counts. |
+| Browse | [`listArtists`](./openapi.yaml) | `GET /artists` | Bearer | Artists with album and track counts. |
+| Browse | [`getArtist`](./openapi.yaml) | `GET /artists/{artistId}` | Bearer | One artist. |
+| Browse | [`listGenres`](./openapi.yaml) | `GET /genres` | Bearer | Canonical genres after alias normalisation. |
+| Browse | [`patchGenre`](./openapi.yaml) | `PATCH /genres/{genreId}` | Bearer | Rename a genre; the slug is immutable. |
+| Uploads | [`initUpload`](./openapi.yaml) | `POST /uploads` | Bearer | Open a session; 201 with chunk size and dedupe hints. |
+| Uploads | [`getUpload`](./openapi.yaml) | `GET /uploads/{uploadId}` | Bearer | Session state and `receivedChunks` for resume. |
+| Uploads | [`uploadChunk`](./openapi.yaml) | `PUT /uploads/{uploadId}/chunks/{index}` | Bearer | Raw bytes with `Content-Range`; 204, retry-safe. |
+| Uploads | [`completeUpload`](./openapi.yaml) | `POST /uploads/{uploadId}/complete` | Bearer | Verify chunks, enqueue import; 202. |
+| Uploads | [`cancelUpload`](./openapi.yaml) | `DELETE /uploads/{uploadId}` | Bearer | Discard the session and staged chunks. |
+| Uploads | [`createImport`](./openapi.yaml) | `POST /imports` | Bearer | Single-shot multipart import for scripts. |
+| Uploads | [`getImport`](./openapi.yaml) | `GET /imports/{importId}` | Bearer | Poll status, progress, warnings and error. |
+| Playlists (M3) | [`listPlaylists`](./openapi.yaml) | `GET /playlists` | Bearer | Manual and smart playlists with `total`. |
+| Playlists (M3) | [`createPlaylist`](./openapi.yaml) | `POST /playlists` | Bearer | Create a manual or smart playlist. |
+| Playlists (M3) | [`getPlaylist`](./openapi.yaml) | `GET /playlists/{playlistId}` | Bearer | Playlist metadata and rules. |
+| Playlists (M3) | [`patchPlaylist`](./openapi.yaml) | `PATCH /playlists/{playlistId}` | Bearer | Rename or change smart rules. |
+| Playlists (M3) | [`deletePlaylist`](./openapi.yaml) | `DELETE /playlists/{playlistId}` | Bearer | Delete a playlist; tracks are untouched. |
+| Playlists (M3) | [`listPlaylistItems`](./openapi.yaml) | `GET /playlists/{playlistId}/items` | Bearer | Items in playlist order, hydrated with tracks. |
+| Playlists (M3) | [`addPlaylistItems`](./openapi.yaml) | `POST /playlists/{playlistId}/items` | Bearer | Append or insert tracks. |
+| Playlists (M3) | [`replacePlaylistItems`](./openapi.yaml) | `PATCH /playlists/{playlistId}/items` | Bearer | Reorder by a full permutation of item ids. |
+| Playlists (M3) | [`removePlaylistItem`](./openapi.yaml) | `DELETE /playlists/{playlistId}/items/{itemId}` | Bearer | Remove one item and close the gap. |
+| Collections (M3) | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
+| Collections (M3) | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
+| Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
+| Search (M3) | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Full-text search; 404 on a v1 server. |
+## 11. Rate limits
+
+Limits apply per account, IP or session as noted. 429 responses carry `Retry-After` in seconds;
+503 may too. Honour it and apply exponential backoff with jitter; never retry a 429 immediately.
+
+| Scope | Limit | Window | Basis |
+| --- | --- | --- | --- |
+| `POST /auth/login` | 5 failed attempts | 15 min | IP + account |
+| `POST /auth/refresh` | 60 | 1 h | token family |
+| Authenticated JSON reads | 600 | 1 min | account |
+| `POST /uploads` | 60 | 1 h | account |
+| Chunk `PUT` | 1200 | 1 h | upload session |
+| Stream, download, cover | 600 | 1 min | account |
+| `POST /playback/events` | 60 batches | 1 min | device |
+| `/health`, `/health/ready` | 60 | 1 min | IP |
+| `GET /search` (M3) | 120 | 1 min | account |
+## 12. Versioning and deprecation
+
+- The path is frozen at `/api/v1`; only additive changes are allowed within v1: new optional
+  request fields, response fields, capabilities, enum values and endpoints.
+- Removing or renaming a field, changing a status code's meaning, or changing a default requires
+  `/api/v2`. There is no `/api/v1.1`.
+- Clients must ignore unknown response fields, `details` keys, capabilities and enum values;
+  otherwise every additive release is a breaking change.
+- Deprecations carry `Deprecation: true` and a `Sunset` HTTP date, are marked `deprecated: true`
+  in `openapi.yaml`, and get at least 90 days or one client release, whichever is longer. Removal
+  happens in v2, never inside v1, and v1 stays supported for at least 12 months after v2 ships.
+- `x-berry-milestone` marks reserved operations; a v1 server returns 404 for them.
+## 13. What is not in v1
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Playlists (`/playlists*`) | **M3, reserved** | In the contract with `x-berry-milestone: M3`, but a v1 client must not depend on them; a v1 server returns 404. |
+| Collections (`/collections*`) | **M3, reserved** | Same: reserved paths, not implemented. The MVP "Needs review" screen is `GET /tracks?metadataConfidence=low`. |
+| Search (`GET /search`) | M3, reserved | Full-text search with trigram tolerance; 404 on v1, gated by capability `search`. |
+| Stats detail | M3 | Per-genre, per-year and top-track breakdowns; v1 only returns totals from `/server/stats`. |
+| Multi-device resume and device list | M3 | `GET /server/playback` does not exist; only `logout` with `allDevices` manages sessions. |
+| Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
+| Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
+| TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
+| Other omissions | — | No scan trigger, no `?ids=` batch fetch, no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
+| Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
+## 14. Client integration checklist
+
+Both clients must implement all of this before shipping.
+
+1. **Token storage.** Access token in memory; refresh token in the platform keystore (`safeStorage` in Electron main, Keystore via `flutter_secure_storage`). Never `localStorage`, logs or renderer-visible objects. Persist `deviceId` and reuse it.
+2. **Refresh single-flight.** One mutex per process, shared by every request path including the Electron upload worker and all windows. Concurrent 401s wait for the in-flight refresh; never issue parallel refreshes, which look like reuse.
+3. **401 policy.** Only `token_expired` triggers refresh-and-retry, exactly once. Any refresh 401 (`invalid_grant`) wipes both tokens and routes to login. Never retry or queue a refresh.
+4. **Error envelope.** Parse `code` before `message`, render translated copy per code, attach `requestId` to bug reports, and hide raw server messages in production UI.
+5. **Idempotency.** Generate a UUIDv7 key per logical create and keep it until success or app restart; treat 409 `conflict` on replay as a state-resync signal.
+6. **Resumable upload.** Persist `uploadId`, `filename`, `sizeBytes` and `sha256` before the first chunk. On startup, `GET /uploads/{uploadId}` and upload only indexes missing from `receivedChunks`; retry a chunk with the same `Content-Range`. Honour `alreadyExists` and `duplicate_track`.
+7. **Upload progress.** Derive progress from acknowledged chunks (204), not bytes written to the socket. Show import progress from `GET /imports/{id}` and honour `Retry-After`.
+8. **Range playback.** Seek with `Range`, expect 206 and `Content-Range`, clamp on 416, and use `HEAD` to probe length and type. Never download a whole file to start playback and never assume `audio/mpeg`.
+9. **ETag revalidation.** Store the ETag beside every cached page and detail row; send `If-None-Match` and keep the cached body on 304. ETags are opaque, per-URL and short-lived.
+10. **Cursor pagination.** Follow `nextCursor` until `null`; never construct a cursor, persist one across a filter change, or assume `total` exists. Use `limit=200` for bulk hydration.
+11. **Capability gating.** Fetch `/server/info` after login, cache for the session, ignore unknown capabilities and keys, and hide M3/M4 surfaces when the capability is absent. Never branch on `version`.
+12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry.
+13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate ±60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.

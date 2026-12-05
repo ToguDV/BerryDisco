@@ -31,6 +31,8 @@ design/tokens.json  (DTCG, normative, hand-edited)
   added in M3 by adding `$themes` entries, not by renaming tokens.
 - Adding a value is additive and needs no ADR. **Removing or renaming** a token needs an ADR and a
   codemod, because both client stacks ship independently.
+- Current version: **1.1.0** (2026-12-05). The contrast remediation in §2.4 is shipped, not
+  pending; a client built against 1.0.0 must rebuild to inherit it.
 
 ### 1.2 Naming
 
@@ -93,11 +95,13 @@ offered; if a value is missing, add a token.
 | `surface.default` | sidebar, cards, inputs, table body | modals |
 | `surface.raised` | hovered rows, menus, popovers, selected nav item | page background |
 | `surface.overlay` | modals, sheets, focused inputs, chips | large areas (it reads as a floating layer) |
+| `surface.selected` | selected table/list rows | hover state, page background |
 | `border.subtle` | 1 px separators, table dividers, card outlines | focus indication |
-| `border.strong` | input outlines, table header rule, grouped control edges | decorative flourishes |
+| `border.strong` | table header rule, grouped control edges, emphatic separators | input outlines (use `border.control`), decorative flourishes |
+| `border.control` | input and control outlines — 3.15:1 on canvas | separators (too loud), emphasis |
 | `text.primary` | titles, row labels, values | long-form prose on `overlay` at 11 px |
 | `text.secondary` | metadata, artist lines, helper text, nav labels at rest | the only copy of a critical value |
-| `text.tertiary` | non-essential duplicates, codes, placeholders (see D-01) | labels, actions, anything the user acts on |
+| `text.tertiary` | non-essential duplicates, codes, placeholders (5.39:1 on canvas) | labels, actions, anything the user acts on, anything on `surface.overlay` |
 | `text.disabled` | disabled labels and icons only | "unavailable" messaging — that needs words |
 | `text.on-accent` | text/icons on berry.500 fills | text on dark surfaces |
 | `accent.berry.300` | monogram on the brand gradient, text on berry-tinted rows | large text blocks |
@@ -115,14 +119,19 @@ offered; if a value is missing, add a token.
 
 1. `#FFFFFF` on any berry or violet fill (3.51:1). Use `text.on-accent` (5.57:1).
 2. `text.primary` on `accent.berry.500` (3.17:1).
-3. `text.on-accent` on `accent.berry.600` (3.71:1) — see defect D-02.
-4. `text.tertiary` as the only label, placeholder-as-label, or any essential text — D-01.
+3. `text.on-accent` on `accent.berry.600` (3.71:1). `berry.600` is a primitive for borders and
+   insets and is never a fill under text; the pressed button is `#EB6698` (D-02,
+   `component.button.primary.bg-pressed`).
+4. `text.tertiary` as the only label, placeholder-as-label, any essential text, or any text on
+   `surface.overlay` (4.38:1).
 5. `semantic.success`/`danger`/`warning` as a background for anything but `text.inverse` text,
    and never as a chart series colour.
 6. The brand gradient behind body text, icons, or any surface larger than 240 px.
 7. `accent.berry.*` and `semantic.danger` adjacent as the only distinction between "brand" and
    "destructive" — destructive is always a filled `danger` **and** a verb ("Delete 3 tracks").
-8. Any colour pair below 3:1 for non-text UI boundaries (D-03 covers the known case).
+8. Any colour pair below 3:1 for non-text UI boundaries. `border.control` (2.96:1 against
+   `surface.default`) is the one sanctioned case: a persistent visible label identifies the field,
+   so the outline is reinforcement. A field without a visible label may not use it.
 
 ### 2.3 Contrast table (computed, sRGB)
 
@@ -131,10 +140,12 @@ offered; if a value is missing, add a token.
 | text.primary #F5F2F8 | canvas #0B0A0E | 17.80 | yes |
 | text.primary | surface / raised / overlay | 16.76 / 15.78 / 14.47 | yes |
 | text.secondary #B0A7BC | canvas / surface / raised / overlay | 8.55 / 8.05 / 7.58 / 6.95 | yes |
-| text.tertiary #7C7389 | canvas / surface / raised | 4.39 / 4.13 / 3.89 | **no** below 14 px (D-01) |
+| text.tertiary #8B8297 | canvas / surface / raised / selected | 5.39 / 5.08 / 4.78 / 4.60 | yes |
+| text.tertiary | overlay #241F2D | 4.38 | no — overlays use `text.secondary` |
 | text.on-accent #1A0510 | berry.500 #F0478B | 5.57 | yes |
 | text.on-accent | berry.400 / berry.300 | 7.52 / 9.97 | yes |
-| text.on-accent | berry.600 #C9276B | 3.71 | **no** (D-02) |
+| text.on-accent | pressed #EB6698 | 6.42 | yes |
+| text.on-accent | berry.600 #C9276B | 3.71 | no — berry.600 is never a fill under text |
 | #FFFFFF | berry.500 | 3.51 | never |
 | text.primary | berry.500 | 3.17 | never |
 | berry.500 / berry.400 | canvas | 5.62 / 7.58 | yes (text, icons) |
@@ -146,20 +157,29 @@ offered; if a value is missing, add a token.
 | danger #FF5C5C | canvas / overlay | 6.52 / 5.30 | yes |
 | text.inverse #0B0A0E | danger | 6.52 | yes |
 | focus ring berry.400 | canvas / overlay | 7.58 / 6.16 | yes (needs 3:1) |
-| border.strong #3A3245 | surface | 1.52 | **no** for input boundaries (D-03) |
+| border.strong #3A3245 | surface | 1.52 | separators only, never an input boundary |
+| border.control #665C74 | canvas / surface | 3.15 / 2.96 | input outlines, with a persistent label |
 | status.offline #7C7389 | raised | 3.89 | icon only, with a text label |
-| selected row #301D2C | primary / secondary / tertiary | 14.16 / 6.80 / 3.49 | tertiary is not used on selected rows |
+| selected row surface.selected #2A1724 | primary / secondary / tertiary | 15.19 / 7.30 / 4.60 | yes |
 
-### 2.4 Open defects and their patches
+### 2.4 Resolved defects (tokens v1.1.0)
 
-All three are recorded in `DESIGN.md` §8.1; until `tokens.json` is patched, apply the mitigation
-in the right-hand column and keep the ticket open.
+D-01, D-02 and D-03 were fixed in `tokens.json` v1.1.0 on 2026-12-05. They are recorded here
+because the fix changed three visible colours and anyone diffing an older build deserves the
+reason, not just the hex.
 
-| ID | Problem | Mitigation now | Proposed token change |
+| ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| D-01 | `text.tertiary` 4.39:1 on canvas, 3.89:1 on raised | only duplicated/incidental text; never a label | `color.text.tertiary` → `#8B8297` (5.39 / 5.08 / 4.78) |
-| D-02 | pressed primary = berry.600, `on-accent` 3.71:1 | pressed renders `#EB6698` (berry.400 −8 % black, 6.42:1) | `component.button.primary.bg-pressed` → `#EB6698` |
-| D-03 | input outline 1.52:1 | persistent visible label at 8.05:1 + filled field | new `color.border.control` `#665C74` (2.96 / 3.15) for inputs only |
+| D-01 | `color.text.tertiary` #7C7389 — 4.39 / 4.13 / 3.89 | `#8B8297` | 5.39 / 5.08 / 4.78 / 4.60. 4.38 on `overlay`, so overlays use `text.secondary` for metadata |
+| D-02 | `component.button.primary.bg-pressed` = `{color.accent.berry.600}` — 3.71 with `on-accent` | `#EB6698` (berry.400 −8 % black) | 6.42 with `on-accent`; berry.600 stays a primitive for borders and insets |
+| D-03 | `color.border.strong` as `component.input.border` — 1.52 on surface | new `color.border.control` `#665C74`, wired into `component.input.border` | 3.15 on canvas / 2.96 on surface; identification is carried by the persistent visible label (8.05:1), per 1.4.11 |
+
+Also in v1.1.0: `component.table-row.bg-selected` no longer carries an `rgba()` literal. It points
+at the new `color.surface.selected` `#2A1724` (berry.500 at 10 % flattened over `surface.default`),
+so selection cannot composite differently depending on what is underneath it.
+
+Open contrast defects: none. The forbidden combinations in §2.2 remain forbidden — they are rules,
+not bugs.
 
 ---
 
@@ -297,7 +317,7 @@ radius `pill`.
 
 | Variant | Rest | Hover | Pressed | Disabled |
 | --- | --- | --- | --- | --- |
-| Primary | berry.500 bg + on-accent | berry.400 bg | `#EB6698` (D-02) or berry.500 + pressed scrim | 38 % opacity, no events |
+| Primary | berry.500 bg + on-accent | berry.400 bg | `component.button.primary.bg-pressed` #EB6698 (6.42:1) | 38 % opacity, no events |
 | Secondary | transparent, 1 px border.strong, text.primary | raised bg | raised + 1 px berry.400 border | 38 % opacity |
 | Ghost | transparent, text.secondary | raised bg | raised + text.primary | 38 % opacity |
 | Destructive | danger bg + text.inverse | danger + hover scrim | danger + pressed scrim | 38 % opacity, never a disabled destructive as the only option |
@@ -312,10 +332,10 @@ instead); use white text on a berry fill.
 
 Anatomy: optional 20 px leading icon · `<input>` · optional clear button (16 px, appears with a
 value) · optional trailing affordance (e.g. unit, `kbps`). Height 36 desktop / 44 Android,
-radius `sm` (6), bg `surface.default`, border `border.strong`; focus: bg `surface.overlay`, border
+radius `sm` (6), bg `surface.default`, border `border.control`; focus: bg `surface.overlay`, border
 `berry.400`, plus the focus ring. Placeholder `text.tertiary`, `body-md`.
 
-States: rest, hover (border.strong + 8 % white scrim), focus, filled, disabled, invalid (danger
+States: rest, hover (border.control + 8 % white scrim), focus, filled, disabled, invalid (danger
 border + `body-sm` danger message below, with an icon), read-only (no border, `numeric-md`).
 
 Search is the same control with: `/` focus shortcut (desktop), 200 ms debounce, results count
@@ -354,7 +374,7 @@ truncated) · genre (badge-less `body-sm` tertiary) · format (`numeric-md`, e.g
 bitrate (`numeric-md`) · duration (`numeric-md`, right-aligned) · row actions on hover/focus
 (Add to queue, More).
 Height 48 comfortable / 36 compact. Divider 1 px `border.subtle` between rows only (not above the
-first). Hover `raised`; selected `#301D2C` + 2 px berry.500 inline-start rule + `aria-selected`;
+first). Hover `raised`; selected `surface.selected` #2A1724 + 2 px berry.500 inline-start rule + `aria-selected`;
 playing: 3-bar indicator + berry.500 title, text stays primary elsewhere.
 Keyboard: roving tabindex, `↑/↓`, `Home/End`, `Enter` play, `Shift+Enter` play next,
 `Ctrl/Cmd+Enter` queue. On Android the same data becomes a 64 dp row with 56 dp artwork.
@@ -489,6 +509,7 @@ Don't: use a switch for an action ("Upload"), for a multi-choice, or as a tri-st
 | `color.text.on-accent` | `--color-text-on-accent` | `ColorScheme.onPrimary` |
 | `color.semantic.danger` | `--color-semantic-danger` | `ColorScheme.error` |
 | `color.border.subtle` | `--color-border-subtle` | `DividerTheme.color` |
+| `color.border.control` | `--color-border-control` | `InputDecorationTheme.enabledBorder` |
 | `radius.pill` | `--radius-pill` | `StadiumBorder()` |
 | `radius.md` (10) | `--radius-md` | `RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))` |
 | `radius.xs` (4) | `--radius-xs` | `ClipRRect(borderRadius: BorderRadius.circular(4))` |

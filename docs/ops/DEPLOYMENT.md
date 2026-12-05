@@ -14,7 +14,7 @@
 | Linux x86_64 (NAS, mini-PC, VPS) | Supported | Reference platform, `linux/amd64`. |
 | Linux arm64 (Pi 5 4 GB+, arm NAS) | Supported | `linux/arm64`. Pi 4 works, below the comfort line. |
 | NAS via Docker (DSM 7, QNAP, Unraid, TrueNAS SCALE) | Supported with caveats | Compose v2 required. Do not put `data/library` on a share managed by the NAS UI — §6. |
-| macOS / Windows as *host* | Not supported | Clients only. Case-insensitive filesystems and Docker Desktop volume I/O break the path policy. |
+| Windows (containers) / macOS as *host* | Not supported | Clients only. No Windows container images, no Docker Desktop volume semantics, case-insensitive filesystems break the path policy. |
 | Kubernetes / Swarm | Not supported | Single-host compose is the product. No chart, no operator, no HA. ([ADR-0003](../adr/0003-postgres-only-state.md)) |
 | 512 MB devices | Not supported | Postgres alone wants ~200 MB. 1 GB minimum, 2 GB comfortable. |
 
@@ -281,6 +281,10 @@ sudo chown -R "${PUID:-1000}:${PGID:-1000}" data
 sudo chmod -R u=rwX,g=rX,o= data                # the API is the only reader
 sudo find data -type d -exec chmod g+s {} +     # new files inherit the group
 ```
+
+How `PUID`/`PGID` is applied at runtime — entrypoint re-exec via `setpriv`, or an image built for a
+fixed UID — is **not decided; see [ARCHITECTURE §11](../ARCHITECTURE.md)**. The contract the operator
+sees is identical either way: the process runs as that UID and that GID owns the tree.
 
 `data/library` and `data/inbox` **must be on the same filesystem**: import ends with `rename()` from
 `inbox/` into `library/`. Across filesystems that becomes copy+unlink — slower, non-atomic, and an

@@ -25,7 +25,9 @@ and sessions from the internet, a stolen device, and a hostile audio file**.
 
 Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
 1. Every `/api/v1` route requires a valid access token except `POST /auth/login`, `GET /health`,
-   `GET /health/ready`, and the public subset of `GET /server/info`.
+   `GET /health/ready`, the public subset of `GET /server/info`, and `/auth/refresh` +
+   `/auth/logout`, which are authenticated by the refresh token in the body. Routes the contract
+   marks `x-berry-milestone: M3` answer `404 not_found` in v1 ([API §12](api/API.md)).
 2. Every path read or written came from `resolveLibraryPath()` (§6.1); a source test asserts no
    other module joins user input onto a data root.
 3. No password, token, `JWT_SECRET`, `Authorization` header, or refresh value reaches a log, an
@@ -133,14 +135,14 @@ keep it readable; it is drawn in words in §6.6.
 | 10 | Upload | Traversal via client-asserted `file_path` | T | Not a request field; schemas reject unknown keys (`additionalProperties: false`) | `packages/contracts` |
 | 11 | Upload | Symlink escape from the library root | I/E | `realpath(parent)` prefix check with separator, `O_NOFOLLOW`; symlinks unsupported under `library/` | `apps/api/src/lib/paths.ts` |
 | 12 | Upload | Lying sha256 to poison dedup | T | Server hashes the received bytes **and** the bytes moved into `library/` | `worker/jobs/import/verify.ts` |
-| 13 | Upload | Size or duration bomb, disk exhaustion | D | `MAX_UPLOAD_BYTES` 2 GiB, 4 h cap, chunk accounting, per-device concurrency cap, 48 h inbox GC | `routes/uploads`, `jobs/library-gc` |
-| 14 | Upload | Container mismatch (`.flac` that is a zip) | T/E | Extension allow-list **and** magic-byte family match, else `415`; no archive handling exists | §6.4 |
+| 13 | Upload | Size or duration bomb, disk exhaustion | D | `limits.maxUploadBytes` 2 GiB, 4 h cap, chunk accounting (8 MiB), 60 uploads/h, 48 h inbox GC | `routes/uploads`, `jobs/library-gc` |
+| 14 | Upload | Container mismatch (`.flac` that is a zip) | T/E | Extension allow-list **and** magic-byte family match, else `415 unsupported_codec`; no archive handling exists | §6.4 |
 | 15 | Tag parse | Zip-bomb decompression in embedded art | D/E | `zlib` `maxOutputLength` 16 MiB, tag block ≤ 32 MiB, art dropped rather than resized | §6.5 |
 | 16 | Tag parse | Parser RCE or crash (`music-metadata`, `ffmpeg`, `sharp` CVEs) | E | Parse only in `worker`, 30 s timeout, RSS cap, non-root, read-only rootfs, per-track transaction | §6.5, §9 |
 | 17 | Stream | Range flood, many parallel streams | D | Single range only, 8 concurrent per IP, 120 req/min, byte bucket, 429 + `Retry-After` | §7.4 |
 | 18 | Stream | Cache mixing or poisoning of audio | I | `private, max-age=0, must-revalidate`, `Vary: Authorization`, no shared cache | §7.1 |
 | 19 | Tag edit | XSS via `title`/`artist` in a client | E | React escaping, `dangerouslySetInnerHTML` banned by lint, strict renderer CSP, JSON-only responses | §4.1, §7.1 |
-| 20 | Cover art | SVG cover becomes script in a browser view | E | SVG rejected at ingest; only `image/jpeg`, `image/png`, `image/webp`, all with `nosniff` | `worker/jobs/import/cover.ts` |
+| 20 | Cover art | SVG cover becomes script in a browser view | E | SVG rejected at ingest; only `image/jpeg` and `image/png` are ever served, always with `nosniff` | `worker/jobs/import/cover.ts` |
 | 21 | Delete | Destructive delete by a stolen session, no undo | T/R | Same auth as edits; deletion logged with `sha256` and relative path; recovery is the backup | §13 R7 |
 | 22 | Scan | `LIBRARY_SCAN_ROOTS` pointing at `/`, `/proc`, `/etc` | I | Absolute, under an allow-listed mount, realpath'ed, non-overlapping; else fatal at boot | `lib/config.ts`, `jobs/import/scan.ts` |
 | 23 | Scan | Symlink farm exfiltrating host files | I | Walker uses `lstat`, never follows, counts skips; only allow-listed extensions opened | `jobs/import/scan.ts` |
@@ -280,24 +282,39 @@ window turns reuse detection into a no-op.
 
 ### 5.3 Rate limits and lockout
 
-| Surface | Limit | Key |
-| --- | --- | --- |
-| `POST /auth/login` | 5 failures / 15 min, then +10 failures / 24 h → 1 h | client IP **and** `HMAC(email)` |
-| `POST /auth/refresh` | 60 / min | device id |
-| `POST /uploads` | 20 / h | device id |
-| `PUT /uploads/{id}/chunks/{n}` | 600 / min | device id |
-| `GET /tracks/{id}/stream` | 120 / min, 8 concurrent, 2 GiB/min | client IP |
-| `POST /playback/events` | 120 / min | device id |
-| Everything else | 300 / min | client IP |
+Numbers are fixed by [API §11](api/API.md); this table restates them so the security review has
+one place to look, and the contract wins if the two drift.
 
-All answer `429 rate_limited` with `Retry-After`. The counter store is in-process (single
-container, [ADR-0004](adr/0004-single-user-auth.md)); a restart clears it, which requires host
-access. Lockout is bounded and clearable with `node dist/cli.js unblock --email <email>` — a
-lockout that doubles as a permanent DoS on the owner is not a control.
+| Surface | Limit | Window | Basis |
+| --- | --- | --- | --- |
+| `POST /auth/login` | 5 failed attempts | 15 min | client IP **and** `HMAC(email)` |
+| `POST /auth/refresh` | 60 | 1 h | token family |
+| Authenticated JSON reads | 600 | 1 min | account |
+| `POST /uploads` | 60 | 1 h | account |
+| Chunk `PUT` | 1200 | 1 h | upload session |
+| Stream, download, cover | 600 | 1 min | account |
+| `POST /playback/events` | 60 batches | 1 min | device |
+| `/health`, `/health/ready` | 60 | 1 min | client IP |
+| `GET /search` (M3) | 120 | 1 min | account |
+
+All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
+than retry immediately. The counter store is in-process (single container,
+[ADR-0004](adr/0004-single-user-auth.md)); a restart clears it, which requires host access.
+Login lockout escalates from 15 minutes to 1 hour after a second cluster of failures within 24 h
+and is clearable with `node dist/cli.js unblock --email <email>` — a lockout that doubles as a
+permanent DoS on the owner is not a control.
 
 ### 5.4 Revocation and the password-reset CLI
 
+Three operations, escalating blast radius. The first two are API calls that any signed-in client
+can make; the CLI is the out-of-band path when no valid token remains.
+
 ```bash
+# API: revoke one device (needs that device's refresh token) or every device
+#   POST /auth/logout {"refreshToken": "…"}          -> 204
+#   POST /auth/logout {"allDevices": true}           -> 204, access tokens die within 900 s
+
+# CLI: the path when you hold no token at all
 docker compose exec api node dist/cli.js revoke-sessions --all            # every device
 docker compose exec api node dist/cli.js reset-password --email ow@ex.co  # TTY prompt, echo off
 docker compose exec api node dist/cli.js unblock --email ow@ex.co
@@ -343,6 +360,12 @@ no path in the message.
    for cached derivatives.
 10. Return the absolute path; callers pass it to `fs` and never re-concatenate.
 
+A `PathRejected` never becomes a user-visible error code. Client-supplied names do not reach this
+function at all (unknown fields are rejected with `422 validation_failed`,
+[API §4.5](api/API.md)), so a rejection on a stored path means the database or the filesystem was
+tampered with: answer `500 internal_error`, log `path.rejected` with the offending input, and never
+echo the path back.
+
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
 fine. A scan that meets a symlink logs `scan.symlink_skipped` and counts it in the job result.
 
@@ -375,20 +398,26 @@ runs at import and again for the explicit "organise library" action in M3.
 
 ### 6.3 Upload accounting
 
-- `POST /uploads` takes `{filename, size, sha256, albumHint?}`. A known `sha256` returns `409` with
-  `alreadyExists: true` and the existing `trackId`; no bytes move.
-- `size` is validated (`1 ≤ size ≤ MAX_UPLOAD_BYTES`, default 2 GiB); each chunk is appended through
-  a counting stream that aborts and deletes the upload directory the moment
-  `bytes_received + chunk > bytes_expected`.
-- `POST /uploads/{id}/complete` checks `bytes_received === bytes_expected`, then hashes the
-  reassembled stream. Mismatch → `422 checksum_mismatch`, directory removed, no job enqueued. The
+- `POST /uploads` takes `{filename, sizeBytes, sha256?, contentType?, albumHint?}` and returns
+  `201 {uploadId, chunkSizeBytes, chunkCount, receivedBytes, alreadyExists, existingTrackId}`
+  ([API §7.1](api/API.md)). When the digest is already indexed at init, `alreadyExists` is `true`
+  and no bytes move; when it is only discovered at completion the answer is `409 duplicate_track`
+  with `details.existingTrackId`. Neither path creates a second `tracks` row.
+- `sizeBytes` is validated (`1 ≤ sizeBytes ≤ limits.maxUploadBytes`, 2 GiB reference); each chunk
+  is appended through a counting stream that aborts and deletes the upload directory the moment
+  `receivedBytes + chunk > sizeBytes`. Chunks are 8 MiB and carry `Content-Range`, so an index can
+  be retried safely with identical bytes.
+- `POST /uploads/{id}/complete` checks `receivedBytes === sizeBytes`, then hashes the reassembled
+  stream. A digest that disagrees with the declared `sha256` is a `422 validation_failed` with
+  `details.reason: checksum_mismatch`: directory removed, no job enqueued, no `tracks` row. The
   client hash is a hint for early dedup, never an integrity statement.
 - The worker recomputes the hash while moving `inbox/{uploadId}/*` into `library/…` and writes
   `tracks.sha256` from that value. Two verifications, both cheap relative to the bytes.
 
 ### 6.4 Type detection
 
-Content first, extension second, both must agree:
+Content first, extension second, both must agree. The extension allow-list is
+`limits.allowedCodecs` (`flac, mp3, m4a, aac, ogg, opus, wav, aiff`, [API §7.3](api/API.md)).
 
 | Ext | Container | Magic |
 | --- | --- | --- |
@@ -401,12 +430,14 @@ Content first, extension second, both must agree:
 | `.wav` | RIFF | `RIFF` @0, `WAVE` @8 |
 | `.aiff` | AIFF | `FORM` @0, `AIFF` / `AIFC` @8 |
 
-Everything else — archives, `.m3u`, `.cue`, images, video — is `415 unsupported_media_type`. There
-is no archive extraction anywhere in the pipeline, which removes a whole vulnerability class
-(zip bombs, `../` entries, symlink entries) instead of guarding it. From the parsed header:
-duration ≤ 4 h, sample rate ≤ 768 kHz, channels ≤ 8, `codec` in the MVP-decodable set (`flac, mp3,
-aac, vorbis, opus, pcm`). ALAC/APE/WMA/DSD are rejected at import with `unsupported_codec` and a
-readable explanation ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
+Everything else — archives, `.m3u`, `.cue`, images, video — and any container/codec outside the
+allow-list is `415 unsupported_codec`, the one code the contract uses for both cases
+([API §5](api/API.md)). There is no archive extraction anywhere in the pipeline, which removes a
+whole vulnerability class (zip bombs, `../` entries, symlink entries) instead of guarding it. From
+the parsed header: duration ≤ `limits.maxTrackDurationSec` (4 h), sample rate ≤ 768 kHz, channels
+≤ 8, `codec` in the MVP-decodable set (`flac, mp3, aac, vorbis, opus, pcm`). ALAC/APE/WMA/DSD are
+rejected at import with `unsupported_codec` and a readable explanation
+([ADR-0005](adr/0005-audio-storage-and-streaming.md)); nothing is transcoded in v1.
 
 ### 6.5 Tag parsing and `ffmpeg` — the hostile path
 
@@ -416,7 +447,7 @@ readable explanation ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
 | --- | --- |
 | Tag block cap | ID3v2 header declaring > 32 MiB, or Vorbis comment block > 8 MiB → reject the file |
 | Decompression cap | compressed ID3 frames and FLAC `PICTURE` payloads inflated with `zlib.inflateSync(buf, { maxOutputLength: 16 * 1024 * 1024 })`; over the cap the artwork is dropped, not the track |
-| Art output | `sharp`, fit to 1200 px, re-encoded JPEG q85, stored if ≤ 400 KiB; SVG payloads discarded |
+| Art output | `sharp`, fit to 1200 px, re-encoded as JPEG q85, stored if ≤ 400 KiB; the endpoint only ever serves `image/jpeg` or `image/png` ([API §8.3](api/API.md)); SVG payloads discarded and tracks without art answer `404` with `details.reason: no_cover` |
 | Wall clock | 30 s per file via `AbortSignal` plus a timer → `parse_timeout` |
 | Memory | worker `--max-old-space-size=512`; an OOM kills the worker, pg-boss retries 3× then dead-letters |
 | Filesystem | read-only rootfs, `tmpfs /tmp` 256 MiB, `no-new-privileges`, `cap_drop: ALL` |
@@ -460,7 +491,7 @@ or tighten them.
 | `Referrer-Policy` | `no-referrer` |
 | `Permissions-Policy` | `accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=()` |
 | `Cross-Origin-Resource-Policy` | `same-origin` on JSON, `cross-origin` on `/stream`, `/download`, `/cover` — native clients fetch media cross-origin by design and the token is the control |
-| `Cache-Control` | `no-store` on auth, `private, max-age=0, must-revalidate` on media, `private, max-age=30` on lists |
+| `Cache-Control` | `no-store` on auth; `private, max-age=0, must-revalidate` on media; list endpoints revalidate with weak ETags and are never `public` |
 | `Vary` | `Authorization` on every cacheable response, so a shared proxy cannot mix responses |
 | `Content-Disposition` | `inline` on `/stream` and `/cover`; `attachment; filename*=UTF-8''…` (RFC 5987) on `/download` |
 | `Server` | disabled (`server: false`) |
@@ -490,21 +521,26 @@ peer is inside the trusted CIDR.
 ### 7.4 `Range` and download limits
 
 - More than one `Range` spec → normal `200` with the full body: refusing to turn one request into
-  many beats parsing `multipart/byteranges` correctly.
-- Unsatisfiable → `416` with `Content-Range: bytes */<size>`, no body.
-- `ETag: "<sha256[0:16]>"` (strong), `If-None-Match` → `304` no body, `If-Range` honoured so a
-  resume cannot splice two versions of a file.
-- Per IP: 8 concurrent streams and 2 GiB/min, counted in bytes and not only requests, because one
-  socket can otherwise pull the library. No progress for 15 s → close the stream.
-- `HEAD /tracks/{id}/stream` returns headers only, so a client can plan a range for free.
-- `/download` shares the same limits; there is no bulk "download album" endpoint in the contract.
+  many beats parsing `multipart/byteranges` correctly ([API §8.1](api/API.md)).
+- Unsatisfiable → `416` with `Content-Range: bytes */<size>`, no body. `416` and `304` carry no
+  JSON envelope by design.
+- `ETag` is weak and opaque, derived from id plus digest ([API §8.1](api/API.md)); `If-None-Match`
+  → `304` no body, and `If-Range` is honoured so a resume cannot splice two versions of a file.
+- The documented limit is 600 requests/min per account for stream, download and cover. On top of
+  it, an implementation guard closes a stream that makes no progress for 15 s and holds at most 8
+  concurrent streams per account — a safety limit, not a contractual one. A byte-per-minute budget
+  belongs at the edge (Caddy), not in the API, so the API never answers with an undocumented 429.
+- `HEAD /tracks/{id}/stream` returns the same headers and status (200 or 206) with no body, so a
+  client can plan a range for free.
+- `/download` shares the same limits and the same `Range` support; there is no bulk "download
+  album" endpoint in the contract.
 
 ### 7.5 Limits and timeouts
 
 | Setting | Value | Reason |
 | --- | --- | --- |
-| JSON `bodyLimit` | 1 MiB | Largest legitimate body is a playlist of a few thousand ids |
-| Chunk `PUT` | `CHUNK_SIZE` + 1 MiB via a counting stream | `bodyLimit` cannot police a streamed body |
+| JSON `bodyLimit` | 1 MiB | Largest legitimate body is a few thousand ids in a playlist request (M3) |
+| Chunk `PUT` | `chunkSizeBytes` (8 MiB) + 1 MiB via a counting stream | `bodyLimit` cannot police a streamed body |
 | `headersTimeout` | 10 s | Slowloris |
 | `requestTimeout` | 30 s (120 s on chunk and scan routes) | Bounded work per request |
 | `keepAliveTimeout` | 72 s | Must exceed Caddy's 60 s upstream idle timeout, or clients see intermittent 502s |
@@ -683,7 +719,7 @@ Items 1–7 are mandatory before the first public exposure.
 | R3 | No certificate pinning on Android | Breaks on renewal, private CAs are the common case, and it defends against compromised server TLS (out of scope) | Fingerprint on the untrusted-certificate screen; CA install offered as the fix |
 | R4 | Users click through self-signed certificate warnings | The user owns the server; refusing would make the app unusable on a tailnet | Explicit trust-by-fingerprint, one host, invalidated on rotation |
 | R5 | Access tokens stay valid up to 15 min after revocation | Stateless verification; a per-request DB check would cost a query on every stream request | 15-minute TTL; refresh revocation is immediate; key rotation for incidents |
-| R6 | No per-device API revocation at MVP; CLI only | [ARCHITECTURE §7](ARCHITECTURE.md) defines no `/devices` endpoints, and inventing endpoints in a security doc would be worse than naming the gap | §8.3 runbook; a `/devices` surface is a contract change tracked for M3 |
+| R6 | No per-device revocation UI or device list at MVP | The contract exposes `POST /auth/logout {allDevices: true}` but no device inventory, and [API §13](api/API.md) lists "device list and remote management" as M3 | Sign out every device from any client, or `revoke-sessions --all` from the CLI (§5.4); per-device management is a contract change at M3 |
 | R7 | Deletes are immediate; no trash or undo | Preserving the user's files is a product decision, and a hidden trash directory creates its own GC risk | Restore from the restic snapshot; every delete is logged with `sha256` and path |
 | R8 | HS256 plus a shared secret means replicas must share `JWT_SECRET` | One container by design ([ADR-0004](adr/0004-single-user-auth.md)) | Documented constraint; RS256/EdDSA if horizontal scaling ever arrives |
 | R9 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when `isEncryptionAvailable()` is false |

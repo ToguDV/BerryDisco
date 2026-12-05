@@ -214,6 +214,12 @@ Auto-update: `autoDownload: true`, `autoInstallOnAppQuit: true`, checks on launc
 `allowPrerelease` true only for builds tagged `-rc.`. The first public release is gated on the
 rollback story below being true, not on the updater working.
 
+**Timing (authoritative: [`../product/ROADMAP.md`](../product/ROADMAP.md)).** Auto-update ships in
+**M3**, not at `1.0.0`: M2 produces the release feed and exercises it in CI, but the desktop build
+sets `BERRY_AUTOUPDATE=0` and offers a manual "check for updates" link to the release page. A
+silent self-replacing client is not acceptable before the rollback story below has been executed
+once on a real install.
+
 Code signing status:
 
 | Platform | M2 | Later |
@@ -221,6 +227,9 @@ Code signing status:
 | Windows | Unsigned; users see SmartScreen "unrecognised app" | EV/OV certificate via `CSC_LINK` + `CSC_KEY_PASSWORD` |
 | macOS | Unsigned **and unnotarized** — arm64 builds refuse to launch without a manual quarantine removal | Developer ID + `notarize` with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
 | Linux | Unsigned AppImage (normal) | unchanged |
+
+macOS signing is deferred until a Developer ID exists (no date); the deferral is recorded in
+[`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1.
 
 Because unsigned macOS arm64 binaries do not start, **M2 ships Linux and Windows first**; the macOS
 artifact is published but labelled "requires manual approval" in the release notes. Signing and
@@ -234,7 +243,8 @@ Staged rollout: `electron-updater` has no first-party percentage rollout (verify
 version pinned in `apps/desktop`; do not assume `stagedRollout` exists — it is not a
 documented feature of electron-updater 6.x). The practical equivalent is the channel: publish
 `v1.1.0-rc.1` as a prerelease, install it on the maintainer machine for a day, then tag `v1.1.0`.
-Percentage rollout would need a self-hosted update server — **not decided; no ADR**.
+Percentage rollout would need a self-hosted update server — **not decided; no ADR covers release
+channels yet**, so `-rc.` tags are the gate.
 
 Rolling back a bad release: (1) fix forward with a patch release — this always works and is the
 default; (2) if that will take hours, unpublish the release (back to draft) so new installs do not

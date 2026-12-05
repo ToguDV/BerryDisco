@@ -235,7 +235,7 @@ If the average rises after a disk or OS change, suspect the whole-file SHA-256 b
 ## 8. Client-side observability
 
 **Crash reports are opt-in and off by default in both clients.** There is no ingestion server: a
-report is a file the user chooses to attach to a GitHub issue — a direct consequence of §1.3 and of
+report is a file the user chooses to attach to a GitHub issue — a direct consequence of §1 item 3 and of
 having no backend to receive one.
 
 When enabled (Settings → Privacy → *Send anonymous crash reports*), a report contains the app

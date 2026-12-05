@@ -120,10 +120,11 @@ the model does.
 │  Artists                      │   Albums      grid of 168px cards            │
 │  Genres                       │   Album      240px art + track list          │
 │                               │   Artist     header + albums + tracks        │
-│ ── Playlists ──               │   Playlist   header + ordered rows           │
-│  Late night                   │   Collection rules + result rows             │
-│  Needs review  (2)            │   Upload     drawer (over any route)         │
-│  New in, 30 days              │   Stats      M3 preview                      │
+│  Needs review  (2)  filter    │   Playlist   header + ordered rows           │
+│                               │   Collection rules + result rows             │
+│ ── Playlists · M3 ──          │   Upload     drawer (over any route)         │
+│  Late night                   │   Stats      M3 preview                      │
+│  New in, 30 days              │                                              │
 │  + New playlist               │                                              │
 │                               │                                              │
 │  Upload        (4)            │                                              │
@@ -150,7 +151,7 @@ one so deep links never 404 in a confusing way (§4).
 
 ```
 BOTTOM NAV 72 (4 tabs, always visible when a route is not full-screen)
-  [Library] [Search] [Playlists] [Settings]
+  [Library] [Search] [Playlists M3] [Settings]
   Playlists tab is M3: visible, labelled, opens a placeholder — the nav shape is stable so the
   MVP does not need a redesign later.
 
@@ -184,9 +185,9 @@ desktop restores and the phone does not need).
 
 ## 4. Screen inventory
 
-Milestones: **MVP** = M2 client scope, **M3** = stats/search/multi-device, **M4** = analysis,
-transcode, lyrics, recommendations. A screen marked M3 is present in navigation on day one but
-renders the *labelled* placeholder, never a dead link.
+Milestones: **MVP** = M2 client scope, **M3** = stats, search, playlists, offline downloads,
+multi-device resume, **M4** = analysis, transcode, lyrics, recommendations. A screen marked M3 is
+present in navigation on day one but renders the *labelled* placeholder, never a dead link.
 
 | # | Screen | Purpose | Primary action | Platform | Milestone | Empty / loading / error |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -348,7 +349,17 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
 8. If the server goes away mid-track, the current buffer finishes, then the transport disables
    with "Server unreachable. Retrying." A downloaded track on Android keeps playing (5.7).
 
-### 5.7 Offline download (Android only)
+**Shuffle and repeat are M3** (`PRODUCT_SPEC.md` §6.1). In the MVP both controls are present but
+disabled — `opacity.disabled` 0.38, `aria-disabled="true"`, no hover, tooltip "Arrives in M3" —
+and their slots in the transport are reserved so enabling them later does not reflow the player
+bar or the phone transport. Hiding them is not acceptable: the bar would jump by 72 px when they
+land. A queue in the MVP is strictly linear: it plays in order and stops, or repeats nothing.
+
+### 5.7 Offline download (Android · M3)
+
+Deferred to M3 by `PRODUCT_SPEC.md` §6.1. The MVP has no download manager and no offline
+capability badge; the states below are fixed now so the M3 build does not have to redesign rows,
+copy or icons. In an MVP build, no row may show a download affordance.
 
 1. Entry points: long-press any row → **Keep offline**; the download button in now playing; or
    the album header's **Keep offline** for the whole album.
@@ -432,7 +443,8 @@ the MVP but are documented in-app; the player keeps working when focus is anywhe
 | Back gesture | Any route | Pops route; from Library, asks twice before exiting the app |
 
 No gesture is the only way to do anything: every gesture action is also in the context sheet or
-an overflow menu (WCAG 2.5.7).
+an overflow menu (WCAG 2.5.7). Shuffle and repeat have no MVP gesture either: both controls are
+rendered disabled until M3, so no gesture may imply a playback mode that does not exist.
 
 ### 6.3 Focus management
 
@@ -534,11 +546,13 @@ for non-text UI (WCAG 1.4.11).
 | `text.primary` #F5F2F8 on canvas #0B0A0E | **17.80** | AAA |
 | `text.primary` on surface #141219 / raised #1B1822 / overlay #241F2D | **16.76 / 15.78 / 14.47** | AAA |
 | `text.secondary` #B0A7BC on canvas / surface / raised / overlay | **8.55 / 8.05 / 7.58 / 6.95** | AAA |
-| `text.tertiary` #7C7389 on canvas / surface / raised | **4.39 / 4.13 / 3.89** | **fails 4.5** (see D-01) |
+| `text.tertiary` #8B8297 on canvas / surface / raised / selected | **5.39 / 5.08 / 4.78 / 4.60** | AA (was 4.39 / 4.13 / 3.89 at #7C7389 — D-01) |
+| `text.tertiary` on overlay #241F2D | 4.38 | not used on overlays — overlays use `text.secondary` |
 | `text.disabled` #564E62 on canvas | 2.50 | exempt (disabled) |
 | `text.on-accent` #1A0510 on berry.500 #F0478B | **5.57** | AA — this is why berry buttons use near-black, not white |
 | `text.on-accent` on berry.400 #FF6FA5 / berry.300 #FF9BC0 | **7.52 / 9.97** | AA |
-| `text.on-accent` on berry.600 #C9276B | **3.71** | **fails** (see D-02) |
+| `text.on-accent` on pressed #EB6698 | **6.42** | AA (D-02 fix) |
+| `text.on-accent` on berry.600 #C9276B | **3.71** | fails — berry.600 is no longer a fill under text |
 | White #FFFFFF on berry.500 | 3.51 | **fails** — forbidden |
 | `text.primary` on berry.500 | 3.17 | **fails** — forbidden |
 | `berry.500` as text on canvas / surface | **5.62 / 5.29** | AA |
@@ -550,24 +564,25 @@ for non-text UI (WCAG 1.4.11).
 | `semantic.success` / `warning` / `info` on canvas | **11.17 / 10.79 / 9.12** | AAA |
 | `semantic.danger` #FF5C5C on canvas / overlay | **6.52 / 5.30** | AA |
 | `text.inverse` #0B0A0E on danger #FF5C5C | **6.52** | AA (destructive button) |
-| `border.strong` #3A3245 on surface | 1.52 | **fails 1.4.11** (see D-03) |
+| `border.strong` #3A3245 on surface | 1.52 | separators only, never an input boundary |
+| `border.control` #665C74 on canvas / surface | **3.15 / 2.96** | input outlines (D-03) + persistent label at 8.05:1 |
 | focus ring `berry.400` on canvas / overlay | **7.58 / 6.16** | passes 1.4.11 |
 | `status.offline` #7C7389 on raised | 3.89 | passes for icons, not for text |
-| Selected row #301D2C: primary / secondary / tertiary | **14.16 / 6.80 / 3.49** | tertiary fails on selection |
+| Selected row #2A1724: primary / secondary / tertiary | **15.19 / 7.30 / 4.60** | AA |
 
-Three gaps are recorded rather than hidden. `tokens.json` stays normative; the fixes below are
-proposed changes that must land before M2 freeze, and until then the usage rules are binding.
+**D-01, D-02 and D-03 are resolved in `tokens.json` v1.1.0** (2026-12-05). The values above are
+the shipped ones; the old values are listed so anyone inspecting an older build knows what
+changed and why.
 
-- **D-01 `text.tertiary` below 4.5:1.** Used only for non-essential, duplicated information
-  (a timestamp repeated in the detail panel, a code beneath a sentence), never for a label, a
-  value the user acts on, or the only copy of anything. Proposed: `#8B8297` (5.39 / 5.08 / 4.78).
-- **D-02 `button.primary.bg-pressed` (berry.600) against `on-accent` = 3.71:1.** Pressed is not
-  exempt from 1.4.3. Proposed: pressed = berry.400 −8 % black `#EB6698` (**6.42:1**), which also
-  reads as "pressed" without going muddy. Until then the implementation uses that composite.
-- **D-03 input boundary 1.52:1.** An input's resting border is the only thing identifying the
-  control, so 1.4.11 applies. Mitigation now: every input has a persistent visible label at
-  8.05:1 and a filled `surface.default` background. Proposed: `color.border.control` `#665C74`
-  (2.96 on surface / 3.15 on canvas) used for input outlines only.
+| ID | Was | Now | Evidence |
+| --- | --- | --- | --- |
+| D-01 | `color.text.tertiary` #7C7389 — 4.39 / 4.13 / 3.89 | `#8B8297` | 5.39 / 5.08 / 4.78 / 4.60; 4.38 on overlay, so overlays use `text.secondary` |
+| D-02 | `component.button.primary.bg-pressed` berry.600 — 3.71 against its label | `#EB6698` (berry.400 −8 % black) | 6.42 with `on-accent`; berry.600 stays a primitive for borders and insets, never a fill under text |
+| D-03 | input outline `color.border.strong` — 1.52 | new `color.border.control` #665C74, wired to `component.input.border` | 3.15 on canvas / 2.96 on surface; identification is carried by the persistent visible label (8.05:1), per 1.4.11 |
+
+No open contrast defects remain. `#FFFFFF` on a berry fill (3.51:1) and `text.primary` on
+berry.500 (3.17:1) are **forbidden combinations**, not defects: nothing in the system may produce
+them.
 
 ### 8.2 Commitments
 

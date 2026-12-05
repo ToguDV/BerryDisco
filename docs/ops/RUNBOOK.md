@@ -1,5 +1,8 @@
 # Runbook
 
+> Status: **Living** (2026-12-05) — every incident that is not covered here gets a new section,
+> and every procedure that failed gets fixed. A runbook nobody has executed is a wish list.
+>
 > Procedures for a running server. Install, upgrade, backup and sizing: [`DEPLOYMENT.md`](DEPLOYMENT.md).
 > Log fields and probes: [`OBSERVABILITY.md`](OBSERVABILITY.md).
 >
@@ -212,7 +215,7 @@ log lines before restarting, they are the whole report.
 ```bash
 docker stats --no-stream
 docker compose exec postgres psql -U berrydisco -c "select pid, state, now()-query_start as age, left(query,60) from pg_stat_activity order by age desc nulls last limit 10;"
-docker compose exec api node -p "require('v8').getHeapStatistics().heap_limit/1e6"
+docker compose exec api node -p "require('v8').getHeapStatistics().heap_size_limit/1e6"
 docker compose restart api                              # mitigation for a suspected Node leak
 ```
 

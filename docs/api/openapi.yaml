@@ -126,6 +126,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
   /server/info:
@@ -185,6 +187,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /server/stats:
     get:
       operationId: getServerStats
@@ -227,6 +231,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /auth/login:
     post:
       operationId: login
@@ -282,6 +288,8 @@ paths:
           $ref: '#/components/responses/InvalidCredentials'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
   /auth/refresh:
@@ -352,6 +360,8 @@ paths:
                   requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0a
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
   /auth/logout:
@@ -387,6 +397,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /auth/me:
     get:
       operationId: getCurrentUser
@@ -417,6 +429,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /tracks:
     get:
       operationId: listTracks
@@ -524,6 +538,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /tracks/{trackId}:
     get:
       operationId: getTrack
@@ -585,6 +601,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     patch:
       operationId: patchTrack
       summary: Edit track tags
@@ -658,6 +676,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     delete:
       operationId: deleteTrack
       summary: Delete a track
@@ -684,6 +704,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /tracks/{trackId}/stream:
     get:
       operationId: streamTrack
@@ -763,6 +785,8 @@ paths:
           $ref: '#/components/responses/RangeNotSatisfiable'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     head:
       operationId: headTrackStream
       summary: Headers for the stream (HEAD)
@@ -814,6 +838,8 @@ paths:
           $ref: '#/components/responses/RangeNotSatisfiable'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /tracks/{trackId}/download:
     get:
       operationId: downloadTrack
@@ -884,6 +910,8 @@ paths:
           $ref: '#/components/responses/RangeNotSatisfiable'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /tracks/{trackId}/cover:
     get:
       operationId: getTrackCover
@@ -938,6 +966,8 @@ paths:
                   requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0b
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /albums:
     get:
       operationId: listAlbums
@@ -998,6 +1028,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /albums/{albumId}:
     get:
       operationId: getAlbum
@@ -1040,6 +1072,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /artists:
     get:
       operationId: listArtists
@@ -1088,6 +1122,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /artists/{artistId}:
     get:
       operationId: getArtist
@@ -1126,6 +1162,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /genres:
     get:
       operationId: listGenres
@@ -1171,6 +1209,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /genres/{genreId}:
     patch:
       operationId: patchGenre
@@ -1215,6 +1255,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /uploads:
     post:
       operationId: initUpload
@@ -1282,6 +1324,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /uploads/{uploadId}:
     get:
       operationId: getUpload
@@ -1322,6 +1366,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     delete:
       operationId: cancelUpload
       summary: Cancel an upload session
@@ -1346,6 +1392,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /uploads/{uploadId}/chunks/{index}:
     put:
       operationId: uploadChunk
@@ -1403,6 +1451,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /uploads/{uploadId}/complete:
     post:
       operationId: completeUpload
@@ -1489,6 +1539,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /imports/{importId}:
     get:
       operationId: getImport
@@ -1532,6 +1584,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /imports:
     post:
       operationId: createImport
@@ -1605,6 +1659,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
   /playlists:
@@ -1671,6 +1727,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     post:
       operationId: createPlaylist
       summary: Create a playlist
@@ -1725,6 +1783,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /playlists/{playlistId}:
     get:
       operationId: getPlaylist
@@ -1770,6 +1830,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     patch:
       operationId: patchPlaylist
       summary: Rename a playlist or change its rules
@@ -1827,6 +1889,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     delete:
       operationId: deletePlaylist
       summary: Delete a playlist
@@ -1850,6 +1914,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /playlists/{playlistId}/items:
     get:
       operationId: listPlaylistItems
@@ -1959,6 +2025,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     post:
       operationId: addPlaylistItems
       summary: Append tracks to a playlist
@@ -2023,6 +2091,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
     patch:
       operationId: replacePlaylistItems
       summary: Reorder playlist items
@@ -2086,6 +2156,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /playlists/{playlistId}/items/{itemId}:
     delete:
       operationId: removePlaylistItem
@@ -2114,6 +2186,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /collections:
     get:
       operationId: listCollections
@@ -2179,6 +2253,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /collections/{collectionId}/tracks:
     get:
       operationId: listCollectionTracks
@@ -2253,6 +2329,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /playback/events:
     post:
       operationId: recordPlaybackEvent
@@ -2299,6 +2377,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /search:
     get:
       operationId: searchLibrary
@@ -2406,6 +2486,8 @@ paths:
                   requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0f
         "429":
           $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
@@ -2950,21 +3032,6 @@ components:
               message: Email or password is incorrect.
               details: {}
               requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0e
-    Forbidden:
-      description: Authenticated but not allowed to perform this action.
-      headers:
-        X-Request-Id:
-          $ref: '#/components/headers/XRequestId'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error:
-              code: forbidden
-              message: This action is not permitted.
-              details: {}
-              requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0f
     NotFound:
       description: The addressed resource does not exist or is not visible to this account.
       headers:
@@ -3560,31 +3627,34 @@ components:
         field: addedAt
         op: withinDays
         value: 30
+    SmartRuleList:
+      type: array
+      minItems: 1
+      maxItems: 25
+      description: Ordered rules evaluated together, without nesting in v1.
+      items:
+        $ref: '#/components/schemas/SmartRule'
     SmartRules:
-      type: object
-      additionalProperties: false
       description: >-
         Closed rule tree for smart playlists and collections. Exactly one of `all` or `any`
-        must be present; groups do not nest in v1, which keeps evaluation explainable in the
-        UI. Values are validated against the field/op combination on write.
-      properties:
-        all:
-          type: array
-          minItems: 1
-          maxItems: 25
-          description: Every rule must match (logical AND).
-          items:
-            $ref: '#/components/schemas/SmartRule'
-        any:
-          type: array
-          minItems: 1
-          maxItems: 25
-          description: At least one rule must match (logical OR).
-          items:
-            $ref: '#/components/schemas/SmartRule'
+        must be present: sending both, or neither, is invalid. Rule groups do not nest in v1,
+        which keeps every membership decision explainable in the UI. Values are validated
+        against the field/op combination on write.
       oneOf:
-        - required: [all]
-        - required: [any]
+        - type: object
+          additionalProperties: false
+          required: [all]
+          properties:
+            all:
+              description: Every rule must match (logical AND).
+              $ref: '#/components/schemas/SmartRuleList'
+        - type: object
+          additionalProperties: false
+          required: [any]
+          properties:
+            any:
+              description: At least one rule must match (logical OR).
+              $ref: '#/components/schemas/SmartRuleList'
       example:
         all:
           - {field: addedAt, op: withinDays, value: 30}
