@@ -1,0 +1,112 @@
+import { readdir, rm, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { WorkerContext } from './import.js';
+
+export interface GcResult {
+  expiredUploads: number;
+  staleInboxDirs: number;
+  idempotencyKeys: number;
+  loginFailures: number;
+  refreshTokens: number;
+  orphanCovers: number;
+  importJobs: number;
+}
+
+const INBOX_TTL_MS = 48 * 60 * 60 * 1000;
+
+export async function runGc(ctx: WorkerContext): Promise<GcResult> {
+  const result: GcResult = {
+    expiredUploads: 0,
+    staleInboxDirs: 0,
+    idempotencyKeys: 0,
+    loginFailures: 0,
+    refreshTokens: 0,
+    orphanCovers: 0,
+    importJobs: 0,
+  };
+
+  const expired = await ctx.sql<{ id: string }[]>`
+    UPDATE uploads SET status = 'expired'
+    WHERE status = 'open' AND expires_at < now()
+    RETURNING id
+  `;
+  result.expiredUploads = expired.length;
+  for (const row of expired) {
+    await rm(join(ctx.inboxRoot, row.id), { recursive: true, force: true });
+  }
+
+  const inboxEntries = await readdir(ctx.inboxRoot, { withFileTypes: true }).catch(() => []);
+  for (const entry of inboxEntries) {
+    if (!entry.isDirectory()) continue;
+    const path = join(ctx.inboxRoot, entry.name);
+    const info = await stat(path).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > INBOX_TTL_MS) {
+      await rm(path, { recursive: true, force: true });
+      result.staleInboxDirs += 1;
+    }
+  }
+
+  const keys = await ctx.sql<{ count: number }[]>`
+    WITH deleted AS (DELETE FROM idempotency_keys WHERE expires_at < now() RETURNING 1)
+    SELECT count(*)::int AS count FROM deleted
+  `;
+  result.idempotencyKeys = Number(keys[0]?.count ?? 0);
+
+  const failures = await ctx.sql<{ count: number }[]>`
+    WITH deleted AS (
+      DELETE FROM login_failures WHERE attempted_at < now() - interval '7 days' RETURNING 1
+    )
+    SELECT count(*)::int AS count FROM deleted
+  `;
+  result.loginFailures = Number(failures[0]?.count ?? 0);
+
+  const tokens = await ctx.sql<{ count: number }[]>`
+    WITH deleted AS (
+      DELETE FROM refresh_tokens
+      WHERE expires_at < now() - interval '30 days'
+         OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')
+      RETURNING 1
+    )
+    SELECT count(*)::int AS count FROM deleted
+  `;
+  result.refreshTokens = Number(tokens[0]?.count ?? 0);
+
+  const jobs = await ctx.sql<{ count: number }[]>`
+    WITH deleted AS (
+      DELETE FROM import_jobs
+      WHERE status IN ('succeeded', 'failed', 'partial')
+        AND finished_at < now() - make_interval(hours => ${ctx.config.JOB_RETENTION_HOURS})
+      RETURNING 1
+    )
+    SELECT count(*)::int AS count FROM deleted
+  `;
+  result.importJobs = Number(jobs[0]?.count ?? 0);
+
+  const referenced = new Set(
+    (
+      await ctx.sql<{ cover_sha256: string }[]>`
+        SELECT cover_sha256 FROM albums WHERE cover_sha256 IS NOT NULL
+      `
+    ).map((row) => row.cover_sha256),
+  );
+  const coverRoot = join(ctx.derivedRoot, 'cover');
+  const prefixDirs = await readdir(coverRoot, { withFileTypes: true }).catch(() => []);
+  for (const prefix of prefixDirs) {
+    if (!prefix.isDirectory()) continue;
+    const dir = join(coverRoot, prefix.name);
+    const files = await readdir(dir).catch(() => []);
+    for (const file of files) {
+      const sha = file.endsWith('.jpg') ? file.slice(0, -4) : file;
+      if (referenced.has(sha)) continue;
+      const info = await stat(join(dir, file)).catch(() => null);
+      // A cover written by an in-flight import is not an orphan until the
+      // import has had time to commit its album row.
+      if (!info || Date.now() - info.mtimeMs < 60 * 60 * 1000) continue;
+      await unlink(join(dir, file)).catch(() => undefined);
+      result.orphanCovers += 1;
+    }
+  }
+
+  ctx.logger.info(result, 'library.gc finished');
+  return result;
+}

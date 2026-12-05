@@ -1,0 +1,588 @@
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { copyFile, mkdir, open, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
+import type { AppConfig } from '@berrydisco/config';
+import type { Sql, Tx } from '@berrydisco/db';
+import { uuidv7 } from '@berrydisco/db';
+import type { ImportWarning } from '@berrydisco/contracts';
+import {
+  isAllowedExtension,
+  normalizeGenreKey,
+  normalizeNameKey,
+  resolveLibraryPath,
+  cleanDisplayName,
+  sanitizeSegment,
+  sha256File,
+  slugify,
+  sortName,
+  UnsupportedCodecError,
+} from '@berrydisco/fs';
+import { parseTrack, type AlbumHint } from './metadata.js';
+
+export interface WorkerLogger {
+  info: (obj: object, msg?: string) => void;
+  warn: (obj: object, msg?: string) => void;
+  error: (obj: object, msg?: string) => void;
+}
+
+export interface WorkerContext {
+  sql: Sql;
+  config: AppConfig;
+  libraryRoot: string;
+  derivedRoot: string;
+  inboxRoot: string;
+  logger: WorkerLogger;
+}
+
+interface UploadRow {
+  id: string;
+  original_filename: string;
+  declared_size: number | string;
+  chunk_count: number;
+  sha256_declared: string | null;
+  sha256_actual: string | null;
+  album_hint: unknown;
+}
+
+interface ImportRow {
+  id: string;
+  upload_id: string | null;
+  status: string;
+}
+
+interface IndexResult {
+  trackId: string;
+  warnings: ImportWarning[];
+  status: 'succeeded' | 'partial';
+  reused: boolean;
+}
+
+async function readHeader(path: string, bytes = 4096): Promise<Buffer> {
+  const handle = await open(path, 'r');
+  try {
+    const buffer = Buffer.alloc(bytes);
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function assembleUpload(
+  ctx: WorkerContext,
+  upload: UploadRow,
+  onProgress?: (progress: number) => Promise<void>,
+): Promise<{ path: string; sha256: string; size: number }> {
+  const dir = join(ctx.inboxRoot, upload.id);
+  const target = join(dir, 'assembled.bin');
+  await mkdir(dir, { recursive: true });
+  const out = createWriteStream(target, { flags: 'w', mode: 0o640 });
+  const hash = createHash('sha256');
+  let size = 0;
+  try {
+    for (let index = 0; index < upload.chunk_count; index += 1) {
+      const chunkPath = join(dir, `${index}.part`);
+      const stream = createReadStream(chunkPath);
+      for await (const chunk of stream) {
+        const buffer = chunk as Buffer;
+        size += buffer.length;
+        hash.update(buffer);
+        if (!out.write(buffer)) {
+          await new Promise<void>((resolve, reject) => {
+            const onDrain = () => {
+              out.off('error', onError);
+              resolve();
+            };
+            const onError = (error: Error) => {
+              out.off('drain', onDrain);
+              reject(error);
+            };
+            out.once('drain', onDrain);
+            out.once('error', onError);
+          });
+        }
+      }
+      await onProgress?.(20 + Math.round(((index + 1) / upload.chunk_count) * 20));
+    }
+    await new Promise<void>((resolve, reject) => {
+      const onFinish = () => {
+        out.off('error', onError);
+        resolve();
+      };
+      const onError = (error: Error) => {
+        out.off('finish', onFinish);
+        reject(error);
+      };
+      out.once('finish', onFinish);
+      out.once('error', onError);
+      out.end();
+    });
+  } catch (error) {
+    out.destroy();
+    await rm(target, { force: true });
+    throw error;
+  }
+  return { path: target, sha256: hash.digest('hex'), size };
+}
+
+async function moveFile(source: string, destination: string): Promise<void> {
+  try {
+    await rename(source, destination);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+    await copyFile(source, destination);
+    await unlink(source);
+  }
+}
+
+function baseRelativePath(parsed: Awaited<ReturnType<typeof parseTrack>>): string {
+  const albumArtist = sanitizeSegment(parsed.albumArtist, 'Unknown Artist');
+  const album = sanitizeSegment(parsed.album, 'Unknown Album');
+  const title = sanitizeSegment(parsed.title, 'Untitled');
+  const trackNo = String(parsed.trackNo || 0).padStart(2, '0');
+  const discPrefix = parsed.discNo > 1 ? `${parsed.discNo}-` : '';
+  return join(albumArtist, album, `${discPrefix}${trackNo} ${title}.${parsed.detected.extension}`)
+    .split(sep)
+    .join('/');
+}
+
+function candidatePath(base: string, sha256: string, attempt: number): string {
+  if (attempt === 0) return base;
+  if (attempt > 50) {
+    const dot = base.lastIndexOf('.');
+    return `${base.slice(0, dot)} ${sha256.slice(0, 8)}${base.slice(dot)}`;
+  }
+  const dot = base.lastIndexOf('.');
+  return `${base.slice(0, dot)} (${attempt + 1})${base.slice(dot)}`;
+}
+
+async function chooseDestination(
+  ctx: WorkerContext,
+  base: string,
+  sha256: string,
+): Promise<{ relativePath: string; absolutePath: string; exists: boolean }> {
+  for (let attempt = 0; attempt <= 51; attempt += 1) {
+    const relativePath = candidatePath(base, sha256, attempt);
+    // Build the path from sanitised segments, create the parent, then run the
+    // symlink/traversal check on a directory that now exists.
+    const tentative = join(ctx.libraryRoot, relativePath);
+    await mkdir(dirname(tentative), { recursive: true });
+    const absolutePath = await resolveLibraryPath(ctx.libraryRoot, relativePath);
+    try {
+      const info = await stat(absolutePath);
+      if (!info.isFile()) continue;
+      const existingSha = await sha256File(absolutePath);
+      if (existingSha === sha256) return { relativePath, absolutePath, exists: true };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { relativePath, absolutePath, exists: false };
+      }
+      throw error;
+    }
+  }
+  throw new Error('library_path_collision');
+}
+
+async function upsertArtist(tx: Tx, rawName: string): Promise<{ id: string; name: string }> {
+  const name = cleanDisplayName(rawName, 'Unknown Artist', 300);
+  const key = normalizeNameKey(name);
+  const existing = await tx<{ id: string; name: string }[]>`
+    SELECT id, name FROM artists WHERE name_key = ${key} LIMIT 1
+  `;
+  if (existing[0]) return existing[0];
+  const id = uuidv7();
+  await tx`
+    INSERT INTO artists (id, name, name_key, sort_name)
+    VALUES (${id}, ${name}, ${key}, ${sortName(name)})
+    ON CONFLICT (name_key) DO NOTHING
+  `;
+  const row = await tx<{ id: string; name: string }[]>`
+    SELECT id, name FROM artists WHERE name_key = ${key} LIMIT 1
+  `;
+  return row[0] ?? { id, name };
+}
+
+async function upsertAlbum(
+  tx: Tx,
+  albumArtistId: string,
+  titleRaw: string,
+  year: number | null,
+  coverSha256: string | null,
+): Promise<string> {
+  const title = cleanDisplayName(titleRaw, 'Unknown Album', 500);
+  const key = normalizeNameKey(title);
+  const rows = await tx<{ id: string }[]>`
+    INSERT INTO albums (id, album_artist_id, title, title_key, year, cover_sha256)
+    VALUES (${uuidv7()}, ${albumArtistId}, ${title}, ${key}, ${year}, ${coverSha256})
+    ON CONFLICT (album_artist_id, title_key) DO UPDATE SET
+      year = COALESCE(albums.year, EXCLUDED.year),
+      cover_sha256 = COALESCE(albums.cover_sha256, EXCLUDED.cover_sha256)
+    RETURNING id
+  `;
+  if (!rows[0]) throw new Error('album_upsert_failed');
+  return rows[0].id;
+}
+
+async function resolveGenre(tx: Tx, rawGenre: string | null): Promise<string | null> {
+  if (!rawGenre) return null;
+  const key = normalizeGenreKey(rawGenre);
+  if (!key) return null;
+
+  const alias = await tx<{ genre_id: string }[]>`
+    SELECT genre_id FROM genre_aliases WHERE alias_key = ${key} LIMIT 1
+  `;
+  if (alias[0]) return alias[0].genre_id;
+
+  const slug = slugify(rawGenre);
+  const existing = await tx<{ id: string }[]>`
+    SELECT id FROM genres WHERE slug = ${slug} LIMIT 1
+  `;
+  let genreId = existing[0]?.id;
+  if (!genreId) {
+    genreId = uuidv7();
+    await tx`
+      INSERT INTO genres (id, slug, name)
+      VALUES (${genreId}, ${slug}, ${rawGenre.trim()})
+      ON CONFLICT (slug) DO NOTHING
+    `;
+    const row = await tx<{ id: string }[]>`
+      SELECT id FROM genres WHERE slug = ${slug} LIMIT 1
+    `;
+    genreId = row[0]?.id ?? genreId;
+  }
+  await tx`
+    INSERT INTO genre_aliases (alias_key, genre_id)
+    VALUES (${key}, ${genreId})
+    ON CONFLICT (alias_key) DO NOTHING
+  `;
+  return genreId;
+}
+
+async function indexFile(
+  ctx: WorkerContext,
+  sourcePath: string,
+  sha256: string,
+  filename: string,
+  hint: AlbumHint,
+  mode: 'move' | 'in-place',
+): Promise<IndexResult> {
+  const duplicate = await ctx.sql<{ id: string }[]>`
+    SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
+  `;
+  if (duplicate[0]) {
+    if (mode === 'move') await rm(sourcePath, { force: true });
+    return { trackId: duplicate[0].id, warnings: [], status: 'succeeded', reused: true };
+  }
+
+  const header = await readHeader(sourcePath);
+  const parsed = await parseTrack(sourcePath, filename, header, ctx.derivedRoot, hint);
+
+  let relativePath: string;
+  let destination: string;
+  let moved = false;
+  if (mode === 'move') {
+    const chosen = await chooseDestination(ctx, baseRelativePath(parsed), sha256);
+    relativePath = chosen.relativePath;
+    destination = chosen.absolutePath;
+    if (chosen.exists) {
+      await rm(sourcePath, { force: true });
+    } else {
+      await moveFile(sourcePath, destination);
+      moved = true;
+    }
+  } else {
+    relativePath = relative(ctx.libraryRoot, sourcePath).split(sep).join('/');
+    destination = sourcePath;
+  }
+
+  try {
+    const trackId = await ctx.sql.begin(async (tx) => {
+      const albumArtist = await upsertArtist(tx, parsed.albumArtist);
+      const artist = await upsertArtist(tx, parsed.artist);
+      const albumId = await upsertAlbum(
+        tx,
+        albumArtist.id,
+        parsed.album,
+        parsed.year,
+        parsed.coverSha256,
+      );
+      const genreId = await resolveGenre(tx, parsed.genre);
+
+      const inserted = await tx<{ id: string }[]>`
+        INSERT INTO tracks (
+          id, album_id, genre_id, title, title_key, track_no, disc_no, duration_ms, year,
+          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+          metadata_confidence, file_path, sha256, file_size, search_doc
+        )
+        VALUES (
+          ${uuidv7()}, ${albumId}, ${genreId}, ${parsed.title}, ${normalizeNameKey(parsed.title)},
+          ${parsed.trackNo}, ${parsed.discNo}, ${parsed.durationMs}, ${parsed.year},
+          ${parsed.codec}, ${parsed.container}, ${parsed.bitrateKbps}, ${parsed.bitrateMode},
+          ${parsed.sampleRateHz}, ${parsed.channels}, ${parsed.metadataConfidence},
+          ${relativePath}, ${sha256}, ${(await stat(destination)).size},
+          to_tsvector(
+            'simple',
+            ${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album}
+          )
+        )
+        ON CONFLICT (sha256) DO NOTHING
+        RETURNING id
+      `;
+
+      if (!inserted[0]) {
+        const existing = await tx<{ id: string }[]>`
+          SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
+        `;
+        if (!existing[0]) throw new Error('track_insert_failed');
+        return existing[0].id;
+      }
+
+      const trackId = inserted[0].id;
+      await tx`
+        INSERT INTO track_artists (track_id, artist_id, position)
+        VALUES (${trackId}, ${artist.id}, 0)
+        ON CONFLICT DO NOTHING
+      `;
+      return trackId;
+    });
+
+    return {
+      trackId,
+      warnings: parsed.warnings,
+      status: parsed.warnings.length > 0 ? 'partial' : 'succeeded',
+      reused: false,
+    };
+  } catch (error) {
+    if (moved) await rm(destination, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+function errorCodeFor(error: unknown): { code: 'unsupported_codec' | 'import_failed'; message: string } {
+  if (error instanceof UnsupportedCodecError) {
+    return { code: 'unsupported_codec', message: error.message };
+  }
+  const message = error instanceof Error ? error.message : 'Import failed';
+  if (message.startsWith('unsupported_codec:')) {
+    const codec = message.split(':')[1] ?? 'unknown';
+    return {
+      code: 'unsupported_codec',
+      message: `${codec} is not supported in v1; transcoding arrives in M4.`,
+    };
+  }
+  if (message === 'track_too_long') {
+    return { code: 'import_failed', message: 'The track exceeds limits.maxTrackDurationSec.' };
+  }
+  if (message === 'sample_rate_too_high') {
+    return { code: 'import_failed', message: 'The sample rate exceeds 768 kHz.' };
+  }
+  if (message === 'channels_unsupported') {
+    return { code: 'import_failed', message: 'The track has more than 8 channels.' };
+  }
+  if (message === 'parse_timeout') {
+    return { code: 'import_failed', message: 'Reading the file metadata timed out.' };
+  }
+  return { code: 'import_failed', message: 'The file could not be imported.' };
+}
+
+export async function importUpload(
+  ctx: WorkerContext,
+  importId: string,
+  uploadId: string,
+  retryCount: number,
+  retryLimit: number,
+): Promise<void> {
+  const imports = await ctx.sql<ImportRow[]>`
+    SELECT id, upload_id, status FROM import_jobs WHERE id = ${importId}
+  `;
+  const job = imports[0];
+  if (!job) {
+    ctx.logger.warn({ importId }, 'import job not found');
+    return;
+  }
+  if (job.status === 'succeeded' || job.status === 'partial') return;
+
+  const uploads = await ctx.sql<UploadRow[]>`
+    SELECT id, original_filename, declared_size, chunk_count, sha256_declared, sha256_actual, album_hint
+    FROM uploads WHERE id = ${uploadId}
+  `;
+  const upload = uploads[0];
+  if (!upload) {
+    await ctx.sql`
+      UPDATE import_jobs
+      SET status = 'failed', progress = 100, error_code = 'import_failed',
+          error_message = 'The upload session no longer exists.', finished_at = now()
+      WHERE id = ${importId}
+    `;
+    return;
+  }
+
+  await ctx.sql`
+    UPDATE import_jobs
+    SET status = 'running', progress = 10, started_at = COALESCE(started_at, now()),
+        attempts = attempts + 1
+    WHERE id = ${importId}
+  `;
+
+  const inbox = join(ctx.inboxRoot, upload.id);
+  try {
+    const knownSha = upload.sha256_actual ?? upload.sha256_declared;
+    if (knownSha) {
+      const existing = await ctx.sql<{ id: string }[]>`
+        SELECT id FROM tracks WHERE sha256 = ${knownSha} LIMIT 1
+      `;
+      if (existing[0]) {
+        await finish(ctx, importId, 'succeeded', existing[0].id, []);
+        await rm(inbox, { recursive: true, force: true });
+        return;
+      }
+    }
+
+    const assembled = await assembleUpload(ctx, upload, async (progress) => {
+      await ctx.sql`UPDATE import_jobs SET progress = ${progress} WHERE id = ${importId} AND status = 'running'`;
+    });
+
+    if (knownSha && knownSha !== assembled.sha256) {
+      throw new Error('checksum_mismatch');
+    }
+    await ctx.sql`UPDATE import_jobs SET progress = 45 WHERE id = ${importId}`;
+
+    const hint = (upload.album_hint ?? {}) as AlbumHint;
+    const result = await indexFile(
+      ctx,
+      assembled.path,
+      assembled.sha256,
+      upload.original_filename,
+      hint,
+      'move',
+    );
+    await finish(ctx, importId, result.status, result.trackId, result.warnings);
+    await rm(inbox, { recursive: true, force: true });
+  } catch (error) {
+    const { code, message } = errorCodeFor(error);
+    const reason = error instanceof Error ? error.message : '';
+    const nonRetryable =
+      code === 'unsupported_codec' ||
+      reason === 'checksum_mismatch' ||
+      reason === 'track_too_long' ||
+      reason === 'sample_rate_too_high' ||
+      reason === 'channels_unsupported' ||
+      reason === 'library_path_collision';
+    const terminal = nonRetryable || retryCount >= retryLimit;
+    if (terminal) {
+      await finish(ctx, importId, 'failed', null, [], code, message);
+      await rm(inbox, { recursive: true, force: true });
+      ctx.logger.warn({ importId, code, err: error }, 'import failed');
+    } else {
+      await ctx.sql`
+        UPDATE import_jobs SET status = 'queued', progress = 0 WHERE id = ${importId}
+      `;
+      ctx.logger.warn({ importId, err: error, retryCount }, 'import will be retried');
+      throw error;
+    }
+  }
+}
+
+async function finish(
+  ctx: WorkerContext,
+  importId: string,
+  status: 'succeeded' | 'failed' | 'partial',
+  trackId: string | null,
+  warnings: ImportWarning[],
+  errorCode: string | null = null,
+  errorMessage: string | null = null,
+): Promise<void> {
+  await ctx.sql`
+    UPDATE import_jobs
+    SET status = ${status}, progress = 100, track_id = ${trackId},
+        warnings = ${ctx.sql.json(warnings as never)},
+        error_code = ${errorCode}, error_message = ${errorMessage}, finished_at = now()
+    WHERE id = ${importId}
+  `;
+}
+
+export interface ScanResult {
+  imported: number;
+  skipped: number;
+  removed: number;
+  errors: { path: string; message: string }[];
+}
+
+export async function scanLibrary(
+  ctx: WorkerContext,
+  root = ctx.libraryRoot,
+): Promise<ScanResult> {
+  const result: ScanResult = { imported: 0, skipped: 0, removed: 0, errors: [] };
+  const seen = new Set<string>();
+
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        ctx.logger.warn({ path: relative(ctx.libraryRoot, full) }, 'scan.symlink_skipped');
+        continue;
+      }
+      if (entry.isDirectory()) {
+        await walk(full);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (!isAllowedExtension(entry.name, ctx.config.allowedCodecs)) continue;
+
+      const relativePath = relative(ctx.libraryRoot, full).split(sep).join('/');
+      const existing = await ctx.sql<{ id: string }[]>`
+        SELECT id FROM tracks WHERE file_path = ${relativePath} LIMIT 1
+      `;
+      if (existing[0]) {
+        seen.add(relativePath);
+        result.skipped += 1;
+        continue;
+      }
+
+      try {
+        const sha256 = await sha256File(full);
+        const duplicate = await ctx.sql<{ id: string }[]>`
+          SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
+        `;
+        if (duplicate[0]) {
+          seen.add(relativePath);
+          result.skipped += 1;
+          continue;
+        }
+        await indexFile(ctx, full, sha256, entry.name, {}, 'in-place');
+        seen.add(relativePath);
+        result.imported += 1;
+      } catch (error) {
+        result.errors.push({
+          path: relativePath,
+          message: error instanceof Error ? error.message : 'scan_error',
+        });
+      }
+    }
+  };
+
+  await walk(root);
+
+  if (root === ctx.libraryRoot && result.errors.length === 0) {
+    const tracks = await ctx.sql<{ id: string; file_path: string; album_id: string }[]>`
+      SELECT id, file_path, album_id FROM tracks
+    `;
+    for (const track of tracks) {
+      if (!seen.has(track.file_path)) {
+        await ctx.sql`DELETE FROM tracks WHERE id = ${track.id}`;
+        result.removed += 1;
+      }
+    }
+    await ctx.sql`
+      DELETE FROM albums WHERE NOT EXISTS (
+        SELECT 1 FROM tracks t WHERE t.album_id = albums.id
+      )
+    `;
+  }
+
+  return result;
+}
+
+export { indexFile };
