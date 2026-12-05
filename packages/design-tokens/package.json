@@ -1,0 +1,14 @@
+{
+  "name": "@berrydisco/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./tokens.css": "./dist/tokens.css",
+    "./tokens.json": "./dist/tokens.json"
+  },
+  "scripts": {
+    "build": "node scripts/generate-tokens.mjs",
+    "watch": "node scripts/generate-tokens.mjs --watch"
+  }
+}
