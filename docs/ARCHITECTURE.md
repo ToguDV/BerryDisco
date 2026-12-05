@@ -1,0 +1,477 @@
+# Architecture
+
+> Status: **Accepted** (2026-12-05) · Scope: M0–M4 · Supersedes: none
+>
+> This document describes the system **as it is meant to be built**. Every non-obvious choice
+> below links to an ADR that records the alternatives that were rejected. If you change the
+> shape of the system, change this file and add an ADR in the same PR.
+
+---
+
+## 1. Context
+
+BerryDisco is a **single-user, self-hosted music server**. A user runs one backend inside Docker
+on a machine they control (NAS, VPS, Raspberry Pi 5), points a client at it, uploads audio, and
+plays it back from two native clients: an Electron desktop app and an Android app.
+
+The product exists because the closest prior art, Navidrome, is excellent at scanning an
+existing library and poor at *acquiring* one: it has no client-side upload, no playback
+analytics, and no recommendation surface. BerryDisco keeps the self-hosted promise and adds the
+parts that make a library feel alive.
+
+```mermaid
+C4Context
+  title BerryDisco — system context
+  Person(owner, "Owner", "Single user. Runs the server, owns the files.")
+  System(berry, "BerryDisco", "Docker-deployed music server: library, streaming, metadata, stats")
+  System_Ext(discogs, "MusicBrainz / Cover Art Archive", "Optional metadata enrichment (M3)")
+  System_Ext(proxy, "Reverse proxy", "Caddy/Traefik — TLS termination")
+
+  Rel(owner, proxy, "HTTPS")
+  Rel(proxy, berry, "HTTP :8080", "loopback network")
+  Rel(owner, berry, "Uses via Electron / Android clients")
+  Rel(berry, discogs, "Enriches tags", "HTTPS, optional")
+```
+
+Scope note: the clients are *also* BerryDisco, but they are stateless consumers of the HTTP
+API below. Nothing about the library lives only on a phone.
+
+**Non-goals** (deliberate, see `docs/product/PRODUCT_SPEC.md` §4): multi-tenancy, sharing with
+friends, social features, live radio streams, podcast/audiobook management, a web UI.
+
+---
+
+## 2. Architectural drivers
+
+Ranked, because they explain almost every decision that follows.
+
+| # | Driver | Consequence |
+| --- | --- | --- |
+| D1 | **Self-hosting must stay boring.** One `docker compose up`, no Redis/Kafka/S3, no cloud account. | Postgres is the only stateful service. Job queue lives in Postgres. Files live on a bind mount. ([ADR-0003](adr/0003-postgres-only-state.md)) |
+| D2 | **Uploading from the client is the differentiator.** | Import is a first-class server pipeline with resumable uploads and per-file job state, not an admin-only folder scan. |
+| D3 | **Two clients must not diverge.** | Contract-first: one OpenAPI document generates the Dart and TypeScript clients. One `tokens.json` generates the CSS and Dart themes. ([ADR-0008](adr/0008-contract-first-api.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
+| D4 | **Playback must start fast over a home uplink.** | Direct playback from the original file with HTTP `Range`; transcoding is a cache, never a proxy-only path. ([ADR-0005](adr/0005-audio-storage-and-streaming.md)) |
+| D5 | **The library is the user's data, not ours.** | Original files stay in their human-readable layout on disk; database is a rebuildable index. Every table can be reconstructed by rescanning `data/library`. |
+| D6 | **Solo-maintainable.** | TypeScript on the server so the desktop client and API share types and tooling. One language for the heavy lifting, Flutter for the mobile client. ([ADR-0002](adr/0002-backend-runtime.md)) |
+
+---
+
+## 3. Container view
+
+```mermaid
+C4Container
+  title BerryDisco — containers
+
+  Person(owner, "Owner")
+
+  Container_Boundary(server, "Server (docker compose)") {
+    Container(api, "api", "Node 22 · Fastify 5", "HTTP: auth, library, upload, stream")
+    Container(worker, "worker", "Node 22 · pg-boss", "Metadata parse, artwork, transcode, scans")
+    ContainerDb(db, "postgres", "PostgreSQL 16", "Index, jobs, sessions, play events")
+    ContainerDb(files, "data volume", "ext4/btrfs bind mount", "library/ originals, derived/ cache, inbox/ staging")
+  }
+
+  Container(desktop, "desktop", "Electron 3x · React 19", "Library browser, uploader, player")
+  Container(mobile, "mobile", "Flutter · Android", "Library browser, uploader, player, offline cache")
+  System_Ext(proxy, "Caddy", "TLS + reverse proxy")
+
+  Rel(owner, desktop, "Uses")
+  Rel(owner, mobile, "Uses")
+  Rel(desktop, proxy, "HTTPS + Range")
+  Rel(mobile, proxy, "HTTPS + Range")
+  Rel(proxy, api, "http://api:8080")
+  Rel(api, db, "SQL (drizzle)")
+  Rel(api, files, "read original · write inbox")
+  Rel(worker, db, "SQL + pg-boss")
+  Rel(worker, files, "move inbox→library · write derived")
+```
+
+Two Node processes from **one codebase** (`apps/api`, `apps/worker` sharing `packages/*`):
+
+- **api** is latency-sensitive and must never block on ffmpeg or tag parsing. It accepts the
+  upload, writes bytes to `inbox/`, enqueues a job, returns `202`.
+- **worker** is throughput-oriented and idempotent. It parses tags, computes hashes, writes
+  derivatives, moves files into `library/`, and writes `tracks` rows.
+
+Both are the same Docker image with a different entrypoint (`node dist/server.js` vs
+`node dist/worker.js`) — one build, one dependency tree, two deployments. ([ADR-0003](adr/0003-postgres-only-state.md))
+
+---
+
+## 4. Monorepo layout
+
+```text
+berrydisco/
+├── apps/
+│   ├── api/                 Fastify HTTP server            (pnpm workspace)
+│   ├── worker/              pg-boss consumers              (pnpm workspace)
+│   ├── desktop/             Electron: main / preload / renderer
+│   └── mobile/              Flutter app (not a pnpm workspace)
+├── packages/
+│   ├── contracts/           Zod schemas → OpenAPI 3.1 → TS + Dart clients
+│   ├── design-tokens/       tokens.json → tokens.css + tokens.g.dart
+│   ├── db/                  Drizzle schema, migrations, query helpers
+│   ├── config/              eslint, prettier, tsconfig presets
+│   └── test-utils/          fixture server, temp library builder, auth helpers
+├── design/                  DESIGN.md, DESIGN_SYSTEM.md, tokens.json, mockup.html
+├── docs/                    architecture, ADRs, product, api, ops, qa
+├── deploy/                  docker-compose.yml, Caddyfile, Dockerfile, backup scripts
+└── scripts/                 dev bootstrap, contract generation, release helpers
+```
+
+Toolchain: **pnpm workspaces + Turborepo** for the JS graph; Flutter is driven by the task
+runner (`turbo run …` shells out to `flutter`), never by pnpm. Rationale and the rejected
+Melos/Nx alternatives: [ADR-0001](adr/0001-monorepo-and-toolchain.md).
+
+Dependency direction is enforced (eslint boundaries + `turbo` pipeline):
+
+```
+apps/*  →  packages/contracts, packages/db, packages/design-tokens
+packages/db → packages/contracts      (shared enums, error codes)
+packages/*  →  packages/config, packages/test-utils
+```
+
+`apps/desktop` and `apps/mobile` never import from `apps/api`. Shared behaviour is expressed
+either in `packages/contracts` (shapes) or in the HTTP contract (behaviour).
+
+---
+
+## 5. Backend components
+
+```text
+apps/api/src
+├── routes/          auth · server · tracks · albums · artists · genres · playlists
+│                    collections · uploads · imports · stream · stats · search
+├── plugins/         auth (jose), multipart, rate-limit, cors, errors, request-id
+├── domain/          pure logic: metadata normalisation, classification rules, path policy
+├── repositories/    drizzle queries, one file per aggregate
+└── lib/             config (zod-validated env), logging (pino), ranges, etags
+```
+
+Rules that keep this maintainable:
+
+1. **Routes are thin.** Validate (Zod via `fastify-type-provider-zod`) → call repository/domain
+   → serialise. No SQL in routes, no HTTP types in domain.
+2. **Domain is pure and unit-testable.** Metadata normalisation, genre mapping, smart-collection
+   rule evaluation, path-safety all live here with no I/O.
+3. **Every mutating endpoint is idempotent or explicitly non-idempotent.** Uploads use a
+   client-supplied `Idempotency-Key`; imports key on `(sha256)`.
+4. **Errors are a contract.** One envelope, stable `code` strings, no stack traces to clients
+   (`docs/api/API.md` §3).
+
+### 5.1 Upload → playable, end to end
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client (Electron/Android)
+  participant A as api
+  participant F as data volume
+  participant Q as pg-boss (postgres)
+  participant W as worker
+
+  C->>A: POST /api/v1/uploads {filename, size, sha256, albumHint?}
+  A-->>C: 201 {uploadId, chunkSize, alreadyExists:false}
+  loop resumable chunks
+    C->>A: PUT /uploads/{id}/chunks/{index} (bytes)
+    A->>F: append inbox/{uploadId}/{index}
+  end
+  C->>A: POST /uploads/{id}/complete
+  A->>Q: enqueue import.upload(uploadId)
+  A-->>C: 202 {importId}
+  Q->>W: job
+  W->>F: verify sha256 → parse tags → extract cover
+  W->>F: move inbox → library/{AlbumArtist}/{Album}/{NN} {Title}.ext
+  W->>W: normalise metadata, resolve artist/album/genre, write derived cover
+  W->>A: (row in tracks + albums + artists)
+  C->>A: GET /api/v1/imports/{id} (poll 1s, then 5s)
+  A-->>C: {status:"done", trackId}
+  C->>A: GET /api/v1/tracks/{id}/stream (Range: bytes=0-)
+```
+
+Why two-step chunked instead of a single multipart POST: a 700 MB FLAC upload over a home
+uplink *will* be interrupted, and restarting it is the difference between a usable client and a
+demo. Small files (< 1 chunk) short-circuit to a single `PUT`. The single-shot convenience
+endpoint exists for scripts (`POST /imports`), documented as such.
+
+### 5.2 Streaming
+
+`GET /tracks/{id}/stream` serves the **original file** with:
+
+- `Accept-Ranges: bytes`, honoring `Range` (`206 Partial Content`) — required for seeking and
+  for ExoPlayer/Chromium to start playback before the whole file arrives.
+- `Content-Type` from the stored container (`audio/flac`, `audio/mpeg`, `audio/ogg`, …).
+- `ETag: "<sha256-prefix>"` + `Cache-Control: private, max-age=0, must-revalidate` so clients can
+  revalidate cheaply.
+- `Content-Disposition: inline`; a separate `/download` endpoint sets `attachment`.
+
+Codecs the clients cannot decode natively (ALAC, APE, WMA, DSD) are served through a
+**transcode cache** in M4: worker produces `derived/transcode/{sha256}/{target}.{ext}`, api
+302-redirects or serves it. There is no live streaming transcode in the MVP; the roadmap states
+plainly which formats are unsupported until then. ([ADR-0005](adr/0005-audio-storage-and-streaming.md))
+
+### 5.3 Classification
+
+"Classify by categories" is implemented in three escalating tiers so the MVP ships without an
+ML dependency:
+
+1. **From tags** (MVP) — genre, year, BPM if present; normalised through a curated
+   `genre_aliases` table (e.g. `Drum & Bass`, `DnB`, `drumandbass` → `drum-and-bass`).
+2. **From rules** (MVP) — *smart collections* stored as JSON rules evaluated to a `tracks`
+   query: `year < 1990`, `addedAt < now-30d`, `bitrateDepth = lossless`, `playCount = 0`.
+   Deterministic, explainable, no job needed.
+3. **From audio analysis** (M4) — BPM/key/energy/loudness via `essentia.js` in the worker,
+   feeding mood categories and the recommendation model. Feature table + pgvector are designed
+   for now, populated later. ([ADR-0006](adr/0006-metadata-and-classification.md))
+
+---
+
+## 6. Data model
+
+PostgreSQL 16. UUIDv7 primary keys (sortable by creation). All timestamps `timestamptz` in UTC.
+Full DDL lives in `packages/db/src/schema/*.ts`; this is the shape.
+
+```mermaid
+erDiagram
+  users ||--o{ refresh_tokens : owns
+  users ||--o{ devices : registers
+  artists ||--o{ albums : "album artist"
+  artists ||--o{ track_artists : performs
+  albums ||--o{ tracks : contains
+  genres ||--o{ tracks : classifies
+  tracks ||--o{ track_artists : credits
+  tracks ||--o{ play_events : "played as"
+  tracks ||--o{ playlist_items : listed_in
+  playlists ||--o{ playlist_items : contains
+  uploads ||--o| tracks : "produces"
+
+  users { uuid id PK
+          text email UK
+          text password_hash
+          timestamptz created_at }
+  tracks { uuid id PK
+           uuid album_id FK
+           uuid genre_id FK
+           text title
+           int track_no
+           int disc_no
+           int duration_ms
+           int year
+           text codec
+           text container
+           int bitrate_kbps
+           int sample_rate_hz
+           int channels
+           text file_path UK
+           text sha256 UK
+           bigint file_size
+           timestamptz added_at
+           tsvector search_doc }
+  albums { uuid id PK
+           uuid album_artist_id FK
+           text title
+           int year
+           uuid cover_art_id FK }
+  artists { uuid id PK
+            text name
+            text sort_name }
+  genres { uuid id PK
+           text slug UK
+           text name }
+  playlists { uuid id PK
+              text name
+              bool is_smart
+              jsonb rules }
+  play_events { uuid id PK
+                uuid track_id FK
+                timestamptz started_at
+                int ms_played
+                bool completed
+                text source }
+  uploads { uuid id PK
+            text status
+            text original_filename
+            bigint bytes_received
+            bigint bytes_expected
+            text sha256
+            text error_code }
+  import_jobs { uuid id PK
+                uuid upload_id FK
+                text status
+                jsonb result
+                text error_code }
+```
+
+Non-obvious choices:
+
+- **`tracks.sha256` is unique.** Duplicate detection is a database guarantee, not a worker
+  convention. Re-uploading a file returns the existing track (`alreadyExists: true`).
+- **`tracks.file_path` is unique and relative** to `data/library`. Absolute paths break volume
+  moves and container recreation.
+- **`album_artist` is a first-class artist row**, distinct from track-level `track_artists`.
+  Compilations and features are the #1 source of library rot; modelling it up front avoids a
+  migration in M3.
+- **`search_doc` is a generated `tsvector`** over title/artist/album with `unaccent` +
+  `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
+- **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
+  fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
+- **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
+  surface in the UI, no separate concept, and rules are validated by the same Zod schema the
+  API exposes.
+
+Deferred but designed for: `track_features` (bpm, key, energy, valence, loudness),
+`track_embeddings` (`vector(512)`, pgvector), `lyrics`. Adding them is an additive migration.
+
+---
+
+## 7. API surface
+
+Base path `/api/v1`. Full contract: [`docs/api/openapi.yaml`](api/openapi.yaml); conventions,
+errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
+
+| Area | Endpoints (MVP) |
+| --- | --- |
+| Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
+| Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats` |
+| Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}` |
+| Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
+| Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
+| Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}` |
+| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST /playlists/{id}/items`, `PATCH /playlists/{id}/items` |
+| Collections | `GET /collections`, `GET /collections/{id}/tracks` |
+| Playback | `POST /playback/events` |
+| Search | `GET /search` (M3, reserved in the contract) |
+
+Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
+(`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list
+endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, and
+**`X-Request-Id`** echoed in every response and in logs.
+
+---
+
+## 8. Clients
+
+### 8.1 Electron (`apps/desktop`)
+
+Three processes, strict boundaries:
+
+| Layer | Owns | Never does |
+| --- | --- | --- |
+| **main** | Token custody (`safeStorage`), window lifecycle, auto-update, native file dialogs, chunked upload worker (resumable across window reloads) | Render UI, parse audio |
+| **preload** | Typed `contextBridge` surface, allow-listed IPC channels | Expose `fs`, `ipcRenderer` raw |
+| **renderer** | React 19, TanStack Router/Query, Zustand for player state, `<audio>` + Web Audio graph | Touch disk, hold refresh tokens in `localStorage` |
+
+Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`,
+`nodeIntegration: false`, a strict CSP and `webSecurity` on. Security posture:
+[`docs/SECURITY.md`](SECURITY.md) §4.
+
+Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
+renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
+
+### 8.2 Flutter (`apps/mobile`)
+
+Layered by feature (`lib/features/{library,player,upload,auth,stats}`), each with
+`data / domain / presentation`. Riverpod for DI and state, `go_router` for navigation,
+`dio` client generated from OpenAPI, `just_audio` (ExoPlayer) for playback with
+`audio_service` for the notification/lock-screen controls, `drift` SQLite for the offline
+cache, `flutter_secure_storage` for tokens.
+
+Offline model: **downloaded tracks are explicit** (user taps "keep offline"), and the metadata
+cache is a read-through copy of the server's index — the client is never a source of truth and
+never invents a library entry the server does not have. This is what makes reconciliation
+trivial: cache entries are keyed by server `track.id` and dropped when a `GET /tracks/{id}`
+returns 404.
+
+### 8.3 Shared UI contract
+
+Both clients consume the same design tokens and the same screen inventory. Where the platforms
+legitimately differ (density, navigation, gestures), `design/DESIGN.md` states the rule; where
+they must match (colour, type scale, spacing multiples, component states), `tokens.json` is
+normative and generated into both stacks. ([ADR-0009](adr/0009-design-token-pipeline.md))
+
+---
+
+## 9. State, sync and consistency
+
+**The server is authoritative. There is no offline mutation queue and no CRDT.**
+
+Justification: one user, one library, one source of truth. Two clients writing the same track
+concurrently is not a scenario worth engineering for; a lost write from an offline phone is.
+Therefore:
+
+- Reads: clients cache (HTTP cache headers + local SQLite), revalidate, and may serve stale
+  metadata when offline — clearly marked (`staleSince`).
+- Writes (upload, tag edit, playlist edit, delete): **online-only** for the MVP. If the server
+  is unreachable the UI says so and offers retry; nothing is silently queued. M3 adds a
+  persisted, idempotent mutation queue for playlist edits only (replay-safe thanks to
+  `Idempotency-Key`).
+- Playback telemetry is the one high-frequency write. Events are batched client-side (10 events
+  or 30 s), retried with backoff, and de-duplicated server-side on
+  `(deviceId, eventId)`. Losing a few events is acceptable; a blocked player is not.
+- Clock: the server stamps `startedAt`; the client sends its monotonic offset so a resumed
+  session can be reconciled.
+
+Multi-device resume ("continue on your phone") is M3: `GET /server/playback` returns the last
+event per device; no synchronisation protocol needed.
+
+---
+
+## 10. Cross-cutting concerns
+
+| Concern | Approach |
+| --- | --- |
+| **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
+| **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
+| **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `media.derivative`, `library.gc`. Retries: 3 with exponential backoff, dead-letter table for inspection. |
+| **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind an env flag. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
+| **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
+| **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
+| **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Verify in CI where possible (`docs/qa/TESTING.md` §6). |
+| **i18n** | English at MVP, but no hard-coded user-facing strings in components — `en.json` from day one so a second locale is a file, not a refactor. |
+
+---
+
+## 11. Risks and how the architecture absorbs them
+
+| Risk | Mitigation |
+| --- | --- |
+| Users' libraries are messy (no tags, wrong years, duplicated albums) | Filename parsing as a tagged fallback, `PATCH /tracks` editing in-client, "needs review" collection driven by `metadata_confidence` |
+| Container file ownership / volume permission pain | Non-root UID documented, `PUID/PGID`-style env support, startup check that writes a probe file and fails with an actionable message |
+| Large FLAC libraries on a Pi | Streaming is I/O bound and unbuffered; transcode cache is opt-in per codec; no full-library hashing on scan (hash on import + lazy backfill job) |
+| API churn while clients lag behind | `/api/v1` frozen for MVP; server sends `capabilities` in `/server/info`; clients feature-gate on capabilities, not version strings |
+| Solo-dev scope creep into "Spotify clone" | Non-goals are written down and reviewed at each milestone exit |
+
+## 12. Open questions
+
+1. **License** — MIT vs AGPL-3.0 vs source-available. Interacts with "can I run a paid hosted
+   instance"; decide before the first public release. ([ADR-0013](adr/0013-license.md), proposed)
+2. **ReplayGain / normalisation** — per-track gain at import vs analysis-time (M4). Leaning
+   import-time for MP3/FLAC tags, analysis for the rest.
+3. **Library scan roots** — how much of the self-hoster's existing folder structure to preserve
+   when importing by scan rather than upload. Current answer: never move existing files, index
+   in place.
+4. **Web client** — a read-only PWA would help "listen from the office", but it competes for
+   maintenance. Not before M4.
+
+---
+
+## 13. ADR index
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (pnpm + Turborepo, Flutter outside pnpm) | Accepted |
+| [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
+| [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
+| [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
+| [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted |
+| [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
+| [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted |
+| [0008](adr/0008-contract-first-api.md) | Contract-first API (Zod → OpenAPI 3.1 → generated clients) | Accepted |
+| [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and Dart | Accepted |
+| [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
+| [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
+| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
+| [0013](adr/0013-license.md) | License choice | Open |
+
+Template and conventions: [`docs/adr/README.md`](adr/README.md).

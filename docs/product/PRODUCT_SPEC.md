@@ -1,0 +1,382 @@
+# Product Specification
+
+> Status: **Accepted** (2026-12-05) · Scope: M0–M4 · Owner: product
+>
+> This document says **what** BerryDisco is and what it refuses to be. **How** it is built lives
+> in [`../ARCHITECTURE.md`](../ARCHITECTURE.md); the HTTP contract lives in
+> [`../api/API.md`](../api/API.md). Where this file and the architecture disagree, one of them is
+> a bug and both change in the same pull request.
+
+---
+
+## 1. Vision
+
+BerryDisco is a music server you run yourself, for one person, with the acquisition loop inside
+the app instead of around it. You point a Docker Compose file at a disk, open a native client
+(desktop today, Android at the same time), upload audio from wherever the file happens to be, and
+play it back from the library the server indexed. It is not a streaming service and not a
+homelab platform: it is the shortest path between "I have this file" and "I am listening to it on
+my phone", with the library staying as plain files on your own disk. Two things separate it from
+Navidrome — **upload from the client** and, later, **play history that produces recommendations**
+— and the MVP ships only the first.
+
+## 2. Problem statement
+
+Navidrome builds its library by scanning folders that already exist on the server. That single
+design choice produces a chain of behaviours, and the chain is what "clunky" means:
+
+1. **Acquisition leaves the application.** To add music you download a file on one machine, find
+   the server's music directory (SMB mount, `scp`, `rsync`), copy it there, then wait for a scan
+   or trigger one. The gap between "I have this album" and "I can play it" is four manual steps
+   across three tools, none of which knows about the others.
+2. **There is no per-file feedback.** A scan is one aggregate operation. A file that fails to
+   parse is skipped, and "skipped" is the whole error message: no file name in the UI, no error
+   code, no retry, no way to tell a corrupt FLAC from a duplicate.
+3. **The phone cannot contribute.** Listening on Android works; *adding* from Android requires
+   the library folder to be mounted over SMB/WebDAV on the phone, which most users do not have
+   and which is not viable on mobile data. The device that produces the most casual "add this
+   track" moments is the device that cannot write.
+4. **Correcting metadata is a detour.** Tags are fixed with an external tag editor on the
+   filesystem, and the server only notices on the next scan. Whether the fix propagated is
+   unobservable from inside the app.
+5. **History is recorded but not used.** Play counts and scrobbling exist (the exact surface
+   varies by release; not verified for every version), but nothing in the server answers "what
+   should I play next from the 12,000 tracks I already own". The library is a museum with a
+   search box.
+
+The product consequence is a specific list of behaviours, not a feeling:
+
+| Behaviour | Navidrome | BerryDisco |
+| --- | --- | --- |
+| Add a file sitting on the laptop | Copy to server folder, then scan | Drag into the client; server reports per-file state |
+| Add a file sitting on the phone | Not possible without a network share | Upload from the Android client |
+| See why one file failed | Aggregate scan result | Row in the upload/import list with `error_code` |
+| Resume an interrupted upload | Not applicable (no upload) | Resume from the last acknowledged chunk |
+| Fix a wrong title | External tag editor, then rescan | Edit in the client, visible immediately (M3) |
+| Ask "what next" | Manual browsing | Ranked from play history + audio features (M4) |
+
+The owner tried Navidrome and left because of item 1 and item 3. That is the bar.
+
+## 3. Target user
+
+### 3.1 Primary persona — the owner-operator
+
+One person. One account. Full administrative control, and no interest in exercising it.
+
+| Dimension | Detail |
+| --- | --- |
+| **Environment** | A NAS or a hobby VPS/Pi 5 running Docker Compose. Reverse proxy with TLS (Caddy or an existing Traefik). Possibly Tailscale instead of a public port. 1–2 GB RAM available for this stack. |
+| **Library** | 2,000–50,000 files, 100 GB–1.5 TB (≈ 3 MB per MP3, 30 MB per FLAC, mixed). Ripped CDs, Bandcamp/Bleep purchases, some phone-recorded voice memos that should not be there. Tags are 70% good, 20% patchy, 10% absent. |
+| **Devices** | Laptop at work (headphones, 8 h/day), Android phone on a commute (45–90 min, patchy 4G), sometimes a desktop at home. No smart speaker, no CarPlay requirement in the MVP. |
+| **Skills** | Can write a `docker-compose.yml`, read a container log, open a terminal when told exactly what to type. Cannot debug a Postgres migration and will not learn. |
+| **Patience** | Wants sound within 5 minutes of `docker compose up`. Will read one page of docs; will not read five. |
+| **Budget** | Already pays for the server; will not pay a subscription for the client. |
+| **Failure response** | If it breaks twice in a week, it is replaced by whatever worked before. There is no support ticket, no second chance. |
+
+What this persona will not do: configure a message queue, mount SMB on a phone, run a scan
+schedule in cron, hand-edit ID3 tags for 40 files, or accept "check the logs" as an answer.
+
+### 3.2 Anti-persona — the family member or friend you would share with
+
+Someone who wants to listen to your library without running anything. Deliberately out of scope
+for the entire roadmap through M4.
+
+Why, concretely: supporting them requires a second account, per-user playlists and play history,
+per-user permissions on tracks, revocation that a non-owner can trigger, a sharing-link surface
+with its own expiry/abuse rules, and a support relationship with someone who did not choose the
+software. Every one of those contradicts the auth model in
+[ADR-0004](../adr/0004-single-user-auth.md) (one account from env, no signup) and the "one
+compose file, one backup" constraint in [ADR-0003](../adr/0003-postgres-only-state.md). The
+honest answer to "can my partner use it?" is **run a second instance**; that stays true until a
+new ADR says otherwise.
+
+## 4. Jobs to be done
+
+Format: *when … I want … so that …*. Ordering is priority.
+
+1. **JTBD-1** When I have a new album as FLAC on my laptop, I want to drag it into the app and see
+   each file's state, so that I do not have to think about folders, mounts, or SSH.
+2. **JTBD-2** When someone recommends a track while I am on the train, I want to upload it from my
+   phone into the same library, so that the library stays one place instead of a phone folder.
+3. **JTBD-3** When an upload stalls at 60% on a bad connection, I want it to resume without
+   re-sending the whole file, so that a 700 MB FLAC over 4G is viable at all.
+4. **JTBD-4** When the tags are wrong or missing, I want to fix title/artist/album in the client
+   and see the change immediately, so that I do not need a tag editor plus a rescan.
+5. **JTBD-5** When I upload the same album twice, I want the server to tell me it is already
+   there, so that five years of uploads does not produce duplicate albums.
+6. **JTBD-6** When I sit down at work, I want to reach any track in three actions (browse, search,
+   play), so that listening is faster than opening a streaming service.
+7. **JTBD-7** When my library is large and old, I want it to surface what I have not played in
+   months, so that 20k files do not become a museum. *(M3 stats, M4 recommendations — not MVP.)*
+8. **JTBD-8** When I deploy on a fresh VPS, I want to be listening within five minutes, so that
+   the setup cost does not exceed the value of the first album.
+
+## 5. Product principles
+
+Each principle has a consequence that can be tested. A principle without one is decoration.
+
+| # | Principle | Testable consequence |
+| --- | --- | --- |
+| P1 | **The library is the user's data, not ours.** | Delete the database, run the rescan job against `data/library`, and the track/album/artist list is identical (play history excepted). Any feature that needs bytes to exist only in Postgres is rejected at review. |
+| P2 | **Upload is a product path, not an admin script.** | Every accepted file reaches a terminal state (`done` or `failed` with a stable `error_code`) visible in the client within 5 minutes on a LAN. A file with no terminal state after 5 minutes is a P1 bug, not an edge case. |
+| P3 | **One user, one library, no tenancy.** | No endpoint in [`../api/openapi.yaml`](../api/openapi.yaml) accepts a user identifier, and no library query is scoped by user. A second account is a schema migration plus an ADR, not a config flag. |
+| P4 | **Native clients first; no web UI.** | Requests with a browser `Origin` are rejected by CORS in v1, and no browser-based player ships before M4. A "just add a small web player" proposal is a scope change requiring sign-off. |
+| P5 | **Deterministic before clever.** | Every MVP collection and genre bucket is explainable by a stored tag or a stored rule; the UI can show *why* a track is there. No model runs in M1–M3; M4 adds features before it adds similarity. |
+
+## 6. Scope by milestone
+
+M0 is this documentation set; it ships nothing executable.
+
+| Milestone | In scope | Deferred, with destination |
+| --- | --- | --- |
+| **M0 — Documentation** | Product spec, roadmap, architecture, ADRs, API contract, design system, ops/security/QA docs, mockups | Everything executable |
+| **M1 — Backend MVP** | Fastify API + worker + Postgres in Compose; auth; upload → import pipeline; library read API (tracks/albums/artists/genres); Range streaming; CLI for account creation, password reset and library rescan; frozen `/api/v1` contract | Clients (M2), text search (M3), playlists (M3), stats (M3), transcoding (M4) |
+| **M2 — Client MVP** | Electron and Flutter clients: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue | Offline downloads (M3), auto-update (M3), search (M3), stats (M3) |
+| **M3 — Library UX** | Text search, playlists, smart collections, play stats surfaces, offline downloads, resumable-upload polish, "organise library" (rename to canonical tree), multi-device resume, offline mutation queue for playlist edits | Audio analysis (M4), transcoding (M4), recommendations (M4) |
+| **M4 — Analysis and recommendations** | Audio feature extraction (`essentia.js`), transcode cache for ALAC/APE/WMA/DSD, recommendation surfaces built on features + play history | Anything that adds a stateful service; cloud enrichment as a default |
+
+### 6.1 Deferral register
+
+Every deferral names where the item went and why. "Later" is not a reason.
+
+| Item | Moved | Reason |
+| --- | --- | --- |
+| Text search (`GET /search`) | M1 → M3 | Browse + cursor pagination + trigram filters cover 20k tracks. Search ranking needs tuning time that does not gate upload/play. The path is reserved in the contract so M3 is additive. |
+| Playlists and smart collections | M1 → M3 | The schema and contract paths are reserved ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §6–7) but no client surface ships before M3. Requires play history to be useful; building the surface before the library is full is premature. |
+| Play history surfaces and stats | M1 → M3 | Stats with < 100 plays are noise. Capturing earlier would add a write/retry path that the MVP does not need. Consequence accepted: stat history starts at M3, there is no backfill. |
+| Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), proposed). |
+| Transcode cache (ALAC, APE, WMA, DSD) | → M4 | Live transcoding costs CPU on a Pi and adds TTFB. Until then, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
+| Offline downloads (Android) | → M3 | MVP is online streaming with a read-through cache. Downloads add storage management, eviction, and sync-state UI. |
+| Offline mutation queue | → M3 | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits are the first write worth queueing. |
+| Multi-device resume | → M3 | Needs play events and per-device last-position; neither exists in the MVP. |
+| Auto-update (Electron) | → M3 | M2 ships a signed installer; auto-update adds an update server or GitHub release channel and a rollback story. |
+| "Organise library" (rename files to canonical tree) | → M3 | Renaming user files is destructive. By default the server never moves files it did not upload ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
+| Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, optional | Adds a network dependency and rate limits to import. Only justified if the "needs review" share of a real library stays above 15% after M2 dogfooding. |
+| TOTP second factor | → post-1.0 | Designed for in ADR-0004, disabled row shown in the UI. Single-user server behind TLS has a smaller threat surface than the work implies. |
+| Prometheus `/metrics` | → M3 | Env-flagged and off by default. Logs plus `/health/ready` are enough to operate one instance ([ADR-0011](../adr/0011-observability-and-backups.md)). |
+| Read-only web player (PWA) | → beyond M4 | Competes for maintenance with two native clients for a use case the desktop client already covers. Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
+
+## 7. MVP feature set and acceptance criteria
+
+MVP = M1 + M2. A criterion is only "met" when it is demonstrated on the reference environment
+defined in §10.1, not on the developer's laptop. Errors use the envelope and codes from
+[`../api/API.md`](../api/API.md) §3; no new endpoint is invented here — the contract is the
+source of truth.
+
+### 7.1 First-run server connect
+
+- **AC-01** Given a fresh deployment and a client with no stored server, when the owner enters
+  `https://music.example.tld` and taps Connect, then `GET /api/v1/server/info` succeeds within
+  2 s on a 10 Mbit link, and the client shows the server name, API version and capability list
+  before any credential is requested.
+- **AC-02** Given an unreachable host or a wrong port, when the owner connects, then the client
+  fails within 5 s with the URL it tried and a retry action, stores nothing, and does not crash or
+  leave a spinner running.
+- **AC-03** Given a server whose `/server/info` contains capability keys the client does not know,
+  when the client parses the response, then unknown keys are ignored and every known feature still
+  works (forward compatibility: clients gate on capabilities, never on version strings).
+
+### 7.2 Login and token refresh
+
+- **AC-04** Given correct credentials, when the owner logs in, then the client holds the 15-minute
+  access token in memory only, writes the refresh token to platform secure storage
+  (`safeStorage` / Android Keystore), and `GET /auth/me` returns the single account.
+- **AC-05** Given an expired access token, when any request returns 401 once, then the client
+  performs exactly one refresh, retries the original request, and the owner sees no error; ten
+  concurrent 401s produce one refresh call, not ten.
+- **AC-06** Given a refresh token revoked on another device, when the client refreshes, then it
+  receives `invalid_grant`, wipes both tokens, lands on the login screen with an explicit message,
+  and leaves no partially authenticated UI state. Replaying a rotated refresh token revokes the
+  token family ([ADR-0004](../adr/0004-single-user-auth.md)).
+
+### 7.3 Upload: one FLAC and a folder of MP3s, with progress and resume
+
+- **AC-07** Given a 40 MB FLAC, when the owner drops it on the upload surface, then per-file
+  progress advances monotonically, the import reaches `done` within 60 s on a LAN, and the track is
+  visible in the library without a manual refresh. (40 MB ≈ 6.4 s of transfer at 50 Mbit/s; the
+  rest of the budget is tag parsing, cover extraction and indexing.)
+- **AC-08** Given a folder of 120 MP3s totalling 500 MB, when it is queued, then every file has a
+  visible state (`queued`, `uploading`, `importing`, `done`, `failed`), at least two uploads run
+  concurrently, aggregate progress equals bytes sent over bytes expected ±2%, and quitting and
+  reopening the app resumes the queue instead of losing it.
+- **AC-09** Given an upload killed at 60% (network drop or app quit), when it restarts, then it
+  resumes from the last acknowledged chunk, total bytes transferred stay within 1.05× the file
+  size, and the library contains exactly one copy of the track.
+- **AC-10** Given a file larger than 2 GB or longer than 4 h, when it is selected, then the client
+  refuses before sending any bytes with `file_too_large` / `duration_too_long`, using the same
+  codes the server would return.
+
+### 7.4 Duplicate detection
+
+- **AC-11** Given bytes already in the library, when the same file is uploaded under a different
+  filename, then the server returns `alreadyExists: true` with the existing track id, the client
+  says "already in your library" with a link to it, and the library gains zero rows and zero files
+  on disk (`tracks.sha256` is a unique constraint, not a convention).
+- **AC-12** Given the same song in FLAC and MP3, when both are uploaded, then both are accepted and
+  listed, because dedup is byte-identical only; the client may warn that title+artist already
+  exists, but it must not block the upload or silently drop one.
+
+### 7.5 Metadata review and correction
+
+- **AC-13** Given an untagged file named `01 - Track 01.mp3`, when the import completes, then the
+  track exists with `metadata_confidence: low`, filename-derived title, and appears in the "Needs
+  review" collection; the owner can see which field was guessed.
+- **AC-14** Given a track in the library, when the owner edits title, artist, album, year or track
+  number, then the change is visible in list and detail within 2 s, survives a server restart, and
+  does **not** rename the file on disk. Renaming is an explicit M3 action, never a side effect.
+
+### 7.6 Library browse
+
+- **AC-15** Given a 20,000-track library, when the client opens Tracks, Albums, Artists or Genres,
+  then the first page returns with server-side p95 < 150 ms and the client reaches an interactive
+  first page in < 500 ms; scrolling loads the next page via cursor without a scroll jump, and no
+  list endpoint returns more than 200 items per page.
+- **AC-16** Given an empty library, when any browse surface is opened, then it shows an empty state
+  that names the next action (upload), not an error, a spinner, or "0 items". Given a library,
+  then the sum of per-album track counts equals the track total — no orphan albums from failed
+  imports.
+- **AC-17** Given text in a browse filter, when the MVP has no `/search` endpoint, then filtering is
+  limited to the facet filters the contract exposes (genre, artist, album, codec) and the client
+  does not fake substring search client-side over an unloaded library. Full-text search is AC
+  scope for M3.
+
+### 7.7 Playback with seek and queue
+
+- **AC-18** Given a 5-minute FLAC, when the owner hits play, then the first audio frame is audible
+  within 500 ms on LAN (server TTFB < 300 ms plus decode) and seeking to 50% produces audio within
+  400 ms; seeking past the end advances to the next queue item instead of freezing.
+- **AC-19** Given an album added to the queue, when playback runs, then order is disc then track
+  number, next/previous and "play next" work, the queue survives navigation between library
+  screens, and the currently playing track is identifiable in the UI. Shuffle and repeat-one are
+  M3, not MVP.
+- **AC-20** Given the network drops mid-track, when playback continues from the buffer, then no
+  crash occurs, the UI shows a reconnecting state, and playback resumes at the previous position
+  when the server returns; if the buffer is exhausted the client pauses and offers retry.
+
+### 7.8 Unsupported codec rejection
+
+- **AC-21** Given a `.wma`, `.ape`, `.dsf` or ALAC-in-`.m4a` file, when it is uploaded, then the
+  server rejects it with `unsupported_codec`, the message names the detected codec and states that
+  transcoding arrives in M4, the file is not indexed and does not remain in `data/library`, and any
+  staging copy in `data/inbox` is cleaned up.
+
+### 7.9 Import failure recovery
+
+- **AC-22** Given the worker is stopped mid-import, when it starts again, then the job is retried at
+  most 3 times with backoff, ends as `done` or `failed` with an `error_code`, and no `tracks` row
+  points at a file that is not on disk; a staging file left behind is reaped after 48 h.
+- **AC-23** Given a failed import visible in the client, when the owner retries, then the retry is
+  idempotent on `sha256` — one row, one file — and the error message from the first attempt is
+  replaced by the outcome of the retry, not appended to a growing log the owner must read.
+
+### 7.10 Library size limits
+
+- **AC-24** Given less than 2 GB or less than 5% free on the data volume, when an upload starts,
+  then the server refuses with `insufficient_storage` before accepting the first chunk and the
+  client shows the requirement, rather than failing at 90% of a 1.5 GB file.
+- **AC-25** Given a library at the supported ceiling (100,000 tracks, designed target from
+  [ADR-0003](../adr/0003-postgres-only-state.md)), when browsing, then p95 stays under 400 ms;
+  the 150 ms target in AC-15 is specified at 20,000 tracks. The documented envelope is ≤ 100,000
+  tracks, ≤ 2 GB per file, ≤ 4 h per file, 8 accepted extensions.
+
+## 8. Non-goals
+
+Hard list. Adding one is a product change requiring an ADR, not a feature request.
+
+- **No multi-user.** No second account, no roles, no per-user data.
+- **No sharing links.** No public URLs, no expiring tokens, no "listen with a friend".
+- **No social features.** No follows, no activity feed, no comments, no public profiles.
+- **No podcasts or audiobooks.** Chapters, resume-at-timestamp, series metadata and long-file
+  scrubbing are a different data model and a different listening pattern.
+- **No web UI.** No browser player, no admin panel beyond the API and CLI. (A read-only PWA stays
+  an open question beyond M4.)
+- **No live radio or stream URLs.** Internet radio needs a different playback path and no library
+  row; it also breaks the "everything is a file you own" invariant.
+- **No mobile offline mutation in the MVP.** Downloaded tracks play offline; editing tags,
+  playlists or uploads while offline is M3 at the earliest.
+- **No cloud dependency.** No account with a third party, no hosted metadata service on the
+  critical path, no object storage, no telemetry endpoint.
+- **No telemetry by default.** Crash reporting is opt-in and off; the server never phones home.
+- **No plugin system, no themes, no scripting hooks.** One product, one configuration.
+
+## 9. Competitive landscape
+
+Claims are from public documentation and product behaviour at the time of writing. Where a claim
+depends on a specific release or a paid tier, it is marked **not verified** rather than asserted.
+
+| Product | Client upload | Self-hosted | Stats | Recommendations | Mobile quality | Target user |
+| --- | --- | --- | --- | --- | --- | --- |
+| **BerryDisco** (target) | Yes — chunked, resumable, from both clients | Yes, one Compose file | M3: play events, per-track/album/artist aggregates | M4: content features + history; collaborative not planned | Native Android (Flutter/ExoPlayer), M2 | Owner-operator with an existing file library |
+| **Navidrome** | No — library is built by scanning server folders; no upload endpoint in the OpenSubsonic surface (**not verified** for every release) | Yes, SQLite/Postgres optional, very light | Play counts, recently played, starred; scrobbling to Last.fm/ListenBrainz | No built-in recommender; relies on external scrobbling (**not verified** for recent releases) | Third-party Subsonic/OpenSubsonic clients (e.g. Symfonium, substreamer); quality varies by client | Self-hoster with a curated folder library and a Subsonic client already |
+| **Jellyfin** | No for music — libraries are scanned; upload is not a documented music flow | Yes | Played/unplayed state; no music analytics | "Suggestions"/similar items exist but are video-first; music recommendations are weak in practice | Third-party clients (Finamp, Symfonium); usable but not the product's focus | Homelab video-first user who also has music |
+| **Plex + Plexamp** | No client upload to a music library; media is added by scanning (**not verified** across all Plex apps) | Yes, but requires a plex.tv account for auth and discovery | Play history, play counts; Plex Dash is a paid tier | Yes — Plexamp's sonic analysis and DJ modes are its selling point (paid tier) | High; Plexamp is a mature, polished player | Consumer who wants a media app, not a file server |
+| **Plexamp** (client only) | No | n/a — client of Plex Media Server | Via Plex | Via Plex sonic analysis | High | Same as Plex |
+| **Spotify** | No — "Local Files" are played from the desktop, not uploaded to a server library | No | Wrapped/yearly summaries, recently played; per-track history not exposed | Yes; the core of the product | High | Mass-market listener who does not own files |
+| **Apple Music** | Yes, via iCloud Music Library matching/upload (subscription required, library cap documented by Apple) — but it uploads to Apple, not to your server | No | Limited; yearly Replay, no per-track analytics export | Yes | High | Consumer inside the Apple ecosystem |
+
+What the table implies, stated plainly: **the only column where BerryDisco is structurally ahead
+is client upload into a self-hosted library.** Plexamp beats it on polish and recommendation, and
+Navidrome beats it on maturity and footprint. BerryDisco wins only if the acquisition loop matters
+more than either — which is the bet in §2, and the reason M2 is the release that decides whether
+this product has a reason to exist.
+
+## 10. Success metrics
+
+Single-user product: daily active users is a meaningless number (maximum 1). The metrics below are
+either correctness gates or dogfooding evidence. Targets are for MVP exit (M2), unless stated.
+
+### 10.1 Reference environment
+
+All timing targets are measured on: 4 vCPU / 8 GB RAM VPS, 100 Mbit/s symmetric network, Docker
+images already pulled, library of 20,000 tracks on local SSD-backed storage, desktop client on the
+same LAN, Android on Wi-Fi. A Raspberry Pi 5 (8 GB) run is reported separately as a secondary
+figure — it is the realistic NAS, but it is 3–5× slower at import.
+
+| Metric | Target | Definition | How it is measured | When |
+| --- | --- | --- | --- | --- |
+| **Time to first play** | < 5 min median, < 10 min hard ceiling | `docker compose up -d` returns → first audio frame in the desktop client, following only `docs/ops/DEPLOYMENT.md` §2 | Stopwatch by a person who has not deployed it before; 3 attempts, take the median. Excludes writing `.env`. | M2 exit, repeated at each release |
+| **Upload success rate** | > 99% per file | `done` / (`done` + `failed`) over a batch of ≥ 200 real files, excluding `unsupported_codec` and `file_too_large` | Query `import_jobs` grouped by terminal status after a 200-file batch; failures inspected individually, not averaged away | M2 exit and every M3/M4 release |
+| **Duplicate false positives** | 0 | Files rejected as duplicates whose `sha256` differs from the stored track | Re-upload 20 known-unique files under new names; assert 20 new tracks. The DB constraint makes a false positive a bug, not a rate. | M2 exit |
+| **Re-upload duplicate rate** | Reported, no target | Duplicate hits / total uploads during dogfooding | `alreadyExists` responses / `POST /uploads` in server logs, counted per week | M2 onward; a rising rate means the client is re-queueing files |
+| **Crash-free sessions** | > 99.5% | Session = app launch → clean quit or backgrounded > 10 min; a crash is an unhandled exit | Client writes a local session log; the owner exports it on request. Telemetry is off by default, so this is an opt-in/manual measurement over ≥ 100 sessions, not a dashboard. | M2 exit |
+| **Library browse latency** | p95 < 150 ms @ 20k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library, 50 rps for 60 s, 10 s warmup discarded, server-side timing from logs. Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
+| **Stream start latency** | TTFB < 300 ms on LAN | Time from request to first byte of `206 Partial Content` | Server log timing on 20 random tracks, median and p95 | M1 exit |
+| **Import throughput** | > 40 tracks/min on Pi 5 | Files reaching `done` per minute in a 100-file batch | Timed batch on the secondary reference host | M1 exit |
+| **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. | M2 exit |
+
+Why these and not "engagement": with one user, the only honest leading indicators are **does the
+upload loop get used after week two** (count uploads per week; if it drops to zero, the
+differentiator is not working) and **does the owner reopen the client without being prompted**
+(count sessions per week). Both are read from logs, not from a tracking SDK.
+
+## 11. Risks and open questions
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| **License undecided** ([ADR-0013](../adr/0013-license.md), open) | Blocks public release, contribution terms and any hosted offering; changing it later requires consent from every contributor | Decide before the `1.0.0` tag, not before M2. Default leaning: AGPL-3.0 if a hosted instance is plausible, MIT if adoption matters more. Record it in the ADR and add a `LICENSE` file in the same PR. |
+| **Metadata quality** — 10% of a real library has absent or wrong tags; users blame the product | "It filed my album under Unknown Artist" is the fastest way to lose the persona | Filename fallback, `metadata_confidence`, a "Needs review" collection, in-client `PATCH`, and genre aliases ([ADR-0006](../adr/0006-metadata-and-classification.md)). Optional MusicBrainz enrichment only if the low-confidence share stays > 15% after M2. |
+| **Hosting security** — the server is often on a public port | A single-user server with a weak password and no TLS is a file-disclosure incident | Caddy TLS profile in Compose, no insecure defaults (`JWT_SECRET` and `POSTGRES_PASSWORD` mandatory, boot refuses examples), Argon2id, login rate limits, upload allow-list, `no-new-privileges` ([`../SECURITY.md`](../SECURITY.md)). |
+| **Scope creep** — every conversation suggests "just add" playlists/search/web/share | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
+| **Solo maintainer burnout** | Project stalls at 70%, which is worse than not starting | Fixed scope per milestone, M3/M4 explicitly negotiable after 1.0, effort estimates with 30% buffer ([`ROADMAP.md`](ROADMAP.md)), no external deadline, and a 1.0 that is useful without stats or recommendations. |
+| **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with an M4 date, and the allow-list is enforced at import so nothing silently disappears. |
+| **Android background upload** — Doze and OEM battery policies kill long uploads | Large uploads fail on real devices, not in the debug build | Foreground service during active uploads, persisted queue, resume on next launch, and AC-09 tested on a physical device with the screen off, not just the emulator. |
+| **Storage growth from derivatives** | `data/derived` grows without bound; disk fills silently | `library.gc` job reaps orphan derivatives and stale `inbox/` (48 h), reported in `/server/stats`; AC-24 blocks uploads under 2 GB free. |
+
+Open questions, tracked here until they get an ADR:
+
+1. **ReplayGain timing** — read tags at import vs compute at analysis (M4). Leaning import-time for
+   MP3/FLAC. Not a blocker for MVP; affects perceived loudness consistency.
+2. **Scanning an existing library** — the MVP exposes a rescan CLI so the "rebuild the index from
+   files" promise (P1) is testable, but folder *watching* and incremental scans are M3. Whether
+   in-place libraries and uploaded libraries should share one canonical layout is unsettled; the
+   current answer is yes, existing files are indexed where they are and never moved.
+3. **Album identity for compilations** — `album_artist` is modelled, but "Various Artists" albums
+   with inconsistent tags may still split. Decide after dogfooding 20 compilations.
+4. **Second locale** — English only at MVP; `en.json` exists from day one so a locale is a file,
+   not a refactor. No commitment on which locale is second.
+
+## 12. Glossary
+
+Domain terms (library, upload, import, sidecar, smart collection, derived, inbox, track vs blob,
+etc.) are defined once in [`../GLOSSARY.md`](../GLOSSARY.md). This document deliberately does not
+redefine them; if a term is missing there, add it there, not here.

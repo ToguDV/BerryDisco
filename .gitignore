@@ -1,0 +1,75 @@
+# --- Secrets & local config -------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+keystore.properties
+google-services.json
+GoogleService-Info.plist
+
+# --- Node / JS --------------------------------------------------------------
+node_modules/
+.pnpm-store/
+.turbo/
+.next/
+.out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# --- Electron ---------------------------------------------------------------
+apps/desktop/release/
+apps/desktop/out/
+*.asar
+
+# --- Flutter / Android ------------------------------------------------------
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/.packages
+apps/mobile/build/
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
+apps/mobile/android/key.properties
+apps/mobile/ios/Pods/
+apps/mobile/ios/.symlinks/
+apps/mobile/ios/Flutter/Flutter.framework
+apps/mobile/ios/Flutter/Flutter.podspec
+**/*.g.dart.lock
+# Generated code is committed on purpose — do not ignore tokens.g.dart / api client.
+
+# --- Runtime data ----------------------------------------------------------
+# The library, derived cache and upload staging are user data, never versioned.
+data/
+!data/.gitkeep
+postgres-data/
+logs/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+
+# --- Test artefacts --------------------------------------------------------
+test-results/
+playwright-report/
+blob-report/
+.e2e/
+*.lcov
+
+# --- Docs / tooling --------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+.tmp/

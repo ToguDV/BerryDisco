@@ -1,0 +1,74 @@
+# 0009 — Design token pipeline
+
+- **Status:** Accepted
+- **Date:** 2026-12-05
+- **Affects:** `packages/design-tokens`, `apps/desktop`, `apps/mobile`, `design/`
+
+## Context
+
+The desktop app is web technology (CSS); the Android app is Compose/Material 3 via Flutter.
+Left alone, they will diverge: a `#F0478B` in one, a `Colors.pink.shade400` in the other, 14px
+here, 16sp there. The result reads as two products by two teams — which is fatal for a product
+whose entire pitch is "your library, everywhere".
+
+The design work also needs a spec that a designer (or an AI agent) can read without opening
+either codebase: hence `design/tokens.json` as a human-reviewable, tool-friendly document.
+
+## Options considered
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A. DTCG `tokens.json` → Style Dictionary → `tokens.css` (custom properties) + `tokens.g.dart` (ThemeExtension)** | One source; both platforms generated; reviewable diff; standard format; no runtime dependency | A codegen step; Dart ThemeExtension boilerplate; tokens cannot express layout composition, only values |
+| B. Tailwind config as the source, duplicated by hand in Dart | Fast for the desktop | Two sources of truth; the duplication is invisible until it drifts |
+| C. Figma variables + Tokens Studio as the source | Designer-friendly, real design workflow | Requires Figma; the repo becomes dependent on an external tool for a build artefact; JSON export still needed |
+| D. Material Theme Builder / Material You dynamic colour | Native feel on Android | Dynamic colour would make the Android app look nothing like the desktop app; brand consistency lost by design |
+| E. No tokens, just styles per platform | Zero tooling | Guaranteed drift; every colour change is a scavenger hunt |
+
+## Decision
+
+**`design/tokens.json` (DTCG format) is normative. `packages/design-tokens` builds two
+artefacts: `dist/tokens.css` with CSS custom properties for the desktop app, and
+`lib/src/tokens.g.dart` with a `BerryTokens extends ThemeExtension<BerryTokens>` for Flutter.
+Both are generated at build time and committed so a fresh clone builds without codegen.**
+
+Rules:
+
+- Semantic tokens only in components: a component may reference `color.surface.raised` or
+  `component.button.primary.bg`, never a raw hex or a primitive ramp entry.
+- Primitives (`color.accent.berry.500`) exist for the token file itself and for data
+  visualisation, not for ad-hoc styling.
+- Tailwind is configured to *consume the CSS variables* (`colors: { berry: 'var(--color-accent-berry-500)' }`),
+  not to define a second palette.
+- Flutter's `ColorScheme` is populated **from** `BerryTokens`; Material defaults are overridden
+  rather than mixed in. Where Material has no equivalent (waveform, upload progress), the
+  extension provides it.
+- Platform differences are explicit tokens/notes (`platform.desktop.density`,
+  `platform.mobile.min-target`), not silent deviations.
+- A `tokens:check` CI job rebuilds and fails on diff, so the generated artefacts cannot rot.
+
+## Consequences
+
+**Positive**
+- Changing the brand colour is one line in one reviewed file, plus a regeneration.
+- A design review can read the numeric spec without knowing CSS or Dart.
+- Golden tests in Flutter and visual snapshots in Electron both key off the same values.
+
+**Negative / accepted costs**
+- Codegen adds a step to the loop; mitigated by committing artefacts and a watch mode.
+- DTCG is a draft spec; Style Dictionary handles it, but exotic types (gradients, shadows with
+  multiple layers) need custom transforms. We accept custom transforms for `gradient` and
+  `shadow` rather than flattening the spec.
+- `ThemeExtension` requires `copyWith`/`lerp` boilerplate; generated, so only reviewed once.
+
+**Follow-up**
+- `pnpm --filter @berrydisco/design-tokens build` and `:watch`.
+- Flutter theme assembly in `apps/mobile/lib/theme/app_theme.dart` maps tokens → `ThemeData`.
+- Document in `design/DESIGN_SYSTEM.md` §7 how each token maps on both platforms.
+- A light theme is explicitly deferred (M3+); the surface ramp is designed to invert, and
+  semantic names avoid "dark"/"light" in favour of `canvas`/`raised`/`overlay`.
+
+## Revisit if
+
+A designer joins with a Figma-based workflow (then Figma variables become a *source that exports*
+this JSON, keeping the same pipeline), or a third platform (web) appears and needs the same
+tokens — which the CSS artefact already serves.

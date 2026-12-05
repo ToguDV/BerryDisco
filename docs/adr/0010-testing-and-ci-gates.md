@@ -1,0 +1,82 @@
+# 0010 — Testing strategy and CI gates
+
+- **Status:** Accepted
+- **Date:** 2026-12-05
+- **Affects:** `apps/*`, `packages/*`, `.github/workflows/`
+
+## Context
+
+Solo maintainer, two client platforms, one server with security-relevant code (auth, uploads,
+path resolution). Bugs in the library index are annoying; bugs in path resolution or refresh
+rotation are serious. There is no QA team and no manual regression suite to hide behind, so the
+tests that exist must be the ones that would actually have caught the bugs we will ship.
+
+The expensive failure mode for a solo project is a slow, flaky suite that gets disabled. So the
+strategy optimises for **fast feedback on the parts that break**, not for a coverage number.
+
+## Options considered
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A. Pragmatic pyramid: unit (fast, pure) → integration with real Postgres → contract tests → thin real e2e on both clients** | Real database catches SQL/migration bugs; contract tests catch drift; e2e kept thin so it stays reliable | Requires docker for integration tests; slower CI (~10 min) |
+| B. Heavy e2e (Playwright + Flutter integration for everything) | Closest to the user | Slow, flaky, hard to debug, poor at pinning down *which* layer broke |
+| C. Unit tests with mocks everywhere | Instant, no infrastructure | Mocks lie about SQL, file system and ffmpeg; the bugs that matter live at those seams |
+| D. No tests, manual verification | Zero cost now | Every refactor becomes a re-test of the whole product; unacceptable for auth/file handling |
+
+## Decision
+
+**Four layers, each with a clear job:**
+
+1. **Unit (Vitest, no I/O).** Pure domain: metadata normalisation, filename parsing, genre
+   aliases, smart-collection rule compilation, path resolution ([ADR-0005](0005-audio-storage-and-streaming.md)),
+   range header parsing, token claim validation. Target: 100% of branches in `domain/` and
+   `lib/ranges.ts`.
+2. **Integration (Vitest + real Postgres, real temp filesystem).** Repositories, migrations,
+   upload → import → stream end to end in-process, pg-boss job execution, ETag/304 behaviour.
+   Never mock the database.
+3. **Contract (Schemathesis/Prism against `openapi.yaml` + a route-manifest test).** Every
+   registered route must appear in the spec, and every spec operation must exist. Fuzz generated
+   inputs for 4xx correctness. Breaking-change detection on PRs (`oasdiff`).
+4. **E2E (thin, real binaries).** Playwright against the packaged Electron app (login, upload 3
+   files with one duplicate, play, seek, offline banner) and `flutter integration_test` on an
+   emulator (login, upload, play, download-for-offline). One happy path each, plus the flows
+   that are impossible to unit test.
+
+Plus: **golden/snapshot tests for design tokens and design-system components** (Flutter goldens
+at 1.0/1.3/2.0 text scale; Playwright visual snapshots for the desktop shell at 1280/1440).
+
+Rules:
+
+- Every bug fix lands with a test that fails without the fix. No exceptions for "obvious" fixes.
+- No `sleep` in tests. Wait on conditions (`expect.poll`, `pumpAndSettle`, MSW handlers).
+- Fixed clocks and seeded randomness; fixtures are files, not generated strings.
+- A flaky test is quarantined within 24 h (`test.fixme` + issue) and fixed or deleted; max 2 CI
+  retries, and a retry is a bug report, not a fix.
+- Coverage is a signal, not a gate — except the security-critical paths listed above.
+
+## Consequences
+
+**Positive**
+- The suite finds real bugs (migration drift, range off-by-one, refresh race) before users do.
+- E2E stays small enough to trust; when it fails, it means something.
+- Contract tests make drift impossible to merge, which is the whole point of
+  [ADR-0008](0008-contract-first-api.md).
+
+**Negative / accepted costs**
+- Integration tests need Docker locally and a Postgres service container in CI. Documented in
+  `CONTRIBUTING.md`; `pnpm test` falls back to unit-only with a warning if Docker is absent.
+- ~10 minutes of CI per PR. Acceptable; Turborepo caching brings it under 5 for docs/UI-only PRs.
+- Maintaining 12 audio fixtures adds ~15 MB to the repo. Accepted (no LFS; sample files are
+  small, one of each edge case).
+
+**Follow-up**
+- Commands: `pnpm test:unit`, `pnpm test:integration`, `pnpm test:contract`, `pnpm test:e2e`,
+  and `pnpm verify` = lint + typecheck + unit + integration + contract + generated-artefact diff.
+- CI gates table lives in `docs/qa/TESTING.md` §9 and `docs/ops/CI_CD.md`.
+- Nightly e2e against a docker-compose stack, plus a weekly dependency-audit job.
+
+## Revisit if
+
+CI exceeds ~15 minutes on a normal PR (then split integration into a merge-queue job), or the
+Flutter golden tests become the main source of false failures (then reduce to the design-system
+package only).

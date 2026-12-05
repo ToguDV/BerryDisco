@@ -1,0 +1,945 @@
+openapi: 3.1.0
+info:
+  title: BerryDisco API
+  version: 1.0.0
+  summary: HTTP contract for a single-user, self-hosted music server.
+  description: |
+    BerryDisco is a single-user music server. This document is the normative HTTP contract for
+    v1 and the source for the generated TypeScript (Electron) and Dart (Flutter) clients.
+
+    Conventions are frozen for the whole of v1: JSON only, camelCase fields, UUIDv7 strings,
+    ISO-8601 UTC timestamps ending in `Z`, durations in milliseconds, sizes in bytes, cursor
+    pagination and a single error envelope. See `docs/api/API.md` for the prose version,
+    the upload state machine, streaming rules and the client integration checklist.
+
+    Auth is a 900 s JWT access token plus a 2592000 s opaque rotating refresh token. Removing
+    or renaming a field requires `/api/v2`; within v1 only additive changes are allowed, and
+    clients must ignore unknown response fields. Operations marked `x-berry-milestone` are
+    reserved in the contract and are not implemented by a v1 server.
+
+    License: not yet chosen (ADR-0013). Do not redistribute this document under a license
+    until that ADR is accepted.
+  license:
+    name: Not yet chosen (ADR-0013)
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development, or a LAN install without a reverse proxy.
+  - url: https://{host}/api/v1
+    description: Self-hosted deployment behind a TLS-terminating reverse proxy (Caddy/Traefik).
+    variables:
+      host:
+        default: music.example.com
+        description: Public host name of the instance, without scheme or port.
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Login, refresh-token rotation, logout, current user.
+  - name: Server
+    description: Unauthenticated liveness/readiness probes and server capability discovery.
+  - name: Library
+    description: Track index: list, read, tag edit, delete.
+  - name: Media
+    description: Byte-serving endpoints for audio and cover art.
+  - name: Browse
+    description: Albums, artists and genres derived from the track index.
+  - name: Uploads
+    description: Resumable upload sessions and the import jobs they produce.
+  - name: Playlists
+    description: Manual and smart playlists, including item reordering.
+  - name: Collections
+    description: Server-curated and rule-based smart collections.
+  - name: Playback
+    description: Playback telemetry ingestion (append-only play events).
+  - name: Search
+    description: Full-text search. Reserved for M3; not implemented in v1.
+    x-berry-milestone: M3
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Liveness probe
+      description: >-
+        Returns 200 as soon as the process can answer HTTP. It intentionally performs no
+        database or filesystem check, so it is safe as a container healthcheck. Requires no
+        authentication and is never cached.
+      tags: [Server]
+      security: []
+      responses:
+        "200":
+          description: Process is alive.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: ok
+                version: 1.0.0
+                uptimeSec: 86412
+                time: "2026-12-05T10:15:00Z"
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe with dependency detail
+      description: >-
+        Checks database connectivity, job-queue reachability and that the data directory is
+        writable. Returns 503 (with the standard error envelope and dependency detail in
+        `details.readiness`) when any check fails; the endpoint requires authentication because
+        it exposes infrastructure state, so container healthchecks should use `GET /health` and
+        operators probe readiness with a token.
+      tags: [Server]
+      responses:
+        "200":
+          description: All dependencies are healthy.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessStatus'
+              example:
+                status: ready
+                version: 1.0.0
+                time: "2026-12-05T10:15:00Z"
+                checks:
+                  database: {status: up, latencyMs: 4}
+                  jobs: {status: up, queued: 0}
+                  storage: {status: up, writable: true}
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /server/info:
+    get:
+      operationId: getServerInfo
+      summary: Server identity, limits and capabilities
+      description: >-
+        The discovery endpoint clients call after login. Feature-gate behaviour on the
+        `capabilities` array, never on `version`, because capabilities are additive within v1
+        while the server version moves independently. Advertised `limits` are enforced by the
+        upload endpoints.
+      tags: [Server]
+      responses:
+        "200":
+          description: Server metadata.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerInfo'
+              example:
+                name: BerryDisco
+                version: 1.0.0
+                apiVersion: v1
+                capabilities:
+                  - auth.refresh-rotation
+                  - upload.chunked
+                  - upload.resume
+                  - upload.dedupe
+                  - stream.range
+                  - stream.etag
+                  - media.cover
+                  - library.patch
+                  - library.delete
+                  - playlists.reorder
+                  - collections.smart
+                  - playback.events
+                limits:
+                  maxUploadBytes: 2147483648
+                  allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
+                  maxTrackDurationSec: 14400
+                features:
+                  uploadResume: true
+                  dedupeBySha256: true
+                  rangeStreaming: true
+                  transcodeCache: false
+                  smartCollections: true
+                  playbackEvents: true
+                  search: false
+                  statsDetail: false
+                  multiDeviceResume: false
+                  externalEnrichment: false
+                  recommendations: false
+                  totp: false
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /server/stats:
+    get:
+      operationId: getServerStats
+      summary: Library counters
+      description: >-
+        Cheap aggregate counters derived from the index at read time. Detailed listening
+        statistics (per-genre, per-year, top tracks over a window) are M3 and are not part of
+        v1; this endpoint deliberately returns totals only.
+      tags: [Server]
+      responses:
+        "200":
+          description: Aggregate counters.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerStats'
+              example:
+                trackCount: 4312
+                albumCount: 388
+                artistCount: 214
+                genreCount: 37
+                playlistCount: 9
+                collectionCount: 6
+                playEventCount: 18234
+                addedLast7Days: 41
+                totalDurationMs: 1140480000
+                totalFileSizeBytes: 318767104000
+                lastPlaybackAt: "2026-12-04T22:41:09Z"
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /auth/login:
+    post:
+      operationId: login
+      summary: Exchange credentials for a token pair
+      description: >-
+        The only credential-accepting endpoint. Returns a 900 s access token and a 2592000 s
+        opaque refresh token bound to the supplied device. Every failure returns
+        `invalid_credentials` whether or not the account exists; five failures per 15 minutes
+        per IP+account are allowed before `rate_limited`.
+      tags: [Auth]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: owner@example.com
+              password: correct-horse-battery-staple
+              deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+              deviceName: Pixel 8
+              platform: android
+      responses:
+        "200":
+          description: Authenticated; tokens issued.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlAuth'
+            Pragma:
+              $ref: '#/components/headers/PragmaNoCache'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMDEifQ.signature
+                tokenType: Bearer
+                expiresIn: 900
+                refreshToken: 3Jk9Qm2xT7vR1pLbN8sW4yHc5Fa0dGe6UoZiXrAt
+                refreshExpiresIn: 2592000
+                user:
+                  id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a01
+                  email: owner@example.com
+                  displayName: Owner
+                  createdAt: "2026-01-04T08:00:00Z"
+                  lastLoginAt: "2026-12-05T10:14:52Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/InvalidCredentials'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      summary: Rotate a refresh token
+      description: >-
+        Invalidates the presented refresh token and returns a new pair. Presenting a token that
+        was already rotated revokes the entire token family and answers
+        `refresh_reuse_detected`, so a client must serialise refreshes (single-flight).
+        This endpoint is never idempotent: retrying a successful refresh with the old token is
+        indistinguishable from theft.
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              refreshToken: 3Jk9Qm2xT7vR1pLbN8sW4yHc5Fa0dGe6UoZiXrAt
+      responses:
+        "200":
+          description: Rotated token pair.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlAuth'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMDEifQ.signature2
+                tokenType: Bearer
+                expiresIn: 900
+                refreshToken: 9Wd4Nc1sK6yQ0pXbH2vT8zRf5MlA3eGu7JoYiPqBn
+                refreshExpiresIn: 2592000
+                user:
+                  id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a01
+                  email: owner@example.com
+                  displayName: Owner
+                  createdAt: "2026-01-04T08:00:00Z"
+                  lastLoginAt: "2026-12-05T10:14:52Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          description: Refresh token unknown, expired, revoked, or reused.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlAuth'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                expired:
+                  summary: Token past its 30-day lifetime
+                  value:
+                    error:
+                      code: token_expired
+                      message: The refresh token has expired. Log in again.
+                      details: {reason: refresh_expired}
+                      requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0a
+                reuse:
+                  summary: Rotated token presented twice
+                  value:
+                    error:
+                      code: refresh_reuse_detected
+                      message: Refresh token reuse detected; all sessions for this device were revoked.
+                      details: {familyRevoked: true, deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05}
+                      requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0b
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke a refresh token or every device
+      description: >-
+        Revokes the presented refresh token. With `allDevices: true` every refresh token of the
+        account is revoked, which is how a lost phone is signed out from the desktop. The
+        access token keeps working until it expires (at most 900 s).
+      tags: [Auth]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+            example:
+              refreshToken: 9Wd4Nc1sK6yQ0pXbH2vT8zRf5MlA3eGu7JoYiPqBn
+              allDevices: false
+      responses:
+        "204":
+          description: Revoked (or already invalid). No body.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlAuth'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Current account
+      description: >-
+        Returns the single account behind the access token. Useful as a cheap token-validity
+        probe after the app restarts, and as the source of the display name shown in the UI.
+      tags: [Auth]
+      responses:
+        "200":
+          description: The account.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlAuth'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a01
+                email: owner@example.com
+                displayName: Owner
+                createdAt: "2026-01-04T08:00:00Z"
+                lastLoginAt: "2026-12-05T10:14:52Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /tracks:
+    get:
+      operationId: listTracks
+      summary: List tracks
+      description: >-
+        Cursor-paginated track index. All filters combine with AND; results are stable for a
+        given `sort` and cursor, and the weak ETag changes whenever the library or the query
+        result changes, so `If-None-Match` revalidation is cheap. `total` is intentionally
+        absent because counting a filtered track set is not cheap.
+      tags: [Library]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/CursorParam'
+        - $ref: '#/components/parameters/SortTracks'
+        - $ref: '#/components/parameters/FilterAlbumId'
+        - $ref: '#/components/parameters/FilterArtistId'
+        - $ref: '#/components/parameters/FilterAlbumArtistId'
+        - $ref: '#/components/parameters/FilterGenreId'
+        - $ref: '#/components/parameters/FilterCodec'
+        - $ref: '#/components/parameters/FilterYear'
+        - $ref: '#/components/parameters/FilterFromYear'
+        - $ref: '#/components/parameters/FilterToYear'
+        - $ref: '#/components/parameters/FilterAddedAfter'
+        - $ref: '#/components/parameters/FilterAddedBefore'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: One page of tracks.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Paginated_track'
+              example:
+                items:
+                  - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    title: Xtal
+                    albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    albumTitle: Selected Ambient Works 85-92
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: Aphex Twin
+                    artists:
+                      - {id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31, name: Aphex Twin}
+                    genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+                    genreSlug: ambient
+                    genreName: Ambient
+                    trackNo: 1
+                    discNo: 1
+                    year: 1992
+                    durationMs: 293000
+                    codec: flac
+                    container: flac
+                    bitrateKbps: 812
+                    bitrateMode: lossless
+                    sampleRateHz: 44100
+                    channels: 2
+                    fileSizeBytes: 30015488
+                    sha256: 4512952205e31d1bd9114a7fddf86ff39ea24522e7492655e800e8b7d652b5c7
+                    metadataConfidence: high
+                    playCount: 14
+                    lastPlayedAt: "2026-12-01T20:11:03Z"
+                    addedAt: "2026-10-01T09:15:00Z"
+                    updatedAt: "2026-10-01T09:15:00Z"
+                    hasCover: true
+                  - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12
+                    title: Ageispolis
+                    albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    albumTitle: Selected Ambient Works 85-92
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: Aphex Twin
+                    artists:
+                      - {id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31, name: Aphex Twin}
+                    genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+                    genreSlug: ambient
+                    genreName: Ambient
+                    trackNo: 2
+                    discNo: 1
+                    year: 1992
+                    durationMs: 340000
+                    codec: flac
+                    container: flac
+                    bitrateKbps: 798
+                    bitrateMode: lossless
+                    sampleRateHz: 44100
+                    channels: 2
+                    fileSizeBytes: 34172928
+                    sha256: 9b1f4c0d7a2e5b8c3d6f1a0e9c8b7a6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b
+                    metadataConfidence: high
+                    playCount: 0
+                    lastPlayedAt: null
+                    addedAt: "2026-10-01T09:15:00Z"
+                    updatedAt: "2026-10-01T09:15:00Z"
+                    hasCover: true
+                nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /tracks/{trackId}:
+    get:
+      operationId: getTrack
+      summary: Read one track
+      description: >-
+        Returns the full track row, including format details and playback counters. A weak ETag
+        derived from `updatedAt` makes revalidation free for clients with a metadata cache.
+      tags: [Library]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: The track.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+              example:
+                id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                title: Xtal
+                albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                albumTitle: Selected Ambient Works 85-92
+                albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                albumArtistName: Aphex Twin
+                artists:
+                  - {id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31, name: Aphex Twin}
+                genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+                genreSlug: ambient
+                genreName: Ambient
+                trackNo: 1
+                discNo: 1
+                year: 1992
+                durationMs: 293000
+                codec: flac
+                container: flac
+                bitrateKbps: 812
+                bitrateMode: lossless
+                sampleRateHz: 44100
+                channels: 2
+                fileSizeBytes: 30015488
+                sha256: 4512952205e31d1bd9114a7fddf86ff39ea24522e7492655e800e8b7d652b5c7
+                metadataConfidence: high
+                playCount: 14
+                lastPlayedAt: "2026-12-01T20:11:03Z"
+                addedAt: "2026-10-01T09:15:00Z"
+                updatedAt: "2026-10-01T09:15:00Z"
+                hasCover: true
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+    patch:
+      operationId: patchTrack
+      summary: Edit track tags
+      description: >-
+        Updates editable metadata only. `filePath`, `sha256`, `codec` and file facts are
+        immutable through the API: editing tags never renames or moves the file on disk
+        (ADR-0005). Changing `album` or `albumArtist` re-links the track to the matching album,
+        creating it when it does not exist; `genreId` must reference an existing genre.
+      tags: [Library]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackPatch'
+            example:
+              title: Xtal (Remastered)
+              year: 1992
+              genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+      responses:
+        "200":
+          description: Updated track.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+              example:
+                id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                title: Xtal (Remastered)
+                albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                albumTitle: Selected Ambient Works 85-92
+                albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                albumArtistName: Aphex Twin
+                artists:
+                  - {id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31, name: Aphex Twin}
+                genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+                genreSlug: ambient
+                genreName: Ambient
+                trackNo: 1
+                discNo: 1
+                year: 1992
+                durationMs: 293000
+                codec: flac
+                container: flac
+                bitrateKbps: 812
+                bitrateMode: lossless
+                sampleRateHz: 44100
+                channels: 2
+                fileSizeBytes: 30015488
+                sha256: 4512952205e31d1bd9114a7fddf86ff39ea24522e7492655e800e8b7d652b5c7
+                metadataConfidence: high
+                playCount: 14
+                lastPlayedAt: "2026-12-01T20:11:03Z"
+                addedAt: "2026-10-01T09:15:00Z"
+                updatedAt: "2026-12-05T10:20:00Z"
+                hasCover: true
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      operationId: deleteTrack
+      summary: Delete a track
+      description: >-
+        Removes the track from the index. `deleteFiles` defaults to `false`, which leaves the
+        original bytes on disk: a later rescan will re-index them, so only use it to clean the
+        index. `deleteFiles=true` deletes the audio file and its derived artwork, and is
+        irreversible.
+      tags: [Library]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/DeleteFiles'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        "204":
+          description: Deleted (idempotent; deleting an absent track still returns 204).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /tracks/{trackId}/stream:
+    get:
+      operationId: streamTrack
+      summary: Stream the original audio file
+      description: >-
+        Serves the stored original with `Accept-Ranges: bytes`; `Range` requests return 206 and
+        an unsatisfiable range returns 416 with `Content-Range: bytes */<size>`. The weak ETag
+        lets a client revalidate without re-downloading, and `Cache-Control` is deliberately
+        `private, max-age=0, must-revalidate` so a seek never serves a stale file after a
+        re-import.
+      tags: [Media]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/RangeHeader'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Full file (no Range header, or Range covering the whole file).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            Content-Type:
+              $ref: '#/components/headers/ContentTypeAudio'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlMedia'
+            Content-Disposition:
+              $ref: '#/components/headers/ContentDispositionInline'
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+                description: Raw audio bytes of the stored original.
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial content for the requested byte range.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            Content-Range:
+              $ref: '#/components/headers/ContentRange'
+            Content-Type:
+              $ref: '#/components/headers/ContentTypeAudio'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlMedia'
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "304":
+          $ref: '#/components/responses/NotModifiedMedia'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+    head:
+      operationId: headTrackStream
+      summary: Headers for the stream (HEAD)
+      description: >-
+        Same resolution and headers as `GET /tracks/{trackId}/stream` without a body. Clients
+        use it to probe `Content-Length`, `Accept-Ranges`, the container `Content-Type` and the
+        ETag before deciding whether to seek or to request a transcode in a later milestone.
+      tags: [Media]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/RangeHeader'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Same headers as a full GET; no body.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            Content-Type:
+              $ref: '#/components/headers/ContentTypeAudio'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlMedia'
+        "206":
+          description: Same headers as a partial GET; no body.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            Content-Range:
+              $ref: '#/components/headers/ContentRange'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        "304":
+          $ref: '#/components/responses/NotModifiedMedia'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /tracks/{trackId}/download:
+    get:
+      operationId: downloadTrack
+      summary: Download the original file
+      description: >-
+        Same bytes and Range support as `/stream`, but `Content-Disposition: attachment` with a
+        sanitised filename, so a browser or client saves instead of playing it. Used by the
+        clients' "keep offline" feature to materialise a local copy.
+      tags: [Media]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/RangeHeader'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Full file as an attachment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            Content-Type:
+              $ref: '#/components/headers/ContentTypeAudio'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Disposition:
+              $ref: '#/components/headers/ContentDispositionAttachment'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlMedia'
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial content, still as an attachment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Content-Range:
+              $ref: '#/components/headers/ContentRange'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            Content-Disposition:
+              $ref: '#/components/headers/ContentDispositionAttachment'
+          content:
+            audio/*:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "304":
+          $ref: '#/components/responses/NotModifiedMedia'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+  /tracks/{trackId}/cover:
+    get:
+      operationId: getTrackCover
+      summary: Embedded cover art
+      description: >-
+        Returns the cover extracted at import time, derived from the album so identical artwork
+        is stored once. Tracks without embedded art return 404 with `details.reason` set to
+        `no_cover`; clients should render a placeholder rather than retry.
+      tags: [Media]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Cover image bytes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlCover'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "304":
+          $ref: '#/components/responses/NotModifiedMedia'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          description: Unknown track, or a track without cover art.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: not_found
+                  message: This track has no embedded cover art.
+                  details: {reason: no_cover}
+                  requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0b
+        "429":
+          $ref: '#/components/responses/RateLimited'
+# __APPEND__
