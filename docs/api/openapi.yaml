@@ -174,7 +174,7 @@ paths:
                   dedupeBySha256: true
                   rangeStreaming: true
                   transcodeCache: false
-                  smartCollections: false
+                  smartCollections: true
                   playbackEvents: true
                   search: false
                   statsDetail: false
@@ -3591,7 +3591,7 @@ components:
       properties:
         field:
           type: string
-          enum: [year, addedAt, genre, artist, album, playCount, lastPlayedAt, bitrateMode, durationMs, codec]
+          enum: [year, addedAt, genre, artist, album, playCount, lastPlayedAt, bitrateMode, durationMs, codec, metadataConfidence]
           description: Track attribute being compared.
         op:
           type: string
@@ -3601,7 +3601,8 @@ components:
           description: >-
             Comparison operand. Strings for `genre`, `artist`, `album`, `codec`; integers for
             `year`, `playCount`, `durationMs` and `withinDays`; ISO-8601 for `addedAt` and
-            `lastPlayedAt`; an array for `in`.
+            `lastPlayedAt`; an array for `in`. `metadataConfidence` compares against
+            `low`, `medium` or `high`.
           oneOf:
             - type: string
             - type: number
@@ -4132,7 +4133,7 @@ components:
         dedupeBySha256: true
         rangeStreaming: true
         transcodeCache: false
-        smartCollections: false
+        smartCollections: true
         playbackEvents: true
         search: false
         statsDetail: false
@@ -4193,7 +4194,7 @@ components:
           dedupeBySha256: true
           rangeStreaming: true
           transcodeCache: false
-          smartCollections: false
+          smartCollections: true
           playbackEvents: true
           search: false
           statsDetail: false

@@ -1,6 +1,6 @@
 # 0008 — Contract-first API
 
-- **Status:** Accepted
+- **Status:** Superseded by [0014](0014-contract-source.md) — the contract-first rule stands; the Zod → OpenAPI direction was reversed.
 - **Date:** 2026-12-05
 - **Affects:** `packages/contracts`, `apps/api`, `apps/desktop`, `apps/mobile`
 

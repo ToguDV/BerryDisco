@@ -1,0 +1,515 @@
+import { z } from 'zod';
+import type { components, operations } from './generated/openapi.js';
+
+export type Schema = components['schemas'];
+export type Operation = operations;
+
+export type User = Schema['User'];
+export type AuthTokens = Schema['AuthTokens'];
+export type Track = Schema['Track'];
+export type Album = Schema['Album'];
+export type Artist = Schema['Artist'];
+export type Genre = Schema['Genre'];
+export type Playlist = Schema['Playlist'];
+export type PlaylistItem = Schema['PlaylistItem'];
+export type Collection = Schema['Collection'];
+export type UploadSession = Schema['UploadSession'];
+export type ImportJob = Schema['ImportJob'];
+export type ServerInfo = Schema['ServerInfo'];
+export type ServerStats = Schema['ServerStats'];
+export type PlaybackEvent = Schema['PlaybackEvent'];
+export type Paginated<T> = { items: T[]; nextCursor: string | null; total?: number };
+export type ApiErrorBody = Schema['Error'];
+
+export const API_VERSION = 'v1';
+export const SERVER_VERSION = '0.1.0';
+export const ACCESS_TOKEN_TTL_SECONDS = 900;
+export const REFRESH_TOKEN_TTL_SECONDS = 2_592_000;
+export const JWT_AUDIENCE = 'berrydisco-client';
+export const CHUNK_SIZE_BYTES = 8_388_608;
+export const MAX_PAGE_SIZE = 200;
+export const DEFAULT_PAGE_SIZE = 50;
+
+export const CAPABILITIES = [
+  'auth.refresh-rotation',
+  'upload.chunked',
+  'upload.resume',
+  'upload.dedupe',
+  'stream.range',
+  'stream.etag',
+  'media.cover',
+  'library.patch',
+  'library.delete',
+  'playlists.reorder',
+  'collections.smart',
+  'tracks.filter.metadataConfidence',
+  'playback.events',
+] as const;
+
+export type ErrorCode =
+  | 'invalid_request'
+  | 'validation_failed'
+  | 'unauthorized'
+  | 'token_expired'
+  | 'invalid_credentials'
+  | 'invalid_grant'
+  | 'forbidden'
+  | 'not_found'
+  | 'conflict'
+  | 'duplicate_track'
+  | 'payload_too_large'
+  | 'unsupported_codec'
+  | 'rate_limited'
+  | 'internal_error'
+  | 'service_unavailable'
+  | 'import_failed';
+
+export const PLATFORMS = ['desktop', 'android', 'cli', 'unknown'] as const;
+export const PLAYBACK_SOURCES = ['desktop', 'android', 'cli', 'unknown'] as const;
+export const CODECS = [
+  'flac',
+  'mp3',
+  'aac',
+  'alac',
+  'vorbis',
+  'opus',
+  'pcm',
+  'aiff',
+  'wma',
+  'ape',
+  'dsd',
+  'unknown',
+] as const;
+export const CONTAINERS = [
+  'flac',
+  'mp3',
+  'mp4',
+  'ogg',
+  'wav',
+  'aiff',
+  'wma',
+  'ape',
+  'dsf',
+  'unknown',
+] as const;
+export const BITRATE_MODES = ['lossless', 'lossy'] as const;
+export const METADATA_CONFIDENCES = ['low', 'medium', 'high'] as const;
+export const UPLOAD_STATUSES = ['open', 'completed', 'cancelled', 'expired'] as const;
+export const IMPORT_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'partial'] as const;
+
+export const SMART_RULE_FIELDS = [
+  'year',
+  'addedAt',
+  'genre',
+  'artist',
+  'album',
+  'playCount',
+  'lastPlayedAt',
+  'bitrateMode',
+  'durationMs',
+  'codec',
+  'metadataConfidence',
+] as const;
+
+export const SMART_RULE_OPS = [
+  'eq',
+  'neq',
+  'in',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'withinDays',
+  'contains',
+] as const;
+
+export type SmartRuleField = (typeof SMART_RULE_FIELDS)[number];
+export type SmartRuleOp = (typeof SMART_RULE_OPS)[number];
+export type SmartRuleValue = string | number | boolean | (string | number)[];
+
+const uuid = z.string().uuid();
+const isoUtc = z.string().datetime({ offset: false });
+
+const smartRuleValue = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.union([z.string(), z.number()])).min(1).max(50),
+]);
+
+export const smartRuleSchema = z
+  .object({
+    field: z.enum(SMART_RULE_FIELDS),
+    op: z.enum(SMART_RULE_OPS),
+    value: smartRuleValue,
+  })
+  .strict();
+
+export const smartRulesSchema = z.union([
+  z.object({ all: z.array(smartRuleSchema).min(1).max(25) }).strict(),
+  z.object({ any: z.array(smartRuleSchema).min(1).max(25) }).strict(),
+]);
+
+export type SmartRule = z.infer<typeof smartRuleSchema>;
+export type SmartRules = z.infer<typeof smartRulesSchema>;
+
+const TEXT_FIELDS: ReadonlySet<SmartRuleField> = new Set([
+  'genre',
+  'artist',
+  'album',
+  'codec',
+  'bitrateMode',
+  'metadataConfidence',
+]);
+const DATE_FIELDS: ReadonlySet<SmartRuleField> = new Set(['addedAt', 'lastPlayedAt']);
+const NUMBER_FIELDS: ReadonlySet<SmartRuleField> = new Set([
+  'year',
+  'playCount',
+  'durationMs',
+]);
+const CONTAINS_FIELDS: ReadonlySet<SmartRuleField> = new Set(['genre', 'artist', 'album']);
+
+/**
+ * Validates a field/operator/value combination. Zod cannot express this as a
+ * static schema, so it runs after parsing and throws a `RuleValidationError`
+ * that the route turns into `422 validation_failed` naming the field.
+ */
+export function validateRuleValue(rule: SmartRule): string | null {
+  const { field, op, value } = rule;
+
+  if (op === 'in') {
+    if (!Array.isArray(value)) return 'value must be an array for op "in"';
+    if (TEXT_FIELDS.has(field) && value.some((v) => typeof v !== 'string')) {
+      return `value for field "${field}" must contain strings`;
+    }
+    if (NUMBER_FIELDS.has(field) && value.some((v) => typeof v !== 'number')) {
+      return `value for field "${field}" must contain numbers`;
+    }
+    if (DATE_FIELDS.has(field)) return 'op "in" is not supported for date fields';
+    if (field === 'bitrateMode' && value.some((v) => v !== 'lossless' && v !== 'lossy')) {
+      return 'bitrateMode values must be "lossless" or "lossy"';
+    }
+    if (
+      field === 'metadataConfidence' &&
+      value.some((v) => v !== 'low' && v !== 'medium' && v !== 'high')
+    ) {
+      return 'metadataConfidence values must be "low", "medium" or "high"';
+    }
+    if (field === 'codec' && value.some((v) => !CODECS.includes(v as (typeof CODECS)[number]))) {
+      return `codec values must be one of: ${CODECS.join(', ')}`;
+    }
+    return null;
+  }
+
+  if (op === 'withinDays') {
+    if (!DATE_FIELDS.has(field)) return `op "withinDays" is only valid for date fields`;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 36500) {
+      return 'value for op "withinDays" must be a non-negative integer';
+    }
+    return null;
+  }
+
+  if (op === 'contains') {
+    if (!CONTAINS_FIELDS.has(field)) return `op "contains" is not valid for field "${field}"`;
+    if (typeof value !== 'string') return 'value for op "contains" must be a string';
+    return null;
+  }
+
+  if (['gt', 'gte', 'lt', 'lte'].includes(op) && !NUMBER_FIELDS.has(field) && !DATE_FIELDS.has(field)) {
+    return `op "${op}" is only valid for numeric or date fields`;
+  }
+
+  if (Array.isArray(value)) return 'only op "in" accepts an array value';
+
+  if (TEXT_FIELDS.has(field)) {
+    if (typeof value !== 'string') return `value for field "${field}" must be a string`;
+    if (field === 'bitrateMode' && value !== 'lossless' && value !== 'lossy') {
+      return 'bitrateMode must be "lossless" or "lossy"';
+    }
+    if (
+      field === 'metadataConfidence' &&
+      value !== 'low' &&
+      value !== 'medium' &&
+      value !== 'high'
+    ) {
+      return 'metadataConfidence must be "low", "medium" or "high"';
+    }
+    if (field === 'codec' && !CODECS.includes(value as (typeof CODECS)[number])) {
+      return `codec must be one of: ${CODECS.join(', ')}`;
+    }
+    return null;
+  }
+
+  if (DATE_FIELDS.has(field)) {
+    if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+      return `value for field "${field}" must be an ISO-8601 timestamp`;
+    }
+    return null;
+  }
+
+  if (NUMBER_FIELDS.has(field)) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return `value for field "${field}" must be a number`;
+    }
+    return null;
+  }
+
+  return `unknown field "${field}"`;
+}
+
+export function validateRules(rules: SmartRules): { field: string; message: string }[] {
+  const list = 'all' in rules ? rules.all : rules.any;
+  const errors: { field: string; message: string }[] = [];
+  list.forEach((rule, index) => {
+    const message = validateRuleValue(rule);
+    if (message) errors.push({ field: `rules[${index}].value`, message });
+  });
+  return errors;
+}
+
+export const loginRequestSchema = z
+  .object({
+    email: z.string().email(),
+    password: z.string().min(1).max(512),
+    deviceId: uuid.optional(),
+    deviceName: z.string().max(100).optional(),
+    platform: z.enum(PLATFORMS).optional(),
+  })
+  .strict();
+
+export const refreshRequestSchema = z.object({ refreshToken: z.string().min(20).max(512) }).strict();
+
+export const logoutRequestSchema = z
+  .object({
+    refreshToken: z.string().max(512).optional(),
+    allDevices: z.boolean().optional(),
+  })
+  .strict();
+
+export const trackPatchSchema = z
+  .object({
+    title: z.string().min(1).max(500).optional(),
+    artist: z.string().min(1).max(300).optional(),
+    albumArtist: z.string().min(1).max(300).optional(),
+    album: z.string().min(1).max(500).optional(),
+    trackNo: z.number().int().min(0).max(999).optional(),
+    discNo: z.number().int().min(0).max(99).optional(),
+    year: z.number().int().min(1000).max(9999).nullable().optional(),
+    genreId: uuid.nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, { message: 'at least one field is required' });
+
+export const genrePatchSchema = z.object({ name: z.string().min(1).max(200) }).strict();
+
+export const uploadInitSchema = z
+  .object({
+    filename: z
+      .string()
+      .min(1)
+      .max(255)
+      .regex(/^[^/\\]+$/, 'filename must not contain a path separator'),
+    sizeBytes: z.number().int().min(1).max(2_147_483_648),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    contentType: z.string().max(100).optional(),
+    albumHint: z
+      .object({
+        album: z.string().max(300).optional(),
+        albumArtist: z.string().max(300).optional(),
+        year: z.number().int().min(1000).max(9999).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const completeUploadSchema = z
+  .object({ sha256: z.string().regex(/^[a-f0-9]{64}$/).optional() })
+  .strict();
+
+export const playlistCreateSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    description: z.string().max(1000).nullable().optional(),
+    isSmart: z.boolean().optional(),
+    rules: smartRulesSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.isSmart === true && !value.rules) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['rules'],
+        message: 'rules are required when isSmart is true',
+      });
+    }
+    if (value.isSmart !== true && value.rules) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['rules'],
+        message: 'rules may only be provided when isSmart is true',
+      });
+    }
+    if (value.rules) {
+      for (const error of validateRules(value.rules)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [error.field], message: error.message });
+      }
+    }
+  });
+
+export const playlistPatchSchema = z
+  .object({
+    name: z.string().min(1).max(200).optional(),
+    description: z.string().max(1000).nullable().optional(),
+    rules: smartRulesSchema.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, { message: 'at least one field is required' })
+  .superRefine((value, ctx) => {
+    if (value.rules) {
+      for (const error of validateRules(value.rules)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [error.field], message: error.message });
+      }
+    }
+  });
+
+export const playlistItemsAddSchema = z
+  .object({
+    trackIds: z.array(uuid).min(1).max(500),
+    position: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export const playlistItemsReplaceSchema = z
+  .object({
+    itemIds: z.array(uuid).min(1).max(5000),
+  })
+  .strict()
+  .refine((value) => new Set(value.itemIds).size === value.itemIds.length, {
+    message: 'itemIds must not contain duplicates',
+    path: ['itemIds'],
+  });
+
+export const playbackEventSchema = z
+  .object({
+    eventId: uuid,
+    deviceId: uuid,
+    trackId: uuid,
+    startedAt: isoUtc,
+    msPlayed: z.number().int().min(0).max(14_400_000),
+    completed: z.boolean(),
+    source: z.enum(PLAYBACK_SOURCES),
+  })
+  .strict();
+
+export const playbackEventBatchSchema = z
+  .object({ events: z.array(playbackEventSchema).min(1).max(100) })
+  .strict();
+
+const limitSchema = z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE);
+const cursorSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,512}$/)
+  .optional();
+const sortSchema = (fields: readonly string[], fallback: string) =>
+  z
+    .string()
+    .regex(new RegExp(`^-?(${fields.join('|')})$`))
+    .default(fallback);
+
+export const trackSortFields = [
+  'title',
+  'artist',
+  'album',
+  'year',
+  'durationMs',
+  'playCount',
+  'addedAt',
+] as const;
+
+export const trackQuerySchema = z.object({
+  limit: limitSchema,
+  cursor: cursorSchema,
+  sort: sortSchema(trackSortFields, 'title'),
+  albumId: uuid.optional(),
+  artistId: uuid.optional(),
+  albumArtistId: uuid.optional(),
+  genreId: uuid.optional(),
+  codec: z.enum(CODECS).optional(),
+  metadataConfidence: z.enum(METADATA_CONFIDENCES).optional(),
+  year: z.coerce.number().int().min(1000).max(9999).optional(),
+  fromYear: z.coerce.number().int().min(1000).max(9999).optional(),
+  toYear: z.coerce.number().int().min(1000).max(9999).optional(),
+  addedAfter: isoUtc.optional(),
+  addedBefore: isoUtc.optional(),
+});
+
+export const albumQuerySchema = z.object({
+  limit: limitSchema,
+  cursor: cursorSchema,
+  sort: sortSchema(['title', 'artist', 'year', 'addedAt'], 'title'),
+  artistId: uuid.optional(),
+  year: z.coerce.number().int().min(1000).max(9999).optional(),
+  addedAfter: isoUtc.optional(),
+});
+
+export const artistQuerySchema = z.object({
+  limit: limitSchema,
+  cursor: cursorSchema,
+  sort: sortSchema(['title'], 'title'),
+});
+
+export const genreQuerySchema = z.object({
+  limit: limitSchema,
+  cursor: cursorSchema,
+  sort: sortSchema(['title'], 'title'),
+});
+
+export const playlistQuerySchema = z.object({
+  limit: limitSchema,
+  cursor: cursorSchema,
+  sort: sortSchema(['title', 'addedAt'], 'title'),
+});
+
+export const collectionQuerySchema = playlistQuerySchema;
+
+export const playlistItemQuerySchema = z.object({
+  limit: limitSchema,
+  cursor: cursorSchema,
+});
+
+export const collectionTrackQuerySchema = trackQuerySchema.omit({
+  albumId: true,
+  artistId: true,
+  albumArtistId: true,
+  codec: true,
+  metadataConfidence: true,
+  fromYear: true,
+  toYear: true,
+  addedBefore: true,
+});
+
+export type PlaylistCreateInput = z.infer<typeof playlistCreateSchema>;
+export type PlaylistPatch = z.infer<typeof playlistPatchSchema>;
+export type PlaylistItemsAdd = z.infer<typeof playlistItemsAddSchema>;
+export type PlaylistItemsReplace = z.infer<typeof playlistItemsReplaceSchema>;
+export type PlaybackEventBatch = z.infer<typeof playbackEventBatchSchema>;
+export type ImportWarning = Schema['ImportWarning'];
+export type ImportError = Schema['ImportError'];
+
+export type TrackQuery = z.infer<typeof trackQuerySchema>;
+export type AlbumQuery = z.infer<typeof albumQuerySchema>;
+export type ArtistQuery = z.infer<typeof artistQuerySchema>;
+export type GenreQuery = z.infer<typeof genreQuerySchema>;
+export type PlaylistQuery = z.infer<typeof playlistQuerySchema>;
+export type PlaylistItemQuery = z.infer<typeof playlistItemQuerySchema>;
+export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
+
+export function formatZodIssues(error: z.ZodError): { path: string; message: string }[] {
+  return error.issues.map((issue) => ({
+    path: issue.path.length ? issue.path.join('.') : '(root)',
+    message: issue.message,
+  }));
+}
+
+export * from './ipc.js';
