@@ -27,6 +27,8 @@
     "docs:check": "node scripts/check-docs.mjs",
     "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test",
     "test:db": "bash scripts/test-db.sh",
+    "test:e2e": "pnpm test:e2e:desktop",
+    "test:e2e:desktop": "pnpm --filter @berrydisco/desktop package:dir && playwright test --config apps/desktop/e2e/playwright.config.ts",
     "build": "node scripts/build.mjs",
     "bench:browse": "tsx scripts/bench-browse.ts",
     "lint:docs": "node scripts/check-docs.mjs"
@@ -48,6 +50,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.36.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.5.2",
     "esbuild": "^0.28.0",
     "eslint": "^9.36.0",

@@ -11,6 +11,15 @@ import { TelemetryQueue } from './telemetry.js';
 import { TokenStore } from './token-store.js';
 import { UploadEngine } from './upload-engine.js';
 
+// Test seam for the scripted E2E suite (docs/qa/TESTING.md §7.3): each run gets its own
+// profile so a token or a remembered server from a previous run cannot leak in. Unset in
+// normal use, where Electron's default userData path applies.
+const userDataOverride = process.env.BERRYDISCO_USER_DATA_DIR;
+if (userDataOverride) {
+  app.setPath('userData', userDataOverride);
+  app.setPath('sessionData', userDataOverride);
+}
+
 const canvas = String(tokens['color.surface.canvas']);
 let window: BrowserWindow | null = null;
 let proxy: StreamProxy | null = null;

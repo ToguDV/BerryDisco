@@ -77,14 +77,18 @@ Commit titles are a changelog *input*, not the changelog. Entries never say "var
 | `contract` | PR touching `packages/contracts/**`, `docs/api/**`, `apps/desktop/**`, `apps/mobile/**` | `redocly lint`, `oasdiff breaking` against the last released spec, regenerate TS + Dart clients and `git diff --exit-code` | `.turbo` | Blocking |
 | `build-api-image` | push to `main`, tag `v*` | `docker/build-push-action` with buildx, `linux/amd64,linux/arm64`, `--sbom=true --provenance=mode=max`, Trivy | buildx `type=gha` | Blocking; pushes only on tag |
 | `flutter` | PR touching `apps/mobile/**`, tag | `flutter analyze`, `flutter test`, golden tests on a pinned Flutter version | `~/.pub-cache`, Gradle | Blocking |
-| `electron` | PR touching `apps/desktop/**`, tag | `electron-builder --dir`, Playwright smoke against the packaged app: login, list library, upload one fixture, play 5 s | pnpm store, Electron binary | Blocking |
+| `electron` | PR, `main`, tag (step inside `verify`) | `pnpm --filter @berrydisco/desktop build` (electron-vite); packaging with `electron-builder --dir` happens in `desktop-e2e`, AppImage/NSIS in `release` | pnpm store, Electron binary | Blocking |
+| `desktop-e2e` | PR, `main`, tag (not path-filtered: a skipped required check never resolves, §6) | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and `postgres:16` service (the suite creates `berrydisco_e2e` itself); Playwright report, traces and API/worker logs uploaded on failure | pnpm store, Electron binary | Blocking |
 | `e2e` | nightly cron, manual dispatch | `docker compose up` with the `sha-` image, seed 20 fixture tracks, curl matrix: health, ready, login, upload→import→stream, `Range` and `416` cases; `restic` backup+restore smoke | Docker layer cache | Advisory — failure opens an issue |
 | `release` | tag `v*` | image publish + cosign, `electron-builder --publish always`, `flutter build appbundle` → Play internal | inherits | Blocking |
 
 Integration tests use the GitHub-provided `postgres` service container, not testcontainers: the
 service is available at `localhost:5432` before the job runs, and there is no Docker-in-Docker
 layer to debug. Tests connect via `DATABASE_URL=postgres://postgres:postgres@localhost:5432/berrydisco_test`
-and each file gets its own schema, created and dropped in `beforeAll`.
+and each file gets its own schema, created and dropped in `beforeAll`. The desktop E2E job reuses
+the same service and points the suite at `berrydisco_e2e` (`E2E_DATABASE_URL`), which it drops and
+recreates per run; it sets `E2E_ELECTRON_NO_SANDBOX=1` because the hosted runner cannot install
+Chromium's setuid sandbox helper.
 
 ## 5. Turborepo caching and filters
 

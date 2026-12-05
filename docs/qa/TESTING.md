@@ -51,7 +51,7 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
 | Security | Vitest, `test/security/**` | The 27 cases in §4 | Every PR | Yes | All pass |
 | Contract | Redocly, Schemathesis, route manifest, `oasdiff`, client diff | openapi ↔ implementation ↔ generated clients | Every PR | Yes | 0 undocumented routes, 0 drift, 0 breaking change inside v1 |
 | Desktop unit | Vitest + React Testing Library + MSW | Components, TanStack Query hooks, Zustand stores, IPC schemas | Every PR | Yes | Stores and IPC ≥ 85%; components smoke (renders, roles, names) |
-| Desktop e2e | Playwright against the packaged app | 6 journeys (§7.3) | Every PR touching `apps/desktop/**` | Yes | All pass, max 2 retries |
+| Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 6 journeys (§7.3) | Every PR touching `apps/desktop/**` | Yes | All pass, max 2 retries |
 | Desktop visual | Playwright snapshots | App shell at 1280 and 1440 px ([ADR-0010](../adr/0010-testing-and-ci-gates.md)) | Every PR touching `apps/desktop/**` | Yes | 0 unexpected diffs |
 | Mobile unit/widget | `flutter test` | Domain, repositories, per-feature widgets, Riverpod providers | Every PR | Yes | `domain/` ≥ 80%; every feature has widget tests |
 | Mobile golden | `flutter test` (goldens) | Design-system components at textScale 1.0, 1.3, 2.0 | Every PR | Yes | 0 pixel diffs without a deliberate rebaseline |
@@ -81,7 +81,7 @@ Commands, from the workspace root (names from [ADR-0010](../adr/0010-testing-and
 pnpm test:unit          # < 5 s, no containers, no network, no database
 pnpm test:integration   # api + worker, real Postgres, migrations applied in globalSetup
 pnpm test:contract      # redocly lint, route manifest, client drift, oasdiff
-pnpm test:e2e           # Playwright against the packaged desktop app (nightly, local)
+pnpm test:e2e           # Playwright against the packaged desktop app (§7.3; builds and packages first)
 ```
 
 Isolation follows [CI_CD](../ops/CI_CD.md) §4: **one schema per test file**, created in `beforeAll`
@@ -140,6 +140,33 @@ twice without error (idempotent), the result matches the Drizzle snapshot (`driz
 `test:unit` runs in under 5 seconds and must stay there: it is the loop a developer runs on save.
 It touches no filesystem beyond `memfs`, opens no socket and never imports `packages/db`; a unit
 test that needs a container is misfiled integration.
+
+### 3.5 Tag write-back (server)
+
+[ADR-0015](../adr/0015-tag-writeback.md) turns a tag edit into a file rewrite, so it gets its own
+list. Writers are pure and tested without a database; the API half asserts the queue and the
+dedupe identity.
+
+| File | Case | Expected |
+| --- | --- | --- |
+| `apps/worker/src/tags/tags.test.ts` | Edit a FLAC (`01-test-track.flac`) | Vorbis comments updated, `PICTURE` and the audio frames byte-identical |
+| same | Unknown comment fields survive | `encoder=Lavf…` still present after the write |
+| same | Edit an ID3v2.4 MP3 (`02-mp3-track.mp3`) | Frames rewritten, audio frames byte-identical |
+| same | Edit an untagged MP3 (`04-untagged.mp3`) | Tag added, audio untouched |
+| same | Write the same values twice | Identical `sha256` and size (the writer is idempotent) |
+| same | Edit AAC/MP4 with `moov` before `mdat` (`06-aac-faststart.m4a`) | `ilst` items updated, `stco` entries still point at the same byte of `mdat` after the shift |
+| same | Write a WAV | `TagWriteUnsupported`, file unchanged, no `*.tmp` left behind |
+| same | Abort before `rename()` | Original file unchanged, temporary file removed |
+| `apps/api/test/integration/tags.test.ts` | `PATCH` returns before the write | `200` with `tagWriteStatus: "pending"` |
+| same | Poll after the job | `written`, new `sha256`, file tags updated, `file_path` unchanged |
+| same | Re-upload the edited bytes and the pre-edit copy | Both resolve to the same `trackId`; `alreadyExists` / 409 as in SEC-14 |
+| same | A pre-edit copy reappears in `data/library` | `import.scan` skips it (digest history), no second row |
+| same | Re-import of the pre-edit copy with no declared digest | The worker resolves the superseded digest; the import succeeds against the existing `trackId` |
+| same | `PATCH` a WAV | `tagWriteStatus: "unsupported"`, `tagWriteError: "unsupported_container"`, index edit kept |
+| same | Directory not writable | `tagWriteStatus: "failed"`, `tagWriteError: "read_only"`, file unchanged |
+| same | Delete every row, rescan | The edited title comes back from the file (P1) |
+| same | Crash window: file renamed, digest not committed | `reapTagWrites()` adopts the file digest and keeps the old one in `track_content_hashes` |
+
 
 ## 4. Mandatory security test cases
 
@@ -278,20 +305,48 @@ payload with the same schema the preload used, and that a channel added on one s
    `canplay`.
 4. **Seek** — seek to 70% and assert playback continues and the request carried `Range`. This is
    the byte-range regression test Chromium will not write for us.
-5. **Offline banner** — stop the API container, assert the offline state appears, restart, assert
-   the retry restores it and nothing is silently queued.
+5. **Offline banner** — stop the API process the suite owns, assert the offline state appears,
+   restart it, assert the retry restores it and nothing is silently queued.
 6. **Tag edit** — rename an album, assert the list updates and the file is **not** moved on disk
    ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)).
 
-**M2 status (2026-12-05):** the six flows were exercised manually against a real API/worker
+**M2 status (2026-12-05):** the six flows were first exercised by hand against a real API/worker
 (including a revoked refresh token, a real MP3 upload, proxy playback, telemetry, playlist reorder
-and a smart-rule edit). The scripted Playwright suite above is not in the repository yet; it is the
-remaining M2 quality gate. The AppImage was built and launched; the NSIS target is configured but
-untested on the Linux host.
+and a smart-rule edit), then scripted. The suite lives in `apps/desktop/e2e/` and runs from the
+repository root:
 
-axe-core runs inside every scenario (`new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa',
-'wcag21aa'])`), so an accessibility regression fails the same test as a functional one. Visual
-snapshots of the shell at 1280 and 1440 px catch layout drift the assertions would miss.
+```bash
+pnpm test:e2e:desktop   # electron-builder --dir, then playwright test
+pnpm test:e2e           # alias; the mobile half arrives with apps/mobile
+```
+
+`apps/desktop/e2e/global-setup.ts` owns the stack: it recreates the `berrydisco_e2e` database on
+the Postgres container at `127.0.0.1:55432`, applies migrations through `pnpm db:migrate`, starts
+the real API and worker on port 18080 against a temp `DATA_DIR` (the API seeds the admin from env
+at boot), and generates one 30 s fixture with `ffmpeg` so the seek scenario has somewhere to go.
+Each scenario launches `apps/desktop/release/linux-unpacked/berrydisco` with its own `userData`
+profile through `BERRYDISCO_USER_DATA_DIR`; teardown stops both processes even after a failure.
+
+The following behaviour is current and deliberate:
+
+- **Upload duplicate timing.** The byte-identical copy is added after the two originals settle.
+  Duplicate detection is the server's (`alreadyExists` at `POST /uploads`, SEC-14); adding all
+  three paths at the same instant is a race in which the worker can import both copies before
+  either `tracks` row exists, and both rows then report `done` with the same `trackId`.
+- **Seek.** Chromium buffers a small file whole, so a seek produces no second request. The
+  scenario asserts the initial media request carried `Range: bytes=0-` and that the API answered
+  `206`, then asks the same loopback proxy URL from the test process for `bytes=<size*0.7>-` and
+  asserts `206` plus a matching `Content-Range` — the regression the proxy used to have.
+- **Offline.** The API process is stopped and restarted by the test itself. A renderer reload
+  forces every query to run again, which is what surfaces the offline badge and the retry; the
+  retry refetches the route queries, and the badge recovers on the next full render (the stats
+  query holds a 60 s `staleTime`).
+- **Not wired yet.** axe-core (no dependency is installed, so its absence is a dependency
+  decision rather than a test gap: TESTING §10 stays a manual gate for now) and the 1280/1440
+  visual snapshots. Both belong to §10 and to the M2 exit checklist; the six journeys above are
+  scripted and green.
+
+The NSIS target is configured but untested on the Linux host.
 
 ### 7.4 Packaging smoke
 
@@ -338,7 +393,8 @@ assert. "Blocking" means the PR cannot merge.
 | `integration` | `turbo run test:integration` on the `postgres:16` service; all 27 SEC-* cases | Yes |
 | `contract` | Route manifest, client regeneration + `git diff --exit-code`, `oasdiff breaking`, token snapshot | Yes |
 | `flutter` | `flutter analyze --fatal-infos`, `flutter test`, goldens at 1.0/1.3/2.0 | Yes |
-| `electron` | `electron-builder --dir`, Playwright: login, list, upload one fixture, play 5 s (the six §7.3 scenarios are the acceptance criterion) | Yes |
+| `electron` | `pnpm --filter @berrydisco/desktop build` (electron-vite bundle) inside `verify`; packaging itself is exercised by `desktop-e2e` | Yes |
+| `desktop-e2e` | `electron-builder --dir` + the six §7.3 journeys with `xvfb-run -a pnpm test:e2e:desktop` against a real API, worker and Postgres service; report and logs uploaded on failure | Yes |
 | `build-api-image` | buildx amd64+arm64, `--sbom=true --provenance=mode=max`, Trivy HIGH/CRITICAL | Yes; pushes only on tags |
 | `e2e` (nightly) | Compose stack with the `sha-` image: health, ready, login, upload→import→stream, `Range` and `416`, restic restore smoke | Advisory, opens an issue |
 | `perf` (nightly) | §6 thresholds on the reference Pi 5 | Advisory, opens an issue |
