@@ -1,5 +1,8 @@
 packages:
-  - "apps/*"
+  - "apps/api"
+  - "apps/desktop"
+  - "apps/worker"
+  # apps/mobile is a Flutter project, not a pnpm package; keep it out of the workspace.
   - "packages/*"
 
 allowBuilds:
