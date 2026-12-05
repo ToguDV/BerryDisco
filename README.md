@@ -9,7 +9,7 @@ BerryDisco is a monorepo containing a Docker-deployable backend and two native c
 | --- | --- | --- |
 | Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | M1 implemented |
 | Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows implemented |
-| Android (`apps/mobile`) | Flutter · Riverpod · just_audio · Drift | Planned — M2 |
+| Android (`apps/mobile`) | Flutter · Riverpod · go_router · Dio | M2 phase 1: auth + library browsing |
 
 Single-user product. Auth exists to protect the library over the network, not to model tenancy.
 

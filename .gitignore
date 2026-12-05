@@ -76,3 +76,8 @@ Thumbs.db
 !.vscode/settings.json
 *.swp
 .tmp/
+
+# --- Flutter source that the runtime-data rules above would otherwise swallow --
+# `lib/features/<name>/data` is source, not the `data/` library volume.
+!apps/mobile/lib/features/*/data/
+!apps/mobile/lib/features/*/data/**
