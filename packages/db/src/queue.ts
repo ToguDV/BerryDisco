@@ -3,6 +3,7 @@ import { PgBoss } from 'pg-boss';
 export const QUEUES = {
   importUpload: 'import.upload',
   importScan: 'import.scan',
+  tagsWrite: 'tags.write',
   mediaDerivative: 'media.derivative',
   libraryGc: 'library.gc',
 } as const;
@@ -52,4 +53,8 @@ export interface JobEnvelope {
   uploadId?: string;
   scanRoot?: string;
   reason?: string;
+  /** `tags.write`: the track whose file tags must be rewritten. */
+  trackId?: string;
+  /** `tags.write`: value of `tracks.tag_write_revision` at PATCH time. */
+  revision?: number;
 }

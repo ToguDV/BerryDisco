@@ -606,10 +606,15 @@ paths:
       operationId: patchTrack
       summary: Edit track tags
       description: >-
-        Updates editable metadata only. `filePath`, `sha256`, `codec` and file facts are
-        immutable through the API: editing tags never renames or moves the file on disk
-        (ADR-0005). Changing `album` or `albumArtist` re-links the track to the matching album,
-        creating it when it does not exist; `genreId` must reference an existing genre.
+        Updates editable metadata. The index is updated inside the request; the edit is then
+        written into the file's embedded tags by the worker (ADR-0015), so a rescan keeps it.
+        `tagWriteStatus` reports that write: `pending` until it runs, then `written`, `failed`
+        (with `tagWriteError`), or `unsupported` for a container this release cannot tag in
+        place. `filePath` never changes: editing tags does not rename or move the file. `sha256`
+        is not settable through the API; it becomes the digest of the rewritten bytes once the
+        tag write succeeds, and the previous digest remains resolvable for dedupe. Changing
+        `album` or `albumArtist` re-links the track to the matching album, creating it when it
+        does not exist; `genreId` must reference an existing genre.
       tags: [Library]
       parameters:
         - $ref: '#/components/parameters/TrackId'
@@ -3452,6 +3457,23 @@ components:
         addedAt: {type: string, format: date-time, description: When the track entered the index.}
         updatedAt: {type: string, format: date-time, description: When metadata last changed; drives the ETag.}
         hasCover: {type: boolean, description: "Whether cover art can be fetched from `/tracks/{id}/cover`."}
+        tagWriteStatus:
+          type: string
+          enum: [none, pending, running, written, failed, unsupported]
+          description: >-
+            State of the file's embedded tags relative to the index (ADR-0015). `none` means no
+            edit has been attempted since import, `pending`/`running` mean a write is queued or in
+            progress, `written` means the file matches the index, `failed` carries a stable code in
+            `tagWriteError`, and `unsupported` means the container cannot be tagged in place so the
+            edit lives in the index only. Always present; optional in the schema for forward
+            compatibility.
+        tagWriteError:
+          type: [string, "null"]
+          description: >-
+            Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`,
+            `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`,
+            `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. Null
+            otherwise.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
         title: Xtal

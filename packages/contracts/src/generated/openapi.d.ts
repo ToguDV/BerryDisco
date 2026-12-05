@@ -207,7 +207,7 @@ export interface paths {
         head?: never;
         /**
          * Edit track tags
-         * @description Updates editable metadata only. `filePath`, `sha256`, `codec` and file facts are immutable through the API: editing tags never renames or moves the file on disk (ADR-0005). Changing `album` or `albumArtist` re-links the track to the matching album, creating it when it does not exist; `genreId` must reference an existing genre.
+         * @description Updates editable metadata. The index is updated inside the request; the edit is then written into the file's embedded tags by the worker (ADR-0015), so a rescan keeps it. `tagWriteStatus` reports that write: `pending` until it runs, then `written`, `failed` (with `tagWriteError`), or `unsupported` for a container this release cannot tag in place. `filePath` never changes: editing tags does not rename or move the file. `sha256` is not settable through the API; it becomes the digest of the rewritten bytes once the tag write succeeds, and the previous digest remains resolvable for dedupe. Changing `album` or `albumArtist` re-links the track to the matching album, creating it when it does not exist; `genreId` must reference an existing genre.
          */
         patch: operations["patchTrack"];
         trace?: never;
@@ -1009,6 +1009,13 @@ export interface components {
             updatedAt: string;
             /** @description Whether cover art can be fetched from `/tracks/{id}/cover`. */
             hasCover: boolean;
+            /**
+             * @description State of the file's embedded tags relative to the index (ADR-0015). `none` means no edit has been attempted since import, `pending`/`running` mean a write is queued or in progress, `written` means the file matches the index, `failed` carries a stable code in `tagWriteError`, and `unsupported` means the container cannot be tagged in place so the edit lives in the index only. Always present; optional in the schema for forward compatibility.
+             * @enum {string}
+             */
+            tagWriteStatus?: "none" | "pending" | "running" | "written" | "failed" | "unsupported";
+            /** @description Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. Null otherwise. */
+            tagWriteError?: string | null;
         };
         /**
          * @description Editable tag fields only. `filePath`, `sha256`, `codec`, `container` and file facts are not writable; editing tags never renames or moves the file (ADR-0005).

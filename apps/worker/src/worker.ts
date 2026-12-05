@@ -2,9 +2,10 @@ import 'dotenv/config';
 import { mkdir } from 'node:fs/promises';
 import pino from 'pino';
 import { loadConfig, derivedDir, inboxDir, libraryDir } from '@berrydisco/config';
-import { assertSchemaCurrent, createSql, QUEUES, startBoss } from '@berrydisco/db';
+import { assertSchemaCurrent, createSql, JOB_RETRY_LIMIT, QUEUES, startBoss } from '@berrydisco/db';
 import { runGc } from './gc.js';
 import { importUpload, scanLibrary, type WorkerContext } from './import.js';
+import { reapTagWrites, writeTrackTags } from './tag-write.js';
 
 const config = loadConfig();
 const logger = pino({
@@ -58,10 +59,40 @@ try {
     },
   );
 
+  await boss.work<{ trackId: string; revision: number }>(
+    QUEUES.tagsWrite,
+    { batchSize: 1 },
+    async (jobs) => {
+      for (const job of jobs) {
+        const outcome = await writeTrackTags(
+          ctx,
+          job.data.trackId,
+          job.data.revision ?? 0,
+          job.retryCount,
+          JOB_RETRY_LIMIT,
+        );
+        logger.info(
+          { jobId: job.id, trackId: job.data.trackId, retryCount: job.retryCount, outcome },
+          'tags.write',
+        );
+      }
+    },
+  );
+
   await boss.work(QUEUES.libraryGc, { batchSize: 1 }, async (jobs) => {
     for (const job of jobs) {
       logger.info({ jobId: job.id }, 'library.gc');
       await runGc(ctx);
+      // Lost `tags.write` jobs (enqueue failure, worker crash, the window between
+      // rename() and the digest update) are re-sent from the row state.
+      const reaped = await reapTagWrites(ctx);
+      for (const item of reaped.requeued) {
+        await boss
+          .send(QUEUES.tagsWrite, { trackId: item.trackId, revision: item.revision })
+          .catch((error: unknown) => {
+            logger.warn({ err: error, trackId: item.trackId }, 'could not re-enqueue tags.write');
+          });
+      }
     }
   });
 

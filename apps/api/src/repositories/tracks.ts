@@ -34,6 +34,8 @@ export interface RawTrackRow {
   file_size: number | string | bigint;
   sha256: string;
   metadata_confidence: string;
+  tag_write_status: string;
+  tag_write_error: string | null;
   play_count: number;
   last_played_at: Date | string | null;
   added_at: Date | string;
@@ -51,6 +53,7 @@ const SELECT_TRACK = (sql: Sql) => sql`
   t.id, t.title, t.track_no, t.disc_no, t.duration_ms, t.year, t.codec, t.container,
   t.bitrate_kbps, t.bitrate_mode, t.sample_rate_hz, t.channels, t.file_size, t.sha256,
   t.metadata_confidence, t.added_at, t.updated_at,
+  t.tag_write_status, t.tag_write_error,
   al.id AS album_id, al.title AS album_title, al.cover_sha256,
   aa.id AS album_artist_id, aa.name AS album_artist_name,
   g.id AS genre_id, g.slug AS genre_slug, g.name AS genre_name,
@@ -109,6 +112,8 @@ export function mapTrack(row: RawTrackRow): Track {
     fileSizeBytes: Number(row.file_size),
     sha256: row.sha256,
     metadataConfidence: row.metadata_confidence as Track['metadataConfidence'],
+    tagWriteStatus: row.tag_write_status as Track['tagWriteStatus'],
+    tagWriteError: row.tag_write_error,
     playCount: row.play_count,
     lastPlayedAt: iso(row.last_played_at),
     addedAt: requiredIso(row.added_at),
@@ -343,12 +348,18 @@ export interface TrackPatchInput {
   genreId?: string | null;
 }
 
+export interface TrackPatchResult {
+  track: Track;
+  /** `tracks.tag_write_revision` after this edit; the `tags.write` payload. */
+  tagWriteRevision: number;
+}
+
 export async function patchTrack(
   sql: Sql,
   id: string,
   patch: TrackPatchInput,
-): Promise<Track> {
-  await sql.begin(async (tx) => {
+): Promise<TrackPatchResult> {
+  const revision = await sql.begin(async (tx) => {
     const rows = await tx<CurrentTrackRow[]>`
       SELECT t.id, t.album_id, t.title, t.year,
              al.title AS album_title, aa.name AS album_artist_name, al.year AS album_year
@@ -395,6 +406,10 @@ export async function patchTrack(
         disc_no = COALESCE(${patch.discNo ?? null}, disc_no),
         year = ${patch.year !== undefined ? patch.year : current.year},
         genre_id = ${patch.genreId !== undefined ? patch.genreId : sql`genre_id`},
+        tag_write_revision = tag_write_revision + 1,
+        tag_write_status = 'pending',
+        tag_write_error = NULL,
+        tag_write_sha256 = NULL,
         updated_at = now()
       WHERE id = ${id}
     `;
@@ -418,9 +433,14 @@ export async function patchTrack(
     }
 
     await refreshSearchDoc(tx, id);
+
+    const revisionRows = await tx<{ revision: number }[]>`
+      SELECT tag_write_revision AS revision FROM tracks WHERE id = ${id}
+    `;
+    return revisionRows[0]?.revision ?? 0;
   });
 
-  return requireTrack(sql, id);
+  return { track: await requireTrack(sql, id), tagWriteRevision: revision };
 }
 
 async function refreshSearchDoc(

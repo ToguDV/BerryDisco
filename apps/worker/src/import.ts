@@ -4,7 +4,7 @@ import { copyFile, mkdir, open, readdir, rename, rm, stat, unlink } from 'node:f
 import { dirname, join, relative, sep } from 'node:path';
 import type { AppConfig } from '@berrydisco/config';
 import type { Sql, Tx } from '@berrydisco/db';
-import { uuidv7 } from '@berrydisco/db';
+import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import type { ImportWarning } from '@berrydisco/contracts';
 import {
   isAllowedExtension,
@@ -267,12 +267,10 @@ async function indexFile(
   hint: AlbumHint,
   mode: 'move' | 'in-place',
 ): Promise<IndexResult> {
-  const duplicate = await ctx.sql<{ id: string }[]>`
-    SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
-  `;
-  if (duplicate[0]) {
+  const duplicate = await findTrackIdByContentHash(ctx.sql, sha256);
+  if (duplicate) {
     if (mode === 'move') await rm(sourcePath, { force: true });
-    return { trackId: duplicate[0].id, warnings: [], status: 'succeeded', reused: true };
+    return { trackId: duplicate, warnings: [], status: 'succeeded', reused: true };
   }
 
   const header = await readHeader(sourcePath);
@@ -334,7 +332,13 @@ async function indexFile(
         const existing = await tx<{ id: string }[]>`
           SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
         `;
-        if (!existing[0]) throw new Error('track_insert_failed');
+        if (!existing[0]) {
+          const historical = await tx<{ id: string }[]>`
+            SELECT track_id AS id FROM track_content_hashes WHERE sha256 = ${sha256} LIMIT 1
+          `;
+          if (!historical[0]) throw new Error('track_insert_failed');
+          return historical[0].id;
+        }
         return existing[0].id;
       }
 
@@ -429,11 +433,9 @@ export async function importUpload(
   try {
     const knownSha = upload.sha256_actual ?? upload.sha256_declared;
     if (knownSha) {
-      const existing = await ctx.sql<{ id: string }[]>`
-        SELECT id FROM tracks WHERE sha256 = ${knownSha} LIMIT 1
-      `;
-      if (existing[0]) {
-        await finish(ctx, importId, 'succeeded', existing[0].id, []);
+      const existing = await findTrackIdByContentHash(ctx.sql, knownSha);
+      if (existing) {
+        await finish(ctx, importId, 'succeeded', existing, []);
         await rm(inbox, { recursive: true, force: true });
         return;
       }
@@ -543,10 +545,8 @@ export async function scanLibrary(
 
       try {
         const sha256 = await sha256File(full);
-        const duplicate = await ctx.sql<{ id: string }[]>`
-          SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
-        `;
-        if (duplicate[0]) {
+        const duplicate = await findTrackIdByContentHash(ctx.sql, sha256);
+        if (duplicate) {
           seen.add(relativePath);
           result.skipped += 1;
           continue;

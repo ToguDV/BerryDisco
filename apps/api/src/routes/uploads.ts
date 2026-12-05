@@ -10,7 +10,7 @@ import {
   type ImportJob,
   type UploadSession,
 } from '@berrydisco/contracts';
-import { uuidv7 } from '@berrydisco/db';
+import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import { isAllowedExtension, sanitizeDisplayFilename } from '@berrydisco/fs';
 import type { AppContext } from '../context.js';
 import { consume, parseBody, parseUuidParam, requireAuth } from '../context.js';
@@ -89,10 +89,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
 
     let duplicateTrackId: string | null = null;
     if (body.sha256) {
-      const rows = await ctx.sql<{ id: string }[]>`
-        SELECT id FROM tracks WHERE sha256 = ${body.sha256} LIMIT 1
-      `;
-      duplicateTrackId = rows[0]?.id ?? null;
+      duplicateTrackId = await findTrackIdByContentHash(ctx.sql, body.sha256);
     }
     if (!duplicateTrackId) await assertFreeSpace(ctx);
 

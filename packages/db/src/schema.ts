@@ -139,6 +139,14 @@ export const tracks = pgTable(
     filePath: text('file_path').notNull(),
     sha256: text('sha256').notNull(),
     fileSize: bigint('file_size', { mode: 'number' }).notNull(),
+    // Tag write-back state (ADR-0015). `sha256` is the digest of the bytes on
+    // disk; a write moves the previous digest into `track_content_hashes`.
+    tagWriteStatus: text('tag_write_status').notNull().default('none'),
+    tagWriteError: text('tag_write_error'),
+    tagWriteRevision: integer('tag_write_revision').notNull().default(0),
+    tagWriteSha256: text('tag_write_sha256'),
+    tagWriteAt: timestamp('tag_write_at', { withTimezone: true, mode: 'date' }),
+    tagWriteClaimedAt: timestamp('tag_write_claimed_at', { withTimezone: true, mode: 'date' }),
     searchDoc: tsvector('search_doc'),
     addedAt: timestamp('added_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     updatedAt: timestamps.updatedAt,
@@ -151,6 +159,20 @@ export const tracks = pgTable(
     index('tracks_added_idx').on(table.addedAt, table.id),
     index('tracks_artist_sort_idx').on(table.id),
   ],
+);
+
+export const trackContentHashes = pgTable(
+  'track_content_hashes',
+  {
+    sha256: text('sha256').primaryKey(),
+    trackId: uuid('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    supersededAt: timestamp('superseded_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index('track_content_hashes_track_idx').on(table.trackId)],
 );
 
 export const trackArtists = pgTable(

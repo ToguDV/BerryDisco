@@ -239,10 +239,15 @@ stateDiagram-v2
 ```
 ### 7.2 Deduplication
 
-`tracks.sha256` is unique. A digest known at init returns 201 with `alreadyExists: true` and no
-bytes are needed; a digest only known at completion makes `complete` return 409
-`duplicate_track` with `details.existingTrackId`. Both mean "already in the library"; neither
-creates a second track.
+`tracks.sha256` is unique and is the digest of the bytes currently on disk. A digest known at
+init returns 201 with `alreadyExists: true` and no bytes are needed; a digest only known at
+completion makes `complete` return 409 `duplicate_track` with `details.existingTrackId`. Both mean
+"already in the library"; neither creates a second track.
+
+A tag edit rewrites the file, so the track's digest changes. The previous digest is kept in
+`track_content_hashes`, and duplicate detection consults it, so re-uploading a copy taken *before*
+the edit still resolves to the same track ([ADR-0015](../adr/0015-tag-writeback.md)). Clients must
+therefore treat `Track.sha256` as immutable only between edits, never as a stable file id.
 ### 7.3 Limits
 
 `server/info` advertises `limits.maxUploadBytes` (2 GiB in the reference configuration),
@@ -316,6 +321,27 @@ and an RFC 5987 `filename*`; it is how clients materialise a "keep offline" copy
 returns 404 `details.reason: no_cover` when the track has no art - render a placeholder, never
 retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) because the clients
 cannot decode them; a transcode cache is M4.
+### 8.1 Tag edits and file write-back
+
+`PATCH /tracks/{trackId}` returns 200 with the edited `Track` immediately and sets
+`tagWriteStatus: "pending"`. The worker then rewrites the file's embedded tags from the committed
+row, atomically (temporary file in the same directory, `fsync`, `rename`), without touching the
+path or the filename. Poll `GET /tracks/{trackId}` until the status settles:
+
+| `tagWriteStatus` | `tagWriteError` | Meaning for the client |
+| --- | --- | --- |
+| `none` | `null` | Imported and never edited; the file's tags are whatever the file had. |
+| `pending` | `null` (or the last transient code) | Queued. Show the edit; show a subtle "saving" state, no spinner that blocks the UI. |
+| `running` | `null` | Writing. Same as `pending` for rendering. |
+| `written` | `null` | The file and the index agree; a rescan reproduces the edit. |
+| `failed` | `read_only`, `disk_full`, `file_missing`, `verify_failed`, `duplicate_content`, `ebusy` | The index has the edit, the file does not. Offer retry; do not claim the file was changed. |
+| `unsupported` | `unsupported_container`, `id3_version`, `fragmented_mp4` | The container cannot be tagged in place in v1; the edit stays in the index only. Say so once, do not retry. |
+
+Edits are written for MP3 (ID3v2.3/v2.4), FLAC (Vorbis comments) and non-fragmented M4A/MP4
+(`ilst`). OGG/Opus, WAV, AIFF, APE, WMA, DSF and raw AAC are refused with `unsupported`. The
+response carries no new status code: an edit that will not reach the file is still a 200, because
+the index edit succeeded.
+
 ## 9. Server info and capability gating
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
@@ -332,7 +358,8 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `stream.range` | Range requests, 206 and 416. |
 | `stream.etag` | ETag revalidation on media. |
 | `media.cover` | Cover-art endpoint. |
-| `library.patch` | Tag editing. |
+| `library.patch` | Tag editing of the index. |
+| `library.patch.tag-writeback` | `PATCH /tracks/{id}` also rewrites the file's embedded tags; `Track.tagWriteStatus` reports the outcome. Absent on a server that only edits the index. |
 | `library.delete` | Track deletion including `deleteFiles`. |
 | `tracks.filter.metadataConfidence` | Backs the "Needs review" collection. |
 | `playlists.reorder` | Playlist CRUD, item reorder by full permutation. |
@@ -362,7 +389,7 @@ capabilities.
 | Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters only; detail is M3. |
 | Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
-| Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre. |
+| Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |
 | Library | [`deleteTrack`](./openapi.yaml) | `DELETE /tracks/{trackId}` | Bearer | Delete the row; `?deleteFiles=false` by default. |
 | Media | [`streamTrack`](./openapi.yaml) | `GET /tracks/{trackId}/stream` | Bearer | Original bytes with Range, ETag and 206/416. |
 | Media | [`headTrackStream`](./openapi.yaml) | `HEAD /tracks/{trackId}/stream` | Bearer | Same headers, no body. |

@@ -241,6 +241,7 @@ erDiagram
   albums ||--o{ tracks : contains
   genres ||--o{ tracks : classifies
   tracks ||--o{ track_artists : credits
+  tracks ||--o{ track_content_hashes : supersedes
   tracks ||--o{ play_events : "played as"
   tracks ||--o{ playlist_items : listed_in
   playlists ||--o{ playlist_items : contains
@@ -268,9 +269,18 @@ erDiagram
            text file_path UK
            text sha256 UK
            bigint file_size
+           text tag_write_status
+           text tag_write_error
+           int tag_write_revision
+           text tag_write_sha256
+           timestamptz tag_write_at
+           timestamptz tag_write_claimed_at
            timestamptz added_at
            timestamptz updated_at
            tsvector search_doc }
+  track_content_hashes { text sha256 PK
+                         uuid track_id FK
+                         timestamptz superseded_at }
   albums { uuid id PK
            uuid album_artist_id FK
            text title
@@ -308,8 +318,17 @@ erDiagram
 
 Non-obvious choices:
 
-- **`tracks.sha256` is unique.** Duplicate detection is a database guarantee, not a worker
-  convention. Re-uploading a file returns the existing track (`alreadyExists: true`).
+- **`tracks.sha256` is unique** and is the digest of the bytes currently on disk. Duplicate
+  detection is a database guarantee, not a worker convention. Re-uploading a file returns the
+  existing track (`alreadyExists: true`). A tag edit rewrites the file, so the superseded digest
+  moves to `track_content_hashes` (also unique) and every duplicate lookup consults both, via
+  `findTrackIdByContentHash()`: a copy taken before the edit still resolves to the same track
+  instead of creating a second row ([ADR-0015](adr/0015-tag-writeback.md)).
+- **`tracks.tag_write_*` is the write queue's durable state**, not a cache of the file: `pending`
+  (queued), `running` (claimed), `written`, `failed` with a code, `unsupported` for a container
+  that cannot be tagged in place. `tag_write_sha256` records the digest an in-flight write will
+  produce, which is how `library.gc` resolves the one crash window between `rename()` and the
+  digest update.
 - **`tracks.file_path` is unique and relative** to `data/library`. Absolute paths break volume
   moves and container recreation.
 - **`album_artist` is a first-class artist row**, distinct from track-level `track_artists`.
@@ -435,7 +454,7 @@ event per device; no synchronisation protocol needed.
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
 | **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
-| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `media.derivative`, `library.gc`. Retries: 3 with exponential backoff, dead-letter table for inspection. |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `media.derivative`, `library.gc`. Retries: 3 with exponential backoff, dead-letter table for inspection. `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind an env flag. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
@@ -486,5 +505,6 @@ event per device; no synchronisation protocol needed.
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
 | [0013](adr/0013-license.md) | License choice | Open |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Proposed |
+| [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

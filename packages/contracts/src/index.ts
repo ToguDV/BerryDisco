@@ -39,6 +39,7 @@ export const CAPABILITIES = [
   'stream.etag',
   'media.cover',
   'library.patch',
+  'library.patch.tag-writeback',
   'library.delete',
   'playlists.reorder',
   'collections.smart',

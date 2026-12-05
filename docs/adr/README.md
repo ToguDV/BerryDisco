@@ -44,3 +44,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0012](0012-recommendations-approach.md) | Recommendations approach | Proposed | Domain |
 | [0013](0013-license.md) | License | Open | Legal |
 | [0014](0014-contract-source.md) | Contract source: OpenAPI document with generated types | Proposed | API |
+| [0015](0015-tag-writeback.md) | Tag write-back to audio files | Proposed | Media |

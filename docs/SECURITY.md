@@ -370,6 +370,16 @@ input plus the failing step number, and never echo the path back.
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
 fine. A scan that meets a symlink logs `scan.symlink_skipped` and counts it in the job result.
 
+**One route writes into `library/`:** the `tags.write` job rewrites a track's embedded tags
+([ADR-0015](adr/0015-tag-writeback.md)). It resolves the path through the same function (steps
+1–8), never accepts a path from a request, opens the source `O_RDONLY` and the temporary
+`O_CREAT | O_EXCL` in the target's directory with mode `0600`, verifies the result, then `rename()`s
+it over the original. It never creates a file outside the resolved path, never writes in place, and
+never renames or moves the target. A reviewer should check four things on any change here: the
+temporary name cannot escape the directory (fixed prefix plus a generated suffix, not the user's
+title), the mode is restored from `stat()` rather than inherited, the failure path unlinks the
+temporary file, and no tag value reaches a filename or a path component.
+
 ### 6.2 Filename sanitisation
 
 Two similar-looking strings are handled differently:

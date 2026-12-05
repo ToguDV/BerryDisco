@@ -30,7 +30,15 @@ export function registerTrackRoutes(app: FastifyInstance, ctx: AppContext): void
     requireAuth(request);
     const id = parseUuidParam((request.params as { trackId: string }).trackId, 'track');
     const patch = parseBody(trackPatchSchema, request.body);
-    const track = await patchTrack(ctx.sql, id, patch);
+    const { track, tagWriteRevision } = await patchTrack(ctx.sql, id, patch);
+    // The file rewrite is a worker job: the request must not block on disk I/O
+    // (ADR-0015). The row is already `pending`, so a failed enqueue is retried by
+    // the library.gc reaper rather than failing an edit that did happen.
+    try {
+      await ctx.enqueue('tags.write', { trackId: id, revision: tagWriteRevision });
+    } catch (error) {
+      request.log.warn({ err: error, trackId: id }, 'could not enqueue tags.write');
+    }
     return reply.code(200).send(track);
   });
 

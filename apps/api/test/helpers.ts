@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import type { EnqueueFn } from '../src/context.js';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
+import { writeTrackTags } from '../../worker/src/tag-write.js';
 import {
   fixture,
   makeTestConfig,
@@ -21,6 +22,8 @@ export interface Harness {
   baseUrl: string;
   dataDir: string;
   workerCtx: WorkerContext;
+  /** Resolves once every `tags.write` job enqueued by the app has finished. */
+  awaitTagWrites: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -56,6 +59,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     logger: silentLogger,
   };
 
+  const pendingTagWrites = new Set<Promise<void>>();
+
   const enqueue: EnqueueFn = async (queue, data) => {
     if (queue === 'import.upload' && data.importId && data.uploadId) {
       setTimeout(() => {
@@ -66,6 +71,19 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
       setTimeout(() => {
         void scanLibrary(workerCtx, data.scanRoot).catch(() => undefined);
       }, 0);
+    }
+    if (queue === 'tags.write' && data.trackId) {
+      // Same shape as the worker handler, but the harness can await it so the
+      // tests are deterministic without polling.
+      const job = new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      })
+        .then(() =>
+          writeTrackTags(workerCtx, data.trackId!, data.revision ?? 0, 0, 3).then(() => undefined),
+        )
+        .catch(() => undefined);
+      pendingTagWrites.add(job);
+      void job.finally(() => pendingTagWrites.delete(job));
     }
     return `test-${randomUUID()}`;
   };
@@ -82,6 +100,13 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     baseUrl,
     dataDir,
     workerCtx,
+    awaitTagWrites: async () => {
+      const deadline = Date.now() + 20_000;
+      while (pendingTagWrites.size > 0) {
+        if (Date.now() > deadline) throw new Error('tags.write jobs did not finish in time');
+        await Promise.all([...pendingTagWrites]);
+      }
+    },
     close: async () => {
       await app.close();
       await sql.end({ timeout: 5 });
@@ -158,15 +183,19 @@ export async function uploadFixture(
   baseUrl: string,
   token: string,
   name: string,
-  options: { expectImport?: boolean } = {},
+  options: { expectImport?: boolean; path?: string; omitSha?: boolean } = {},
 ): Promise<{ importId: string; uploadId: string; sha256: string }> {
-  const path = fixture(name);
+  const path = options.path ?? fixture(name);
   const bytes = await readFile(path);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const init = await call<{ uploadId: string; chunkSizeBytes: number }>(baseUrl, 'POST', '/uploads', {
     token,
     headers: { 'idempotency-key': randomUUID() },
-    body: { filename: name, sizeBytes: bytes.length, sha256 },
+    body: {
+      filename: name,
+      sizeBytes: bytes.length,
+      ...(options.omitSha ? {} : { sha256 }),
+    },
   });
   if (init.status !== 201) throw new Error(`upload init failed: ${init.status} ${init.text}`);
   const uploadId = init.body.uploadId;
@@ -194,7 +223,7 @@ export async function uploadFixture(
     {
       token,
       headers: { 'idempotency-key': randomUUID() },
-      body: { sha256 },
+      body: options.omitSha ? {} : { sha256 },
     },
   );
   if (complete.status !== 202) {

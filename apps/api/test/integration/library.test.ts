@@ -223,6 +223,16 @@ describe('library', () => {
       SELECT file_path FROM tracks WHERE id = ${trackId}
     `;
     expect(after[0]!.file_path).toBe(before[0]!.file_path);
+    // The edit is written into the file too (ADR-0015); the path is the only
+    // thing that must never change.
+    await h.awaitTagWrites();
+    const track = await call<{ tagWriteStatus: string }>(
+      h.baseUrl,
+      'GET',
+      `/tracks/${trackId}`,
+      { token },
+    );
+    expect(track.body.tagWriteStatus).toBe('written');
   });
 
   it('deletes a track row but keeps the file by default', async () => {
@@ -263,9 +273,10 @@ describe('library', () => {
     const after = await h.sql<{ title: string; sha256: string }[]>`
       SELECT title, sha256 FROM tracks ORDER BY sha256
     `;
-    // In-client tag edits live in the index in M1; the file's own tags are
-    // authoritative after a rebuild. Content identity must still match.
+    // The tags were written back before the rebuild, so a rescan reproduces the
+    // edited title from the file itself. Content identity must still match.
     expect(after).toEqual(before.map((row) => ({ ...row, title: after.find((item) => item.sha256 === row.sha256)!.title })));
+    expect(after.find((row) => row.title === 'Edited Title')).toBeDefined();
     expect(after.map((row) => row.sha256)).toEqual(before.map((row) => row.sha256));
   });
 });
