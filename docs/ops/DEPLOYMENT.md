@@ -141,6 +141,9 @@ services:
       api: { condition: service_healthy }       # guarantees migrations are applied
     # No healthcheck: the worker has no HTTP port. Its signal is `docker compose ps` plus the
     # api readiness probe, which fails when the pg-boss queue is unreachable.
+    # On SIGTERM the worker stops claiming jobs and gives the batch in flight 8 s before failing it
+    # for a retry; Docker's default 10 s SIGKILL is above that. See §7 to wait longer instead.
+    # stop_grace_period: 30s
     deploy:
       resources:
         limits: { memory: 1G, cpus: "2.0" }
@@ -320,6 +323,23 @@ the fastest device; `library` can be slow and large. Import is I/O-bound (tag pa
 the whole file): ~40/min on a Pi 5, 150–300/min on an x86 NAS for small MP3s, 4–10 s for a 700 MB
 FLAC. Transcoded formats (M4) cost about one core per concurrent job, once per track — a cache
 write, not a per-play cost ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)).
+
+`WORKER_CONCURRENCY` is the number of imports one worker process runs at the same time (pg-boss
+batch size, settled per job), clamped to 4 in code. One in-flight import can hold a 16 MiB embedded
+cover decoded by sharp (~60 MB) plus a few MB of parsed tags, so 4 jobs is ~300 MB of headroom against
+the 1 GB worker limit, and behaviour scales in that window:
+
+| Host RAM | vCPU | `WORKER_CONCURRENCY` | Why |
+| --- | --- | --- | --- |
+| 1 GB (Pi 5 4 GB: worker shares) | 2 | 1 | one import plus Postgres is the whole memory budget |
+| 2 GB | 2 | 2 | ~140 MB of import heap, room for a 512 MB Postgres |
+| 4 GB | 4 | 4 | the clamp ceiling; more does not fit |
+
+On `SIGTERM` the worker stops fetching, waits 8 s for the batch in flight, then fails anything still
+running so it is retried on the next start (the inbox chunks are still there; re-assembly rewrites
+the file from scratch). Docker's default `stop_grace_period` is 10 s, above that grace. If you import
+700 MB FLACs and would rather wait than retry, set `stop_grace_period: 30s` on the `worker` service
+and start it from the result above — do not raise them independently.
 
 ## 8. Upgrades
 
