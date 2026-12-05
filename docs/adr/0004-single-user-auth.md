@@ -39,6 +39,11 @@ Concretely:
   device_id, platform, user_agent, expires_at, revoked_at, rotated_from)`. Reuse of a rotated
   token revokes the whole family (theft detection).
 - `POST /auth/logout` revokes the presented refresh token (and optionally the device).
+- Every refresh failure — unknown, expired, revoked, reused — answers `401 invalid_grant`,
+  deliberately indistinguishable. A distinct "reuse detected" code would confirm to whoever
+  replayed a stolen token that detection fired, and clients do not need the distinction: on any
+  refresh 401 they wipe tokens and return to login ([SECURITY](../SECURITY.md) §5). Reuse still
+  revokes the whole family and emits `auth.refresh.reuse_detected` in the server log.
 - Optional TOTP second factor is designed for but not implemented in the MVP; the UI shows a
   disabled "two-factor" row so it does not later look bolted on.
 - Rate limiting: 5 failed logins per 15 min per IP + per account, constant-time compare, generic

@@ -260,18 +260,21 @@ erDiagram
            text codec
            text container
            int bitrate_kbps
+           text bitrate_mode
            int sample_rate_hz
            int channels
+           text metadata_confidence
            text file_path UK
            text sha256 UK
            bigint file_size
            timestamptz added_at
+           timestamptz updated_at
            tsvector search_doc }
   albums { uuid id PK
            uuid album_artist_id FK
            text title
            int year
-           uuid cover_art_id FK }
+           text cover_sha256 }
   artists { uuid id PK
             text name
             text sort_name }
@@ -310,7 +313,15 @@ Non-obvious choices:
   moves and container recreation.
 - **`album_artist` is a first-class artist row**, distinct from track-level `track_artists`.
   Compilations and features are the #1 source of library rot; modelling it up front avoids a
-  migration in M3.
+  migration in M3. `album_artist_id` is never null: a single-artist album has one album artist and
+  one credit, not two rows.
+- **`playCount` and `lastPlayedAt` are not columns.** They are derived from `play_events` in the
+  query that serves `GET /tracks`, so the API can expose them in M1 without creating a counter that
+  drifts when an event is dropped or deduped.
+- **`albums.cover_sha256` is a content hash, not a foreign key to an image table.** Cover
+  derivatives live in `derived/cover/{sha256[0:2]}/{sha256}.jpg` ([ADR-0005](adr/0005-audio-storage-and-streaming.md));
+  the hash is the join key between the library index and the disposable cache. Re-importing the
+  same album therefore reuses the artwork instead of duplicating it.
 - **`search_doc` is a generated `tsvector`** over title/artist/album with `unaccent` +
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
@@ -337,8 +348,8 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
 | Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}` |
-| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST /playlists/{id}/items`, `PATCH /playlists/{id}/items` |
-| Collections | `GET /collections`, `GET /collections/{id}/tracks` |
+| Playlists (M3) | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — reserved in the contract, implemented in M3 |
+| Collections (M3) | `GET /collections`, `GET /collections/{id}/tracks` — reserved; MVP exposes low-confidence tracks as a `metadataConfidence` filter instead |
 | Playback | `POST /playback/events` |
 | Search | `GET /search` (M3, reserved in the contract) |
 
@@ -376,7 +387,7 @@ Layered by feature (`lib/features/{library,player,upload,auth,stats}`), each wit
 `audio_service` for the notification/lock-screen controls, `drift` SQLite for the offline
 cache, `flutter_secure_storage` for tokens.
 
-Offline model: **downloaded tracks are explicit** (user taps "keep offline"), and the metadata
+Offline model (M3 — see the deferral register in [`docs/product/PRODUCT_SPEC.md`](product/PRODUCT_SPEC.md) §6.1): **downloaded tracks are explicit** (user taps "keep offline"), and the metadata
 cache is a read-through copy of the server's index — the client is never a source of truth and
 never invents a library entry the server does not have. This is what makes reconciliation
 trivial: cache entries are keyed by server `track.id` and dropped when a `GET /tracks/{id}`

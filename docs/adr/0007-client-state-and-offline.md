@@ -53,10 +53,10 @@ Offline semantics, stated once so both clients implement the same thing:
 | Library metadata (previously fetched) | Served from local cache, marked `staleSince`; cached lists are kept up to 30 days, then evicted |
 | Album art | Cached by sha256; low-res variant always kept, high-res on demand |
 | Audio | Playable only if explicitly downloaded (mobile) or if the stream URL is still reachable (desktop). No silent pre-buffering of whole albums |
-| Downloads | Mobile-only in the MVP; a `downloaded_tracks` table with state `queued|downloading|ready|failed`; deleting a download never touches the server |
+| Downloads | Mobile-only, from M3 (the MVP is online streaming with a read-through cache); a `downloaded_tracks` table with state `queued|downloading|ready|failed`; deleting a download never touches the server |
 | Writes (tag edit, delete, playlist) | Rejected with a clear "server unreachable" state and a Retry action. M3: playlist edits queue with `Idempotency-Key` and replay in order |
 | Playback telemetry | Buffered locally (max 200 events / 7 days), flushed in batches of 10 or every 30 s, deduped server-side on `(deviceId, eventId)` |
-| Session expiry | Refresh single-flight with a mutex; on `refresh_reuse_detected` the client wipes tokens and returns to login with an explicit "signed out on another device" message |
+| Session expiry | Refresh single-flight with a mutex; **any** 401 from `/auth/refresh` (expired, revoked, reused — the server does not distinguish, per [ADR-0004](0004-single-user-auth.md)) means wipe tokens and return to login. Copy for a remote sign-out comes from the device list, not from a special error code |
 
 ## Consequences
 

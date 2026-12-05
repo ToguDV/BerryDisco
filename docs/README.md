@@ -9,7 +9,7 @@ of them — open a PR that fixes whichever is wrong.
 | File | Answers | Audience | Status |
 | --- | --- | --- | --- |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | What are the parts, how do they talk, what are the flows, what does the data look like? | everyone | Accepted |
-| [`adr/`](adr/README.md) | Why is it built this way, and what was rejected? | everyone | 12 accepted, 1 proposed, 1 open |
+| [`adr/`](adr/README.md) | Why is it built this way, and what was rejected? | everyone | 11 accepted, 1 proposed, 1 open |
 | [`SECURITY.md`](SECURITY.md) | What are we defending, from whom, and how is it hardened? | maintainer, operator | Accepted |
 | [`GLOSSARY.md`](GLOSSARY.md) | What does "collection" mean here, as opposed to "playlist"? | everyone | Living |
 | [`product/PRODUCT_SPEC.md`](product/PRODUCT_SPEC.md) | Who is it for, what is the MVP, what is explicitly out? | product, maintainer | Accepted |

@@ -13,7 +13,7 @@ are met (first `1.0.0`).
 - **Documentation foundation (M0):**
   - `docs/ARCHITECTURE.md` — system context, container view, monorepo layout, data model,
     upload/streaming flows, cross-cutting concerns, risks.
-  - 14 Architecture Decision Records (`docs/adr/`) covering toolchain, backend runtime, storage,
+  - 13 Architecture Decision Records (`docs/adr/`) covering toolchain, backend runtime, storage,
     auth, streaming, metadata/classification, client state, contract-first API, design tokens,
     testing, observability, recommendations, and the open license question.
   - `docs/product/PRODUCT_SPEC.md` and `docs/product/ROADMAP.md` — MVP scope, acceptance

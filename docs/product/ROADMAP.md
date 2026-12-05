@@ -1,0 +1,317 @@
+# Roadmap
+
+> Status: **Accepted** (2026-12-05) · Scope: M0–M4 · Companion to
+> [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md)
+>
+> Milestones are ordered by dependency, not enthusiasm, and each ends with something demonstrable
+> end to end. Decisions live in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) and
+> [`../adr/`](../adr/README.md).
+
+---
+
+## 1. Effort assumptions
+
+Stated up front so the numbers can be argued with instead of trusted.
+
+- **One developer**, ~25 focused hours per week on this project, familiar with TypeScript, React
+  and Flutter, not learning any of them.
+- **1 ideal week = 30 focused hours** (5 days × 6 h). At 25 h/week, one ideal week costs ~1.2
+  calendar weeks; add a **30% buffer** for migrations, packaging, platform quirks and the docs that
+  ship with the code. The calendar column below includes it.
+- Design is not on the critical path: `design/DESIGN.md`, `tokens.json` and the mockup exist from
+  M0, so M2 styles against a fixed token set.
+- Estimates exclude: app store review, a public launch, translations, and M3/M4 items that are
+  explicitly negotiable after `1.0.0`.
+
+## 2. Milestone table
+
+| Milestone | Goal | Ideal weeks | Calendar (with buffer) | Depends on |
+| --- | --- | --- | --- | --- |
+| **M0** | Documentation and contract complete enough to build from | 1.5 | 2 weeks | — |
+| **M1** | Backend MVP: auth, upload → library → stream, deployed by Compose | 7 | 11 weeks | M0 |
+| **M2** | Client MVP: desktop + Android upload, browse, play | 8.5 | 13 weeks | M1 contract frozen |
+| **M3** | Library UX: search, playlists, stats, offline, organise | 7.5 | 12 weeks | M2 |
+| **M4** | Analysis and recommendations: features, transcode cache, surfaces | 9 | 14 weeks | M1 `track_features` schema, M3 play events |
+
+Total to `1.0.0` (M2 exit): **17 ideal weeks ≈ 26 calendar weeks**, call it six months of
+evenings. Full roadmap through M4: ~33.5 ideal weeks ≈ 52 calendar weeks. The gap between those
+two numbers is the argument for shipping `1.0.0` at M2 and treating M3/M4 as post-release work.
+
+### M0 — Documentation
+
+**Deliverables**
+
+- `PRODUCT_SPEC.md`, `ROADMAP.md`, `ARCHITECTURE.md`, ADR-0001…0013 (0012 proposed), `GLOSSARY.md`.
+- `docs/api/API.md` + `docs/api/openapi.yaml`, complete enough to generate clients from (the
+  generation itself is M1, once `packages/contracts` exists).
+- `design/DESIGN.md`, `DESIGN_SYSTEM.md`, `tokens.json`, `mockup.html`.
+- `docs/ops/DEPLOYMENT.md` (including the compose specification), `docs/qa/TESTING.md`,
+  `docs/SECURITY.md`.
+- `.env.example` with every mandatory variable listed and no usable defaults.
+
+**Exit criteria** (all testable)
+
+1. Every file linked from `README.md` exists; `markdown-link-check` (or an equivalent CI step)
+   passes with zero broken relative links.
+2. `openapi.yaml` passes a 3.1 linter and every endpoint named in `ARCHITECTURE.md` §7 appears in
+   it, or the discrepancy is resolved in the same PR.
+3. The mockup opens offline (`file://`, no network) and shows library, upload and player states.
+4. The compose specification in `DEPLOYMENT.md` parses as valid YAML and its base and `tls`
+   profile both `docker compose config` cleanly when extracted with a throwaway env file; the
+   real files under `deploy/` are M1 deliverables. No application code exists; CI is green
+   because it only lints and checks links.
+
+**Not in M0:** any executable server, any dependency installation beyond tooling, any database
+schema applied to a real database.
+
+### M1 — Backend MVP
+
+**Deliverables**
+
+- `packages/db`: Drizzle schema, migrations, UUIDv7, `tracks.sha256` unique, `search_doc` vector.
+- `apps/api`: auth (login/refresh/logout/me), library reads, `PATCH /tracks/{id}`, upload endpoints,
+  import status, Range streaming, `POST /playback/events` (ingestion only, deduped on `(deviceId, eventId)`),
+  `/health`, `/health/ready`, `/server/info`, `/server/stats`.
+- `apps/worker`: `import.upload`, `import.scan`, `media.derivative`, `library.gc` consumers with
+  retries and a dead-letter table.
+- CLI: reset a password, rescan `data/library` (the account itself is seeded from env at first
+  boot, per [ADR-0004](../adr/0004-single-user-auth.md)).
+- `deploy/`: Dockerfile (one image, two entrypoints), compose with Postgres, optional Caddy TLS
+  profile, backup script; CI runs lint, unit, integration against a Postgres service container,
+  contract generation and the image build.
+
+**Exit criteria**
+
+1. On a clean host, `docker compose up -d` brings the stack to `health/ready: ok` in under 3
+   minutes with images pulled; startup fails with a readable message when `JWT_SECRET` or
+   `POSTGRES_PASSWORD` is missing.
+2. `POST /auth/login` → `POST /auth/refresh` → `POST /auth/logout` works over HTTPS through the
+   Caddy profile, including refresh-token reuse detection.
+3. A scripted upload (small single-shot and a 3-chunk resumable file) reaches `done`, and the
+   track is readable via `GET /tracks` within 60 s on the reference host.
+4. `GET /tracks/{id}/stream` returns `206` for `Range: bytes=0-1023`, with `Accept-Ranges` and a
+   stable `ETag`; total TTFB p95 < 300 ms on LAN.
+5. Drop the Postgres schema, rescan `data/library`, and the track/album/artist list is identical
+   (P1 in the spec). Play history is expected to be empty.
+6. Killing the worker mid-import and restarting it leaves no orphan `tracks` row and no file
+   referenced-but-missing.
+7. A `.wma` upload returns `unsupported_codec`; a duplicate upload returns `alreadyExists: true`.
+8. Browse p95 < 150 ms against a 20,000-track fixture, measured as in `PRODUCT_SPEC.md` §10.1.
+9. Generated TypeScript and Dart clients compile from the committed OpenAPI document in CI.
+
+**Not in M1:** any GUI client, text search, playlists, smart collections, stats surfaces,
+transcoding, offline anything, multi-library or folder watching.
+
+### M2 — Client MVP
+
+**Deliverables**
+
+- `apps/desktop`: Electron main/preload/renderer, token custody in `safeStorage`, chunked upload
+  worker in main (survives renderer reload), library browser, player with queue, and installers
+  (AppImage + NSIS; the macOS DMG is published unsigned and labelled, per
+  [`../ops/CI_CD.md`](../ops/CI_CD.md) §8). Auto-update is deferred to M3, but the update feed is
+  generated from M2 so the channel is exercised.
+- `apps/mobile`: Flutter auth, library, upload (foreground service, persisted queue), player with
+  `audio_service` notification controls, batched play-event capture (10 events / 30 s, flushed on
+  app background), APK artifact.
+- Quality: one scripted E2E flow per platform against a containerised server (connect → login →
+  upload → browse → play → seek), and an error surface for every stable `code` the client can
+  plausibly hit, mapped from the contract rather than written per screen.
+- Play telemetry: one endpoint, two thin clients, zero UI. Events are visible in `play_events`
+  and returned by `GET /server/stats` as counts, but no stats screen ships until M3.
+
+**Exit criteria**
+
+1. Every acceptance criterion in `PRODUCT_SPEC.md` §7 is demonstrated on the reference environment,
+   except the explicitly deferred M3 items (search, shuffle, downloads).
+2. The 30-day dogfood in `PRODUCT_SPEC.md` §10.1 is completed and its numbers are recorded in the
+   release notes, including the failures.
+3. `docker compose up` on a clean VPS to first play is under 5 minutes median, measured three
+   times by someone following only `DEPLOYMENT.md` §2.
+4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
+   device with the screen off.
+5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
+   `0.x` snapshot against a copy of the dogfood database.
+
+**Not in M2:** offline downloads, auto-update, search, playlists, stats, transcoding, sharing,
+web UI.
+
+### M3 — Library UX
+
+**Deliverables**
+
+- `GET /search` with `tsvector` + `unaccent` + `pg_trgm`, ranked, cursor-paginated, typo-tolerant.
+- Playlists (manual) and smart collections (`is_smart`, JSONB rules) with the same UI surface.
+- Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
+  `lastPlayedAt` derived from `play_events`.
+- Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
+- Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
+  bandwidth cap.
+- Organise library: dry-run diff, collision policy, apply as an explicit action.
+- Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
+
+**Exit criteria**
+
+1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
+   p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing.
+2. A playlist created offline on Android replays once on reconnect and produces exactly one server
+   state, with no duplicates after a second replay attempt (idempotency proven by test).
+3. Stats screens match a hand-written SQL ground truth for 10 tracks, including a track played
+   twice in one session.
+4. A downloaded album plays with the server stopped; the UI marks metadata as stale and does not
+   invent tracks the server never had.
+5. Organise library on the 20k fixture produces a dry-run diff, then applies with zero name
+   collisions on a case-insensitive volume, while browsing and playing stay responsive (no
+   head-of-line blocking between worker and API).
+
+**Not in M3:** audio analysis, transcoding, recommendations, cloud metadata enrichment unless the
+metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
+
+### M4 — Analysis and recommendations
+
+**Deliverables**
+
+- `track_features` populated by `essentia.js` in the worker (BPM, key, energy, valence, loudness,
+  danceability) plus a 512-dim embedding for similarity, low-priority backfill queue, progress
+  visible in `/server/stats`; budget 1–3 s per track single-threaded ([ADR-0012](../adr/0012-recommendations-approach.md)).
+- Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
+  or redirects; cache eviction by least-recently-used with a size cap.
+- Recommendation surfaces: "Start radio" from a track/artist/album, "Forgotten favourites",
+  "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
+  and the UI states it; content features first, behavioural signals second, no collaborative
+  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)).
+
+**Exit criteria**
+
+1. Audio features exist for ≥ 95% of a 20k library within 24 h of a backfill run on the reference
+   host, and the job resumes after a restart without recomputing finished tracks.
+2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
+   the endpoint p95 < 300 ms.
+3. An ALAC file that was rejected at import in M1 now plays after the transcode job completes, and
+   the second play is served from cache without invoking ffmpeg (assert on worker log).
+4. Recommendations are evaluated offline against held-out play history: at least 30% of the top 20
+   for a given week were actually played in the following week, recorded honestly even if it fails.
+
+**Not in M4:** collaborative filtering across users (impossible with one user), a hosted
+recommendation service, any model that cannot run on a Pi 5 within a nightly budget.
+
+## 3. Why this order
+
+**M0 before M1.** The expensive mistakes in this project are in the contract and the data model,
+not in the handlers. Freezing `tracks.sha256`, `album_artist` and the upload/import split on paper
+costs a week; discovering them after two clients exist costs a month and a migration. The
+architecture's own rule applies: change the shape of the system, change `ARCHITECTURE.md` and add
+an ADR in the same PR.
+
+**M1 before M2.** *Don't build clients before the contract is frozen.* Two clients against a
+moving endpoint set means every API tweak is paid twice, in two languages, by one person. M1 also
+proves the hard part — resumable upload, import idempotency, Range streaming — with `curl` and
+tests, where failures are cheap to read.
+
+**M2 before M3.** *Don't optimise before measuring.* M3 is full of things that feel urgent
+(search, playlists, downloads) and are guesses until the owner has used the client for a month. The
+30-day dogfood at M2 exit produces the data that ranks M3 work: which browse screen is actually
+slow, how often uploads fail on mobile data, whether the library is even big enough to need search.
+
+**M3 before M4.** *Don't build recommendations before the library can be filled.* Recommendations
+need (a) enough tracks to rank, (b) play events to learn from, and (c) audio features for tracks
+with no history. M2 provides (a) and starts collecting (b); M3 makes (b) legible through stats;
+M4 provides (c). Doing M4 earlier produces a recommender over 200 tracks and a demo that cannot
+be distinguished from random.
+
+**M4 last, and optional.** It is the second differentiator and the least load-bearing: a working
+upload + play loop is a product; recommendations are what make it worth keeping after year one.
+`1.0.0` ships without them on purpose.
+
+## 4. Vertical-slice principle
+
+Every milestone ends with a demonstrable path through the whole system, exercised by a human:
+
+| Milestone | The demo, in one sentence |
+| --- | --- |
+| M0 | Open the mockup, read the contract, deploy nothing. |
+| M1 | `curl` an upload, watch the job finish, stream the track with `Range` through Caddy. |
+| M2 | Install the desktop app on a laptop and the APK on a phone, upload from both, play from both. |
+| M3 | Search for a track, put it in a playlist, download the album on the phone, play it in a tunnel. |
+| M4 | Reject an ALAC file in M1 terms, play it after M4, get 20 explained recommendations. |
+
+Corollaries, enforced at review:
+
+- No milestone may consist only of schema, only of UI, or only of infrastructure.
+- A feature that cannot be demonstrated on the reference environment is not done, even if its unit
+  tests pass; anything that only works on the developer's machine counts as broken.
+
+## 5. Release and versioning plan
+
+| Version | When | What it means |
+| --- | --- | --- |
+| `0.x.y` | M1, internal M2 snapshots | No compatibility promise. Tags exist so dogfood builds are identifiable; breaking changes are expected and unannounced. `0.x` is not for anyone but the owner. |
+| `1.0.0` | M2 exit | First usable release: auth, upload, browse, play on desktop and Android. `1.0.0` is a promise that `1.x` will not break clients or the database without a migration path. |
+| `1.1.x` | M3 exit, patches until M4 | Additive: search, playlists, smart collections, stats, offline downloads, organise library. Same `/api/v1`; new capability keys. |
+| `2.0.0` | M4 exit, **only if** the API breaks | Audio features and transcode change payload shapes additively; breaking `/api/v1` is not planned. If it happens, the deprecation and overlap policy in [`../api/API.md`](../api/API.md) governs it, and both clients must ship support for v1 and v2 during the overlap. |
+
+Rules that hold at every release:
+
+- **The API version is in the URL** (`/api/v1`) and the server advertises `capabilities` in
+  `/server/info`. Clients feature-gate on capabilities, never on version strings, so a newer server
+  with older clients stays usable ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §11).
+- **Additive within a major.** New fields and endpoints are fine; removing or renaming one is not.
+  The full versioning policy — including the deprecation window, which this document does not
+  redefine — is in [`../api/API.md`](../api/API.md).
+- **Migrations are forward-only and shipped with the release.** A tag must be upgradeable from the
+  previous tag with `docker compose pull && docker compose up -d`, and the upgrade is tested in CI
+  against a database restored from the previous release.
+- **Generated clients are a release gate.** A contract change that leaves a stale generated TS or
+  Dart file fails CI; the clients are never hand-edited back into agreement.
+- **Every release note lists what broke**, including dogfood failures from §10.1 of the spec. A
+  release note that only lists features is incomplete.
+
+## 6. Definition of done for the MVP
+
+A human with the repo, a clean VPS (4 vCPU / 8 GB, Docker installed, a domain pointing at it) and
+30 minutes. Each step has a time box; if a box is exceeded, the MVP is not done, regardless of
+test results.
+
+| # | Step | Time box | Pass condition |
+| --- | --- | --- | --- |
+| 1 | `git clone`, `cp .env.example .env`, set `POSTGRES_PASSWORD`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | 2 min | File saved; no other edits |
+| 2 | `docker compose -f deploy/docker-compose.yml --profile tls up -d`, watch logs | 4 min | `GET https://<domain>/api/v1/health/ready` returns ok within 3 min of pull completing |
+| 3 | Install the desktop client, enter the URL, log in | 3 min | Library screen renders (empty state), no console errors |
+| 4 | Upload one 40 MB FLAC, then a folder of 10 MP3s; kill the app at ~50% of the FLAC, reopen | 8 min | FLAC resumes and finishes; all 11 tracks appear; per-file states were visible throughout |
+| 5 | Play a track, seek to the middle, queue the next album, skip forward and back | 3 min | Audio within 500 ms; seek within 400 ms; queue order is disc/track |
+| 6 | Upload a `.wma`, then re-upload an existing MP3 under a new name | 1 min | `unsupported_codec` with a readable message; `alreadyExists` with a link to the existing track |
+| 7 | Edit a track's title, restart the stack (`down && up`) | 3 min | Edit persisted; the file on disk was not renamed |
+| 8 | Install the Android APK, log in, upload one MP3, play it over Wi-Fi | 3 min | Upload completes; playback starts; notification controls work |
+| 9 | `pg_dump` + `tar` the library, restore into a fresh stack, then drop the DB and rescan | 3 min | Track count matches after restore and after rescan; library plays; no manual SQL |
+
+Total: 30 minutes. A failure at any step blocks the tag; there is no "known issue" exemption for
+steps 2, 4, 5 or 9.
+
+## 7. Timeline
+
+```text
+wk  0       8       16      24      32      40      48
+    |-------|-------|-------|-------|-------|-------|----
+M0      ##
+M1        ###########
+M2                   #############
+1.0                               *
+M3                                ############
+1.1                                           *
+M4                                             ##############
+2.0                                                         *
+```
+
+Drawn from the calendar column in §2 at 25 h/week with the 30% buffer; one character is one week.
+`2.0.0` sits at week 52 and only happens if `/api/v1` breaks. The five-week gap after `1.0.0` is
+deliberate: it is the window where the owner uses the product without a milestone, and the only
+honest source of M3 priorities.
+
+## 8. Schedule risks
+
+| Risk | Early warning | Response |
+| --- | --- | --- |
+| Upload pipeline overruns (chunking, resume, Android Doze) | M1 exit criteria 3–6 slip by more than a week | Cut folder upload to "sequential files" for M2; keep resume. Correctness first, concurrency later. |
+| Two clients diverge | A UI behaviour is implemented twice by hand | Stop and fix the contract or the token pipeline; the generated clients are the only sanctioned path. |
+| M2 dogfood fails the "would I stop using Spotify" gate | Owner still reaches for a streaming service in week 3 | Do not start M3. Interview the behaviour: is it upload, browse or playback that loses? Fix that, re-run a 2-week dogfood. |
+| Burnout | Two consecutive weeks with no merged milestone work | Ship a smaller M2 slice (desktop only), or park M3/M4 indefinitely. `1.0.0` without stats is still the product's reason to exist. |

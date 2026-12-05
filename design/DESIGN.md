@@ -1,0 +1,693 @@
+# BerryDisco — UX Design
+
+> Status: **Accepted draft** (M0) · Scope: M0–M4 · Normative companions:
+> [`tokens.json`](tokens.json) (visual values), [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md)
+> (implementation rules), [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) (system behaviour).
+> When this document and `ARCHITECTURE.md` disagree about behaviour, the architecture wins and
+> this file is the bug.
+
+This document owns **what the user sees and does**: principles, information architecture, screen
+inventory, flows, interaction, copy, accessibility, density. It does not own colours, spacing or
+type sizes — those live in `tokens.json` and are explained in `DESIGN_SYSTEM.md`.
+
+Two assumptions are inherited from `ARCHITECTURE.md` §8–§9 and must not be re-litigated here:
+
+1. **The server is authoritative.** There is no offline mutation queue at MVP; writes are
+   online-only and say so when the server is unreachable.
+2. **One account, one library.** Auth protects the library over a network; it never models
+   tenancy or sharing.
+
+> Known documentation gap: `ARCHITECTURE.md` cites `adr/0007-client-state-and-offline.md`, which
+> is not yet in `docs/adr/`. Until it lands, §8.1 (Electron process boundaries) and §9 (state,
+> sync and consistency) are the operative text, and the rules below follow them literally.
+
+---
+
+## 1. Design principles
+
+Seven, in priority order. When two conflict, the lower number wins.
+
+**P1. The library is the user's, the server is its index.**
+A self-hoster already owns the bytes and can `rsync` them. Any screen that implies the app owns
+the music is wrong.
+→ *Therefore we show file-level facts (codec, bitrate, sample rate, size, on-disk path in the
+track detail panel) instead of hiding them behind "quality: high".*
+
+**P2. Upload is the product.**
+The differentiator against Navidrome is acquiring music from the client, so the import pipeline
+is a first-class surface with per-file state, not a progress dialog over a hidden queue.
+→ *Therefore the upload drawer stays usable while files upload, every file has its own row and
+result, and closing the drawer never cancels work.*
+
+**P3. Every state is designed, or the screen is not done.**
+Empty, loading, partial, needs-review, offline and error are normal outcomes of a media library,
+not exceptions.
+→ *Therefore each screen's acceptance criteria include its empty, loading and error rendering,
+and no screen may show a bare spinner for longer than 400 ms.*
+
+**P4. Numbers are content.**
+Durations, byte counters, bitrates, play counts and percentages change width as they update; in
+proportional type they jitter and the whole table shimmers.
+→ *Therefore every mutable number uses the numeric stack (`numeric-md`), tabular, and never
+letter-spaced.*
+
+**P5. Dense on the desk, reachable on the phone.**
+Desktop is a keyboard-driven table at 48 px rows where 40 tracks are visible at once. Android is
+a thumb-reachable list at 64 dp rows with the transport never more than one gesture away.
+→ *Therefore the two clients share tokens and states but not layouts, and a desktop pattern is
+never "adapted" to mobile by shrinking it.*
+
+**P6. Nothing happens silently.**
+Import results, skipped duplicates, unsupported codecs, dropped downloads, unsent telemetry —
+all of these are visible somewhere durable, not only in a toast.
+→ *Therefore destructive and lossy outcomes get a persistent surface; toasts are only for
+confirmations the user can also verify elsewhere.*
+
+**P7. Motion is feedback, not personality.**
+The player moves when the user moves it. Ambient animation competes with a waveform that is
+already visually busy.
+→ *Therefore durations are short (80–320 ms), easings are standard, and nothing loops except
+loading indicators and the playing indicator.*
+
+---
+
+## 2. The single-user mental model
+
+The owner runs the server and owns every byte in it. There is no second person in any flow, and
+no screen may imply one.
+
+**What follows from it:**
+
+| Rule | Consequence in the UI |
+| --- | --- |
+| No account chrome | No avatar, no profile menu, no account switcher, no "signed in as". The sidebar footer is a **library badge**, not a user badge. |
+| No sharing affordances | No share sheet, no public links, no collaborator mentions, no "send to friend". Android's *system* share sheet is an input path (receiving files), never an output. |
+| No roles or permissions | No "admin" label, no owner/member distinction, no greyed-out admin-only controls. |
+| Devices, not people | "Devices" lists the desktop and the phone with last-seen timestamps. A device is revoked to protect the library, not to manage a team. |
+| One library badge | A single pill: server name, connection state, and library size — `● pi5.lan · 9,214 tracks`. It is the only persistent identity element in the product. |
+| Sign-out is an access action | Wording: "Sign out of this device". It is a security action and a confirm, not a celebration. |
+| Errors are never social | Never "You don't have permission". The only actor is the server: "The server could not read that file." |
+| Undo beats permission | Because it is one person's data, the UI errs toward safe, reversible defaults and explicit undo rather than modal gates. |
+
+The library badge states, in this order: connection (`online` / `offline` / `syncing`), server
+host, track count. It is not a button that opens a profile; it opens **Settings → Server**,
+which is where `/server/info` (version, capabilities, storage) lives.
+
+**Empty state is a first-class first-run state.** A brand-new install has an empty library by
+definition. The empty library screen is the second thing every user sees and must offer exactly
+two paths: upload files now, or read how scanning an existing folder is configured on the server
+(a server-side, docker-mount concern — the client does not invent an endpoint for it).
+
+---
+
+## 3. Information architecture
+
+Both clients expose the same content model (`tracks`, `albums`, `artists`, `genres`,
+`playlists`, `collections`). Navigation differs because the input devices differ, not because
+the model does.
+
+### 3.1 Desktop (Electron)
+
+```
+┌───────────────────────────────┬──────────────────────────────────────────────┐
+│ SIDEBAR 248                   │ TOPBAR 56                                    │
+│                               │  [search 280] [genre ▾] [format ▾] [upload] │
+│ ◉ brand mark   Library badge  ├──────────────────────────────────────────────┤
+│                               │                                              │
+│ ── Browse ──                  │  ROUTE CONTENT                               │
+│  Tracks        (default)      │                                              │
+│  Albums                       │   Tracks      table, 48px rows, virtualised  │
+│  Artists                      │   Albums      grid of 168px cards            │
+│  Genres                       │   Album      240px art + track list          │
+│                               │   Artist     header + albums + tracks        │
+│ ── Playlists ──               │   Playlist   header + ordered rows           │
+│  Late night                   │   Collection rules + result rows             │
+│  Needs review  (2)            │   Upload     drawer (over any route)         │
+│  New in, 30 days              │   Stats      M3 preview                      │
+│  + New playlist               │                                              │
+│                               │                                              │
+│  Upload        (4)            │                                              │
+│  Stats         M3             │                                              │
+│ ─────────────────             │                                              │
+│  ● pi5.lan · 9,214 tracks     │                                              │
+│  412 GB used                  │                                              │
+├───────────────────────────────┴──────────────────────────────────────────────┤
+│ PLAYER BAR 88  [56 art] title/artist | ⏮ ⏯ ⏭ | 1:12 ──────waveform──── 3:40 │
+│                                    | volume ── | queue (Q)                  │
+└──────────────────────────────────────────────────────────────────────────────┘
+  QUEUE PANEL 360 — right overlay, toggled by Q / player button
+  UPLOAD DRAWER 520 — right overlay, toggled by U / topbar button
+```
+
+Routes are addressable (`/tracks`, `/albums/:id`, `/artists/:id`, `/genres/:slug`,
+`/playlists/:id`, `/collections/:id`, `/upload`, `/stats`, `/settings/*`) so that Back, deep
+links and window restore behave. Overlays (queue, upload drawer) are NOT routes: closing the
+drawer returns to the route underneath. In the MVP, `Playlists`, `Collections` and `Stats` render
+with an `M3` pill and a labelled placeholder rather than a dead link; the routes exist from day
+one so deep links never 404 in a confusing way (§4).
+
+### 3.2 Android (Flutter)
+
+```
+BOTTOM NAV 72 (4 tabs, always visible when a route is not full-screen)
+  [Library] [Search] [Playlists] [Settings]
+  Playlists tab is M3: visible, labelled, opens a placeholder — the nav shape is stable so the
+  MVP does not need a redesign later.
+
+Library tab
+  AppBar 56   "Library"                    [search] [filter]
+  chips       All · Albums · Artists · Lossless · Needs review (2)
+  list        64dp rows: 56dp art | title + artist | ⋮
+  MINI PLAYER 64 (above nav, only when something is loaded)
+  FAB         none — upload lives in the overflow and in the share target
+
+Search tab      query field + recent + results grouped (tracks/albums/artists)   [M3]
+Playlists tab   list + smart collections, same model as desktop
+Settings tab    Server · Storage & offline · Playback · Upload · Devices · About
+
+FULL-SCREEN ROUTES (pushed over the tabs, hide both bars)
+  Now playing    swipe down or ▽ to collapse to mini player
+  Album          back to library, bottom bars remain
+  Upload sheet   modal bottom sheet, 90% height, does not navigate
+
+SYSTEM ENTRY POINTS
+  ACTION_SEND / ACTION_SEND_MULTIPLE  → Upload sheet with files staged
+  Notification (media)                → Now playing
+  Deep link berrydisco://track/{id}   → Now playing
+```
+
+Tab switching preserves each tab's scroll position and filter state for the session; it does not
+preserve them across launches (there is no persisted UI state beyond the last route, which the
+desktop restores and the phone does not need).
+
+---
+
+## 4. Screen inventory
+
+Milestones: **MVP** = M2 client scope, **M3** = stats/search/multi-device, **M4** = analysis,
+transcode, lyrics, recommendations. A screen marked M3 is present in navigation on day one but
+renders the *labelled* placeholder, never a dead link.
+
+| # | Screen | Purpose | Primary action | Platform | Milestone | Empty / loading / error |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Connect | Point the client at a server; verify reachability | Connect | Both | MVP | E: form, no library context · L: inline status row "Checking…" · Err: "No response from that address" + Test again |
+| 2 | Login | Authenticate against the known server | Sign in | Both | MVP | L: button busy, fields locked · Err: `invalid_credentials` inline under fields |
+| 3 | Tracks | Default home; find and play anything | Play track | Both | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table |
+| 4 | Albums | Visual browse | Open album | Both | MVP | E: "No albums yet" · L: 8 skeleton cards · Err: inline banner |
+| 5 | Album detail | Play or queue a whole album; inspect metadata | Play album | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
+| 6 | Artist detail | See an artist's albums and tracks | Play artist | Both | MVP | E: "No albums under this artist" · L: skeleton header |
+| 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | Both | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
+| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | **M3** | Nav row is present and labelled M3; no dead link in MVP |
+| 9 | Upload | Acquire music: dropzone, per-file queue | Add files | Both | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
+| 10 | Metadata review | Fix low-confidence tags before they rot | Save changes | Both | MVP | E: "Nothing to review" · Err: inline field errors |
+| 11 | Import results | Durable outcome of a batch | Open imported track | Both | MVP | E: n/a · Err: listed per file with reason |
+| 12 | Player bar | Persistent transport + seek + volume | Play / pause | Desktop | MVP | L: disabled transport, no track · Err: "Could not play this file" in the bar with Retry |
+| 13 | Queue panel | Reorder, remove, see what is next | Reorder | Desktop | MVP | E: "Nothing queued" · L: skeleton 4 rows |
+| 14 | Now playing | Full-screen transport, artwork, queue/lyrics | Play / pause | Android | MVP | Lyrics tab: "Arrives in M4" · Err: offline and not downloaded → "This track is not downloaded" |
+| 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3** | Nav row labelled M3 in MVP; E: "No downloads yet" + how to keep offline · Err: storage full banner |
+| 16 | Settings → Devices | Revoke a lost device | Revoke | Both | MVP | L: 2 rows · Err: "Could not revoke; try again" |
+| 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
+| 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Filter over `metadataConfidence` in MVP, promoted to a smart collection in M3 · E: "Nothing to review — every track has usable tags" |
+| 19 | Stats | Plays over time, top artists, composition | (read-only) | Both | **M3** | Whole screen labelled "M3 preview"; charts show "Not enough plays yet" under 30 events |
+| 20 | Search | Cross-entity query | Open result | Android (M3) | **M3** | E: recent + hint · L: 6 skeleton rows · `GET /search` reserved, tab is labelled M3 |
+| 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
+| 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
+
+Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
+designed once. They ship empty-but-labelled, and no other screen may link to them as if complete.
+
+---
+
+## 5. Core flows
+
+Each flow lists what the user does and what the client must be doing at the same time. API names
+refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
+
+### 5.1 First run — connect to a server (desktop; Android is the same minus the window)
+
+1. Window opens at 1280×800 (minimum 1024×720) with no sidebar, no player bar. A 440 px card is
+   centred on `surface.canvas`; the page background is empty on purpose — there is nothing to
+   navigate yet.
+2. **Server URL** is focused, `numeric` stack off, URL in the default sans face. It is prefilled
+   from the last successful connection or `http://localhost:8080`.
+3. On blur (never per keystroke) the client calls `GET /health` with a 3 s timeout and renders
+   one inline status row under the field: success dot + "Reachable · BerryDisco 0.1.4", or
+   danger dot + "No response". A manual **Test again** appears after a failure.
+4. If the scheme is `http` and the host is not loopback, a private range or `.local`, show a
+   caution chip "Unencrypted connection" with one sentence of explanation. It is a warning, not
+   a block: LAN deployments are a supported, documented case.
+5. URLs are normalised on submit: trailing slash stripped, missing scheme prefixed with `https`,
+   path preserved (`pi5.lan/berrydisco` → `https://pi5.lan/berrydisco`).
+6. **Connect** expands the same card into the credential fields (no wizard, no page change): the
+   URL collapses to a summary line with an **Edit** affordance. Email, password, and a disabled
+   "Two-factor" row (ADR-0004: designed for, not shipped).
+7. Enter submits. Failure of `invalid_credentials` renders under the password field, focus
+   returns to it, and the message is announced once (`aria-live="polite"`). Transport failures
+   keep the entered credentials and offer **Test again**.
+8. Success: the server URL and refresh token are persisted by the main process; the router
+   replaces the card with the Tracks route. No splash, no carousel. If the library is empty, the
+   Tracks route opens directly into its empty state (5.2 step 1).
+
+### 5.2 Login (returning user)
+
+1. The card opens in the credential state with the server summary visible.
+2. **Sign in** disables and shows an in-button spinner (never a full-screen spinner).
+3. On success the shell mounts once: sidebar, topbar, player bar, and the last route restored by
+   the desktop window state.
+4. On failure, five attempts per 15 minutes are rate-limited server-side; the UI says "Too many
+   attempts. Wait a minute and try again." and disables the button with a countdown.
+5. **Change server** returns to 5.1 without clearing the current session until a new login
+   succeeds (prevents being stranded offline).
+
+### 5.3 Upload — desktop drag & drop
+
+1. Dragging files over any part of the window raises a **whole-window** drop overlay: 2 px berry
+   border inset 8 px, `upload.dropzone-bg` tint, copy "Drop to add to your library" plus a
+   `numeric-md` summary ("4 files · 1.2 GB"). Dropping on the table does not trigger playback.
+2. On drop the drawer opens at 520 px on the right and appends one row per file in selection
+   order. The list is virtualised above 200 rows; rows never reorder after creation.
+3. Each row enters **queued**, then **hashing** (`sha256` is required by `POST /uploads`), shown
+   as `Hashing 34%` plus a violet determinate bar. Files whose extension is not in the allow-list
+   (`flac, mp3, m4a, aac, ogg, opus, wav, aiff`) fail *immediately*, before hashing, with
+   "This file type isn't supported yet" and the M4 note (5.8 step 3).
+4. `POST /uploads {filename, size, sha256, albumHint?}`. If the response has
+   `alreadyExists: true`, the row becomes **duplicate**: neutral badge "Already in library",
+   a link to the existing track, and no bytes are sent.
+5. Chunked `PUT /uploads/{id}/chunks/{index}` runs sequentially per file, two files in parallel.
+   Progress is `bytes_received / bytes_expected`, sampled at 10 Hz, rendered as
+   `182.4 MB / 412.8 MB · 44%` in `numeric-md` next to a violet bar. Pause and resume are always
+   available; resuming continues from the last acknowledged chunk index.
+6. `POST /uploads/{id}/complete` returns `202 {importId}`; the row becomes **processing**
+   (indeterminate bar, "Reading tags and artwork"). The client polls `GET /imports/{id}` at 1 s,
+   backing off to 5 s after 30 s.
+7. On `status: "done"` the row becomes **done**: success check, the resolved title in
+   `title-sm`, and "Open" to jump to the track. Failures use `error_code` and stay in the list.
+8. The drawer footer is a running summary: "3 imported · 1 uploading · 1 failed" with
+   **Retry failed (1)**. Closing the drawer changes nothing; the sidebar Upload item carries a
+   violet count badge while a batch is active, and exactly one notification fires when the batch
+   settles — never one per file.
+
+### 5.4 Upload — Android share or browse
+
+1. **Share target.** From Files or another app: `ACTION_SEND_MULTIPLE` → the app opens on the
+   Upload sheet with the files already staged, before any navigation. If the app was cold
+   started, the sheet appears over the Library tab so Back has somewhere to go.
+2. **In-app.** Library → overflow → **Upload** (there is no FAB; the primary action of the tab is
+   browsing, not uploading). **Choose files** opens SAF multi-select; the sheet shows name and
+   size per pick, with total size in `numeric-md`.
+3. The pipeline is the desktop pipeline (hash → `POST /uploads` → chunks → complete → poll
+   `GET /imports/{id}`). It runs in a foreground service so that backgrounding the app does not
+   stop it; the notification shows "Uploading 2 of 4 · 44%" and a Cancel that cancels the batch.
+4. If the app process is killed, the client loses the batch; the server reaps stale `inbox/`
+   directories after 48 h (ADR-0005). The UI never claims that an interrupted batch will
+   continue on its own.
+5. With "Upload over Wi-Fi only" enabled (default) and no Wi-Fi, rows sit in **waiting for
+   Wi-Fi** instead of failing. The sheet states this once, at the top, and offers "Use mobile
+   data for this batch".
+6. Row states, copy and colours are identical to desktop. The sheet is 90 % height, drag handle
+   36×4 dp, and its rows are the same component.
+
+### 5.5 Metadata review
+
+1. When a batch settles with low-confidence tracks (`metadata_confidence: low`), the drawer
+   advances to **step 2 — Review** and the footer reads "Review 2 files". The step is optional and
+   never blocks playback; imported tracks are already in the library.
+2. One card per file: cover thumb 56, and editable Title, Artist, Album, Album artist, Year,
+   Genre, Track no, Disc no. Codec, bitrate, sample rate, channels and size are read-only, in
+   `numeric-md`, with a hairline above them.
+3. Validation is inline and specific: year outside 1900–current, track number below 1, empty
+   album. The field gets a danger border and one sentence under it; **Save** disables while any
+   card is invalid.
+4. A duplicate detected by `sha256` (or an identical album+track number) shows a `warning` banner
+   above the fields: "Already in library · 320 kbps MP3" with **Open** and a **Skip this file**
+   toggle, default on. Skipping leaves the library untouched.
+5. **Save** issues `PATCH /tracks/{id}` only for changed tracks, updates rows optimistically, and
+   confirms with a toast carrying **Undo** (which re-PATCHes the previous values). Writes are
+   online-only: if the server is unreachable, Save is disabled with "Connect to the server to
+   save changes" — nothing is queued.
+6. Closing the drawer or stepping back with unsaved edits raises a confirm sheet: "Discard 3
+   unsaved changes?" (destructive `Discard`, neutral `Keep editing`).
+
+### 5.6 Playback and queue
+
+1. Activating a row (Enter, double-click, tap) plays it and replaces the queue with the current
+   list **in the current sort order**, with the activated row as the starting index.
+2. The stream is `GET /tracks/{id}/stream` with a `Range` request; artwork is fetched at the
+   player-bar size. Playback state is local (Zustand + `<audio>` + Web Audio graph on desktop,
+   `just_audio` on Android); the server only receives telemetry.
+3. Starting a track from an album, playlist or search results always states the queue context in
+   the player: "Playing from *Vermilion Hours*".
+4. Seeking is optimistic: the thumb moves immediately, the request follows, and a failed seek
+   snaps back with one inline line in the player bar ("Could not seek in this file").
+5. **Next/Previous** follow the queue. Previous restarts the current track when elapsed > 3 s.
+6. Dragging reorder inside the queue is available on both platforms; keyboard users get
+   `Alt+↑/↓` on the focused row (WCAG 2.5.7: dragging always has a non-drag alternative).
+7. Playback telemetry is batched (10 events or 30 s) and posted to `/playback/events`. It never
+   blocks or interrupts playback and never toasts on failure; pending events are counted in
+   Settings → Diagnostics.
+8. If the server goes away mid-track, the current buffer finishes, then the transport disables
+   with "Server unreachable. Retrying." A downloaded track on Android keeps playing (5.7).
+
+### 5.7 Offline download (Android only)
+
+1. Entry points: long-press any row → **Keep offline**; the download button in now playing; or
+   the album header's **Keep offline** for the whole album.
+2. Downloads are **explicit**. Nothing is pre-cached "just in case" except a read-through
+   metadata cache (ADR-0007 / §8.2). The row shows a teal download ring; the sidebar-equivalent
+   badge in now playing becomes `teal` **Offline**.
+3. Queue behaviour: 3 concurrent, Wi-Fi by default, pause on low storage with a banner that names
+   the shortfall ("2.1 GB needed, 800 MB free").
+4. Offline use: cached rows are fully interactive; non-cached rows are visible but inert with
+   "Needs connection" on tap. The app bar shows `Offline · 412 tracks cached` — state is never
+   communicated by colour alone.
+5. Removing a download is reversible for 5 s via toast undo and never requires a dialog.
+6. Reconciliation on reconnect: any cached `track.id` whose `GET /tracks/{id}` returns 404 is
+   dropped from the cache once, with a single summary toast ("2 downloads are no longer in your
+   library"). The client never keeps a library entry the server does not have.
+
+### 5.8 Recovering from a failed upload
+
+1. Every failure is attached to its row, not to the batch. The drawer keeps failed rows until
+   dismissed so the outcome survives a closed drawer.
+2. **Network interruption.** The row pauses with "Connection lost. Retrying in 8 s" and retries
+   three times with exponential backoff. Resume continues from the last acknowledged chunk; it
+   never restarts from byte 0.
+3. **Unsupported container** (ALAC, APE, WMA, DSD). Rejected at selection time, before hashing,
+   with: "This file type isn't supported yet. ALAC, APE, WMA and DSD arrive in M4." Actions:
+   **Remove** only — no Retry, because retrying cannot succeed. The same sentence appears in the
+   import results list, so the rejection is not only a transient drawer row.
+4. **Size or duration limits** (> 2 GB, > 4 h per ADR-0005). Failed with the limit named, plus
+   the file's actual size in `numeric-md` so the user can see why.
+5. **Server restarted mid-upload.** A chunk `PUT` returning 404 orphans the `uploadId`. The
+   client re-creates the upload exactly once, resets the row's progress to 0 and labels the row
+   "Restarted" so progress appearing to go backwards is explained.
+6. **Disk full on the server.** The `complete` step fails; the row reads "The server is out of
+   space. Free space in `data/inbox` and retry." with the technical code in `mono` beneath.
+7. Batch-level recovery: **Retry failed (2)** re-enters the pipeline for failed rows only;
+   successfully imported rows are untouched. A digest of the batch ("3 imported, 2 failed") stays
+   in the drawer footer until dismissed.
+
+---
+
+## 6. Interaction rules
+
+### 6.1 Keyboard map (desktop, global unless a text field has focus)
+
+| Key | Action | Notes |
+| --- | --- | --- |
+| `Space` | Play / pause | Never while a text input, textarea or select has focus |
+| `Enter` | Play focused row / activate | In tables, plays; on cards, opens |
+| `Shift+Enter` | Play next | Inserts after the current track |
+| `Ctrl/Cmd+Enter` | Add to queue | Appends, does not start |
+| `↑` / `↓` | Move row focus | Roving tabindex: the table is one tab stop |
+| `Home` / `End` | First / last row | `PgUp`/`PgDn` move one viewport (14 rows) |
+| `←` / `→` | Seek −5 s / +5 s | `Shift` = 30 s |
+| `Ctrl/Cmd+←` / `→` | Previous / next track | |
+| `Alt+↑` / `↓` | Volume ±5 % | `Alt+Shift` = ±1 % |
+| `M` | Mute toggle | Restores previous level |
+| `/` | Focus search | Selects existing query |
+| `Esc` | Clear search, else close overlay | Never closes the window |
+| `U` | Toggle upload drawer | Works from any route |
+| `Q` | Toggle queue panel | |
+| `Ctrl/Cmd+A` | Select all rows in view | Enables bulk queue / download |
+| `Delete` | Remove selected from library | Confirm dialog, see 6.4 |
+| `?` | Keyboard help sheet | Lists this table, read from `en.json` |
+| `Tab` / `Shift+Tab` | Move focus | Focus ring is always visible, never clipped |
+
+Rules: no single-letter shortcut fires while an input is focused; shortcuts are not remappable in
+the MVP but are documented in-app; the player keeps working when focus is anywhere.
+
+### 6.2 Gestures (Android)
+
+| Gesture | Target | Action |
+| --- | --- | --- |
+| Tap | Row | Play (library/playlist/album), open (album card, artist) |
+| Long-press | Row | Context sheet: Play next, Add to queue, Keep offline, Edit metadata, Remove |
+| Swipe up | Mini player | Expand to now playing |
+| Swipe down | Now playing | Collapse to mini player (drag follows the finger, release settles) |
+| Horizontal drag | Seek bar / waveform | Scrub; release seeks once, not per pixel |
+| Drag | Queue row handle | Reorder |
+| Pull down | Library list | Re-sync metadata (`GET /tracks`), with a "Syncing" status row |
+| Swipe left | Download row in Offline manager | Reveal Remove (destructive-styled, no dialog, undo toast) |
+| Back gesture | Any route | Pops route; from Library, asks twice before exiting the app |
+
+No gesture is the only way to do anything: every gesture action is also in the context sheet or
+an overflow menu (WCAG 2.5.7).
+
+### 6.3 Focus management
+
+- Focus is visible on every interactive element: 2 px `--component-focus-ring` at 2 px offset,
+  including rows, chips, toggles and the seek slider. `:focus-visible` semantics: pointer clicks
+  do not draw the ring, keyboard navigation always does.
+- Overlays (queue panel, upload drawer, modal, Android sheet) trap focus, set `aria-modal`, and
+  restore focus to the invoking element on close. `Esc` closes; a drawer never steals focus from
+  a field the user is typing in on another surface — but it does take focus when opened by
+  keyboard.
+- Route changes move focus to the route's `<h1>` and announce the new screen once. The scroll
+  container gets `scroll-padding-bottom: 88px` so the player bar never obscures a focused row
+  (WCAG 2.4.11).
+- Row focus and row selection are separate concepts: focus is where the keyboard is, selection
+  is what an action applies to. Selection is announced ("3 selected").
+- The upload drawer's list is `aria-live="polite"` only for *state changes of the focused row*;
+  progress ticks are throttled to one announcement every 10 s to avoid flooding.
+
+### 6.4 What a destructive action must confirm
+
+| Action | Dialog? | Copy requirement |
+| --- | --- | --- |
+| Remove track(s) from library | Yes | Name the count; state that the audio file stays on the server and can be re-indexed by a scan (MVP delete is index-only, ADR-0005). Never "Delete forever". |
+| Delete playlist / smart collection | Yes | Names the playlist and item count. |
+| Sign out of this device | Yes | "You'll need your password to sign back in." |
+| Revoke a device | Yes | Names the device and its last-seen time. |
+| Cancel an in-flight upload | Yes | States how many bytes already sent will be discarded. |
+| Discard unsaved metadata | Yes | Counts the changed files. |
+| Remove an offline download | No | Undo toast, 5 s. |
+| Clear the queue | No | Undo toast, 5 s. |
+| Remove one row from the queue | No | Undo toast. |
+| Retry / pause / resume an upload | No | Not destructive. |
+
+Confirm dialogs: destructive button on the right, `danger` filled with `text.inverse`; the safe
+action is the default focus; `Esc` cancels; the dialog states the consequence, not the question
+("This removes 12 tracks from the library index."). No typed confirmation anywhere except device
+revocation is *not* typed either — this is one person's data and the confirm is not a safety
+theatre exercise.
+
+---
+
+## 7. Content and copy
+
+**Voice.** A knowledgeable friend who runs the same setup: direct, specific, unexcited. Sentence
+case everywhere. No exclamation marks. No emoji, ever (they render differently per platform and
+lie about meaning in a media library). No "Oops", no "Whoops", no "Uh oh", no "Awesome!". No
+marketing adjectives — the product is not "powerful", "seamless" or "magical".
+
+**Person.** Second person for the user, third person for the server. "Your library"; "the server
+could not read this file". Never "we" (there is no we — the user runs it).
+
+**Error formula.** Every error has three parts, in this order, in one or two sentences:
+
+1. **What happened** — observable fact. "The upload stopped at 44 %."
+2. **Why, only if known** — "The connection to the server was lost." Never speculate.
+3. **What to do next** — one imperative. "Check that the server is running, then retry."
+
+The technical code (`error.code`) goes on a third line in `numeric-md` at `text.tertiary`, or in
+a disclosure — never in the first sentence. Codes are copy-controlled strings from `en.json`;
+screens never print a raw stack or an HTTP status as the main message.
+
+**No blame.** Never "You entered an invalid URL", "You must…", "Invalid input". Use "That address
+doesn't look like a server URL. It should start with `http://` or `https://`." The subject of a
+failure is the system or the thing, not the person.
+
+**Number, date, size formats.** All dashed through the locale, but internally fixed: durations
+`m:ss` and `h:mm:ss` only above an hour; file sizes binary (`412.8 MB`, `1.2 GB`); bitrate
+`320 kbps` / `1411 kbps`; sample rate `44.1 kHz` / `96 kHz`; dates relative under 7 days
+("3 days ago") and absolute after (`12 Nov 2026`); counts with thousands separators (`9,214`).
+Durations and sizes never use the proportional stack.
+
+**Button labels.** Verb + object where ambiguity is possible: "Import 4 files", "Retry 2
+uploads", "Keep offline", "Remove download". Never "OK", "Yes", "Submit", "Continue" alone.
+Loading state keeps the label and adds a spinner ("Importing…" is allowed; the label does not
+collapse to "…").
+
+**Empty states** follow: one sentence of cause, one sentence of next step, one action. "No tracks
+match these filters. Clear the filters to see all 9,214 tracks." — with `Clear filters`.
+
+**Copy that must never exist** (banned strings, enforced by review): "Are you sure?", "Something
+went wrong", "An error occurred", "Welcome back!", "Let's get started", "Enjoy your music!",
+"Upgrade", "Premium", "Share with friends", "Sign in with Google".
+
+---
+
+## 8. Accessibility targets
+
+Target: **WCAG 2.2 level AA**, on both platforms, verified per release against the checklist in
+`docs/qa/TESTING.md`. Below are the commitments that constrain design decisions, with the
+measured evidence for this palette.
+
+### 8.1 Contrast evidence (computed from `tokens.json`, sRGB relative luminance)
+
+AA requires 4.5:1 for normal text, 3:1 for large text (≥ 18.66 px bold / 24 px regular) and 3:1
+for non-text UI (WCAG 1.4.11).
+
+| Pair | Ratio | Verdict |
+| --- | --- | --- |
+| `text.primary` #F5F2F8 on canvas #0B0A0E | **17.80** | AAA |
+| `text.primary` on surface #141219 / raised #1B1822 / overlay #241F2D | **16.76 / 15.78 / 14.47** | AAA |
+| `text.secondary` #B0A7BC on canvas / surface / raised / overlay | **8.55 / 8.05 / 7.58 / 6.95** | AAA |
+| `text.tertiary` #7C7389 on canvas / surface / raised | **4.39 / 4.13 / 3.89** | **fails 4.5** (see D-01) |
+| `text.disabled` #564E62 on canvas | 2.50 | exempt (disabled) |
+| `text.on-accent` #1A0510 on berry.500 #F0478B | **5.57** | AA — this is why berry buttons use near-black, not white |
+| `text.on-accent` on berry.400 #FF6FA5 / berry.300 #FF9BC0 | **7.52 / 9.97** | AA |
+| `text.on-accent` on berry.600 #C9276B | **3.71** | **fails** (see D-02) |
+| White #FFFFFF on berry.500 | 3.51 | **fails** — forbidden |
+| `text.primary` on berry.500 | 3.17 | **fails** — forbidden |
+| `berry.500` as text on canvas / surface | **5.62 / 5.29** | AA |
+| `berry.400` as text on canvas / overlay | **7.58 / 6.16** | AA |
+| `berry.600` as text on canvas | 3.75 | fails — icon or border only |
+| `violet.400` / `violet.500` on canvas | **7.25 / 5.17** | AA |
+| `violet.600` on canvas | 3.47 | fails — decoration only |
+| `teal.500` / `teal.400` on canvas | **10.57 / 13.34** | AAA |
+| `semantic.success` / `warning` / `info` on canvas | **11.17 / 10.79 / 9.12** | AAA |
+| `semantic.danger` #FF5C5C on canvas / overlay | **6.52 / 5.30** | AA |
+| `text.inverse` #0B0A0E on danger #FF5C5C | **6.52** | AA (destructive button) |
+| `border.strong` #3A3245 on surface | 1.52 | **fails 1.4.11** (see D-03) |
+| focus ring `berry.400` on canvas / overlay | **7.58 / 6.16** | passes 1.4.11 |
+| `status.offline` #7C7389 on raised | 3.89 | passes for icons, not for text |
+| Selected row #301D2C: primary / secondary / tertiary | **14.16 / 6.80 / 3.49** | tertiary fails on selection |
+
+Three gaps are recorded rather than hidden. `tokens.json` stays normative; the fixes below are
+proposed changes that must land before M2 freeze, and until then the usage rules are binding.
+
+- **D-01 `text.tertiary` below 4.5:1.** Used only for non-essential, duplicated information
+  (a timestamp repeated in the detail panel, a code beneath a sentence), never for a label, a
+  value the user acts on, or the only copy of anything. Proposed: `#8B8297` (5.39 / 5.08 / 4.78).
+- **D-02 `button.primary.bg-pressed` (berry.600) against `on-accent` = 3.71:1.** Pressed is not
+  exempt from 1.4.3. Proposed: pressed = berry.400 −8 % black `#EB6698` (**6.42:1**), which also
+  reads as "pressed" without going muddy. Until then the implementation uses that composite.
+- **D-03 input boundary 1.52:1.** An input's resting border is the only thing identifying the
+  control, so 1.4.11 applies. Mitigation now: every input has a persistent visible label at
+  8.05:1 and a filled `surface.default` background. Proposed: `color.border.control` `#665C74`
+  (2.96 on surface / 3.15 on canvas) used for input outlines only.
+
+### 8.2 Commitments
+
+- **Target size** — Android: every control is ≥ 48×48 dp including icon buttons with a 36 dp
+  visual (`MaterialTapTargetSize.padded` + padding). Desktop: ≥ 24×24 px (WCAG 2.5.8) and ≥ 32 px
+  for row-level actions; 48 px is the standard, not the exception.
+- **Keyboard only** — every MVP flow is completable with the keyboard on desktop, including
+  upload (file dialog), metadata review, queue reorder and confirm dialogs. No hover-only
+  affordance carries a unique action.
+- **Reduced motion** — `prefers-reduced-motion: reduce` / `MediaQuery.disableAnimations` sets all
+  durations to 0 ms: sheet slide, artwork crossfade, skeleton shimmer, queue reorder all become
+  cuts. Progress bars keep updating position (they are data, not decoration) but stop easing.
+  No parallax, no marquee, no bouncing.
+- **Player semantics** — the player is a named `region` ("Player"); the transport buttons are
+  buttons with `aria-label` ("Play", "Pause", "Next track"); the seek control is an
+  `input[type=range]` with `aria-valuetext` ("1 minute 12 seconds of 3 minutes 40"); the queue
+  toggle reports `aria-expanded`; on track change a single `aria-live="polite"` announcement
+  reads "Now playing: Nightshift Assembly by Halcyon Drift". Waveforms are `aria-hidden` and
+  always sit inside a real range input — a drawn waveform is never the only way to seek.
+- **Colour is never the only signal.** Status, selection, "needs review", offline, upload failure
+  and the playing row each carry an icon and/or a word as well as a hue: offline = crossed-cloud
+  icon + "Offline"; needs review = diamond icon + "Needs review"; playing = animated
+  three-bar indicator + berry text; selected = berry 2 px leading rule + `aria-selected`.
+  Red/green is never the sole difference between two states (deuteranopia-safe check in review).
+- **Text scaling** — desktop supports 100–150 % OS scaling without loss of function; Android
+  supports font scale 0.85–2.0. At 1.5×, table rows grow (row height becomes `max(48px, 1.5em
+  line box)`), columns drop in the documented order (see §9), and no text is clipped or
+  truncated to nothing.
+- **Focus not obscured** — sticky topbar, player bar and drawer never cover the focused element:
+  scroll padding equals the bar height, overlays set the content inert.
+- **Accessible authentication** (3.3.8) — no CAPTCHA, no memory test; paste is allowed in both
+  password fields; a password manager must work (correct `autocomplete` attributes).
+- **Consistent help** (3.2.6) — "?" and a help entry live in the same place in Settings on both
+  platforms; the upload drawer links to the accepted-formats documentation.
+
+---
+
+## 9. Density and responsive behaviour
+
+Density comes from component padding tokens, never from ad-hoc values (`DESIGN_SYSTEM.md` §4).
+
+### 9.1 Desktop
+
+| Viewport | Sidebar | Table | Columns shown | Queue | Topbar |
+| --- | --- | --- | --- | --- | --- |
+| **≥ 1280 px** | 248 px, labels + badges | 48 px comfortable rows, 40 px art | #, title+artist, album, genre, format, bitrate, duration, added (8) | 360 px docked overlay, pushes nothing | search 280 + genre + format + upload |
+| **1024–1279 px** | 72 px collapsed, icons + tooltips, library badge reduced to a dot | 48 px rows, 40 px art | #, title+artist, album, bitrate, duration (5) | 360 px overlay with scrim | search 220 as icon-expand, filters in one "Filters" button |
+| **< 1024 px** (resize artefact only; the window enforces 1024×720) | overlay drawer, closed by default | 48 px rows, single column: art + title/artist + duration | 3 | full-width overlay | search icon only |
+
+Column drop order when space is short: genre → added → format → album → bitrate. The title
+column never drops and never goes below 240 px. The player bar stays 88 px at every width;
+below 1024 px volume collapses into a popover and the queue button remains.
+
+At ≥ 1280 px the content is capped at `layout.desktop.content-max-width` (1440) with 32 px
+gutters, centred above the player bar. Long lists are virtualised with sticky `label-xs` headers
+whose letters do not animate on scroll.
+
+### 9.2 Android
+
+| Width | Layout |
+| --- | --- |
+| **< 600 dp (phone)** | One column. 64 dp rows, 56 dp artwork, bottom nav 72 dp, mini player 64 dp above it. Gutters 16 dp. Now playing artwork = `min(100vw − 32, 360)` dp. |
+| **600–839 dp (small tablet / foldable open)** | Two panes 40/60: library list left, detail or now playing right. Bottom nav becomes a navigation rail (80 dp) — the same 4 destinations, same order. Mini player docks to the bottom of the right pane. |
+| **≥ 840 dp (tablet)** | List + now playing permanently docked (360 dp), transport controls in the pane, no mini player. Upload sheet becomes a centred modal 480 dp wide. |
+
+Landscape phone: the player collapses to a two-column now playing (artwork left at 40 % width,
+controls right). The seek bar is always above the fold; the queue tab scrolls independently.
+
+---
+
+## 10. Anti-patterns (explicitly rejected)
+
+These are decisions, not preferences. A PR that introduces one is rejected with a link here.
+
+1. **No infinite carousels.** Horizontal auto-advancing shelves do not exist. Discovery is a
+   list, a grid, or a rule the user can read.
+2. **No fake social.** No "followers", no "shared with you", no avatars, no reactions, no
+   "friends are listening". Single user means single user.
+3. **No algorithmic hero.** No full-bleed "Made for you" banner above the library. In M4
+   recommendations are a collection like any other, labelled with the feature that produced it.
+4. **No autoplay of recommendations.** The queue ends, or repeats. It never slides into content
+   the user did not queue.
+5. **No colour-only state.** Every status has an icon and a word (see §8.2).
+6. **No disappearing errors.** Failures that need a decision are inline and persistent, not a
+   six-second toast.
+7. **No spinners over 400 ms.** Skeletons that mirror the layout, with the count of expected
+   items; a generic rotating circle is only acceptable inside a button.
+8. **No modal on modal.** One overlay layer at a time; a confirm from inside a drawer replaces
+   the drawer's content or waits for it to close.
+9. **No drag-only action.** Reorder, queue insert and download all have keyboard/menu paths.
+10. **No unlabelled icon buttons.** Every icon-only control has a name and a tooltip.
+11. **No truncation without recourse.** Truncated titles are exposed in full via tooltip
+    (desktop) or the detail panel (both); ellipsis is never the only access to a value.
+12. **No "quality: high".** Real codec, bitrate, sample rate and size are shown; inventing a
+    quality tier hides the user's own data (P1).
+13. **No green = lossless, red = hi-res, or any semantic colour reused as a format badge.**
+    Format is a neutral badge with mono values; colour means state.
+14. **No brand gradient on large surfaces or behind body text.** It is for the mark, empty-state
+    illustration and the now-playing ribbon only.
+15. **No hamburger menu on desktop.** A 248 px sidebar is cheaper than a click.
+16. **No hover-only affordance** for anything that changes state; hover reveals are limited to
+    row actions that also appear on focus and on selection.
+17. **No "consume your library" gamification.** No streaks, no listening goals, no badges for
+    behaviour.
+18. **No uppercase body copy, no letter-spaced lowercase.** Case is a typographic token
+    (`label-xs`), not a style choice per screen.
+19. **No skippable onboarding tour.** The first screen does one job; there is nothing to tour.
+20. **No mixed units.** Durations are always `m:ss`; never "3.4 minutes", never "204 s".
+
+---
+
+## 11. Open questions
+
+1. **Delete semantics.** MVP confirms "remove from the index, bytes stay" (ADR-0005). If users
+   read that as a bug, M3 adds an explicit "delete file too" with typed confirmation.
+2. **Desktop offline listening.** §9 forbids an offline mutation queue, but read-caching audio on
+   desktop is not decided. Current answer: no — the phone is the offline client.
+3. **Multi-device resume (M3).** Resume point design ("Continue on your phone") is deferred until
+   `GET /server/playback` exists; the player bar must reserve space for it now.
+4. **Smart collection editor.** Rules are a closed enum; the UX is a form of three rows, not a
+   query builder. Needs a dedicated screen spec before M3.
+5. **Lyrics (M4).** Static first, time-synced later; the now-playing tab must not promise sync
+   until `lyrics` lands.
