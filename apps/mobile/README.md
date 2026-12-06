@@ -17,9 +17,15 @@ cd ../.. && pnpm tokens
 
 # HTTP client: docs/api/openapi.yaml -> lib/api/**   (ADR-0016)
 cd apps/mobile
-dart run swagger_parser                                   # write
-dart run swagger_parser --check -f swagger_parser.yaml    # verify only
+dart run swagger_parser -f swagger_parser.yaml
+cd ../..
+git diff --exit-code -- apps/mobile/lib/api    # what CI runs: regeneration plus a diff
 ```
+
+CI does not trust `dart run swagger_parser --check`: the drift gate regenerates the client and
+fails on a diff (plus an untracked-file check), the same shape as `pnpm tokens` and
+`pnpm contract:types`. So after any change to `docs/api/openapi.yaml`, run the block above and
+commit `lib/api/**` with it — a stale committed client is a red `mobile` job with the diff printed.
 
 `swagger_parser.yaml` needs no Java and no `build_runner`: the configuration uses a standalone
 Dio client with plain DTOs.

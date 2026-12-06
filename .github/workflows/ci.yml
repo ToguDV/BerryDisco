@@ -169,7 +169,9 @@ jobs:
         working-directory: apps/mobile
         run: flutter pub get
       # Hand-written Dart only: lib/api/** and **/*.g.dart are generated and are not dart-format
-      # clean by design (scripts/check-mobile-format.sh lists the file set and why).
+      # clean by design (scripts/check-mobile-format.sh lists the file set and why). The script
+      # runs `dart format --output=none`, so it reports and never rewrites; it cannot dirty
+      # lib/api/** and mask or manufacture the drift gate below.
       - name: dart format (hand-written Dart)
         run: bash scripts/check-mobile-format.sh
       - name: Analyze
@@ -178,9 +180,30 @@ jobs:
       - name: Unit and widget tests
         working-directory: apps/mobile
         run: flutter test
+      # Regenerate and fail on a diff, the same shape as `pnpm tokens && git diff --exit-code`
+      # and `pnpm contract:types && git diff --exit-code` in `verify`: the generator is the oracle
+      # and the proof is the committed tree versus the tree it just wrote. The tool's own `--check`
+      # is not the gate (ADR-0016): it compares the working tree, its exit code is a third-party
+      # promise we neither own nor test, and it only inspects files carrying its marker.
+      # `lib/api/**` is generated-only, so a fresh checkout is clean there by construction; the
+      # diff is path-scoped so an unrelated dirty file cannot turn it red.
       - name: Generated client matches the contract (ADR-0016)
-        working-directory: apps/mobile
-        run: dart run swagger_parser --check -f swagger_parser.yaml
+        run: |
+          set -euo pipefail
+          cd apps/mobile
+          dart run swagger_parser -f swagger_parser.yaml
+          cd ../..
+          if ! git diff --exit-code -- apps/mobile/lib/api; then
+            echo "::error title=Stale generated Dart client::apps/mobile/lib/api does not match docs/api/openapi.yaml. Run 'cd apps/mobile && dart run swagger_parser' and commit lib/api/** with the contract change (ADR-0016)."
+            exit 1
+          fi
+          untracked="$(git ls-files --others --exclude-standard -- apps/mobile/lib/api)"
+          if [ -n "$untracked" ]; then
+            echo "::error title=Uncommitted generated Dart client::swagger_parser wrote files that are not committed:"
+            printf '%s\n' "$untracked"
+            exit 1
+          fi
+          echo "lib/api is byte-identical to a fresh generation from docs/api/openapi.yaml."
       - name: Fail if the Gradle memory cap drifted
         working-directory: apps/mobile
         run: |

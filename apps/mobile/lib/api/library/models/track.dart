@@ -97,7 +97,7 @@ class Track {
     /// State of the file's embedded tags relative to the index (ADR-0015). `none` means no edit has been attempted since import, `pending`/`running` mean a write is queued or in progress, `written` means the file matches the index, `failed` carries a stable code in `tagWriteError`, and `unsupported` means the container cannot be tagged in place so the edit lives in the index only. Always present; optional in the schema for forward compatibility.
     this.tagWriteStatus,
 
-    /// Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. Null otherwise.
+    /// Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. `null` for `none`, `running` and `written`; a `pending` write may still carry the last transient code from a previous attempt, which the client shows as "saving", not as a failure.
     this.tagWriteError,
     this.additionalProperties = const {},
   });
@@ -249,7 +249,7 @@ class Track {
   /// State of the file's embedded tags relative to the index (ADR-0015). `none` means no edit has been attempted since import, `pending`/`running` mean a write is queued or in progress, `written` means the file matches the index, `failed` carries a stable code in `tagWriteError`, and `unsupported` means the container cannot be tagged in place so the edit lives in the index only. Always present; optional in the schema for forward compatibility.
   final TrackTagWriteStatus? tagWriteStatus;
 
-  /// Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. Null otherwise.
+  /// Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. `null` for `none`, `running` and `written`; a `pending` write may still carry the last transient code from a previous attempt, which the client shows as "saving", not as a failure.
   final String? tagWriteError;
 
   static const _knownKeys = <String>{

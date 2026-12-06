@@ -63,8 +63,8 @@ configured (§3.1).
 | Desktop unit | Vitest | **One** file: `apps/desktop/src/renderer/src/components/RuleEditor.test.ts` (4 cases). No React Testing Library, no MSW, no store or IPC tests | Every PR, `pnpm test` | Yes (as far as it goes) | Stores and IPC ≥ 85% is a **target, unmeasured**; components are untested |
 | Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 6 journeys (§7.3), 6 spec files in `apps/desktop/e2e/specs/` | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries |
 | Desktop visual | **not implemented** | No Playwright snapshot is committed and the config enables none | — | No | Planned (§7.3) |
-| Mobile unit/widget | `flutter test` | 16 spec files, 120 tests (`test/{core,domain,features}/**`), plus 4 `test/support/` fakes; `flutter analyze --fatal-infos` and `dart run swagger_parser --check` run in the same job | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | `domain/` ≥ 80% is a **target, unmeasured** (no `--coverage` invocation, no lcov threshold) |
-| Mobile format | `scripts/check-mobile-format.sh` (`dart format --output=none --set-exit-if-changed`) | The 117 hand-written Dart files; `lib/api/**` (92 generated files) and `**/*.g.dart` are excluded (§8.1) | Every PR touching the client | Yes | 0 files reformatted; the script is idempotent, so a second run is a no-op |
+| Mobile unit/widget | `flutter test` | 17 spec files, 131 tests (`test/{core,domain,features,android}/**`), plus 4 `test/support/` fakes; `flutter analyze --fatal-infos` and the Dart client regeneration diff run in the same job | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | `domain/` ≥ 80% is a **target, unmeasured** (no `--coverage` invocation, no lcov threshold) |
+| Mobile format | `scripts/check-mobile-format.sh` (`dart format --output=none --set-exit-if-changed`) | The 119 hand-written Dart files; `lib/api/**` (91 generated files) and `**/*.g.dart` are excluded (§8.1) | Every PR touching the client | Yes | 0 files reformatted; the script is idempotent, so a second run is a no-op |
 | Mobile golden | `flutter test` (goldens) | Design-system components at textScale 1.0, 1.3, 2.0 | Not run — no goldens are committed yet (§8.1) | No, until the first deliberate rebaseline lands | 0 pixel diffs without a deliberate rebaseline |
 | Mobile integration | `integration_test` on emulator | 4 flows (§8) | Not run — no `integration_test/` and no emulator job exist (§8.1) | No; advisory once it exists | Green twice in a row |
 | Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/lib/design/tokens.g.dart` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 7) | Yes | Byte-identical regeneration |
@@ -320,10 +320,16 @@ Two gates exist today. They are the ones ADR-0014 relies on, and they run in `pn
    **not** assert anything about `x-berry-milestone: M3` operations: those are 404 at runtime and
    untested by name.
 
-The client side: `apps/mobile/lib/api/**` is regenerated against the document
-(`dart run swagger_parser --check -f swagger_parser.yaml`, run in the `mobile` job) and must be a
-no-op. The desktop does not have a generated client — it imports the generated types from
-`packages/contracts`, so a shape change is a typecheck failure rather than a diff.
+The client side: `apps/mobile/lib/api/**` is proven in the `mobile` job by regeneration, not by an
+inspection flag — `dart run swagger_parser -f swagger_parser.yaml`, then
+`git diff --exit-code -- apps/mobile/lib/api` and an untracked-file check, so a contract change that
+was not regenerated into the committed client fails with the diff in the log (ADR-0016). The
+generator's own `dart run swagger_parser --check` is not the gate: its exit code was observed
+inconsistent across two reproductions on the locked 2.4.0 (0 while printing `Changed:`, 1 on the
+same edit elsewhere), it compares the working tree rather than the committed one, and it only
+inspects files carrying its marker. The desktop does not have a
+generated client — it imports the generated types from `packages/contracts`, so a shape change is a
+typecheck failure rather than a diff.
 
 The following contract gates are **planned, not implemented**; none of them is a dependency, a
 config file or a CI job, and this section must not be read as describing a green check:
@@ -333,7 +339,7 @@ config file or a CI job, and this section must not be read as describing a green
 | `redocly lint` with a rule set | no `redocly` dependency, no `redocly.yaml`, no `docs` job |
 | `schemathesis` property-based conformance and `prism mock` | not installed; no nightly job; no seeded fixture database |
 | `oasdiff breaking` against `origin/main` | not installed; no base spec to diff against in CI |
-| Generated **Dart** client diff as a blocking PR check | `swagger_parser --check` runs in `mobile`, which is gated by `changes`; a contract-only PR outside those paths skips it |
+| Generated **Dart** client outside the generator's ownership | regeneration and `git diff` own only `.dart` files under `lib/api/**` that still carry the generator's `// Generated by swagger_parser. Do not edit.` marker; a file that lost it is neither compared nor pruned, so no gate would see it |
 
 There are no MSW handlers and no `http_mock_adapter` in this repository: the desktop test suite is
 one rules test and the mobile tests use a hand-written `HttpClientAdapter`
@@ -515,8 +521,8 @@ What exists, and what does not, as of the phase 2b commit:
 | HTTP layer | Exercised through the real Dio stack with a hand-written `HttpClientAdapter` (`test/support/fake_http_adapter.dart`) instead of `http_mock_adapter`: the generated client, the interceptor and the request/response shapes are all in the test path. A test that opens a socket still fails review. |
 | Goldens | None yet. The design-system components are plain widgets with token-derived styles. The player and the upload sheet landed in phase 2b, so the surface has stopped moving; rebaselining is the next UI task. |
 | `integration_test/` | Does not exist. There is no emulator on the development host (RAM budget), so the flows above are unproven on a device: login has been exercised only against a fake adapter, no file has been chosen from the Storage Access Framework, no notification or lock-screen control has been rendered, and the upload and playback foreground services have never been started. |
-| Regeneration gate | `dart run swagger_parser --check -f swagger_parser.yaml` runs in the `mobile` job (".github/workflows/ci.yml") and exits non-zero if the committed `lib/api/**` no longer matches `docs/api/openapi.yaml`. `pnpm tokens` regenerates `apps/mobile/lib/design/tokens.g.dart` and is idempotent; its drift check lives in the `verify` job. |
-| Format gate | `scripts/check-mobile-format.sh` runs in `mobile` and locally: `dart format --output=none --set-exit-if-changed` over the 117 hand-written files only. `lib/api/**` (swagger_parser) and `*.g.dart` (`tokens.g.dart`) are generated and are *not* format-clean — 71 of the 92 would be rewritten — so formatting them would turn every regeneration into a diff. They are proven by regeneration instead, which is why the exclusion lives in the script and not in `analysis_options.yaml`. |
+| Regeneration gate | `dart run swagger_parser -f swagger_parser.yaml` then `git diff --exit-code -- apps/mobile/lib/api` (plus an untracked-file check) runs in the `mobile` job (`.github/workflows/ci.yml`) and fails if the committed `lib/api/**` no longer matches `docs/api/openapi.yaml`. The generator's own `--check` flag is not the gate: it rewrites or heals the working tree instead of comparing the committed one. `pnpm tokens` regenerates `apps/mobile/lib/design/tokens.g.dart` and is idempotent; its drift check lives in the `verify` job. |
+| Format gate | `scripts/check-mobile-format.sh` runs in `mobile` and locally: `dart format --output=none --set-exit-if-changed` over the 119 hand-written files only. `lib/api/**` (swagger_parser) and `*.g.dart` (`tokens.g.dart`) are generated and are *not* format-clean — 71 of the 91 would be rewritten — so formatting them would turn every regeneration into a diff. They are proven by regeneration instead, which is why the exclusion lives in the script and not in `analysis_options.yaml`. |
 
 Widget tests per feature still apply as features arrive. Phases 1 and 2a cover the browse, auth,
 upload and telemetry state machines through their controllers and engines; phase 2b adds one
@@ -542,7 +548,7 @@ workflow (`.github/workflows/ci.yml`):
 | `verify` | The whole chain below: `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the six §7.3 journeys against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
-| `mobile` | Gated by `changes`: `flutter pub get`, `bash scripts/check-mobile-format.sh`, `flutter analyze --fatal-infos`, `flutter test` (120 tests), `dart run swagger_parser --check -f swagger_parser.yaml`, a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, and `flutter build apk --debug` uploaded as `berrydisco-debug-apk` | Yes, when it runs |
+| `mobile` | Gated by `changes`: `flutter pub get`, `bash scripts/check-mobile-format.sh`, `flutter analyze --fatal-infos`, `flutter test` (131 tests), the Dart client drift gate (`dart run swagger_parser -f swagger_parser.yaml` then `git diff --exit-code -- apps/mobile/lib/api` plus an untracked-file check), a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, and `flutter build apk --debug` uploaded as `berrydisco-debug-apk` | Yes, when it runs |
 | `apk-release` | `flutter build apk --release` after `mobile`: R8 and resource shrinking compile keep rules that analyze, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
 
 Before pushing, a developer runs one command:

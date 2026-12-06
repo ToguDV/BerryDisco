@@ -277,6 +277,14 @@ packaging validation.
 
 ### Fixed
 
+- **The Dart client drift gate proves by regeneration.** The `mobile` job generated the client with
+  `dart run swagger_parser --check` and trusted its exit code; it now runs the generator in write
+  mode and fails on `git diff --exit-code -- apps/mobile/lib/api` plus an untracked-file check, the
+  same `pnpm tokens` shape every other generated artefact uses, so a contract change that reached
+  `docs/api/openapi.yaml` without a regenerated `lib/api/**` is a red job with the diff in the log.
+  `--check` also compares the working tree rather than the committed one; see
+  [`docs/adr/0016`](docs/adr/0016-dart-client-generation.md).
+
 - **Streaming descriptor ownership:** the API now creates the read stream from the retained
   `FileHandle` instead of passing a raw fd from a collectable handle. The desktop playback E2E
   reproduced an `EBADF`/process exit when the handle was finalized mid-stream; the stream route
