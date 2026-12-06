@@ -20,15 +20,17 @@ missing log line, and it is triaged as such.
 The pyramid is shaped by this project's risk profile, not by symmetry:
 
 ```text
-  e2e        6 scenarios     desktop 6 · mobile 0 (no integration_test/ yet)
+  e2e        6 scenarios     desktop 6 · mobile: the 17-screen design gate (§8), no device run
   contract   2 checks        contract:check + the route-table test (§5)
   integration 11 files       api routes, tag write-back, upload edges/throughput/batch status, worker batching/shutdown, real Postgres 16
   unit        4 files        contract shapes, path policy, tag writers, rule serialisation
 ```
 
-Counts are from `pnpm test` at 2026-12-05 19:31: **12 files, 84 cases**, all green, 20.6 s wall
-clock with Postgres on `127.0.0.1:55432`. They are a timestamp, not a constant: the security suite
-(§4) and a worker tag-reaper suite landed after that run, so expect the totals to grow. The numbers
+Counts are from `pnpm test` at 2026-12-06 03:07: **36 files, 301 cases**, all green, 60 s wall
+clock with Postgres on `127.0.0.1:55432`. They are a timestamp, not a constant: the suites have
+grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
+security suite, the desktop renderer and the mobile app all contribute files), so treat the
+category counts as shape, not as a census. The numbers
 in §2's Target column that are not counts are **targets, not measurements**: no coverage tool is
 configured (§3.1).
 
@@ -43,8 +45,10 @@ configured (§3.1).
   asserted to match it in both directions, so drift is a red build rather than a runtime surprise
   on a phone.
 - **E2E is thin but real**: the desktop app is launched as shipped, six scenarios in total. The
-  mobile half does not exist yet (`apps/mobile` has no `integration_test/`); anything that can be
-  tested one layer down is tested one layer down.
+  Android client has no device-level suite — there is no emulator on this host — so its end-to-end
+  evidence is the design gate (§8): the shipping components, rendered through `react-native-web` at
+  390 × 844, with a deterministic server behind them. Anything that can be tested one layer down is
+  tested one layer down.
 - **Test the invariant, not the implementation.** Assertions target documented behaviour
   ([API](../api/API.md), [SECURITY](../SECURITY.md)), so a refactor does not need a test rewrite.
 - **Coverage is a signal, not a gate** — except the security-critical paths in §2
@@ -63,11 +67,13 @@ configured (§3.1).
 | Desktop unit | Vitest | **Ten** files: `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `main/upload-engine.test.ts` (26: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `shared/codecs.test.ts` (14: the codec→extension filter), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2). No React Testing Library, no MSW, no store tests | Every PR, `pnpm test` | Yes (as far as it goes) | Stores ≥ 85% is a **target, unmeasured**; components are untested |
 | Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 6 journeys (§7.3), 6 spec files in `apps/desktop/e2e/specs/` | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries |
 | Desktop visual | **not implemented** | No Playwright snapshot is committed and the config enables none | — | No | Planned (§7.3) |
-| Mobile unit/widget | `flutter test` | 19 spec files, 153 tests (`test/{core,domain,features,android}/**`), plus 4 `test/support/` fakes; `flutter analyze --fatal-infos` and the Dart client regeneration diff run in the same job | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | `domain/` ≥ 80% is a **target, unmeasured** (no `--coverage` invocation, no lcov threshold) |
-| Mobile format | `scripts/check-mobile-format.sh` (`dart format --output=none --set-exit-if-changed`) | The 119 hand-written Dart files; `lib/api/**` (91 generated files) and `**/*.g.dart` are excluded (§8.1) | Every PR touching the client | Yes | 0 files reformatted; the script is idempotent, so a second run is a no-op |
-| Mobile golden | `flutter test` (goldens) | Design-system components at textScale 1.0, 1.3, 2.0 | Not run — no goldens are committed yet (§8.1) | No, until the first deliberate rebaseline lands | 0 pixel diffs without a deliberate rebaseline |
+| Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
+| Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 35 suites, 437 cases: API client, errors/copy, player machine, telemetry, upload engine/queue, smart rules, paging, formatters, auth repository, screens (§8.1) | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
+| Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls | Same job | Yes | Zero findings |
+| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 17 screenshots at 390 × 844 and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
+| Mobile native build | `expo prebuild` + Gradle `assembleDebug` | The generated Android project from `app.config.js` | `apk` job, advisory | Not run from this host | Compiles; APK uploaded |
 | Mobile integration | `integration_test` on emulator | 4 flows (§8) | Not run — no `integration_test/` and no emulator job exist (§8.1) | No; advisory once it exists | Green twice in a row |
-| Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/lib/design/tokens.g.dart` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 7) | Yes | Byte-identical regeneration |
+| Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/src/design/tokens.g.ts` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 7) | Yes | Byte-identical regeneration |
 | Accessibility | **not implemented** | No axe-core dependency, no `meetsGuideline` call in any widget test | — | No | §10 is a manual script until the dependencies land |
 | Performance | **not implemented as a gate** | No k6 script, no nightly job. `scripts/bench-browse.ts` and `scripts/bench-import.ts` exist as developer tools; §6 records one local browse run | By hand | No | §6 |
 | Supply chain | **manual** | `pnpm audit` is not wired into CI; no Trivy step, no `audit-exceptions.json` | — | No | Planned (§9) |
@@ -330,16 +336,13 @@ Two gates exist today. They are the ones ADR-0014 relies on, and they run in `pn
    **not** assert anything about `x-berry-milestone: M3` operations: those are 404 at runtime and
    untested by name.
 
-The client side: `apps/mobile/lib/api/**` is proven in the `mobile` job by regeneration, not by an
-inspection flag — `dart run swagger_parser -f swagger_parser.yaml`, then
-`git diff --exit-code -- apps/mobile/lib/api` and an untracked-file check, so a contract change that
-was not regenerated into the committed client fails with the diff in the log (ADR-0016). The
-generator's own `dart run swagger_parser --check` is not the gate: its exit code was observed
-inconsistent across two reproductions on the locked 2.4.0 (0 while printing `Changed:`, 1 on the
-same edit elsewhere), it compares the working tree rather than the committed one, and it only
-inspects files carrying its marker. The desktop does not have a
-generated client — it imports the generated types from `packages/contracts`, so a shape change is a
-typecheck failure rather than a diff.
+The client side: both clients consume generated TypeScript types from the same document.
+`pnpm contract:types` writes `packages/contracts/src/generated/openapi.d.ts` (API, worker, desktop)
+and `apps/mobile/src/api/schema.g.ts` (the React Native app, which is installed outside the pnpm
+workspace), and `pnpm verify` runs the command and then `git diff --exit-code` over both paths, so a
+contract change that was not regenerated fails with the diff in the log (ADR-0014, ADR-0018). The
+desktop and the mobile app both reach the shapes through typechecking, and the mobile client's
+hand-written `ApiClient` is covered by its own Jest tests (§8).
 
 The following contract gates are **planned, not implemented**; none of them is a dependency, a
 config file or a CI job, and this section must not be read as describing a green check:
@@ -349,11 +352,11 @@ config file or a CI job, and this section must not be read as describing a green
 | `redocly lint` with a rule set | no `redocly` dependency, no `redocly.yaml`, no `docs` job |
 | `schemathesis` property-based conformance and `prism mock` | not installed; no nightly job; no seeded fixture database |
 | `oasdiff breaking` against `origin/main` | not installed; no base spec to diff against in CI |
-| Generated **Dart** client outside the generator's ownership | regeneration and `git diff` own only `.dart` files under `lib/api/**` that still carry the generator's `// Generated by swagger_parser. Do not edit.` marker; a file that lost it is neither compared nor pruned, so no gate would see it |
+| Generated **mobile** types drift inside a hand-edited file | `schema.g.ts` is generated whole; a hand edit anywhere in it is caught by the regeneration diff. A new hand-written type placed in `src/api/` is not generated and is covered by typecheck only |
 
-There are no MSW handlers and no `http_mock_adapter` in this repository: the desktop test suite is
-one rules test and the mobile tests use a hand-written `HttpClientAdapter`
-(`apps/mobile/test/support/fake_http_adapter.dart`) over the real generated client.
+There are no MSW handlers in this repository. The mobile tests inject a `fetch` implementation into
+the real `ApiClient` (`apps/mobile/src/api/client.test.ts`), so the bearer header, the query
+construction, the refresh-once rule and the error mapping are all in the test path.
 
 ## 6. Performance and load
 
@@ -530,97 +533,96 @@ The mobile equivalent is a golden (§8.1): same idea, offscreen, no window at al
 
 ## 8. Mobile testing
 
-**Read this before running anything.** The toolchain is installed on the development host but it
-is **not on `PATH`**, so `which flutter` and `which dart` return nothing and it is easy to
-conclude, wrongly, that there is no SDK and to hand-write code a generator should have emitted:
+The Android client is React Native (Expo) and is installed on its own: `pnpm --dir apps/mobile
+install`. It is **not** a member of the root pnpm workspace, so `pnpm install` at the root neither
+installs nor updates it (ADR-0018).
 
-```bash
-/home/togu/.local/flutter/bin/flutter --version   # Flutter 3.50.2, Dart 3.14.2, linux_x64
-export PATH="/home/togu/.local/flutter/bin:$PATH" # or call the absolute path
-```
-
-No test in this section needs an emulator, an Android SDK or a device. `flutter test` runs the
-suites on `flutter_tester`, the headless engine: about 20 s and 156 cases for the whole suite on
-this host, with no window and no `adb`.
+No test in this section needs an emulator, an Android SDK or a device. The three gates are
+headless: `tsc`, Jest, and Playwright against the exported web build.
 
 ```bash
 cd apps/mobile
-flutter analyze --fatal-infos                  # 5 s, static, ~400 MB briefly
-flutter test --concurrency=1                   # unit + widget, no network, ~20 s
-flutter test --concurrency=1 test/features/upload/upload_sheet_test.dart   # one file, ~150 MB
-flutter test integration_test/app_test.dart -d emulator-5554              # needs a device: not here
-flutter test --update-goldens test/golden      # deliberate rebaseline only
+pnpm typecheck                 # tsc --noEmit, ~6 s
+pnpm test -- --runInBand       # jest-expo, 437 cases, ~6 s, ~450 MiB peak
+pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
+pnpm test:e2e:reference        # only the mockup frames, ~2 s
+pnpm exec expo prebuild --platform android --no-install
+pnpm check:manifest            # asserts the merged Android manifest (SECURITY §4.2)
 ```
 
-### 8.0 The RAM budget (this host swaps easily)
+The first Playwright run needs a browser: `pnpm exec playwright install chromium`. The export in
+`test:e2e:design` is `expo export --platform web`, which renders the shipping components through
+`react-native-web`; the server is a Playwright route handler (`e2e/mockApi.ts`) with the mockup's
+data, not a fake repository.
 
-The machine has 15 GiB, no swap headroom and a browser that takes 5 GiB. A mobile run is cheap;
-the way to make it expensive is concurrency and orphans, not the engine:
+### 8.0 Cost on this host
 
-| What | Cost | Notes |
-| --- | --- | --- |
-| `flutter_tester`, one suite | 60-200 MB, measured | Each concurrent suite is another process |
-| `flutter test` (default) | one runner per core | `--concurrency=1` caps it; use it unless you need speed |
-| `flutter analyze` | transient, short | Static; no `flutter_tester` |
-| Android emulator | 2-4 GiB | Why there is none on this host |
-| Orphans | 60-150 MB each, forever | `pgrep -fa flutter_tester`; kill what a dead run left |
+Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 
-A killed or timed-out run leaves `flutter_tester` behind and it keeps its memory: two of them from
-an earlier session held ~213 MB for six hours before anyone looked. Check before and after a run,
-and never start a suite in parallel with an emulator, a Playwright run or the packaged desktop
-app.
+| What | Wall clock | Peak RSS | Notes |
+| --- | --- | --- | --- |
+| `pnpm test -- --runInBand` | 6.2 s | ~460 MiB | One worker; Jest's default worker pool multiplies memory for no benefit at this size |
+| `playwright test` (one spec) | 2.2 s + browser | 155 MiB parent, ~300 MiB Chromium | One page at a time (`workers: 1`, `fullyParallel: false`) |
+| `expo export --platform web` | ~20 s | ~1.2 GiB | Metro; the expensive step, and why the design gate is a separate command |
+| Android emulator | 2–4 GiB | — | Why there is none on this host |
+| Gradle `assembleDebug` | minutes | 2–3 GiB | CI only (`apk` job), never the local gate |
 
-### 8.1 Golden screenshots of the mobile UI
+### 8.1 What the three gates cover
 
-Goldens are the screenshot path that needs no device: `matchesGoldenFile` renders the widget
-offscreen in `flutter_tester` and writes a PNG, which is the picture a reviewer looks at
-(`flutter test --update-goldens` to rebaseline). They are pixel-exact per engine, so they belong
-in CI's image, not in a rule that fails on every machine. There are none yet (§8.2).
+**Jest (`jest-expo`, colocated `*.test.ts(x)`).** Every domain rule has a headless test: the API
+client (bearer header, query construction, single refresh on `token_expired`, no retry on any
+other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
+server-origin parsing, UUIDv7 and base64, the player state machine on a fake engine and a fake
+clock, the telemetry buffer and service, the upload engine and queue contract, the smart-rule
+vocabulary, album ordering, cursor paging/dedupe, the row formatters, the auth repository
+(single-flight rotation, persistence rules), and the screens themselves through
+`@testing-library/react-native` with an injected repository or a stubbed store.
 
-- **Widget tests never touch the network.** `dio` is replaced with `http_mock_adapter` responses
-  generated from the OpenAPI examples, or with a hand-written `HttpClientAdapter`
-  (`apps/mobile/test/support/`) when a test needs to assert the request the client produced; a test
-  that opens a real socket fails in review.
-- **Widget tests per feature**: `features/library` (grid/list, empty, error, stale badge),
-  `features/player` (queue, seek, notification controls), `features/upload` (picker, progress,
-  duplicate, resume after kill), `features/auth` (untrusted certificate screen, per SECURITY
-  §4.2).
-- **Goldens** for design-system components (button, input, list row, player bar, mini player,
-  snackbar, empty state) at textScale 1.0, 1.3 and 2.0 on one pinned surface (412x915,
-  `devicePixelRatio: 2.0`). Three scales because 1.3 is the Android "Large" default and 200% is
-  the WCAG reflow risk.
-- **`integration_test`** on a headless emulator (API 34, `-no-window`) covers four flows: login,
-  upload one file, play a streamed track, and download a track for offline. Nightly and before a
-  release tag; flaky by nature, which is why it is not a PR gate.
+**Design invariants (`src/design/*.test.ts`).**
+- `no-raw-values.test.ts` scans every `.ts/.tsx` outside the token generator and `theme.ts` and
+  fails on a hex/rgb/hsl literal or on a `fontSize`/`fontFamily`/`letterSpacing`/`borderRadius`
+  literal. This is the React Native counterpart of the desktop's stylelint rule and the Flutter
+  client's `custom_lint` (DESIGN_SYSTEM §1.4).
+- `appConfig.test.ts` asserts the Android controls that used to live in a committed manifest:
+  cleartext denied, backups off, the exact permission set, the boot receiver blocked, no
+  deep-link scheme, the canvas/sunken colours equal to their tokens, and only the native modules
+  the client uses (SECURITY.md §4.2).
 
-### 8.2 Status (M2, phases 1, 2a and 2b)
+**The design gate (`e2e/design.spec.ts`).** 17 tests, one per screen state, at 390 × 844 and 2×
+density: connect, login, library tracks, library albums, album detail, now playing, upload sheet,
+playlists, playlist detail, smart rules, settings, search placeholder, empty library, loading
+skeletons, first-page error, empty upload sheet, and an expired session landing on login. Each
+writes `e2e/screens/NN-*.png` and asserts three things: the screen rendered, nothing scrolls
+horizontally at 390 dp, and the page background is `color.surface.canvas`. `reference.spec.ts`
+captures the four Android frames from `design/mockup.html` with the same browser and viewport
+(`e2e/screens/reference-*.png`); a human compares the two sets. **No pixel baselines are
+committed** — the reference is the mockup, not a previous run of the app.
 
-What exists, and what does not, as of the phase 2b commit:
+The screens and reference frames are uploaded by the `mobile` CI job for review. They are build
+output, not source: `e2e/screens/` is gitignored.
+
+### 8.2 Status (M2, after the React Native port)
 
 | Area | State |
 | --- | --- |
-| `flutter analyze` | Clean, zero findings. `lib/api/**` is excluded in `apps/mobile/analysis_options.yaml` because it is generated (ADR-0016); the exclusion is documented there. |
-| `flutter test` | 156 tests, no network (`--concurrency=1`: the whole suite is ~20 s on this host). `test/domain` (number/date formats, album ordering, page merge), `test/core` (server-origin parsing, Dio→contract-code mapping, the code→copy table, `FailureSurface`, the authenticated cover pipeline and its disk cache), `test/features/auth` (connect, login, restore, rotation, sign-out, AC-05/AC-06), `test/features/library` (pagination, dedupe, query shape, empty and failed pages), `test/features/upload` (state machine, duplicates, per-code failures, session re-creation, SQLite queue persistence and resume-after-kill, and the sheet's empty/stage/duplicate/failed/cancel/retry states), `test/features/telemetry` (ten-events/thirty-seconds batching on a fake clock, background flush, idempotent retries, the 200-event cap), `test/features/player` (the queue state machine on a fake `AudioEngine`: server duration wins, linear end-of-queue, previous-after-three-seconds, seek clamping, buffering, a failed load and its retry, one telemetry record per listen, one machine per process; and the loopback proxy), `test/features/playlists` (optimistic reorder with rollback, AC-28's permutation, removal rollback, the closed rule vocabulary and AC-27's client-side refusal before any request). |
-| Player without a device | `test/features/player/player_state_machine_test.dart` drives `lib/features/player/domain/player_machine.dart` through a fake `AudioEngine` and a real `PlayTelemetry` on a fake clock: no plugin, no socket, no emulator. `test/features/player/stream_proxy_test.dart` binds the loopback proxy and proves, over a real `HttpClient`, that the URL the engine fetches carries neither the token nor the track id, that `Range` and `Authorization` reach the upstream request, that a `401` is refreshed once and retried once, and that an unrefreshed `401` is answered instead of hanging. |
-| Playlists without a device | `test/features/playlists/playlist_reorder_test.dart` runs the real `PlaylistEntriesController` over a fake repository: the drag is applied optimistically, one `PATCH` carries a permutation of the current item ids, and a rejected reorder restores the previous order and hands the copy to `FailureSurface`. `smart_rule_validation_test.dart` proves that an operator outside a field's type, an empty rule list and a nameless playlist are refused before the repository is touched. |
-| Upload resume | `test/features/upload/upload_queue_resume_test.dart` runs `lib/features/upload/data/sqflite_upload_queue.dart` on the host through `sqflite_common_ffi` with a temporary database file, stops the engine mid-chunks, closes the database (a process kill), reopens it with a new engine and asserts the second run sends only the missing index — never byte 0. A second case kills the engine inside a chunk `PUT` so the row is one chunk behind the server, and proves `GET /uploads/{id}` wins over the persisted row. The physical-device half of `ROADMAP.md` M2 exit criterion 4 (screen off, real 500 MB file) is still unproven. |
-| HTTP layer | Exercised through the real Dio stack with a hand-written `HttpClientAdapter` (`test/support/fake_http_adapter.dart`) instead of `http_mock_adapter`: the generated client, the interceptor and the request/response shapes are all in the test path. A test that opens a socket still fails review. |
-| Goldens | None yet. The design-system components are plain widgets with token-derived styles. The player and the upload sheet landed in phase 2b, so the surface has stopped moving; rebaselining is the next UI task. |
-| `integration_test/` | Does not exist. There is no emulator on the development host (RAM budget), so the flows above are unproven on a device: login has been exercised only against a fake adapter, no file has been chosen from the Storage Access Framework, no notification or lock-screen control has been rendered, and the upload and playback foreground services have never been started. |
-| Regeneration gate | `dart run swagger_parser -f swagger_parser.yaml` then `git diff --exit-code -- apps/mobile/lib/api` (plus an untracked-file check) runs in the `mobile` job (`.github/workflows/ci.yml`) and fails if the committed `lib/api/**` no longer matches `docs/api/openapi.yaml`. The generator's own `--check` flag is not the gate: it rewrites or heals the working tree instead of comparing the committed one. `pnpm tokens` regenerates `apps/mobile/lib/design/tokens.g.dart` and is idempotent; its drift check lives in the `verify` job. |
-| Format gate | `scripts/check-mobile-format.sh` runs in `mobile` and locally: `dart format --output=none --set-exit-if-changed` over the 119 hand-written files only. `lib/api/**` (swagger_parser) and `*.g.dart` (`tokens.g.dart`) are generated and are *not* format-clean — 71 of the 91 would be rewritten — so formatting them would turn every regeneration into a diff. They are proven by regeneration instead, which is why the exclusion lives in the script and not in `analysis_options.yaml`. |
+| `pnpm typecheck` | Clean, zero errors. The root `tsconfig.json` excludes `apps/mobile`; the app has its own `tsconfig.json` extending `expo/tsconfig.base` with `strict` and `noUncheckedIndexedAccess`. |
+| `pnpm test` | 437 cases in 35 suites, all green, no network. Counts are a timestamp, not a constant. |
+| Design invariants | Both suites green; the raw-value scan currently covers every component and screen. |
+| Design gate | All 17 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
+| Generated artefacts | `pnpm contract:types` writes `src/api/schema.g.ts` and `pnpm tokens` writes `src/design/tokens.g.ts`; `pnpm verify` diffs both. |
+| Contract tests | The repository/mapper tests assert the request each screen produces (`limit=50`, filters only when set, `Authorization: Bearer …`) and the response mapping from sparse wire objects. |
+| Android config | Asserted from `app.config.js` by `appConfig.test.ts` (see above). `android/` is generated and gitignored. |
+| Native build | The CI `apk` job runs `expo prebuild --platform android` then Gradle `assembleDebug`. It has **not** been run from this host; it is a compile gate, not a device run. |
+| SQLite round-trip | **Not run by Jest.** `expo-sqlite` has no Node driver, so `uploadEngine` is tested against an in-memory implementation of the same queue contract and the row↔task mapping is tested purely. The real SQL path is exercised only by an Android build/device. |
+| `expo-audio` adapter | The one file with no unit test. The state machine it plugs into is covered on a fake engine; header handling, buffering events and background audio are unverified here. |
+| Foreground upload service | Not implemented as a native service in this port. The queue is durable in SQLite and resumes on launch (`uploadKeepAlive.ts` is the seam); a foreground service is a device-only follow-up. Do not describe it as working. |
+| Media notification / lock screen | Configured through `setAudioModeAsync({ shouldPlayInBackground: true })`; not rendered or asserted without a device. |
+| Hashing | Incremental SHA-256 in TypeScript over 1 MiB windows, with a yield between windows. The Flutter client used an isolate; large files will take longer, and the progress row is what shows it. |
+| Goldens | None. The design gate's PNGs are review artefacts, not committed baselines. |
 
-Widget tests per feature still apply as features arrive. Phases 1 and 2a cover the browse, auth,
-upload and telemetry state machines through their controllers and engines; phase 2b adds one
-pumped widget (`test/features/upload/upload_sheet_test.dart`, which drives the sheet from a fixed
-`UploadSnapshot` and a fake picker) and keeps the player and playlist rules at the controller
-level, where the assertions are about a permutation and a record rather than about pixels.
-
-Not covered by any test, and therefore a device task: the media notification and its compact
-actions, the lock screen, headset buttons, `AudioService.init` itself, ExoPlayer's own `Range`
-behaviour against our loopback proxy, audio focus and interruptions, and the Android 14
-`mediaPlayback` foreground-service permission at runtime. The proxy's *contract* is covered; its
-behaviour inside ExoPlayer is not.
+Widget tests per feature still apply as features arrive: each screen test injects the repository,
+the player store or the upload service, and asserts copy and behaviour, not pixels. Anything that
+can be asserted one layer down is asserted there — the screens are thin by construction.
 
 ## 9. CI gates and `pnpm verify`
 
@@ -631,11 +633,12 @@ workflow (`.github/workflows/ci.yml`):
 | Job | Asserts | Blocking |
 | --- | --- | --- |
 | `changes` | `dorny/paths-filter` decides one thing: whether `mobile` is needed. It produces no test result | No — guard only |
-| `verify` | The whole chain below: `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
+| `verify` | The whole chain below: `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the six §7.3 journeys against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
-| `mobile` | Gated by `changes`: `flutter pub get`, `bash scripts/check-mobile-format.sh`, `flutter analyze --fatal-infos`, `flutter test` (153 tests), the Dart client drift gate (`dart run swagger_parser -f swagger_parser.yaml` then `git diff --exit-code -- apps/mobile/lib/api` plus an untracked-file check), a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, and `flutter build apk --debug` uploaded as `berrydisco-debug-apk` | Yes, when it runs |
-| `apk-release` | `flutter build apk --release` after `mobile`: R8 and resource shrinking compile keep rules that analyze, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
+| `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens` | Yes, when it runs |
+| `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug` | Compiles the generated native project; added with ADR-0018 and not yet observed on a runner from this host |
+| `apk-release` | `expo prebuild --platform android` then Gradle `assembleRelease` after `apk`: R8 and resource shrinking compile keep rules that typecheck, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
 
 Before pushing, a developer runs one command:
 
@@ -652,10 +655,11 @@ invocation, and there is no `test:contract` script.
 
 `pnpm verify` is not runnable on a machine without Postgres: `pnpm test` includes every
 integration file. `pnpm test:db` starts the container the default `TEST_DATABASE_URL` points at.
-The Flutter client is **not** part of `pnpm verify`: it is not a pnpm workspace package, it needs
-neither `node_modules` nor the other apps' toolchain, and its gates live in the `mobile` job (§8).
-Only the token drift check that reads `design/tokens.json` runs in `verify`, because `pnpm tokens`
-is a node build.
+The Android client is **not** part of `pnpm verify`: it is its own pnpm workspace (so it has its
+own install and lockfile), and its gates live in the `mobile` job (§8). Two things that read the
+repository's sources do run in `verify`, because they are node builds: `pnpm contract:types`
+writes the mobile contract types and `pnpm tokens` writes the mobile tokens, and both outputs are
+diffed there.
 
 ### 9.1 Planned jobs, deliberately not in the workflow
 
@@ -710,7 +714,7 @@ A flaky test is a broken test. The rules, enforced by review:
 3. **Quarantine within 24 hours.** A flaky test gets `test.fixme` (or `skip: 'flaky: #issue'`), an
    issue link and a date, and keeps running in a non-blocking job. Fixed or deleted within 14
    days; deletion requires filing the coverage gap it leaves.
-4. **Deterministic fixtures.** Fixed clocks (`vi.setSystemTime`, `withClock` in Dart), ids derived
+4. **Deterministic fixtures.** Fixed clocks (`vi.setSystemTime`, an injected `now` in Jest), ids derived
    from the frozen clock, seeds printed on failure, and `TZ=UTC`. A test that fails only in
    another timezone is a bug in the test.
 5. **No shared mutable state.** Files run one at a time (`fileParallelism: false`, §3.1) and each
@@ -730,9 +734,9 @@ SEC-* cases pass; the branch floors in §2 are enforced; the fixtures import end
 real Postgres; and the required checks in §9 are green. No client tests exist yet.
 
 **M2 — both clients.** Desktop: six e2e scenarios green, axe clean, visual snapshots stable,
-packaging smoke green, IPC contract tests on every channel. Mobile: widget tests per feature,
-goldens at three text scales, `integration_test` green twice before the release tag,
-`flutter analyze --fatal-infos` clean. Contract drift stays at zero while two clients consume one
+packaging smoke green, IPC contract tests on every channel. Mobile: Jest suites per feature, the
+design gate rendering every screen at 390 × 844 beside the mockup frames, `tsc` clean, and the
+native project compiling in CI. Contract drift stays at zero while two clients consume one
 document, which is the point of [ADR-0014](../adr/0014-contract-source.md).
 
 **M3 — confidence at scale.** The §6 thresholds measured on the reference Pi 5, checked against the

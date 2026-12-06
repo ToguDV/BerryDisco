@@ -14,7 +14,7 @@
 Stated up front so the numbers can be argued with instead of trusted.
 
 - **One developer**, ~25 focused hours per week on this project, familiar with TypeScript, React
-  and Flutter, not learning any of them.
+  and React Native, not learning any of them.
 - **1 ideal week = 30 focused hours** (5 days × 6 h). At 25 h/week, one ideal week costs ~1.2
   calendar weeks; add a **30% buffer** for migrations, packaging, platform quirks and the docs that
   ship with the code. The calendar column below includes it.
@@ -111,7 +111,7 @@ schema applied to a real database.
    referenced-but-missing.
 7. A `.wma` upload returns `unsupported_codec`; a duplicate upload returns `alreadyExists: true`.
 8. Browse p95 < 150 ms against a 20,000-track fixture, measured as in `PRODUCT_SPEC.md` §10.1.
-9. Generated TypeScript and Dart clients compile from the committed OpenAPI document in CI.
+9. Both clients compile from the generated TypeScript types of the committed OpenAPI document in CI.
 10. A playlist is created via the API, 10 tracks are added, the order is replaced by a
     permutation, and a smart playlist whose rules match 3 fixture tracks returns exactly those 3;
     an invalid rule returns `validation_failed`.
@@ -128,7 +128,7 @@ multi-library or folder watching.
   (AppImage + NSIS; the macOS DMG is published unsigned and labelled, per
   [`../ops/CI_CD.md`](../ops/CI_CD.md) §8). Auto-update is deferred to M3, but the update feed is
   generated from M2 so the channel is exercised.
-- `apps/mobile`: Flutter auth, library, upload (foreground service, persisted queue), player with
+- `apps/mobile`: React Native (Expo) auth, library, upload (persisted queue), player with
   `audio_service` notification controls, batched play-event capture (10 events / 30 s, flushed on
   app background), APK artifact.
 - Playlists: create/rename/delete, add and remove tracks, drag reorder (optimistic, rollback on
@@ -283,7 +283,7 @@ Rules that hold at every release:
   previous tag with `docker compose pull && docker compose up -d`, and the upgrade is tested in CI
   against a database restored from the previous release.
 - **Generated clients are a release gate.** A contract change that leaves a stale generated TS or
-  Dart file fails CI; the clients are never hand-edited back into agreement.
+  generated file fails CI; the clients are never hand-edited back into agreement.
 - **Every release note lists what broke**, including dogfood failures from §10.1 of the spec. A
   release note that only lists features is incomplete.
 

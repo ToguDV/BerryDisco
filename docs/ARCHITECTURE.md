@@ -49,10 +49,10 @@ Ranked, because they explain almost every decision that follows.
 | --- | --- | --- |
 | D1 | **Self-hosting must stay boring.** One `docker compose up`, no Redis/Kafka/S3, no cloud account. | Postgres is the only stateful service. Job queue lives in Postgres. Files live on a bind mount. ([ADR-0003](adr/0003-postgres-only-state.md)) |
 | D2 | **Uploading from the client is the differentiator.** | Import is a first-class server pipeline with resumable uploads and per-file job state, not an admin-only folder scan. |
-| D3 | **Two clients must not diverge.** | Contract-first: one OpenAPI document generates the Dart and TypeScript clients. One `tokens.json` generates the CSS and Dart themes. ([ADR-0008](adr/0008-contract-first-api.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
+| D3 | **Two clients must not diverge.** | Contract-first: one OpenAPI document generates the TypeScript types both React clients consume. One `tokens.json` generates the CSS and TypeScript themes. ([ADR-0014](adr/0014-contract-source.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
 | D4 | **Playback must start fast over a home uplink.** | Direct playback from the original file with HTTP `Range`; transcoding is a cache, never a proxy-only path. ([ADR-0005](adr/0005-audio-storage-and-streaming.md)) |
 | D5 | **The library is the user's data, not ours.** | Original files stay in their human-readable layout on disk; database is a rebuildable index. Every table can be reconstructed by rescanning `data/library`. |
-| D6 | **Solo-maintainable.** | TypeScript on the server so the desktop client and API share types and tooling. One language for the heavy lifting, Flutter for the mobile client. ([ADR-0002](adr/0002-backend-runtime.md)) |
+| D6 | **Solo-maintainable.** | TypeScript everywhere: the server, the desktop renderer and the Android client share one language, one contract generator and one token pipeline. ([ADR-0002](adr/0002-backend-runtime.md), [ADR-0018](adr/0018-react-native-client.md)) |
 
 ---
 
@@ -72,7 +72,7 @@ C4Container
   }
 
   Container(desktop, "desktop", "Electron 3x · React 19", "Library browser, uploader, player")
-  Container(mobile, "mobile", "Flutter · Android", "Library browser, uploader, player, offline cache")
+  Container(mobile, "mobile", "React Native · Expo · Android", "Library browser, uploader, player")
   System_Ext(proxy, "Caddy", "TLS + reverse proxy")
 
   Rel(owner, desktop, "Uses")
@@ -106,10 +106,10 @@ berrydisco/
 │   ├── api/                 Fastify HTTP server            (pnpm workspace)
 │   ├── worker/              pg-boss consumers              (pnpm workspace)
 │   ├── desktop/             Electron: main / preload / renderer
-│   └── mobile/              Flutter app (not a pnpm workspace)
+│   └── mobile/              Expo / React Native app (own pnpm workspace)
 ├── packages/
 │   ├── contracts/           generated TS types + request Zod schemas; IPC contract
-│   ├── design-tokens/       tokens.json → tokens.css + tokens.g.dart
+│   ├── design-tokens/       tokens.json → tokens.css + tokens.g.ts
 │   ├── db/                  Drizzle schema, migrations, pg-boss queues, UUIDv7
 │   ├── fs/                  path policy, sanitisation, container detection, hashing
 │   ├── config/              Zod-validated environment, shared presets
@@ -120,9 +120,12 @@ berrydisco/
 └── scripts/                 dev bootstrap, contract generation, release helpers
 ```
 
-Toolchain: **pnpm workspaces + Turborepo** for the JS graph; Flutter is driven by the task
-runner (`turbo run …` shells out to `flutter`), never by pnpm. Rationale and the rejected
-Melos/Nx alternatives: [ADR-0001](adr/0001-monorepo-and-toolchain.md).
+Toolchain: **pnpm workspaces + Turborepo** for the server/desktop graph. `apps/mobile` is a
+separate pnpm workspace with a hoisted install (`pnpm --dir apps/mobile install`), because Metro
+resolves packages by walking `node_modules` and a hoisted per-app tree is the layout Expo supports
+without a custom resolver. It consumes the repository's generated artefacts as committed files
+(`src/api/schema.g.ts`, `src/design/tokens.g.ts`) rather than as workspace imports. Rationale:
+[ADR-0001](adr/0001-monorepo-and-toolchain.md), [ADR-0018](adr/0018-react-native-client.md).
 
 Dependency direction is enforced (eslint boundaries + `turbo` pipeline):
 
@@ -445,58 +448,58 @@ queued, so it never becomes a failed row and `POST /uploads` is never called for
 is sent once over `berry:upload:skipped`. Extensions stay a pre-filter — the server decides by
 magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
 
-### 8.2 Flutter (`apps/mobile`)
+### 8.2 React Native (`apps/mobile`)
 
-Layered by feature (`lib/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
-with `data / domain / presentation`. Riverpod for DI and state, `go_router` for navigation,
-`dio` client generated from OpenAPI, `just_audio` (ExoPlayer) for playback with `audio_service`
-for the notification and lock-screen controls, `sqflite` for the upload queue,
-`flutter_secure_storage` for tokens.
-
-Where the built structure deviates from the original sentence, the deviation is listed here: the
-upload queue is `sqflite`, not `drift`, because it needs one table and no code generation; there is
-no `stats` folder yet (playback telemetry lives in `features/telemetry` and renders nothing); the
-cover pipeline is `lib/core/media`, because both the library feature and the player need it; and
-playlists and collections share one folder (`features/playlists`) because they are one screen and
-one rule vocabulary.
+Layered by feature (`src/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
+with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query owns
+server state, Zustand owns ephemeral state (the same split as the desktop renderer, AGENTS.md §5),
+expo-router owns navigation, `expo-audio` is the only audio module and sits behind the
+`AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the upload
+queue. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native-client.md).
 
 | Folder | Owns |
 | --- | --- |
-| `lib/api/**` | Generated Dart client (ADR-0016). Committed, never edited. |
-| `lib/core/{http,storage,config,errors,json}` | Dio + the single-flight refresh interceptor, the keystore and the per-install device identity, non-visual config, the error taxonomy mapped from the contract's `code` values plus the single `FailureSurface` that shows them, contract-adjacent hand-written codecs. |
-| `lib/core/media` | Cover art: the bearer-authenticated fetch, the album→track resolution the one cover route forces, and the disk cache. Also the codec→extension allow-list the pickers offer (`codec_allow_list.dart`, fed by `limits.allowedCodecs`), because both the upload sheet and its picker need it. |
-| `lib/design/` | `tokens.g.dart` (generated from `design/tokens.json`) and the theme and shared widgets built from it. |
-| `lib/features/player` | `domain/player_machine.dart` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/player_state.dart`, `data/just_audio_engine.dart` (the only file that imports `just_audio`), `data/stream_proxy.dart` (the loopback proxy that keeps the bearer token out of the player), `data/berry_audio_handler.dart` (the media session), `presentation/` (mini player, now playing, `PlayerController`). |
-| `lib/features/playlists` | Playlist and collection entities, `domain/smart_rules.dart` (the contract's closed field/operator vocabulary and the client-side check that runs before a request), the API repository, `PlaylistEntriesController` (optimistic reorder with rollback), `SmartRulesEditor` (validate then send), and the screens for both. |
-| `lib/features/upload` | The resumable pipeline (`domain/upload_engine.dart`, `data/sqflite_upload_queue.dart`, `data/upload_api_gateway.dart`, `data/foreground_upload_keep_alive.dart`), `presentation/upload_providers.dart` (`UploadService`), the device picker behind `domain/audio_picker.dart` and `presentation/upload_sheet.dart`. |
-| `lib/features/telemetry` | Batched `POST /playback/events`: a bounded buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on the ids created at record time, and no UI at all. |
-| `lib/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
+| `app/**` | expo-router routes. `(tabs)` is the shell (failure banner, screen, mini player, 72 dp bottom nav); detail routes and the player are outside it so they render full-screen. Every route is a URL, which is what the screenshot harness navigates by. |
+| `src/api/{client,schema.g,smartRule}.ts` | `schema.g.ts` is generated from the contract and never edited; `client.ts` is the one HTTP client (bearer, single-flight refresh on `token_expired`, timeout, failure mapping); `smartRule.ts` is the hand-written codec for the one schema whose operand is a union. |
+| `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. |
+| `src/design/` | `tokens.g.ts` (generated), `theme.ts` (the only adapter from tokens to React Native units and platform font families), and the shared components: text, button, icon button, field, chip, app bar, nav, rows, skeleton, empty state, banners, badges, sheet, waveform seek, artwork. |
+| `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
+| `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
+| `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `presentation/playback.ts` (the one machine per process). |
+| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, and the screens for manual and smart collections. |
+| `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
+| `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
+| `src/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
 
-**Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header, and an audio
-plugin can only be given headers once, at load time — a token is not refreshable from inside
-ExoPlayer. So `data/stream_proxy.dart` binds `127.0.0.1` and serves the track under a random path
-segment, fetching upstream through the app's own `Dio`. The engine's `Range` header is forwarded and
-the server's `200`/`206`/`416` is relayed unchanged, so seeking stays the server's range logic
-(`API.md` §8). A `401` reaches the ordinary interceptor, which refreshes once and retries once
-(`API.md` §14.3); a `401` that survives that is relayed to the engine and becomes the player's
-failure line. The notification's artwork uses the same proxy, because the plugin fetches
-`MediaItem.artUri` itself. Android permits cleartext for loopback only
-(`android/app/src/main/res/xml/network_security_config.xml`); Dart's own sockets, which carry every
-other request, are not governed by that policy.
+**Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header.
+`expo-audio` accepts `AudioSource.headers`, so the engine is handed
+`{uri, headers: {Authorization}}` by `data/streamSource.ts`; there is no loopback proxy, and
+cleartext is denied everywhere including loopback. A plugin is given headers once, so a token that
+expires during a track cannot be swapped without reloading: `retry()` re-resolves the source with a
+fresh token, and the 900 s access lifetime bounds the exposure.
 
-**Queue and session.** `PlayerMachine` owns the queue and the transport and is created once per
-process (`playerMachineProvider`), so navigation and rebuilds cannot restart a track. The media
-session (`BerryAudioHandler`) is a bridge in both directions: notification and lock-screen commands
-call the machine, the machine's snapshot is published as `playbackState`. Every listen produces
-exactly one `PlayTelemetry.record` — on pause, on track change, on completion and on stop — and
-nothing else in the client records a play.
+**Queue and session.** `PlayerMachine` is created once per process (`presentation/playback.ts`) and
+mirrors into a Zustand store, so navigation and rebuilds cannot restart a track. Every listen
+produces exactly one telemetry record — on pause, on track change, on completion and on stop — and
+nothing else records a play.
+
+**Generated artefacts.** `src/api/schema.g.ts` comes from `pnpm contract:types` and
+`src/design/tokens.g.ts` from `pnpm tokens`; both are committed and diffed by `pnpm verify`
+(ADR-0014, ADR-0009).
+
+**Verification without an emulator.** Jest covers the state machines, repositories and screens;
+`expo export --platform web` plus Playwright at 390 × 844 renders the shipping components through
+`react-native-web` and screenshots every screen next to the reference frames from
+`design/mockup.html`. `docs/qa/TESTING.md` §8 owns the exact commands and the two Android-only
+guarantees (foreground upload service, media notification) that this host cannot verify.
 
 ### 8.3 Shared UI contract
 
 Both clients consume the same design tokens and the same screen inventory. Where the platforms
 legitimately differ (density, navigation, gestures), `design/DESIGN.md` states the rule; where
 they must match (colour, type scale, spacing multiples, component states), `tokens.json` is
-normative and generated into both stacks. ([ADR-0009](adr/0009-design-token-pipeline.md))
+normative and generated into both stacks — CSS for the desktop, TypeScript for React Native.
+([ADR-0009](adr/0009-design-token-pipeline.md))
 
 ---
 
@@ -569,7 +572,7 @@ event per device; no synchronisation protocol needed.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (pnpm workspaces; Flutter outside pnpm; no task runner) | Accepted |
+| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (pnpm workspaces; mobile installed separately; no task runner) | Accepted |
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
@@ -577,14 +580,15 @@ event per device; no synchronisation protocol needed.
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
 | [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
-| [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and Dart | Accepted |
+| [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and TypeScript | Accepted |
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
 | [0013](adr/0013-license.md) | License choice | Open |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
-| [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Proposed |
+| [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Superseded by 0018 |
+| [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted |
 | [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

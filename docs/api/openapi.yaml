@@ -5,7 +5,8 @@ info:
   summary: HTTP contract for a single-user, self-hosted music server.
   description: |
     BerryDisco is a single-user music server. This document is the normative HTTP contract for
-    v1 and the source for the generated TypeScript (Electron) and Dart (Flutter) clients.
+    v1 and the source for the generated TypeScript types both clients consume (Electron and
+    React Native).
 
     Conventions are frozen for the whole of v1: JSON only, camelCase fields, UUIDv7 strings,
     ISO-8601 UTC timestamps ending in `Z`, durations in milliseconds, sizes in bytes, cursor

@@ -25,11 +25,12 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
    ([ADR-0007](docs/adr/0007-client-state-and-offline.md)).
 3. **The API is the contract, and the document is the source.** `docs/api/openapi.yaml` is
    hand-maintained: a route, field or status-code change starts there, not in TypeScript.
-   `packages/contracts/src/generated/openapi.d.ts` is generated from it (`pnpm contract:types`) and
-   committed; request bodies are validated by hand-written Zod schemas in
-   `packages/contracts/src/index.ts`; `pnpm contract:check` proves the document resolves and that
-   the committed types are current, and `apps/api/test/integration/contract.test.ts` proves the
-   route table matches the document in both directions
+   `packages/contracts/src/generated/openapi.d.ts` and `apps/mobile/src/api/schema.g.ts` are
+   generated from it (`pnpm contract:types`) and committed; request bodies are validated by
+   hand-written Zod schemas in `packages/contracts/src/index.ts`; `pnpm contract:check` proves the
+   document resolves and that the committed types are current, and
+   `apps/api/test/integration/contract.test.ts` proves the route table matches the document in
+   both directions
    ([ADR-0014](docs/adr/0014-contract-source.md), which supersedes the Zod → OpenAPI direction of
    [ADR-0008](docs/adr/0008-contract-first-api.md)). Adding one half without the other fails CI.
 4. **No raw visual values.** Colours, spacing, radii, durations come from tokens
@@ -47,18 +48,19 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 8. **Secrets never enter the repo or the logs.** No real credentials in fixtures, docs, or tests.
    `JWT_SECRET` must be ≥32 bytes and the server refuses to boot with the example value.
 9. **Generated files are not edited.** `dist/`, `**/generated/**` (including
-   `packages/contracts/src/generated/openapi.d.ts`), `apps/mobile/lib/api/**`, `*.g.dart`,
-   `tokens.css`. Change the source and regenerate. `docs/api/openapi.yaml` is not generated — do
-   not "regenerate" it or replace it with codegen output (§2.3).
+   `packages/contracts/src/generated/openapi.d.ts`), `apps/mobile/src/api/schema.g.ts`,
+   `apps/mobile/src/design/tokens.g.ts`, `tokens.css`. Change the source and regenerate.
+   `docs/api/openapi.yaml` is not generated — do not "regenerate" it or replace it with codegen
+   output (§2.3).
 
 ## 3. When you change X, update Y
 
 | You change | You must also update |
 | --- | --- |
 | A table or column | `packages/db` schema, a migration, `docs/ARCHITECTURE.md` §6, and the affected OpenAPI schemas |
-| A route, field, status code | `docs/api/openapi.yaml` first, then the Zod request schema in `packages/contracts/src/index.ts`; `pnpm contract:types` to regenerate `openapi.d.ts`; `dart run swagger_parser` in `apps/mobile` for `lib/api/**`; `docs/api/API.md`; `CHANGELOG.md` |
+| A route, field, status code | `docs/api/openapi.yaml` first, then the Zod request schema in `packages/contracts/src/index.ts`; `pnpm contract:types` to regenerate `openapi.d.ts` and `apps/mobile/src/api/schema.g.ts`; `docs/api/API.md`; `CHANGELOG.md` |
 | Auth, tokens, rate limits | `docs/adr/0004`, `docs/SECURITY.md`, the security test list in `docs/qa/TESTING.md` |
-| A colour, type size, spacing, component state | `design/tokens.json`, regenerate CSS/Dart, `design/DESIGN_SYSTEM.md` |
+| A colour, type size, spacing, component state | `design/tokens.json`, regenerate CSS/TypeScript, `design/DESIGN_SYSTEM.md` |
 | A screen, flow, or empty/error state | `design/DESIGN.md`, the screen inventory table, and `design/mockup.html` if it is a signature screen |
 | A milestone's scope | `docs/product/ROADMAP.md` + `PRODUCT_SPEC.md` scope table |
 | A new dependency, runtime, or storage decision | A new ADR before the PR, plus the ADR index in `docs/ARCHITECTURE.md` §13 |
@@ -73,7 +75,7 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 3. Implement the smallest vertical slice that is demonstrable end to end.
 4. Add the test that would have caught the bug (or the feature's acceptance test).
 5. Edit `docs/api/openapi.yaml` first for any contract change, then regenerate the artefacts
-   (`pnpm contract:types`, the Dart client, `pnpm tokens`) and commit them with the source change.
+   (`pnpm contract:types`, `pnpm tokens`) and commit them with the source change.
 6. Run `pnpm verify` (see CONTRIBUTING.md). Fix. Do not disable a gate.
 7. Update the documents from §3 in the same commit.
 ```
@@ -91,9 +93,10 @@ Commits: Conventional Commits (`feat(api): resumable upload sessions`). One conc
   matching index. Migrations are additive; destructive changes need a two-release plan.
 - React: server state in TanStack Query, ephemeral UI state in Zustand, no `useEffect` for
   data fetching, no token in renderer storage.
-- Flutter: feature-first folders (`features/<name>/{data,domain,presentation}`), `const`
-  constructors, no `BuildContext` across async gaps without a `mounted` check, tokens via
-  `Theme.of(context).extension<BerryTokens>()`.
+- React Native: feature-first folders (`src/features/<name>/{data,domain,presentation}`), routes
+  in `app/` (expo-router, one file per URL), TanStack Query for server state, Zustand for ephemeral
+  state, no `useEffect` for fetching, tokens via `@/design/theme` only (never a literal — the
+  `no-raw-values` test fails on one), and `expo-secure-store` for the refresh token.
 - Naming: `snake_case` in Postgres, `camelCase` in JSON and TypeScript, `PascalCase` components,
   UTC everywhere, milliseconds as integers with an `Ms` suffix.
 
@@ -124,21 +127,24 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 2 | `pnpm contract:check` | The OpenAPI document resolves, every operation has an id and a row in `API.md`, committed types are current |
 | 3 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 4 | `pnpm lint` | `eslint .` (no prettier in this repo) |
-| 5 | `pnpm test` | `vitest run`: unit, integration and security (12 files, 84 cases on 2026-12-05, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
-| 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts` is current |
-| 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/lib/design/tokens.g.dart` and `packages/design-tokens/dist` are current |
+| 5 | `pnpm test` | `vitest run`: unit, integration and security (36 files, 301 cases on 2026-12-06, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts` and `apps/mobile/src/api/schema.g.ts` are current |
+| 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
-Not covered by `verify`, and therefore run by hand when you touch that area: `flutter analyze`,
-`flutter test`, `dart run swagger_parser` and `bash scripts/check-mobile-format.sh` in
-`apps/mobile` ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the
-desktop journeys (§7.3 there); and `pnpm test:db`, which starts the local Postgres container.
+Not covered by `verify`, and therefore run by hand when you touch that area: `pnpm --dir
+apps/mobile typecheck`, `pnpm --dir apps/mobile test`, `pnpm --dir apps/mobile test:e2e:design` and
+`pnpm --dir apps/mobile check:manifest` (after `expo prebuild`) in `apps/mobile`
+([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the desktop journeys
+(§7.3 there); and `pnpm test:db`, which starts the local Postgres container.
 
-**The Flutter and Dart SDKs are installed on this host and are not on `PATH`.**
-`/home/togu/.local/flutter/bin/flutter` (Flutter 3.50.2, Dart 3.14.2) is the real toolchain; a
-bare `which flutter` returning nothing is a `PATH` artefact, not a missing SDK, and concluding
-otherwise is how code gets hand-written that a generator should have produced. Everything mobile
-tests as `flutter test` on `flutter_tester`, with no emulator and no Android SDK: see §8, including
-the RAM budget (`--concurrency=1`) before you start a suite.
+**`apps/mobile` is installed on its own.** It is a separate pnpm workspace with a hoisted
+`node_modules` (ADR-0018); `pnpm install` at the repository root does not install it, and
+`pnpm --dir apps/mobile install` does not touch the root lockfile. No emulator is used on this
+host: behaviour is Jest (`jest-expo`), the visual check is Playwright against
+`expo export --platform web` at 390 × 844, and the four Android reference frames are captured from
+`design/mockup.html` by the same browser. The two Android-only guarantees this host cannot verify
+(the upload foreground service and the media notification) are named in TESTING.md §8 — do not
+describe them as tested.
 
 Documentation-only changes still run `pnpm docs:check` (links and anchors). A broken link is a
 failing test. Mermaid rendering, `redocly lint` and the rest of the planned docs job are **not**

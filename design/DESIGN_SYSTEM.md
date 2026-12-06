@@ -6,9 +6,9 @@
 > Rationale for the token pipeline: [`../docs/adr/0009-design-token-pipeline.md`](../docs/adr/0009-design-token-pipeline.md).
 > UX intent and flows: [`DESIGN.md`](DESIGN.md).
 
-Audience: whoever writes the first component, in React (Electron renderer) or Flutter
-(Android). Everything below is enforceable — if a rule cannot be checked in review or lint, it
-does not belong here.
+Audience: whoever writes a component, in the Electron renderer or in React Native (Android).
+Everything below is enforceable — if a rule cannot be checked in review or lint, it does not
+belong here.
 
 ---
 
@@ -20,13 +20,15 @@ does not belong here.
 design/tokens.json  (DTCG, normative, hand-edited)
         │  pnpm --filter @berrydisco/design-tokens build
         ├──► packages/design-tokens/dist/tokens.css   :root { --color-surface-raised: #1B1822; … }
-        └──► packages/design-tokens/dist/tokens.g.dart const BerryTokens (ThemeExtension)
+        └──► apps/mobile/src/design/tokens.g.ts        export const color = { surface: { raised: '#1B1822' } }
 ```
 
 - The build **resolves** DTCG aliases (`{color.accent.berry.500}`) at generation time. Generated
-  CSS never contains `var(--x)` chains and Dart never contains `ref` lookups at runtime.
-- Generated files are **build output**. Editing `dist/tokens.css` or `tokens.g.dart` by hand is a
-  review reject; the fix goes into `tokens.json` plus a rebuild.
+  CSS never contains `var(--x)` chains and the TypeScript output contains plain values.
+- Generated files are **build output**. Editing `dist/tokens.css` or `tokens.g.ts` by hand is a
+  review reject; the fix goes into `tokens.json` plus a rebuild. The TypeScript output carries
+  dimensions as dp, durations as milliseconds, `letterSpacing` resolved from `em`, and the type
+  composites `typography.*` as React Native style objects.
 - One theme only (`berry-dark`). The surface ramp is named semantically so a light theme can be
   added in M3 by adding `$themes` entries, not by renaming tokens.
 - Adding a value is additive and needs no ADR. **Removing or renaming** a token needs an ADR and a
@@ -41,8 +43,8 @@ design/tokens.json  (DTCG, normative, hand-edited)
 | --- | --- | --- |
 | DTCG path | lowercase, kebab, dot-separated, most-general first | `component.button.primary.bg-hover` |
 | CSS custom property | `--` + path with dots → dashes | `--component-button-primary-bg-hover` |
-| Dart (ThemeExtension) | camelCase, nested classes mirror the path | `context.berry.component.button.primary.bgHover` |
-| Flutter shorthand | frequently used groups get a getter | `context.berry.color.textSecondary` |
+| TypeScript (React Native) | camelCase, nested objects mirror the path | `theme.component.button.primary.bgHover` |
+| React Native shorthand | `theme.ts` resolves family/units once | `theme.color.text.secondary`, `theme.type.bodyMd` |
 
 Property names describe **role, not appearance**: `text.secondary`, not `text.grey`. A token may
 never be named after a screen (`player-bg`) or a component's private opinion (`card-shadow-2`).
@@ -79,9 +81,13 @@ Nothing visual. The complete allow-list:
 | `rgba()` | **never** in component code | scrims, tints and selected-row backgrounds are tokens (`color.scrim.*`, `component.table-row.bg-selected`) |
 
 Enforcement: stylelint (`declaration-property-value-disallowed-list` for hex/rgb/hsl outside
-`tokens.css`, plus a unitless-length rule) on the desktop; a `custom_lint` rule
-`avoid_hardcoded_design_values` on Flutter. CI fails on a new literal. Escape hatches are not
-offered; if a value is missing, add a token.
+`tokens.css`, plus a unitless-length rule) on the desktop; `src/design/no-raw-values.test.ts` on
+React Native — a source scan that fails on a hex/rgb/hsl literal and on a `fontSize`,
+`fontFamily`, `letterSpacing` or `borderRadius` literal outside the token generator and
+`theme.ts`. One documented exception: `app.config.js` carries the canvas colour because the
+generated Android project needs it before React runs, and `appConfig.test.ts` asserts that value
+equals `color.surface.canvas`. CI fails on a new literal. Escape hatches are not offered; if a
+value is missing, add a token.
 
 ---
 
@@ -214,7 +220,7 @@ blur or overlay on top of it, and never derives a colour from it.
 
 Families: `font.sans` = **Bricolage Grotesque** (display, 700) then **Inter** (UI, 400–600) then
 the system stack. `font.numeric` = **JetBrains Mono** for every number. Both are self-hosted
-woff2 in the desktop bundle and packaged in Flutter assets; the HTML mockup uses the documented
+woff2 in the desktop bundle; the HTML mockup uses the documented
 system fallback because it must not touch the network.
 
 | Token | Size / line / weight | Tracking | Use |
@@ -348,8 +354,8 @@ advances — motion that *is* the information survives as a position update.
 ## 7. Component specs
 
 Every component below is token-only, has all listed states on both platforms, and ships with the
-"done" checklist in §11. Sizes are CSS px on desktop and dp on Android; the Flutter mapping is in
-§8.
+"done" checklist in §11. Sizes are CSS px on desktop and dp on Android; the mapping from a token to a React Native style
+is in §8.
 
 ### 7.1 Button
 
@@ -401,7 +407,7 @@ area 48×48 on Android via padding. Radius `sm`. Variants: ghost (default), seco
 ghost.
 States: rest (text.secondary), hover (raised bg + text.primary), focus-visible (ring),
 pressed (pressed scrim), disabled, selected (`aria-pressed`: berry.400 icon + berry-tinted bg).
-Do: require `aria-label` (desktop) / `Semantics(label:)` (Android). A desktop tooltip is a
+Do: require `aria-label` (desktop) / `accessibilityLabel` (Android). A desktop tooltip is a
 **discovery aid for a non-conventional glyph only**: ≤ 4 words, the name of the action, never an
 explanation of the control (R2). Conventional glyphs (play, pause, next, search, close, download,
 remove, more) get no tooltip at all. Don't: use an icon button for a primary action; stack more
@@ -580,51 +586,65 @@ an action ("Upload"), for a multi-choice, or as a tri-state; add helper copy.
 
 ## 8. Platform mapping
 
-| Token | CSS custom property | Flutter |
-| --- | --- | --- |
-| `color.surface.canvas` | `--color-surface-canvas` | `Theme.scaffoldBackgroundColor` |
-| `color.surface.default` | `--color-surface-default` | `ColorScheme.surface` |
-| `color.surface.raised` | `--color-surface-raised` | `ColorScheme.surfaceContainerHigh` |
-| `color.surface.overlay` | `--color-surface-overlay` | `ColorScheme.surfaceContainerHighest` |
-| `color.surface.sunken` | `--color-surface-sunken` | `ColorScheme.surfaceContainerLowest` |
-| `color.text.primary` | `--color-text-primary` | `ColorScheme.onSurface` |
-| `color.text.secondary` | `--color-text-secondary` | `ColorScheme.onSurfaceVariant` |
-| `color.accent.berry.500` | `--color-accent-berry-500` | `ColorScheme.primary` |
-| `color.text.on-accent` | `--color-text-on-accent` | `ColorScheme.onPrimary` |
-| `color.semantic.danger` | `--color-semantic-danger` | `ColorScheme.error` |
-| `color.border.subtle` | `--color-border-subtle` | `DividerTheme.color` |
-| `color.border.control` | `--color-border-control` | `InputDecorationTheme.enabledBorder` |
-| `color.artwork.1`–`6` | `--color-artwork-1` … `--color-artwork-6` | `BerryArtwork.fallback` — flat placeholder tile colour, never a `ShaderMask`/`LinearGradient` |
-| `radius.pill` | `--radius-pill` | `StadiumBorder()` |
-| `radius.md` (10) | `--radius-md` | `RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))` |
-| `radius.xs` (4) | `--radius-xs` | `ClipRRect(borderRadius: BorderRadius.circular(4))` |
-| `space.4` (16) | `--space-4` | `EdgeInsets.all(16)` / `SizedBox(width: 16)` |
-| `typography.body-md` | `.t-body-md` (13–15 px block) | `textTheme.bodyMedium` (14/20) |
-| `typography.label-xs` | `.t-label-xs` | `textTheme.labelSmall` + `letterSpacing: 0.66` + `TextTransform` helper |
-| `typography.numeric-md` | `.t-numeric-md` | `BerryType.numeric` (mono, `fontFeatures: [tabularFigures]`) |
-| `shadow.2` | `--shadow-2` | `BoxShadow(color: Colors.black45, blurRadius: 16, offset: Offset(0, 4))` — overlays only |
-| `motion.duration.base` | `--motion-duration-base` | `Duration(milliseconds: 220)` |
-| `motion.easing.standard` | `--motion-easing-standard` | `Cubic(0.2, 0, 0, 1)` |
-| `size.control.md` (36) | `--size-control-md` | `SizedBox(height: 36)` desktop-equivalent |
-| `size.control.lg` (44) | `--size-control-lg` | `minimumSize: Size(64, 44)` |
-| `size.touch-target-min` (48) | `--size-touch-target-min` | `MaterialTapTargetSize.padded` + 48 dp wrapper |
-| `layout.desktop.sidebar-width` | `--layout-desktop-sidebar-width` | `NavigationRail` width override |
-| `z.modal` (40) | `--z-modal` | `showDialog` route (system-managed) |
+The desktop reads CSS custom properties; React Native reads `theme` from
+`apps/mobile/src/design/theme.ts`, which is the only adapter between `tokens.g.ts` and a style
+object. A component in either client uses the semantic token — never a primitive, never a literal.
 
-The Flutter side consumes the generated `BerryTokens extends ThemeExtension<BerryTokens>` and
-never hard-codes a `Color`, `EdgeInsets` or `Duration`. Material 3 defaults that conflict
-(ripple colour, `surfaceTint`, elevation overlay, shimmer skeletons) are disabled in the theme so
-the token values are what renders: `useMaterial3: true` with `surfaceTint: Colors.transparent`, a
-custom `InkRipple` colour from `color.text.primary` at `opacity.pressed-scrim`, and **no
-`InkSparkle`** (sparkle is banned by R3). Cover placeholders map to the flat `color.artwork.*`
-tokens; there is no gradient mapping because there is no gradient token.
+| Token | CSS custom property | React Native |
+| --- | --- | --- |
+| `color.surface.canvas` | `--color-surface-canvas` | `theme.color.surface.canvas` (screen background, tab shell, `app.config.js` `backgroundColor`) |
+| `color.surface.default` | `--color-surface-default` | `theme.color.surface.default` (inputs, cards) |
+| `color.surface.raised` | `--color-surface-raised` | `theme.color.surface.raised` (pressed rows, sheet, banner) |
+| `color.surface.overlay` | `--color-surface-overlay` | `theme.color.surface.overlay` (focused input, selected chip) |
+| `color.surface.sunken` | `--color-surface-sunken` | `theme.color.surface.sunken` (bottom nav) |
+| `color.text.primary` | `--color-text-primary` | `theme.color.text.primary` or `tone="primary"` on `BerryText` |
+| `color.text.secondary` | `--color-text-secondary` | `tone="secondary"` |
+| `color.accent.berry.500` | `--color-accent-berry-500` | `theme.color.accent.berry[500]` (active tab, playhead) |
+| `color.text.on-accent` | `--color-text-on-accent` | `theme.color.text.onAccent` (label on a berry fill) |
+| `color.semantic.danger` | `--color-semantic-danger` | `tone="danger"` / `theme.color.semantic.danger` |
+| `color.border.subtle` | `--color-border-subtle` | `theme.color.border.subtle` (hairline, `Divider`) |
+| `color.border.control` | `--color-border-control` | `theme.component.input.border` |
+| `color.artwork.1`–`6` | `--color-artwork-1` … | `ArtworkMonogram` picks deterministically; never a gradient |
+| `radius.pill` | `--radius-pill` | `theme.radius.pill` |
+| `radius.md` (10) | `--radius-md` | `theme.radius.md` (album artwork, sheet header) |
+| `radius.xs` (4) | `--radius-xs` | `theme.radius.xs` (hints, tiny blocks) |
+| `space.4` (16) | `--space-4` | `theme.space[4]` (gutter is `theme.layout.mobile.screenGutter`) |
+| `typography.body-md` | `.t-body-md` | `theme.type.bodyMd` through `<BerryText variant="bodyMd">` |
+| `typography.label-xs` | `.t-label-xs` | `theme.type.labelXs` (uppercase already applied) |
+| `typography.numeric-md` | `.t-numeric-md` | `theme.type.numericMd` (`fontVariant: tabular-nums`, mono family) |
+| `shadow.2` | `--shadow-2` | `theme.shadow[2]` as a `boxShadow` string — overlays only, Android New Architecture |
+| `motion.duration.base` | `--motion-duration-base` | `theme.motion.duration.base` (ms) |
+| `motion.easing.standard` | `--motion-easing-standard` | `theme.motion.easing.standard` (`[0.2, 0, 0, 1]` for `Easing.bezier`) |
+| `size.control.md` (36) | `--size-control-md` | `theme.size.control.md` |
+| `size.control.lg` (44) | `--size-control-lg` | `Button` `size="lg"` — the Android default |
+| `size.touch-target-min` (48) | `--size-touch-target-min` | `IconButton` hit area (`minWidth`/`minHeight`) |
+| `layout.mobile.bottom-nav-height` | `--layout-mobile-bottom-nav-height` | `BottomNav` height, plus the safe-area inset |
+| `z.modal` (40) | `--z-modal` | the `Sheet`/`Modal` layer (system-managed) |
+
+React Native differences that are deliberate, not drift:
+
+- **Fonts.** `tokens.json` names a stack; React Native takes one family per style. `theme.ts`
+  resolves `sans` to the platform system family and `numeric` to the platform monospace family,
+  which is what the mockup renders on a host without the display face. Bundling a face is an
+  `expo-font` change plus one line in `theme.ts`.
+- **Letter spacing.** Authored in `em`, resolved to dp against the type size by the generator, so
+  `label-xs` renders at 0.66 dp.
+- **Elevation.** `shadow.*` is a neutral `boxShadow`; Android has no coloured shadow and no glow
+  (R3). Rows separate with `border.subtle`, not with elevation.
+- **Press feedback.** Android uses the platform ripple plus the pressed-row fill
+  (`surface.raised`); there is no hover state. The focus ring (`component.focus-ring`) is drawn on
+  the web harness for keyboard traversal.
+
+Cover placeholders map to the flat `color.artwork.*` tokens; there is no gradient mapping because
+there is no gradient token.
 
 ---
 
 ## 9. Iconography
 
-- **Set:** [Lucide](https://lucide.dev) (ISC/MIT), vendored as SVG source in
-  `apps/desktop/src/icons` and `apps/mobile/assets/icons`; no runtime download, no icon font.
+- **Set:** [Lucide](https://lucide.dev) (ISC/MIT). React Native imports
+  `lucide-react-native` (over `react-native-svg`), which is the same geometry as the desktop's
+  vendored SVG source; no runtime download, no icon font.
 - **Grid:** 24×24 viewBox, stroke only (`fill="none"`), `stroke="currentColor"`,
   `stroke-linecap="round"`, `stroke-linejoin="round"`.
 - **Stroke:** rendered at 20 px on desktop and Android, the source `stroke-width` is **1.8** in the
@@ -636,11 +656,11 @@ tokens; there is no gradient mapping because there is no gradient token.
   colour except the playing indicator, the active nav rule and semantic status icons.
 - **Exceptions, and why:** (1) the brand mark is a custom two-shape SVG filled flat
   `accent.berry.500`; (2) the play/pause glyph is a filled custom shape — Lucide's stroke triangle
-  at 20 px reads light next to a 56 px berry circle; (3) the 3-bar playing indicator is a CSS/Dart
+  at 20 px reads light next to a 56 px berry circle; (3) the 3-bar playing indicator is a CSS/RN
   primitive, **static** (no animation), not an icon; (4) Android notification and system chrome
   icons come from Material Symbols because the OS renders them itself; (5) the waveform is data,
   never an icon.
-- **Labels:** an icon-only control requires `aria-label` (desktop) / `Semantics(label:)` (Android).
+- **Labels:** an icon-only control requires `aria-label` (desktop) / `accessibilityLabel` (Android).
   A desktop tooltip is a discovery aid for a **non-conventional** glyph only, ≤ 4 words, and never
   an explanation of the control (R2, `DESIGN.md` §7 copy budget). Conventional actions get no
   tooltip. In the sidebar, icon + label are always both present.
@@ -679,7 +699,7 @@ A component is not merged until all thirteen are true.
 
 1. **States:** rest, hover, focus-visible, pressed, disabled, loading (where applicable), empty,
    error — each rendered in Storybook (desktop) / a widget gallery page (Android).
-2. **Both platforms:** a React implementation and a Flutter implementation, or a written reason
+2. **Both platforms:** one React implementation for the desktop and one for React Native, or a written reason
    why the component is single-platform, approved in review.
 3. **Token-only:** no hex, rgb, px length, ms, or shadow literal outside `tokens.css`. The lint
    rule passes with no suppression.
@@ -696,7 +716,8 @@ A component is not merged until all thirteen are true.
    without clipping or overlap.
 10. **Copy:** every string is in `en.json` (`i18n` from day one, `ARCHITECTURE.md` §10) and follows
     `DESIGN.md` §7 — no hard-coded English in the component.
-11. **Golden test:** a Flutter golden and a Playwright screenshot of the state matrix, committed,
+11. **Golden test:** a Playwright screenshot of the state matrix from the desktop and from the
+    React Native web export, committed,
     with the theme pinned; diffs require an explicit update commit.
 12. **Docs:** the component's row in this section is updated if anatomy, sizes or states changed —
     the same PR, because a design system that lags the code is just a colour palette.

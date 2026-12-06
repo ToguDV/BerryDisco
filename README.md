@@ -9,7 +9,7 @@ BerryDisco is a monorepo containing a Docker-deployable backend and two native c
 | --- | --- | --- |
 | Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | M1 implemented |
 | Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows implemented |
-| Android (`apps/mobile`) | Flutter · Riverpod · go_router · Dio | M2 phase 1: auth + library browsing |
+| Android (`apps/mobile`) | React Native · Expo · expo-router · TanStack Query | M2: auth, library, upload, player, playlists |
 
 Single-user product. Auth exists to protect the library over the network, not to model tenancy.
 
@@ -50,7 +50,7 @@ properties in the same file, mirroring `design/tokens.json`.
 Read [`AGENTS.md`](AGENTS.md) (humans and AI agents alike) and
 [`CONTRIBUTING.md`](CONTRIBUTING.md). The short version:
 
-- Node 22+ · pnpm 11+ · Docker · Flutter 3.3x for `apps/mobile`
+- Node 22+ · pnpm 11+ · Docker. `apps/mobile` installs on its own: `pnpm --dir apps/mobile install`
 - One PR = one concern. Docs and code move together.
 - Any decision that is hard to reverse gets an ADR in `docs/adr/` **before** the code lands.
 

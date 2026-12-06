@@ -243,41 +243,53 @@ look-alike hosts, empty configuration — is unit-tested in `src/shared/external
 
 ### 4.2 Android (`apps/mobile`)
 
-The controls below are split between two places by necessity: what the platform reads from XML
-(`android/app/src/main/AndroidManifest.xml`, `res/xml/network_security_config.xml`,
-`res/xml/data_extraction_rules.xml`) and what only Kotlin or Dart can do
-(`MainActivity.kt`, `lib/core/platform/secure_window.dart`). The XML half is asserted by
-`apps/mobile/test/android/manifest_test.dart`, which parses the shipped files — not a copy — so a
-manifest edit that silently drops a control fails `flutter test`.
+The client is React Native (Expo). Its controls live in three places by necessity: the Expo config
+(`apps/mobile/app.config.js`), the manifest that `expo prebuild` generates from it, and JS modules
+that only the running app can enforce (`TokenGate`, the secret store, the secure-window hook).
+
+Two assertions, one for each of the first two places:
+
+- `apps/mobile/src/design/appConfig.test.ts` reads the config and fails if a control is asked for
+  wrongly (cleartext, backups, permission list, no scheme, only the modules the app uses).
+- `apps/mobile/scripts/check-generated-manifest.mjs` reads **the merged manifest that prebuild
+  actually produced** and fails on a permission a module smuggled in, an exported component that
+  is not the launcher, a `VIEW` filter, an exported provider or a missing playback service. CI
+  runs it in the `apk` job after `expo prebuild`; `pnpm check:manifest` runs it locally when
+  `android/` exists.
+
+`android/` is generated and gitignored, so neither file is a copy of the shipped build: one is the
+input and the other is read from the output.
 
 | # | Control | Detail |
 | --- | --- | --- |
-| M1 | No cleartext | Two declarations that must not disagree: `android:usesCleartextTraffic="false"` in the manifest and `<base-config cleartextTrafficPermitted="false">` in `res/xml/network_security_config.xml`. One exception, and only one: a `<domain-config cleartextTrafficPermitted="true">` for `127.0.0.1` and `localhost` (no subdomains), because the app is its own media proxy (`lib/features/player/data/stream_proxy.dart`): the engine reads the authenticated stream from loopback so the bearer token never has to be handed to `just_audio`. That server binds `InternetAddress.loopbackIPv4` and puts 24 random bytes in the path, so another app on the device cannot enumerate the library. Asserted by the manifest test |
-| M2 | Debug exceptions scoped | There are none to scope: `network_security_config.xml` is the only network policy and every build type uses it — no `debug-overrides`, no `trust-anchors`, no `src/debug` override. A debug build trusts exactly what a release build trusts, which is the property that makes "it worked in debug" mean something. (A user-CA exception would not help anyway: the app's HTTP is Dart's own socket stack, which reads the platform store rather than this file — the untrusted-certificate path in M11 is how a private CA is accepted.) Asserted by the manifest test, which also fails if a variant manifest adds its own policy |
-| M3 | Export audit | Three components are exported in the app's manifest, and Android requires all three: `MainActivity` (the launcher), `com.ryanheise.audioservice.AudioService` (the media browser, found by `android.media.browse.MediaBrowserService`) and `com.ryanheise.audioservice.MediaButtonReceiver` (`android.intent.action.MEDIA_BUTTON`, delivered by the system). Everything else the app declares — `flutter_foreground_task`'s service, `RestartReceiver` — is `exported="false"`, and the plugin's `RebootReceiver` plus `RECEIVE_BOOT_COMPLETED` are removed from the merged manifest by name, because the app runs with `autoRunOnBoot: false`. The merged manifest still carries one third-party export: `androidx.profileinstaller.ProfileInstallReceiver`, guarded by `android.permission.DUMP` (signature level), so only `adb shell` and system components can invoke it. **What an external app can actually do:** bind the media browser and drive the current session (`MediaController`: transport actions, the now-playing metadata `audio_service` publishes) and deliver a media-button event. It cannot reach the library, the token, the upload queue or IPC — there is no exported provider of ours, no `grantUriPermissions`, no deep link (`VIEW`) filter and no AIDL surface. Asserted by the manifest test, which reads the shipped XML and fails on any new `exported="true"` |
-| M4 | Intent validation | No deep links at MVP. If added: `autoVerify`, host allow-list, every extra parsed before use. Never `startActivity(intent.getParcelableExtra("next"))` — that is intent redirection |
-| M5 | `PendingIntent` | Always `FLAG_IMMUTABLE`; base intent built internally, never from extras |
-| M6 | Token storage | `flutter_secure_storage` 11.2.0 with **no `AndroidOptions`**: the pinned version's default is the AES-GCM path (`secret_store.dart`), where the value is sealed under a key that lives in the Android Keystore and never leaves it. The old `encryptedSharedPreferences: true` option no longer exists in 11.x, so the control is the default, not a flag; hardware backing (TEE/StrongBox) is used when the device has one and is not required |
-| M7 | Backups | `android:allowBackup="false"` **and** `android:dataExtractionRules="@xml/data_extraction_rules"` excluding `shared_prefs/FlutterSecureStorage.xml` and the upload-queue database from both `cloud-backup` and `device-transfer`. Auto-backup would ship the wrapped blob into a cloud account we cannot revoke per device; the device list is the recovery path. Asserted by the manifest test |
-| M8 | `FLAG_SECURE` | **Login: on. Player: off** — it would break legitimate screenshots and casting and nothing secret is on screen. Set by `MainActivity.kt` on request from `SecureWindow` (`lib/core/platform/secure_window.dart`), which the credentials screen enables in `initState` and disables in `dispose`. Compensating: `setRecentsScreenshotEnabled(false)` (API 33+) keeps the queue out of the recents thumbnail |
-| M9 | Tapjacking | `setFilterTouchesWhenObscured(true)` on the window's decor view in `MainActivity.onCreate`, so it covers the login submit **and** every destructive action rather than a list of buttons someone can forget to update. A touch that arrives while another window overlaps is dropped before Flutter sees it |
-| M10 | No WebView | None at MVP. If added: JS off unless required, `allowFileAccess=false`, `allowContentAccess=false`, navigation allow-list, plus an ADR. The manifest test asserts no `webview` element and no `VIEW` intent filter |
+| M1 | No cleartext | `android.usesCleartextTraffic: false` via `expo-build-properties`, and there is **no loopback exception**. The Flutter client ran a loopback media proxy and had to allow cleartext to `127.0.0.1`; `expo-audio` accepts headers on a source, so the proxy is gone and the exception with it (ADR-0018). Asserted in the config test and in the generated manifest |
+| M2 | Debug exceptions scoped | There are none: `app.config.js` produces one manifest for every build type, and no variant adds a network-security policy. A debug build trusts exactly what a release build trusts, so "it worked in debug" means something. The generated-manifest check runs against that single output |
+| M3 | Export audit | The merged manifest exports exactly one component: `.MainActivity` (the launcher). `expo-audio` declares `expo.modules.audio.service.AudioControlsService` with `exported="false"` and `foregroundServiceType="mediaPlayback"`; it is reached in-process, not by an external media browser. **What an external app can do:** nothing through this app — no exported service, receiver or provider, no deep link, no `grantUriPermissions`. This is stricter than the Flutter client, which had to export its media browser service and media-button receiver (`audio_service`), so a `MediaController` could drive the session. The trade-off is that system media-button routing goes through androidx.media3's own session, whose behaviour is unverified on this host. Asserted by the generated-manifest check |
+| M4 | Intent validation | No deep links at MVP. `app.config.js` declares no `scheme`, so prebuild adds no `VIEW` intent filter; the `<queries>` entry for `https` only declares package visibility for a browser and is not an entry point. Asserted in both checks |
+| M5 | `PendingIntent` | The app authors none. expo-audio's playback notification builds its own; nothing in `src/` creates an intent or a `PendingIntent`. If native code is ever added: `FLAG_IMMUTABLE` and a base intent built internally, never from extras |
+| M6 | Token storage | `expo-secure-store` (`src/core/storage/secretStore.ts`) wraps the value under an Android Keystore key; the refresh token is the only secret at rest. The access token lives in `TokenGate` memory for the process lifetime and is never written to storage, and `AuthSession` has no token field. `src/features/auth/data/authRepository.test.ts` asserts that login persists only the refresh token |
+| M7 | Backups | `android.allowBackup: false`, and `expo-secure-store` contributes `dataExtractionRules`/`fullBackupContent` rules that keep the wrapped token out of cloud backup and device transfer. Defence in depth: the first control alone is enough, the second names the file. Asserted in both checks |
+| M8 | `FLAG_SECURE` | **Login: on. Player: off.** `src/core/platform/useSecureWindow.ts` calls `expo-screen-capture`'s `preventScreenCaptureAsync()` while the credential screen is mounted and releases it on unmount; a screenshot of now-playing is legitimate and nothing secret is on it. Not verifiable without a device; the hook is guarded so platforms without capture blocking do not crash |
+| M9 | Tapjacking | **Not implemented in this port.** The Flutter client called `setFilterTouchesWhenObscured(true)` from Kotlin; React Native exposes no equivalent, and adding a native module for it is a device-only change. Compensating controls: no overlay surfaces in the app, one destructive action per screen, and the destructive confirmations name the object. Tracked as a device follow-up in the M2 gap list |
+| M10 | No WebView | No `react-native-webview` dependency and no WebView component. `react-native-web` is a rendering target for the screenshot harness, not a `WebView` in the app. The generated-manifest check fails on a WebView declaration and on a `VIEW` filter |
 | M11 | No certificate pinning | Deliberate; see below and §13 R3/R4 |
-| M12 | No ad ID, no analytics | `com.google.android.gms.permission.AD_ID` removed; no Firebase/Crashlytics dependency at MVP |
+| M12 | No ad ID, no analytics | No ads, Firebase, Crashlytics or analytics dependency; there is no `AD_ID` permission in the merged manifest (the generated-manifest check asserts the exact permission set) |
 
 **Certificate trust tradeoff (M11).** Self-hosted installs commonly use a private CA or a
 self-signed certificate (NAS on a tailnet, homelab). Pinning breaks on every renewal and defends
-against an attacker who already controls the server's TLS, which is out of scope. Dart's
-`HttpClient` ignores the Android network security config, so the app must not paper over failures:
+against an attacker who already controls the server's TLS, which is out of scope. React Native's
+network stack uses the platform trust store and there is no "ignore certificate" switch in the
+app; a failed TLS handshake is a `NetworkFailure` and the form shows `Server unreachable. Retry.`
+That means:
 
-1. `badCertificateCallback` returns `false` always in release; no "ignore certificate" switch exists.
-2. An "untrusted certificate" screen shows the host, the failure reason, and the SHA-256
-   fingerprint of the presented leaf certificate.
-3. The offered remedy is the correct one: install the CA in Android settings (user certificates
-   are honoured by Dart only after an explicit in-app opt-in, fingerprint shown again), or move to
-   a publicly trusted certificate.
-4. A persisted override is allowed for one host and one fingerprint, invalidated when the leaf
-   certificate changes.
+1. A user CA installed in Android settings is **not** trusted by a targetSdk ≥ 24 app unless the
+   network-security config opts in, and this app has no such opt-in. A private-CA install therefore
+   needs a system-level CA (rooted/managed device) or a publicly trusted certificate. This is a
+   deliberate narrowing relative to the Flutter client, which could honour a user CA after an
+   explicit in-app opt-in; adding that path back is an ADR, not a toggle.
+2. There is no untrusted-certificate screen in this port. The failure is one line, and the remedy
+   is the server's certificate — not a client override.
+3. Fingerprint display and a per-host override are M3 work, per §13 R4.
 
 ## 5. Authentication and sessions
 
@@ -321,7 +333,7 @@ fail), `audience: 'berrydisco-client'`, `clockTolerance: 60`, `maxTokenAge: '16m
 Concurrent refresh: rotation is `UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1 AND
 revoked_at IS NULL RETURNING *`. Exactly one statement wins; the loser sees zero rows and is
 handled as reuse. **Clients must single-flight refresh** (one in-flight promise in Electron main,
-one `Completer` in Dart); a failed single-flight means re-login. Deliberately strict — a grace
+one promise in `TokenGate`/`AuthRepository`); a failed single-flight means re-login. Deliberately strict — a grace
 window turns reuse detection into a no-op.
 
 ### 5.3 Rate limits and lockout
@@ -700,7 +712,7 @@ leaked too.
 | SBOM | CycloneDX per release, attached to the GitHub release next to the image digest |
 | Runtime flags | `user: "10001:10001"`, `read_only: true`, `tmpfs: /tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `pids_limit: 256`, `mem_limit`, no host network, no socket mount |
 | npm provenance | Not applicable at MVP: every workspace package is `"private": true` and `pnpm publish` is never run. Publishing later requires `--provenance` from GitHub Actions OIDC, in the ADR that makes it public |
-| Gradle / Flutter | `gradle/verification-metadata.xml` in strict mode; `flutter pub get --enforce-lockfile`; SDK components pinned |
+| Gradle / Expo | `gradle/verification-metadata.xml` in strict mode; `pnpm --dir apps/mobile install --frozen-lockfile`; Expo SDK packages pinned to one SDK line |
 | Electron/Chromium | A Chromium fix rated high ships within **14 days**; upgrade Electron major at least every 8 weeks and stay within one major of stable. A stale Electron is the largest RCE surface in this product |
 | Rebuild cadence | Rebuild api/worker monthly for base-image patches, even with no dependency changes |
 

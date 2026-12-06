@@ -101,7 +101,7 @@ Encode meaning in a glyph, a filled/hollow shape, a position or a shape+colour p
 badge.
 
 - Icon-only is the default for conventional actions (play, pause, next, search, close, download,
-  remove), always with an accessible name (`aria-label` / Semantics label).
+  remove), always with an accessible name (`aria-label` / `accessibilityLabel`).
 - Icon + label is allowed only for the primary action of a screen and for create/destroy actions,
   where a wrong guess is expensive.
 - If an icon would need a sentence to be guessed, it is the wrong icon: use a short label instead.
@@ -216,7 +216,7 @@ drawer returns to the route underneath. Playlists and collections are MVP; `Stat
 `M3` pill and a labelled placeholder rather than a dead link. Routes exist from day one so deep
 links never 404 in a confusing way (§4).
 
-### 3.2 Android (Flutter)
+### 3.2 Android (React Native)
 
 What the phone client has, as built. A destination that does not exist is not listed here and not
 rendered in the app; the phase that adds it updates this block (AGENTS.md §3).
@@ -396,7 +396,7 @@ batch-level `Stop 12 uploads` control with its single `Stopped 12 uploads` line.
 Not implemented: the `ACTION_SEND` share target (item 1), the "Wi-Fi only" gate with its "Use
 mobile data" escape (items 3 and 5), and item 7's five-second retirement — the sheet still keeps
 every finished row, so the desktop drawer and the sheet diverge until it is ported (`apps/mobile`,
-which needs the Flutter SDK to verify). Item 4's warning still holds:
+which needs the mobile toolchain to verify). Item 4's warning still holds:
 the queue survives a restart because it is persisted, and the sheet never claims an interrupted
 batch continues by itself.
 
@@ -710,7 +710,7 @@ them.
 ### 8.2 Commitments
 
 - **Target size** — Android: every control is ≥ 48×48 dp including icon buttons with a 36 dp
-  visual (`MaterialTapTargetSize.padded` + padding). Desktop: ≥ 24×24 px (WCAG 2.5.8) and ≥ 32 px
+  visual (a 48 dp hit area around a smaller visual box). Desktop: ≥ 24×24 px (WCAG 2.5.8) and ≥ 32 px
   for row-level actions; 48 px is the standard, not the exception.
 - **Keyboard only** — every MVP flow is completable with the keyboard on desktop, including
   upload (file dialog), metadata review, queue reorder and confirm dialogs. No hover-only

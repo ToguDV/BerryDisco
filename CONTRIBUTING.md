@@ -14,11 +14,14 @@ table. This file is the practical workflow.
 | Node | 22 LTS (`.nvmrc` pins it) | api, worker, desktop, tooling |
 | pnpm | 11+ | workspace install (`packageManager` field pins it) |
 | Docker + Compose v2 | current | Postgres for integration tests; local server |
-| Flutter | 3.3x stable + Android SDK 35 | `apps/mobile` (not scaffolded yet) |
+| Android SDK 35 + JDK 21 | only for a native build | `apps/mobile` (`expo prebuild` + Gradle); not needed for `typecheck`, Jest or the design gate |
 | Git | 2.40+ | worktrees, `--filter` workflows |
 
-Flutter is **not** a pnpm workspace member. It is only required once `apps/mobile` lands; `pnpm
-verify` does not currently invoke it.
+`apps/mobile` is **not** a member of the root pnpm workspace: it has its own hoisted install
+(`pnpm --dir apps/mobile install`) because Metro resolves packages by walking `node_modules`
+(ADR-0018). `pnpm verify` covers the server and desktop graph; the mobile gates are separate
+commands (AGENTS.md §7). The design gate needs a Chromium download the first time:
+`pnpm --dir apps/mobile exec playwright install chromium`.
 
 ## First setup
 
@@ -32,6 +35,7 @@ pnpm db:migrate
 pnpm dev:api                  # terminal 1
 pnpm dev:worker               # terminal 2
 pnpm dev:desktop              # terminal 3 (Electron + Vite)
+pnpm --dir apps/mobile install # once, separately (hoisted node_modules)
 ```
 
 ## Daily commands
@@ -76,9 +80,10 @@ Copy into the PR description and answer honestly:
 
 - [ ] Scope matches the linked milestone in [`docs/product/ROADMAP.md`](docs/product/ROADMAP.md); nothing extra
 - [ ] If it introduces a hard-to-reverse decision: ADR added (`docs/adr/NNNN-…md`) and indexed
-- [ ] `openapi.yaml` + generated clients regenerated and committed (if the API changed)
+- [ ] `openapi.yaml` + `openapi.d.ts` + `apps/mobile/src/api/schema.g.ts` regenerated and committed (if the API changed)
 - [ ] `docs/api/API.md` updated (if behaviour changed in a way a schema cannot express)
-- [ ] `tokens.json` + generated CSS/Dart regenerated and committed (if visuals changed)
+- [ ] `tokens.json` + generated CSS/TypeScript regenerated and committed (if visuals changed)
+- [ ] Mobile screenshots regenerated (`pnpm --dir apps/mobile test:e2e:design`) and compared with the mockup frames (if a screen changed)
 - [ ] `docs/ARCHITECTURE.md` §6/§7 updated (if the data model or routes changed)
 - [ ] Tests: the failing test that motivated the change, plus the new acceptance test
 - [ ] No secrets, no real tokens, no copyrighted audio in fixtures

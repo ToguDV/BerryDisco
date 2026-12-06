@@ -6,7 +6,7 @@ When they disagree, one of them is a bug and both change in the same pull reques
 ## 1. Purpose and audience
 
 This is the contract from which both clients are generated (Electron/TypeScript and
-Flutter/Dart) and the specification the Fastify server implements. It tells a client engineer
+React Native) and the specification the Fastify server implements. It tells a client engineer
 what to send, what can fail and what is safe to retry, and a server engineer the exact status
 codes, headers and transitions. BerryDisco is single-user and self-hosted but routinely exposed
 through a reverse proxy: "single-user" means one account behind strong authentication.

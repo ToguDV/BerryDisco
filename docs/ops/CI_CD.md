@@ -32,8 +32,8 @@ main ──●──────●─────────●─────
   refactor, docs, test, build, ci, chore, revert`. Scopes: `api, worker, desktop, mobile, contracts,
   db, tokens, deploy, docs`. A reviewer is the enforcement.
 - **PRs**: one concern each. Docs and the code they describe move together (see `AGENTS.md`). A PR
-  that changes `docs/api/openapi.yaml` must include the regenerated `openapi.d.ts` and `lib/api/**`
-  in the same commit — `verify` and `mobile` check it, they do not fix it.
+  that changes `docs/api/openapi.yaml` must include the regenerated `openapi.d.ts` and
+  `apps/mobile/src/api/schema.g.ts` in the same commit — `verify` checks it, it does not fix it.
 - **Releases**: annotated tag `vX.Y.Z` on `main`. Tagging is a human action, never a scheduled one,
   and the steps after it are the checklist in §11 — there is no `release` workflow.
 
@@ -72,17 +72,18 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Six jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
+Seven jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
 does not run:
 
 | Job | Trigger | What it runs | Gate |
 | --- | --- | --- | --- |
-| `changes` | every PR and push to `main` | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, `scripts/check-mobile-format.sh`, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
-| `verify` | every PR and push to `main`, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
+| `changes` | every PR and push to `main` | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, the two generator scripts, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
+| `verify` | every PR and push to `main`, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A build smoke only: single arch, no registry, no SBOM, no scan |
 | `desktop-e2e` | after `verify`, every PR and push, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
-| `mobile` | gated by `changes` | JDK 21 + Flutter 3.50.2 pinned: `flutter pub get`, `scripts/check-mobile-format.sh` (119 hand-written files; `lib/api/**` and `*.g.dart` are generated, and the script reports only — `dart format --output=none` — so it cannot rewrite the tree the next step diffs), `flutter analyze --fatal-infos`, `flutter test` (120 tests), then the Dart client drift gate: `dart run swagger_parser -f swagger_parser.yaml` followed by `git diff --exit-code -- apps/mobile/lib/api` plus an untracked-file check, so a stale committed client fails with the diff in the log (ADR-0016; the tool's own `--check` is not the gate), a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, `flutter build apk --debug` → artifact `berrydisco-debug-apk` | Blocking when it runs |
-| `apk-release` | after `mobile` | `flutter build apk --release` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory (`continue-on-error`): signed with the debug keystore, not the shipping build |
+| `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (35 suites, 437 cases), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens` | Blocking when it runs |
+| `apk` | after `mobile` | `expo prebuild --platform android --no-install` (generates the project from `app.config.js`), then Gradle `assembleDebug`; artifact `berrydisco-debug-apk` | Advisory (`continue-on-error`). Added with ADR-0018; **not yet observed on a runner from this host** |
+| `apk-release` | after `apk` | Gradle `assembleRelease` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory: signed with the debug keystore, not the shipping build |
 
 `verify` runs one Postgres service for the integration half; there is no testcontainers layer and
 no Docker-in-Docker. The workflow sets
@@ -92,7 +93,12 @@ that database, run migrations once (`openTestDatabase`) and truncate between fil
 (`E2E_DATABASE_URL`) and exports `E2E_ELECTRON_NO_SANDBOX=1`, because the hosted runner cannot
 install Chromium's setuid sandbox helper.
 
-The two artefact drift checks live in `verify`, next to each other: `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts` and `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`. Both are also steps of `pnpm verify` itself, so a developer cannot pass locally while CI fails on drift. Both generated trees are committed on purpose and neither is `dart format` clean; regeneration is the check, style is not, and `mobile` never rewrites them.
+The two artefact drift checks live in `verify`, next to each other: `pnpm contract:types && git
+diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts` and
+`pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`.
+Both are also steps of `pnpm verify` itself, so a developer cannot pass locally while CI fails on
+drift. Both generated trees are committed on purpose; regeneration is the check, and `mobile`
+never rewrites them.
 
 ### 4.1 Planned jobs
 
@@ -121,7 +127,7 @@ records the decision and its amendment. What replaced it:
 | "Run everything" | `pnpm verify`, which is a literal `&&` chain in root `package.json` (§4, TESTING §9) |
 | Per-package tasks | Root scripts that shell out (`pnpm --filter @berrydisco/desktop build`) or run `tsc`/`eslint`/`vitest` over the whole workspace at once |
 | Change detection | `dorny/paths-filter` for the one expensive job (`mobile`). `lint`, `typecheck` and `test` are not incremental and not filtered: a one-line change pays the full ~20 s Vitest run |
-| Caching | `actions/setup-node` with `cache: pnpm`; an `actions/cache` entry for `~/.cache/electron`; `gradle/actions/setup-gradle` and `subosito/flutter-action` with `cache: true` for the client |
+| Caching | `actions/setup-node` with `cache: pnpm` (and `cache-dependency-path: apps/mobile/pnpm-lock.yaml` for the client); an `actions/cache` entry for `~/.cache/electron`; `gradle/actions/setup-gradle` for the native build |
 
 `apps/api` and `apps/worker` have no `scripts` block of their own: their entrypoints are root
 scripts (`pnpm dev:api`, `pnpm start:worker`, …) that run `tsx` against `apps/*/src`. A per-package
@@ -298,7 +304,8 @@ Version: `--build-name=$VERSION --build-number=$((major*10000 + minor*100 + patc
 releases per minor version.
 
 ```bash
-flutter build appbundle --release --build-name=1.0.0 --build-number=10000
+cd apps/mobile && pnpm exec expo prebuild --platform android --no-install
+cd android && ./gradlew bundleRelease -PversionCode=10000 -PversionName=1.0.0
 ```
 
 Tracks: **internal → closed → production**, each promotion a deliberate step after a day of real
@@ -351,8 +358,8 @@ Run by hand: there is no `release` workflow, so every box below is a human step.
 
 - [ ] `main` is green: `verify`, `image`, `desktop-e2e` passed on the exact commit being tagged
 - [ ] `CHANGELOG.md` Unreleased section rewritten in user language and dated
-- [ ] Version bumped in `package.json` (root), `apps/desktop/package.json`, `apps/mobile/pubspec.yaml`
-- [ ] `flutter build appbundle` `versionCode` matches `major*10000+minor*100+patch`
+- [ ] Version bumped in `package.json` (root), `apps/desktop/package.json`, `apps/mobile/package.json` and `apps/mobile/app.config.js`
+- [ ] The Android `versionCode` matches `major*10000+minor*100+patch`
 - [ ] Contract diff reviewed by eye: `/api/v1` is frozen, so any breaking change is a new ADR
       (`oasdiff` is the planned check and is not installed)
 - [ ] Generated artefacts current: `pnpm contract:types` and `pnpm tokens` produce no diff

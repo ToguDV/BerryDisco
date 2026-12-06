@@ -1,6 +1,6 @@
 # Handoff — M1 backend and M2 clients
 
-> Status: **Working handoff** (2026-12-05) · Records the state of the tree so a different agent can
+> Status: **Working handoff** (2026-12-06) · Records the state of the tree so a different agent can
 > continue without re-deriving it. Not a product document: delete or replace it when the next
 > milestone starts.
 
@@ -11,11 +11,11 @@ The working tree is clean except for this file. Latest full gate, run after the 
 
 ```text
 pnpm verify        0 warnings, 330 links; 33 paths / 42 operations / 48 schemas;
-                   192 tests in 26 files; typecheck + lint clean;
+                   301 tests in 36 files; typecheck + lint clean;
                    contract types and token artefacts regenerate with no diff
 desktop E2E        9/9 Playwright specs against the packaged app (~27 s)
-mobile             131 tests, flutter analyze --fatal-infos clean,
-                   swagger_parser regeneration in sync, dart format gate idempotent
+mobile             437 Jest tests, tsc clean, 17-screen design gate green,
+                   4 Android mockup reference frames captured, generated artefacts in sync
 pnpm build         dist/{server,worker,cli}.js
 ```
 
@@ -29,16 +29,18 @@ the 30-day dogfood, the reference-VPS timings, and everything that needs a physi
 | API | `apps/api` (32 files) | Fastify 5. Auth, library reads, `PATCH /tracks` with tag write-back, uploads, import status, Range streaming, playlists + smart collections, `/playback/events`, `/health`, `/health/ready`, `/server/{info,stats}`. Search is 404 by design (M3). |
 | Worker | `apps/worker` (14 files) | `import.upload`, `import.scan`, `tags.write`, `library.gc`; batch handler with per-job results and a 1 s stale-tag reaper; tag writers for ID3v2.3/2.4, FLAC and non-fragmented MP4. |
 | Desktop | `apps/desktop` (55 files) | Electron 45 + React 19. `app://berrydisco` protocol, sandbox, single-sourced CSP, token custody in main (`safeStorage`), upload engine, browser, player, playlists, review, settings. |
-| Mobile | `apps/mobile` (190 Dart files, 91 generated) | Flutter 3.50.2. Generated client (swagger_parser), `tokens.g.dart`, auth with rotation in Keystore, library browsing + covers, `just_audio`/`audio_service` player behind a loopback proxy, playlists + smart rules, SQLite upload queue with resume, batched telemetry (10 events / 30 s). |
+| Mobile | `apps/mobile` (Expo SDK 58 / React Native 0.88) | expo-router routes, generated contract types (`schema.g.ts`) and tokens (`tokens.g.ts`), TanStack Query + Zustand, auth with single-flight rotation and the access token in memory, library browsing + covers, `expo-audio` player with per-source bearer headers, playlists + smart rules, `expo-sqlite` upload queue with resume, batched telemetry (10 events / 30 s), Playwright design gate on the web export. |
 | Contracts | `packages/contracts` | `docs/api/openapi.yaml` is the source (ADR-0014); `openapi.d.ts` generated; request Zod schemas checked against the document. |
 | DB | `packages/db` | Drizzle schema, migrations 0001–0005, UUIDv7, pg-boss helpers, `track_content_hashes`. |
 | FS | `packages/fs` | Path resolution, sanitisation, codec detection, hashing, disk space, typed `PathRejected`. |
-| Tokens | `packages/design-tokens` | `design/tokens.json` → `tokens.css`, `tokens.json`, `apps/mobile/lib/design/tokens.g.dart`. |
-| Tests | `apps/api/test`, `apps/worker/test`, `packages/*/src/*.test.ts`, `apps/mobile/test`, `apps/desktop/e2e` | 192 Vitest, 131 Flutter, 9 Playwright, including the 87-case security suite in `apps/api/test/security/`. |
-| Deploy | `deploy`, `.github/workflows/ci.yml` | Multi-stage image, Compose, Caddy TLS profile, backup script; CI: `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `apk-release`. |
+| Tokens | `packages/design-tokens` | `design/tokens.json` → `tokens.css`, `tokens.json`, `apps/mobile/src/design/tokens.g.ts`. |
+| Tests | `apps/api/test`, `apps/worker/test`, `packages/*/src/*.test.ts`, `apps/mobile/src/**/*.test.ts(x)`, `apps/mobile/e2e`, `apps/desktop/e2e` | 301 Vitest, 437 Jest, 9 desktop Playwright + 18 design-gate Playwright tests, including the 87-case security suite in `apps/api/test/security/`. |
+| Deploy | `deploy`, `.github/workflows/ci.yml` | Multi-stage image, Compose, Caddy TLS profile, backup script; CI: `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `apk`, `apk-release`. |
 
-ADRs 0001–0016; 0014 (contract source) and 0015 (tag write-back) were **accepted** during this
-work, and 0001/0007/0008 were amended in place rather than left contradicting the code.
+ADRs 0001–0018. 0018 (React Native client) supersedes 0016 (Dart client generation) and records
+why the Android client moved off Flutter; 0014 (contract source) and 0015 (tag write-back) were
+accepted during this work, and 0001/0007/0008 were amended in place rather than left contradicting
+the code.
 
 ## 3. How to run it
 
@@ -51,16 +53,18 @@ pnpm --filter @berrydisco/desktop build
 pnpm build
 ```
 
-Flutter (installed at `~/.local/flutter`, JDK 21 at `~/.local/jdk21`, SDK at `~/Android/Sdk`; there
-is **no emulator** and this host cannot afford one):
+Android (React Native / Expo; there is **no emulator** and this host cannot afford one). The app
+is its own pnpm workspace with a hoisted `node_modules`, so it is installed separately:
 
 ```bash
-export PATH="$HOME/.local/flutter/bin:$HOME/.local/jdk21/bin:$HOME/Android/Sdk/cmdline-tools/latest/bin:$PATH"
-export JAVA_HOME=$HOME/.local/jdk21 ANDROID_HOME=$HOME/Android/Sdk
-cd apps/mobile && flutter pub get && flutter analyze --fatal-infos && flutter test
-bash scripts/check-mobile-format.sh          # format gate, 119 hand-written files
-cd apps/mobile && flutter build apk --debug  # ~230 MB, all ABIs
+cd apps/mobile && pnpm install
+pnpm typecheck                               # tsc --noEmit
+pnpm test -- --runInBand                     # jest-expo, 437 cases
+pnpm test:e2e:design                         # export + 17 screenshots + 4 mockup frames
+pnpm exec expo prebuild --platform android --no-install && pnpm check:manifest
 ```
+
+The native APK build needs JDK 21 and `~/Android/Sdk`; it is a CI job, not the local gate.
 
 Docker, from `deploy/`: copy `../.env.example` to `.env`, set `POSTGRES_PASSWORD`, `JWT_SECRET`
 (≥32 bytes), `ADMIN_*`, then `docker compose --env-file .env up -d --build`. `GET /health` is the
@@ -73,7 +77,7 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 
 - **`pnpm verify`** — the chain is now `docs:check && contract:check && typecheck && lint && test`
   **plus** the two artefact diffs (`contract:types`, `tokens`), so a stale generated file fails the
-  local gate as well as CI. 192 tests / 26 files, including 87 security cases
+  local gate as well as CI. 301 tests / 36 files, including 87 security cases
   (`apps/api/test/security/`) covering token forgery, rotation/reuse, lockout, upload caps and
   traversal, Range abuse, path containment, idempotency, CORS, log redaction and a 39-route
   auth sweep.
@@ -86,10 +90,11 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 - **Tag write-back** — 20 tests (11 integration, 9 writer): pending → written, dedupe across
   re-imports via `track_content_hashes`, `unsupported` containers reported, read-only file, crash
   adoption, rescan keeps the edit.
-- **Mobile** — 131 tests (upload resume after a simulated kill, telemetry batching, player state
-  machine, playlist reorder rollback, smart-rule validation, failure copy, covers, manifest
-  controls), `flutter analyze --fatal-infos` clean, debug APK builds; `apk-release` builds
-  (57.6 MB) but is debug-signed, so CI runs it advisory.
+- **Mobile** — 437 Jest cases (upload engine and queue contract, telemetry batching, player state
+  machine, playlist reorder rollback, smart-rule validation, failure copy, covers, auth refresh,
+  screens), `tsc` clean, and the 17-screen design gate green (17 PNGs plus the four mockup
+  reference frames at 390 × 844). The native project is generated by `expo prebuild` and asserted
+  by `check:manifest`; the APK jobs are advisory and have not run on this host.
 - **Not measured / not verified here**: Docker image and Compose stack, Caddy TLS, restic restore,
   Windows NSIS, macOS DMG, Physical Android behaviour, the reference-VPS latency targets and the
   30-day dogfood.
@@ -103,13 +108,17 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
   current bytes; superseded digests live in `track_content_hashes` so re-imports still resolve to
   one row. Containers without a writer report `tagWriteStatus: unsupported` — never silent success.
   Supported: MP3 (ID3v2.3/2.4), FLAC (Vorbis comments), MP4/M4A (non-fragmented `ilst`).
-- **ADR-0016 accepted**: Dart client generated by `swagger_parser` from the same document.
+- **ADR-0016 superseded by ADR-0018**: the Android client is React Native, so the generated Dart
+  client is gone; both clients consume generated TypeScript types, and the mobile app has its own
+  `src/api/schema.g.ts` generated by the same `pnpm contract:types` run.
 - **`WORKER_CONCURRENCY`** now means concurrent import handlers per process, clamped to 4 (~70 MB
   per in-flight import, ~300 MB worst case). Batches use `perJobResults`, so one bad file no longer
   retries its siblings.
 - **Desktop renderer** moved from `file://` to a privileged `app://berrydisco` protocol with the
   sandbox enabled; the CSP lives in one file and is served both as a meta tag and as a header.
-- **Android** ships `usesCleartextTraffic=false` with a loopback-only exception for the player's
+- **Android (React Native, ADR-0018)** denies cleartext everywhere; the loopback proxy and its
+  exception are gone because the player passes the bearer header to `expo-audio`. The old Flutter
+  client shipped `usesCleartextTraffic=false` with a loopback-only exception for the player's
   local proxy, `allowBackup=false`, `FLAG_SECURE` on login and tapjacking guards; the manifest
   controls are asserted by `apps/mobile/test/android/manifest_test.dart`.
 - **Playlist/collection scope** stayed in M2 (owner decision, 2026-12-05): manual playlists and
@@ -139,15 +148,14 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 9. **`packages/test-utils` imports `apps/api/src/lib/auth`** — package→app boundary debt.
 10. **`apps/desktop` has no generated API client** (hand-written `fetch` paths in
     `main/api-client.ts`), so contract drift for the desktop is only caught by types it does not
-    import. Dart is generated; TS responses are generated; the desktop's request paths are not.
+    import. TS responses are generated for both clients; the desktop's request paths are not.
 
 ## 7. Traps for the next agent
 
-- Do **not** hand-edit `packages/contracts/src/generated/openapi.d.ts`, `packages/design-tokens/dist/*`
-  or `apps/mobile/lib/{api,design/tokens.g.dart}`; run `pnpm contract:types`, `pnpm tokens` and
-  `cd apps/mobile && dart run swagger_parser`. The `mobile` CI job regenerates and diffs the
-  committed tree instead of trusting `swagger_parser --check`, whose exit code was measured
-  inconsistent (0 while printing `Changed:` in one reproduction, 1 in another).
+- Do **not** hand-edit `packages/contracts/src/generated/openapi.d.ts`,
+  `packages/design-tokens/dist/*`, `apps/mobile/src/api/schema.g.ts` or
+  `apps/mobile/src/design/tokens.g.ts`; run `pnpm contract:types` and `pnpm tokens`. `pnpm verify`
+  regenerates and diffs both mobile artefacts.
 - A route added only in Fastify fails `apps/api/test/integration/contract.test.ts`; a schema change
   without `docs/api/openapi.yaml` fails `pnpm contract:check`.
 - `pnpm verify` needs Postgres and does not skip integration tests. `pnpm test:db` recreates the
@@ -161,12 +169,15 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
   `tagWriteStatus`, not raised as a 5xx. A `pending` row may carry a transient `tagWriteError`.
 - The reader is `music-metadata`; the writer is ours. If you change one, change the verify step in
   `apps/worker/src/tags/write.ts` — it reads the file back before `rename()`.
-- Android: the release manifest originally had no `INTERNET` permission (Flutter declares it only
-  for debug). It is now declared explicitly; do not remove it.
+- Android: `android/` is generated by `expo prebuild` and gitignored; `app.config.js` is the
+  authority. `pnpm --dir apps/mobile check:manifest` asserts the merged manifest (permissions,
+  exports, cleartext, backups, no deep links) after a prebuild. There is no loopback cleartext
+  exception any more: the player passes the bearer header to `expo-audio` directly.
 - Docker runtime installs production deps only and runs `node dist/server.js`; `tsx` is a dev
   dependency. The Dockerfile copies `apps/desktop/package.json` and
   `packages/design-tokens/package.json` because `pnpm install` validates the workspace graph, and
-  `apps/mobile` is deliberately absent from `pnpm-workspace.yaml` (it is a Flutter project).
+  `apps/mobile` is deliberately absent from `pnpm-workspace.yaml` (it has its own hoisted
+  workspace).
 - `openapi.yaml` `info.version` is `1.0.0` (contract version); package/CHANGELOG/server semver is
   `0.1.0`.
 
@@ -176,6 +187,7 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 git status && git log --oneline | head -20
 TEST_DATABASE_URL=postgres://berrydisco:test@localhost:55432/berrydisco_test pnpm verify
 DISPLAY=:0 pnpm test:e2e:desktop
-cd apps/mobile && flutter test && flutter analyze --fatal-infos
+cd apps/mobile && pnpm install && pnpm typecheck && pnpm test -- --runInBand
+pnpm test:e2e:design
 # then pick from §6: the physical-phone pass, or the reference-host measurements
 ```
