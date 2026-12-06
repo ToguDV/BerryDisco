@@ -1,4 +1,14 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { Diamond, ListPlus, MoreHorizontal } from 'lucide-react';
 import type { Track } from '@berrydisco/contracts';
 import { usePlayer, currentTrack } from '../store/player';
@@ -6,6 +16,22 @@ import { useUi } from '../store/ui';
 import { formatBitrate, formatDuration, formatSampleRate } from '../lib/format';
 import { Artwork } from './Artwork';
 import { IconButton, SkeletonRows, cx } from './ui';
+
+/**
+ * Rows rendered outside the viewport on each side. A row is 48 px, so 12 rows is most of a
+ * screen: a wheel tick never exposes a gap while newly measured rows catch up.
+ */
+const OVERSCAN = 12;
+
+/**
+ * First-frame estimate, not the truth: every rendered row is measured, so the real height
+ * stays `--component-table-row-height-comfortable` without a second copy of the token here.
+ * The estimate only decides what the first paint renders.
+ */
+const ROW_ESTIMATE_PX = 48;
+
+/** What the virtualiser needs before `.route-scroll` resolves, i.e. for one frame. */
+const INITIAL_RECT = { width: 1200, height: 800 };
 
 interface TrackTableProps {
   tracks: Track[];
@@ -15,6 +41,147 @@ interface TrackTableProps {
   showAlbum?: boolean;
 }
 
+interface TrackRowProps {
+  track: Track;
+  index: number;
+  showAlbum: boolean;
+  onPlay: (index: number) => void;
+  onAddToQueue: (track: Track) => void;
+  onOpen: (id: string) => void;
+  /** `virtualizer.measureElement`: the real row height, so the estimate above never decides. */
+  measureRef?: (node: HTMLTableRowElement | null) => void;
+  /** Read by `measureElement`; without it the row is measured into the wrong slot. */
+  dataIndex?: number;
+}
+
+/**
+ * One row, memoised on the track's identity plus its index.
+ *
+ * `Track` objects come from the query cache and keep their identity until their content
+ * changes, and every handler below is stable, so appending a page re-renders the rows that
+ * arrived and no others. The playing flag is subscribed per row rather than passed down:
+ * pressing play would otherwise re-render every visible row to move one play mark.
+ */
+const TrackRow = memo(
+  function TrackRow({
+    track,
+    index,
+    showAlbum,
+    onPlay,
+    onAddToQueue,
+    onOpen,
+    measureRef,
+    dataIndex,
+  }: TrackRowProps): ReactNode {
+    const playing = usePlayer((state) => currentTrack(state)?.id === track.id && state.isPlaying);
+    const playNext = usePlayer((state) => state.playNext);
+    const artists = track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName;
+
+    const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>): void => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      if (event.shiftKey) playNext(track);
+      else if (event.ctrlKey || event.metaKey) onAddToQueue(track);
+      else onPlay(index);
+    };
+
+    return (
+      <tr
+        className={cx(playing && 'is-playing')}
+        tabIndex={0}
+        ref={measureRef}
+        data-index={dataIndex}
+        data-track-id={track.id}
+        aria-rowindex={index + 2}
+        onDoubleClick={() => onPlay(index)}
+        onKeyDown={onKeyDown}
+      >
+        <td className="col-index">
+          {playing ? (
+            <span className="playing-mark" aria-label="Playing">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <span className="t-numeric-md index-number">{index + 1}</span>
+          )}
+        </td>
+        <td>
+          <div className="track-cell">
+            <Artwork
+              title={track.title}
+              seed={track.albumId}
+              trackId={track.id}
+              hasCover={track.hasCover}
+              size="thumb"
+            />
+            <div className="track-main">
+              <button type="button" className="track-title" onClick={() => onOpen(track.id)}>
+                {track.title}
+              </button>
+              <span className="track-artist">
+                {artists}
+                {track.metadataConfidence === 'low' ? (
+                  <Diamond className="icon-sm confidence-icon" aria-label="Needs review" />
+                ) : null}
+              </span>
+            </div>
+          </div>
+        </td>
+        {showAlbum ? (
+          <td className="col-album">
+            <span className="cell-truncate">{track.albumTitle}</span>
+          </td>
+        ) : null}
+        <td className="col-genre">
+          <span className="cell-truncate dim">{track.genreName ?? '—'}</span>
+        </td>
+        <td className="col-format t-numeric-md">
+          {track.container.toUpperCase()} · {formatSampleRate(track.sampleRateHz)}
+        </td>
+        <td className="col-bitrate t-numeric-md">{formatBitrate(track.bitrateKbps)}</td>
+        <td className="col-duration t-numeric-md">{formatDuration(track.durationMs)}</td>
+        <td className="col-actions">
+          <div className="row-actions">
+            <IconButton label="Add to queue" size="sm" onClick={() => onAddToQueue(track)}>
+              <ListPlus className="icon-sm" aria-hidden />
+            </IconButton>
+            <IconButton label="Track details" size="sm" onClick={() => onOpen(track.id)}>
+              <MoreHorizontal className="icon-sm" aria-hidden />
+            </IconButton>
+          </div>
+        </td>
+      </tr>
+    );
+  },
+  (previous, next) =>
+    previous.track === next.track &&
+    previous.index === next.index &&
+    previous.showAlbum === next.showAlbum &&
+    previous.onPlay === next.onPlay &&
+    previous.onAddToQueue === next.onAddToQueue &&
+    previous.onOpen === next.onOpen &&
+    previous.measureRef === next.measureRef &&
+    previous.dataIndex === next.dataIndex,
+);
+
+/**
+ * The library list, virtualised (ADR-0017).
+ *
+ * The table keeps its real `<table>` semantics, its `<colgroup>`, `table-layout: fixed` and
+ * its sticky `<thead>`: only the rows between the first and the last visible one are absent,
+ * and two spacer rows carry their height. That is why the columns, the responsive rules that
+ * hide `.col-genre`/`.col-format` and the sticky header keep working untouched — a grid
+ * rewrite would have had to re-derive all three.
+ *
+ * `.route-scroll` is the scroll container, because the whole route scrolls and not the table,
+ * so the virtualiser gets the element plus `scrollMargin`: how far the table starts below the
+ * scrollport's origin. Without the margin the window would be computed from the top of the
+ * page instead of from the top of the table, which is wrong on every page that has a header
+ * above the list (all of them).
+ */
 export function TrackTable({
   tracks,
   contextLabel,
@@ -24,26 +191,90 @@ export function TrackTable({
 }: TrackTableProps): ReactNode {
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
-  const playNext = usePlayer((state) => state.playNext);
-  const isPlaying = usePlayer((state) => state.isPlaying);
-  const activeTrack = usePlayer(currentTrack);
   const openTrack = useUi((state) => state.openTrack);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
+
+  // The queue a double click starts is the whole list at its true index, never the window.
+  // A ref keeps `onPlay` stable while pages are appended, which is what lets rows memoise.
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const contextRef = useRef(contextLabel);
+  contextRef.current = contextLabel;
+
+  const onPlay = useCallback(
+    (index: number) => playQueue(tracksRef.current, index, contextRef.current),
+    [playQueue],
+  );
+
+  useLayoutEffect(() => {
+    const scroller = tableRef.current?.closest('.route-scroll');
+    setScrollElement(scroller instanceof HTMLElement ? scroller : null);
+  }, []);
+
+  const scrollMargin = useMemo(() => {
+    const table = tableRef.current;
+    if (!scrollElement || !table) return 0;
+    return (
+      table.getBoundingClientRect().top -
+      scrollElement.getBoundingClientRect().top +
+      scrollElement.scrollTop
+    );
+  }, [scrollElement, tracks.length, showAlbum]);
+
+  const virtualizer = useVirtualizer({
+    count: tracks.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => ROW_ESTIMATE_PX,
+    overscan: OVERSCAN,
+    scrollMargin,
+    getItemKey: (index) => tracks[index]?.id ?? index,
+    initialRect: INITIAL_RECT,
+  });
+
+  const items = virtualizer.getVirtualItems();
+  // No scroll container means no window: render every row rather than an empty table. The
+  // shell always provides `.route-scroll`, so this is the guard, not the expected path.
+  const windowed = scrollElement !== null;
+  const firstItem = windowed ? items[0] : undefined;
+  const lastItem = windowed ? items[items.length - 1] : undefined;
+  const rangeStart = windowed ? (firstItem?.index ?? 0) : 0;
+  const rangeEnd = windowed ? (lastItem?.index ?? -1) : tracks.length - 1;
+  const paddingTop = firstItem ? firstItem.start - scrollMargin : 0;
+  const paddingBottom = lastItem ? virtualizer.getTotalSize() - (lastItem.end - scrollMargin) : 0;
+
+  // Focus follows the keyboard, not the window: a row scrolled out of the rendered range takes
+  // its focused button with it, and focus would land on <body>. It goes to the table instead.
+  const focusedRow = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const index = focusedRow.current;
+    if (index === null) return;
+    if (index >= rangeStart && index <= rangeEnd) return;
+    focusedRow.current = null;
+    tableRef.current?.focus();
+  }, [rangeStart, rangeEnd]);
 
   if (loading) return <SkeletonRows count={12} />;
   if (tracks.length === 0) return null;
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>, track: Track, index: number): void => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (event.shiftKey) playNext(track);
-      else if (event.ctrlKey || event.metaKey) addToQueue(track);
-      else playQueue(tracks, index, contextLabel);
-    }
-  };
+  const columns = showAlbum ? 8 : 7;
 
   return (
-    <table className="track-table" aria-label={label}>
+    <table
+      className="track-table"
+      aria-label={label}
+      aria-rowcount={tracks.length + 1}
+      ref={tableRef}
+      tabIndex={-1}
+      onFocus={(event) => {
+        const row = (event.target as HTMLElement).closest('tr[data-track-id]');
+        const index = row?.getAttribute('aria-rowindex');
+        focusedRow.current = index === null || index === undefined ? null : Number(index) - 2;
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null;
+      }}
+    >
       <colgroup>
         <col className="col-index" />
         <col className="col-title" />
@@ -79,84 +310,44 @@ export function TrackTable({
         </tr>
       </thead>
       <tbody>
-        {tracks.map((track, index) => {
-          const playing = activeTrack?.id === track.id && isPlaying;
-          const artists = track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName;
-          return (
-            <tr
-              key={track.id}
-              className={cx(playing && 'is-playing')}
-              tabIndex={0}
-              onDoubleClick={() => playQueue(tracks, index, contextLabel)}
-              onKeyDown={(event) => onKeyDown(event, track, index)}
-            >
-              <td className="col-index">
-                {playing ? (
-                  <span className="playing-mark" aria-label="Playing">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                ) : (
-                  <span className="t-numeric-md index-number">{index + 1}</span>
-                )}
-              </td>
-              <td>
-                <div className="track-cell">
-                  <Artwork
-                    title={track.title}
-                    seed={track.albumId}
-                    trackId={track.id}
-                    hasCover={track.hasCover}
-                    size="thumb"
-                  />
-                  <div className="track-main">
-                    <button
-                      type="button"
-                      className="track-title"
-                      onClick={() => openTrack(track.id)}
-                    >
-                      {track.title}
-                    </button>
-                    <span className="track-artist">
-                      {artists}
-                      {track.metadataConfidence === 'low' ? (
-                        <Diamond className="icon-sm confidence-icon" aria-label="Needs review" />
-                      ) : null}
-                    </span>
-                  </div>
-                </div>
-              </td>
-              {showAlbum ? (
-                <td className="col-album">
-                  <span className="cell-truncate">{track.albumTitle}</span>
-                </td>
-              ) : null}
-              <td className="col-genre">
-                <span className="cell-truncate dim">{track.genreName ?? '—'}</span>
-              </td>
-              <td className="col-format t-numeric-md">
-                {track.container.toUpperCase()} · {formatSampleRate(track.sampleRateHz)}
-              </td>
-              <td className="col-bitrate t-numeric-md">{formatBitrate(track.bitrateKbps)}</td>
-              <td className="col-duration t-numeric-md">{formatDuration(track.durationMs)}</td>
-              <td className="col-actions">
-                <div className="row-actions">
-                  <IconButton
-                    label="Add to queue"
-                    size="sm"
-                    onClick={() => addToQueue(track)}
-                  >
-                    <ListPlus className="icon-sm" aria-hidden />
-                  </IconButton>
-                  <IconButton label="Track details" size="sm" onClick={() => openTrack(track.id)}>
-                    <MoreHorizontal className="icon-sm" aria-hidden />
-                  </IconButton>
-                </div>
-              </td>
-            </tr>
-          );
-        })}
+        {paddingTop > 0 ? (
+          <tr className="track-spacer" aria-hidden="true">
+            <td colSpan={columns} style={{ height: paddingTop }} />
+          </tr>
+        ) : null}        {windowed
+          ? items.map((item) => {
+              const track = tracks[item.index];
+              if (!track) return null;
+              return (
+                <TrackRow
+                  key={item.key}
+                  track={track}
+                  index={item.index}
+                  showAlbum={showAlbum}
+                  onPlay={onPlay}
+                  onAddToQueue={addToQueue}
+                  onOpen={openTrack}
+                  measureRef={virtualizer.measureElement}
+                  dataIndex={item.index}
+                />
+              );
+            })
+          : tracks.map((track, index) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={index}
+                showAlbum={showAlbum}
+                onPlay={onPlay}
+                onAddToQueue={addToQueue}
+                onOpen={openTrack}
+              />
+            ))}
+        {paddingBottom > 0 ? (
+          <tr className="track-spacer" aria-hidden="true">
+            <td colSpan={columns} style={{ height: paddingBottom }} />
+          </tr>
+        ) : null}
       </tbody>
     </table>
   );
