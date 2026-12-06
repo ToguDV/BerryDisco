@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ (API 31) extraction rules. `android:allowBackup="false"` already disables
+  backup and device transfer entirely, so this file is the second lock rather than the first:
+  it states, in the form the platform reads, that the wrapped refresh token
+  (`shared_prefs/FlutterSecureStorage.xml`) and the upload queue must never be extracted.
+
+  Why the token file matters: the value is AES-GCM ciphertext under a key that lives in the
+  Android Keystore, but a backup copies the ciphertext into a cloud account the user cannot
+  revoke device by device. A restored blob is useless without the Keystore entry, and a
+  backup that silently omits half a session is worse than no backup at all — the device list
+  in the app is the recovery path (docs/SECURITY.md §4.2 M7).
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+        <exclude domain="database" path="berrydisco_uploads.db"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+        <exclude domain="database" path="berrydisco_uploads.db"/>
+    </device-transfer>
+</data-extraction-rules>

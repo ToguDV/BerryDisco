@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/secure_window.dart';
 import '../../../design/tokens.g.dart';
 import '../../../design/widgets/busy_label.dart';
 import 'auth_controller.dart';
@@ -22,7 +25,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _localError;
 
   @override
+  void initState() {
+    super.initState();
+    // The only screen with a password field, so the only one the OS may not screenshot
+    // (SECURITY.md §4.2 M8).
+    unawaited(SecureWindow.enable());
+  }
+
+  @override
   void dispose() {
+    unawaited(SecureWindow.disable());
     _email.dispose();
     _password.dispose();
     super.dispose();
