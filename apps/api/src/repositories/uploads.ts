@@ -263,6 +263,26 @@ export async function getImportJob(sql: Sql, id: string): Promise<ImportJob | nu
   return rows[0] ? mapImportJob(rows[0]) : null;
 }
 
+/**
+ * Every requested import state, in the order the ids were asked for.
+ *
+ * One statement for the whole batch: `GET /imports?ids=` replaces one
+ * `GET /imports/{id}` per importing row, and a loop of N queries would only move
+ * the cost from the network to the database. The SQL sort (`id`) makes the reply
+ * deterministic; the map back onto `ids` is what puts the jobs in request order,
+ * the same way `getTracksByIds` does. An id with no row is simply absent.
+ */
+export async function listImportJobs(sql: Sql, ids: readonly string[]): Promise<ImportJob[]> {
+  if (ids.length === 0) return [];
+  const rows = await sql<RawImportRow[]>`
+    SELECT ${selectImportJob(sql)} FROM import_jobs WHERE id IN ${sql([...ids])} ORDER BY id ASC
+  `;
+  const byId = new Map(rows.map((row) => [row.id, mapImportJob(row)]));
+  return ids
+    .map((id) => byId.get(id))
+    .filter((job): job is ImportJob => Boolean(job));
+}
+
 export async function markImportRunning(sql: Sql, id: string): Promise<void> {
   await sql`
     UPDATE import_jobs

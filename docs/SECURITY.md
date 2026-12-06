@@ -338,6 +338,7 @@ one place to look, and the contract wins if the two drift.
 | Open upload sessions | 64 | at once | account | staged bytes in the inbox |
 | Chunk `PUT` | 1200 | 1 h | upload session | a retry loop on one file |
 | `GET /imports/{id}` | 600 | 1 h | import job | a poll loop on one job |
+| `GET /imports?ids=` | 7200 | 1 h | account | a poll loop over a whole importing queue |
 | Stream, download, cover | 600 | 1 min | account | range and cover floods |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
 | `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
@@ -359,9 +360,13 @@ an unauthenticated caller still gets `401` before any of these buckets is touche
 Transfer traffic carries its own bucket, keyed per session or per import job, and does **not**
 consume the 600/min read window. It used to: a folder import is thousands of chunk `PUT`s and
 import polls, so the shared window starved the reads the interface needs to repaint, and the client
-rendered one 429 per file. Only `PUT /uploads/{id}/chunks/{n}` and `GET /imports/{id}` are scoped
-that way; every other authenticated request, including session creation, still pays for the read
-window (`apps/api/src/app.ts`, `isScopedTransfer`). Failed-login counters are stored in Postgres (`login_failures`), so a
+rendered one 429 per file. `PUT /uploads/{id}/chunks/{n}` and both forms of the import poll —
+`GET /imports/{id}` and the batch `GET /imports?ids=` — are scoped that way; every other
+authenticated request, including session creation, still pays for the read window
+(`apps/api/src/app.ts`, `isScopedTransfer`). The batch poll is the form a transferring client uses,
+so it is budgeted per account rather than per job: 7200 requests an hour is two a second, one tick
+of the desktop scheduler carrying up to 100 jobs. The per-job 600/h of `GET /imports/{id}` stays as
+it was and now only bounds single-job reads. Failed-login counters are stored in Postgres (`login_failures`), so a
 restart does not silently clear a lockout and `node dist/cli.js unblock` works across processes;
 the short-window request limiter itself is in-process, which is sufficient for one container.
 Login lockout escalates from 15 minutes to 1 hour after a second cluster of failures within 24 h

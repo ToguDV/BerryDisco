@@ -507,7 +507,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Poll several import jobs in one request
+         * @description The batch form of `GET /imports/{importId}`: one request answers the state of up to 100 import jobs, in the order their ids were requested. It exists because a folder import finishes many uploads at once and the client polls every importing row on the same tick; one request per row spent the per-job budget on rows that were merely waiting. Ids that do not name an existing job are omitted rather than answered with 404, so one stale id cannot fail a whole batch. While any returned job is `queued` or `running` the response carries `Retry-After: 1`, exactly as the single-id read does.
+         */
+        get: operations["listImports"];
         put?: never;
         /**
          * Single-shot import (scripts only)
@@ -1600,6 +1604,29 @@ export interface components {
             finishedAt: string | null;
         };
         /**
+         * @description Batch answer for `GET /imports?ids=`. `items` holds the jobs that exist, in the order their ids were requested; a client maps them by `importId`, and an id that stays absent names no job this server knows.
+         * @example {
+         *       "items": [
+         *         {
+         *           "importId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91",
+         *           "uploadId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a81",
+         *           "status": "queued",
+         *           "progress": 0,
+         *           "trackId": null,
+         *           "warnings": [],
+         *           "error": null,
+         *           "createdAt": "2026-12-05T10:24:00Z",
+         *           "startedAt": null,
+         *           "finishedAt": null
+         *         }
+         *       ]
+         *     }
+         */
+        ImportJobList: {
+            /** @description Import states, one per existing requested id. */
+            items: components["schemas"]["ImportJob"][];
+        };
+        /**
          * @description Enforced upload limits. A value that exceeds a limit is rejected with 413 or 415.
          * @example {
          *       "maxUploadBytes": 2147483648,
@@ -2409,6 +2436,11 @@ export interface components {
         UploadId: string;
         /** @description Import job UUIDv7. */
         ImportId: string;
+        /**
+         * @description Import job UUIDv7s, comma-separated (`?ids=<id>,<id>`). One to 100, no duplicates; a request that breaks either rule is 400 `invalid_request` with `details.fields`.
+         * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91,0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92
+         */
+        ImportIds: string[];
         /**
          * @description Zero-based chunk index, `0 <= index < chunkCount`.
          * @example 0
@@ -4262,6 +4294,68 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listImports: {
+        parameters: {
+            query: {
+                /**
+                 * @description Import job UUIDv7s, comma-separated (`?ids=<id>,<id>`). One to 100, no duplicates; a request that breaks either rule is 400 `invalid_request` with `details.fields`.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91,0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92
+                 */
+                ids: components["parameters"]["ImportIds"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested import states that exist, in request order. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Retry-After": components["headers"]["RetryAfterOptional"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "importId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91",
+                     *           "uploadId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a81",
+                     *           "status": "queued",
+                     *           "progress": 0,
+                     *           "trackId": null,
+                     *           "warnings": [],
+                     *           "error": null,
+                     *           "createdAt": "2026-12-05T10:24:00Z",
+                     *           "startedAt": null,
+                     *           "finishedAt": null
+                     *         },
+                     *         {
+                     *           "importId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92",
+                     *           "uploadId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a82",
+                     *           "status": "succeeded",
+                     *           "progress": 100,
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *           "warnings": [],
+                     *           "error": null,
+                     *           "createdAt": "2026-12-05T10:23:00Z",
+                     *           "startedAt": "2026-12-05T10:23:02Z",
+                     *           "finishedAt": "2026-12-05T10:23:07Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ImportJobList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };

@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   CHUNK_SIZE_BYTES,
   completeUploadSchema,
+  importIdsQuerySchema,
   uploadInitSchema,
   type ImportJob,
   type UploadSession,
@@ -13,7 +14,7 @@ import {
 import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import { isAllowedExtension, sanitizeDisplayFilename } from '@berrydisco/fs';
 import type { AppContext } from '../context.js';
-import { consume, parseBody, parseUuidParam, requireAuth } from '../context.js';
+import { consume, parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.js';
 import { errors, ApiError } from '../lib/errors.js';
 import { withIdempotency } from '../lib/idempotency.js';
 import {
@@ -32,6 +33,7 @@ import {
   getImportJob,
   getUploadRecord,
   getUploadState,
+  listImportJobs,
   mapImportJob,
   mapUploadSession,
   markUploadCancelled,
@@ -62,6 +64,18 @@ const OPEN_SESSION_RETRY_AFTER_SEC = 30;
 
 /** `GET /imports/{id}` is polled per job, so it is budgeted per job, not per account. */
 const IMPORT_POLLS_PER_HOUR = 600;
+
+/**
+ * `GET /imports?ids=` is the batch poll: one request answers every importing
+ * row on a tick, so it is budgeted per account (there is one account) rather
+ * than per job. The cadence it has to carry is `POLL_FAST_MS`/`POLL_SLOW_MS` in
+ * `apps/desktop/src/main/upload-engine.ts` — 1 Hz for 30 s, then 1 per 5 s — and
+ * a request holds at most 100 ids, so a 500-row import peaks at five requests a
+ * second for the first 30 s and settles at one: ~3 700 requests in the first
+ * hour of continuous importing, against the 3 600 the single-job budget would
+ * have allowed. (measured 2026-12-07 against the engine's constants).
+ */
+const IMPORT_BATCH_POLLS_PER_HOUR = 7_200;
 
 /**
  * The inbox is the only unbounded resource an upload can grow. `assertFreeSpace`
@@ -400,6 +414,24 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
       reply.header('retry-after', '1');
     }
     return reply.code(200).send(job);
+  });
+
+  /**
+   * The batch poll. It reuses the single-id read's query (`listImportJobs`) and
+   * its `Retry-After: 1` while anything is unsettled, and it is scoped like the
+   * transfer routes: its own bucket, never the 600/min read window (`app.ts`,
+   * `isScopedTransfer`). The bucket is spent before the query string is parsed,
+   * so a malformed `ids` still costs its unit.
+   */
+  app.get('/imports', async (request, reply) => {
+    requireAuth(request);
+    consume(ctx, `import-polls:${request.auth!.userId}`, IMPORT_BATCH_POLLS_PER_HOUR, 3600);
+    const query = parseQuery(importIdsQuerySchema, request.query);
+    const items = await listImportJobs(ctx.sql, query.ids);
+    if (items.some((job) => job.status === 'queued' || job.status === 'running')) {
+      reply.header('retry-after', '1');
+    }
+    return reply.code(200).send({ items });
   });
 
   app.post('/imports', async (request, reply) => {

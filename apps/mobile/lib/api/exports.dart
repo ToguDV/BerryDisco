@@ -83,6 +83,7 @@ export 'uploads/models/create_import_request.dart';
 export 'uploads/models/import_error.dart';
 export 'uploads/models/import_error_code.dart';
 export 'uploads/models/import_job.dart';
+export 'uploads/models/import_job_list.dart';
 export 'uploads/models/import_job_status.dart';
 export 'uploads/models/import_warning.dart';
 export 'uploads/models/upload_init.dart';

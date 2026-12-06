@@ -217,6 +217,8 @@ Tracks accept `albumId`, `artistId`, `albumArtistId`, `genreId`, `codec`, `metad
    identical bytes is a no-op; different bytes return 409.
 3. `POST /uploads/{uploadId}/complete` (optional `{sha256}`) returns 202 with an `ImportJob`.
 4. Poll `GET /imports/{importId}`; while `queued` or `running` it returns `Retry-After: 1`.
+   A client that is importing several files at once polls them in one request instead:
+   `GET /imports?ids=<id>,<id>` (up to 100) returns `{items: [ImportJob]}` in request order.
 5. `DELETE /uploads/{uploadId}` cancels and discards staged chunks.
 
 Resume after a crash or restart with `GET /uploads/{uploadId}` -> `receivedChunks`; upload only
@@ -417,6 +419,7 @@ capabilities.
 | Uploads | [`cancelUpload`](./openapi.yaml) | `DELETE /uploads/{uploadId}` | Bearer | Discard the session and staged chunks. |
 | Uploads | [`createImport`](./openapi.yaml) | `POST /imports` | Bearer | Single-shot multipart import for scripts. |
 | Uploads | [`getImport`](./openapi.yaml) | `GET /imports/{importId}` | Bearer | Poll status, progress, warnings and error. |
+| Uploads | [`listImports`](./openapi.yaml) | `GET /imports?ids=` | Bearer | The same states for up to 100 jobs in one request, in request order. |
 | Playlists | [`listPlaylists`](./openapi.yaml) | `GET /playlists` | Bearer | Manual and smart playlists with `total`. |
 | Playlists | [`createPlaylist`](./openapi.yaml) | `POST /playlists` | Bearer | Create a manual or smart playlist. |
 | Playlists | [`getPlaylist`](./openapi.yaml) | `GET /playlists/{playlistId}` | Bearer | Playlist metadata and rules. |
@@ -444,13 +447,17 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | Open upload sessions | 64 | at once | account |
 | Chunk `PUT` | 1200 | 1 h | upload session |
 | `GET /imports/{id}` | 600 | 1 h | import job |
+| `GET /imports?ids=` | 7200 | 1 h | account |
 | Stream, download, cover | 600 | 1 min | account |
 | `POST /playback/events` | 60 batches | 1 min | device |
 | `/health`, `/health/ready` | 60 | 1 min | IP |
 | `GET /search` (M3) | 120 | 1 min | account |
 
 Chunk `PUT`s and `GET /imports/{id}` are budgeted per session or per job and do **not** consume the
-600/min read window, so a long import does not starve the reads the interface needs. Exceeding the
+600/min read window, so a long import does not starve the reads the interface needs. The batch poll
+`GET /imports?ids=` is the form a transferring client uses, so it is scoped the same way and
+budgeted per account: 7200 requests per hour is two a second, which is one tick of the desktop
+scheduler carrying up to 100 jobs, not one budget per job. Exceeding the
 open-session cap answers `429 rate_limited` with `details.reason: too_many_open_sessions` and a
 `Retry-After` of 30 s; a slot frees within seconds because the client that filled it either
 completes or `DELETE`s its session.
@@ -476,7 +483,7 @@ completes or `DELETE`s its session.
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
 | Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
-| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch, no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
+| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
 ## 14. Client integration checklist
 
@@ -488,7 +495,7 @@ Both clients must implement all of this before shipping.
 4. **Error envelope.** Parse `code` before `message`, render translated copy per code, attach `requestId` to bug reports, and hide raw server messages in production UI.
 5. **Idempotency.** Generate a UUIDv7 key per logical create and keep it until success or app restart; treat 409 `conflict` on replay as a state-resync signal.
 6. **Resumable upload.** Persist `uploadId`, `filename`, `sizeBytes` and `sha256` before the first chunk. On startup, `GET /uploads/{uploadId}` and upload only indexes missing from `receivedChunks`; retry a chunk with the same `Content-Range`. Honour `alreadyExists` and `duplicate_track`.
-7. **Upload progress.** Derive progress from acknowledged chunks (204), not bytes written to the socket. Show import progress from `GET /imports/{id}` and honour `Retry-After`.
+7. **Upload progress.** Derive progress from acknowledged chunks (204), not bytes written to the socket. Show import progress from `GET /imports/{id}` — or `GET /imports?ids=` when more than one file is importing — and honour `Retry-After`.
 8. **Range playback.** Seek with `Range`, expect 206 and `Content-Range`, clamp on 416, and use `HEAD` to probe length and type. Never download a whole file to start playback and never assume `audio/mpeg`.
 9. **ETag revalidation.** Store the ETag beside every cached page and detail row; send `If-None-Match` and keep the cached body on 304. ETags are opaque, per-URL and short-lived.
 10. **Cursor pagination.** Follow `nextCursor` until `null`; never construct a cursor, persist one across a filter change, or assume `total` exists. Use `limit=200` for bulk hydration.

@@ -3,10 +3,12 @@
 import 'dart:convert' as convert;
 import 'dart:typed_data' show Uint8List;
 
-import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken, FormData, MultipartFile;
+import 'package:dio/dio.dart'
+    show Dio, Options, ResponseType, CancelToken, FormData, MultipartFile, ListParam, ListFormat;
 
 import 'models/complete_upload_request.dart' as models show CompleteUploadRequest;
 import 'models/import_job.dart' as models show ImportJob;
+import 'models/import_job_list.dart' as models show ImportJobList;
 import 'models/upload_init.dart' as models show UploadInit;
 import 'models/upload_session.dart' as models show UploadSession;
 
@@ -397,6 +399,64 @@ class UploadsClient {
       cancelToken: cancelToken,
     );
     return models.ImportJob.fromJson(response.data as Map<String, Object?>);
+  }
+
+  // Hand-written in swagger_parser's output style: Dart and Flutter were unavailable when this
+  // operation landed, so `dart run swagger_parser` has not emitted it yet and will replace it.
+  /// Poll several import jobs in one request
+  ///
+  /// The batch form of `GET /imports/{importId}`: one request answers the state of up to 100 import jobs, in the order their ids were requested. It exists because a folder import finishes many uploads at once and the client polls every importing row on the same tick; one request per row spent the per-job budget on rows that were merely waiting. Ids that do not name an existing job are omitted rather than answered with 404, so one stale id cannot fail a whole batch. While any returned job is `queued` or `running` the response carries `Retry-After: 1`, exactly as the single-id read does.
+  Future<models.ImportJobList> listImports({
+    Map<String, Object?> extra = const {
+      "openapi.servers": [
+        {
+          "url": "http://localhost:8080/api/v1",
+          "description": "Local development, or a LAN install without a reverse proxy.",
+        },
+        {
+          "url": "https://{host}/api/v1",
+          "description":
+              "Self-hosted deployment behind a TLS-terminating reverse proxy (Caddy/Traefik).",
+          "variables": {
+            "host": {
+              "default": "music.example.com",
+              "description": "Public host name of the instance, without scheme or port.",
+            },
+          },
+        },
+      ],
+      "openapi.security": [
+        {"bearerAuth": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearerAuth": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Short-lived HS256 access token issued by `POST /auth/login` or `POST /auth/refresh`. Send it as `Authorization: Bearer <accessToken>`. A 401 with `token_expired` means the client should refresh once and retry; any other 401 means log in again.",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Import job UUIDv7s, comma-separated (`?ids=<id>,<id>`). One to 100, no duplicates; a request that breaks either rule is 400 `invalid_request` with `details.fields`.
+    required List<String> ids,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/imports",
+      options: _options,
+      queryParameters: <String, Object?>{"ids": ListParam(ids, ListFormat.csv)},
+      cancelToken: cancelToken,
+    );
+    return models.ImportJobList.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Single-shot import (scripts only)

@@ -29,6 +29,8 @@ export const JWT_AUDIENCE = 'berrydisco-client';
 export const CHUNK_SIZE_BYTES = 8_388_608;
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
+/** `GET /imports?ids=` ceiling: one poll covers at most this many import jobs. */
+export const MAX_IMPORT_BATCH = 100;
 
 export const CAPABILITIES = [
   'auth.refresh-rotation',
@@ -479,6 +481,28 @@ export const playlistItemQuerySchema = z.object({
   cursor: cursorSchema,
 });
 
+/**
+ * `GET /imports?ids=` — the batch poll the upload engine uses instead of one
+ * request per importing row. The wire form is one comma-separated value
+ * (`style: form`, `explode: false` in `openapi.yaml`), which is what the query
+ * string parser hands us; the array is assembled here so the handler and the
+ * repository only ever see ids.
+ */
+export const importIdsQuerySchema = z.object({
+  ids: z
+    .string()
+    .transform((value) => value.split(','))
+    .pipe(
+      z
+        .array(uuid)
+        .min(1)
+        .max(MAX_IMPORT_BATCH)
+        .refine((value) => new Set(value).size === value.length, {
+          message: 'ids must not contain duplicates',
+        }),
+    ),
+});
+
 export const collectionTrackQuerySchema = trackQuerySchema.omit({
   albumId: true,
   artistId: true,
@@ -497,6 +521,7 @@ export type PlaylistItemsReplace = z.infer<typeof playlistItemsReplaceSchema>;
 export type PlaybackEventBatch = z.infer<typeof playbackEventBatchSchema>;
 export type ImportWarning = Schema['ImportWarning'];
 export type ImportError = Schema['ImportError'];
+export type ImportJobList = Schema['ImportJobList'];
 
 export type TrackQuery = z.infer<typeof trackQuerySchema>;
 export type AlbumQuery = z.infer<typeof albumQuerySchema>;
@@ -505,6 +530,7 @@ export type GenreQuery = z.infer<typeof genreQuerySchema>;
 export type PlaylistQuery = z.infer<typeof playlistQuerySchema>;
 export type PlaylistItemQuery = z.infer<typeof playlistItemQuerySchema>;
 export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
+export type ImportIdsQuery = z.infer<typeof importIdsQuerySchema>;
 
 export function formatZodIssues(error: z.ZodError): { path: string; message: string }[] {
   return error.issues.map((issue) => ({

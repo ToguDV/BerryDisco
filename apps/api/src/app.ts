@@ -150,7 +150,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
  * (`SECURITY.md` §5.3), so it must not also drain the 600/min account budget:
  * a 1000-file import is thousands of chunk `PUT`s and import polls, and it used
  * to starve the reads the interface needs to repaint (SECURITY §5.3, ADR-0004
- * amendment). Everything else still pays for the shared read window here.
+ * amendment). The import poll is exempt in both its forms — one job
+ * (`GET /imports/{id}`) and the batch (`GET /imports?ids=`), which is the one
+ * the desktop engine uses. Everything else still pays for the shared read window.
  */
 function isScopedTransfer(url: string, method: string): boolean {
   const path = url.split('?')[0] ?? '';
@@ -158,7 +160,7 @@ function isScopedTransfer(url: string, method: string): boolean {
     return /^\/api\/v1\/uploads\/[0-9a-f-]{36}\/chunks\/\d+$/i.test(path);
   }
   if (method === 'GET') {
-    return /^\/api\/v1\/imports\/[0-9a-f-]{36}$/i.test(path);
+    return /^\/api\/v1\/imports(\/[0-9a-f-]{36})?$/i.test(path);
   }
   return false;
 }
