@@ -12,10 +12,14 @@ import '../domain/upload_gateway.dart';
 /// contract change is a compile error in one file instead of a runtime surprise
 /// in a queue. Every `DioException` becomes an [ApiFailure], which is what the
 /// engine's retry rule is written against.
-final class UploadApiGateway implements UploadGateway {
+final class UploadApiGateway implements UploadGateway, AbortableUploadGateway {
   UploadApiGateway(this._api);
 
   final BerryDiscoApi _api;
+
+  /// One token per gateway, replaced after a cancel: `cancelAll` aborts by
+  /// cancelling it, so the bytes in flight stop instead of finishing first.
+  CancelToken _inFlight = CancelToken();
 
   @override
   Future<int?> maxUploadBytes() async {
@@ -33,6 +37,7 @@ final class UploadApiGateway implements UploadGateway {
   }) async {
     final session = await _guard(
       () => _api.uploads.initUpload(
+        cancelToken: _inFlight,
         idempotencyKey: idempotencyKey,
         body: UploadInit(
           filename: filename,
@@ -48,7 +53,7 @@ final class UploadApiGateway implements UploadGateway {
   @override
   Future<UploadSession> inspect(String uploadId) async {
     final session = await _guard(
-      () => _api.uploads.getUpload(uploadId: uploadId),
+      () => _api.uploads.getUpload(uploadId: uploadId, cancelToken: _inFlight),
     );
     return _session(session);
   }
@@ -76,6 +81,7 @@ final class UploadApiGateway implements UploadGateway {
   }) async {
     final job = await _guard(
       () => _api.uploads.completeUpload(
+        cancelToken: _inFlight,
         uploadId: uploadId,
         idempotencyKey: idempotencyKey,
         body: CompleteUploadRequest(sha256: sha256),
@@ -86,13 +92,25 @@ final class UploadApiGateway implements UploadGateway {
 
   @override
   Future<ImportState> importState(String importId) async {
-    final job = await _guard(() => _api.uploads.getImport(importId: importId));
+    final job = await _guard(
+      () => _api.uploads.getImport(importId: importId, cancelToken: _inFlight),
+    );
     return _import(job);
   }
 
   @override
   Future<void> cancel(String uploadId) =>
       _guard(() => _api.uploads.cancelUpload(uploadId: uploadId));
+
+  @override
+  void abortInFlight() {
+    if (_inFlight.isCancelled) {
+      _inFlight = CancelToken();
+      return;
+    }
+    _inFlight.cancel('upload_cancelled');
+    _inFlight = CancelToken();
+  }
 
   UploadSession _session(wire.UploadSession session) {
     // A session that is no longer accepting chunks but was not reported as a

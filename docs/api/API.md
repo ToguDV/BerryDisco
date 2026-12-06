@@ -254,6 +254,12 @@ therefore treat `Track.sha256` as immutable only between edits, never as a stabl
 `limits.allowedCodecs` (`flac, mp3, m4a, aac, ogg, opus, wav, aiff`) and
 `limits.maxTrackDurationSec` (4 hours). Oversized requests return 413, disallowed codecs 415.
 There is no transcode in v1: unsupported codecs are rejected at import, never at play time.
+
+There is no limit on how many files one import may contain: `POST /uploads` allows 3600 sessions
+per hour and 64 open at once, so a folder of thousands of tracks is slow, never refused
+(`API.md` §11, `SECURITY.md` §5.3). A client keeps its own ceiling low — two files in flight, one
+session per file, nothing requested before `Retry-After` — because the limit that would otherwise
+bite is its own request rate, not the server's.
 ### 7.4 curl walkthrough
 
 The example imports a 20 MiB file: three chunks, 8 MiB + 8 MiB + 4 MiB.
@@ -434,12 +440,20 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | `POST /auth/login` | 5 failed attempts | 15 min | IP + account |
 | `POST /auth/refresh` | 60 | 1 h | token family |
 | Authenticated JSON reads | 600 | 1 min | account |
-| `POST /uploads` | 60 | 1 h | account |
+| `POST /uploads` | 3600 | 1 h | account |
+| Open upload sessions | 64 | at once | account |
 | Chunk `PUT` | 1200 | 1 h | upload session |
+| `GET /imports/{id}` | 600 | 1 h | import job |
 | Stream, download, cover | 600 | 1 min | account |
 | `POST /playback/events` | 60 batches | 1 min | device |
 | `/health`, `/health/ready` | 60 | 1 min | IP |
 | `GET /search` (M3) | 120 | 1 min | account |
+
+Chunk `PUT`s and `GET /imports/{id}` are budgeted per session or per job and do **not** consume the
+600/min read window, so a long import does not starve the reads the interface needs. Exceeding the
+open-session cap answers `429 rate_limited` with `details.reason: too_many_open_sessions` and a
+`Retry-After` of 30 s; a slot frees within seconds because the client that filled it either
+completes or `DELETE`s its session.
 ## 12. Versioning and deprecation
 
 - The path is frozen at `/api/v1`; only additive changes are allowed within v1: new optional

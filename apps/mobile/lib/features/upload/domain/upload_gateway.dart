@@ -43,6 +43,19 @@ abstract interface class UploadGateway {
   Future<void> cancel(String uploadId);
 }
 
+/// A gateway that can drop the request in flight.
+///
+/// Separate from [UploadGateway] on purpose: it is a capability, not part of the
+/// contract the engine needs, so an existing fake keeps compiling and the engine
+/// only uses it when it is there. `UploadApiGateway` implements it with a Dio
+/// `CancelToken`, which is what makes "stop all" stop *now* instead of after the
+/// current chunk.
+abstract interface class AbortableUploadGateway {
+  /// Cancels the request in flight, if any. Idempotent; the next transfer starts
+  /// with a fresh token.
+  void abortInFlight();
+}
+
 /// A server upload session, reduced to what resuming needs
 /// (`components.schemas.UploadSession`).
 final class UploadSession {

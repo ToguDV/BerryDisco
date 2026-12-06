@@ -10,6 +10,44 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **"Stop all" for a folder upload, desktop and mobile.** The upload drawer had one cancel per
+  row, which is the wrong unit when a folder of 1,039 files is queued. `Engine.cancelAll()` /
+  `UploadEngine.cancelAll()` stops rather than hides: it aborts the request in flight (one
+  `AbortController` in the Electron main process, one Dio `CancelToken` on Android), clears the
+  pending retry/backoff timers so a `Retry-After` cannot wake a cancelled transfer, deletes the
+  persisted queue rows so a restart does not resume them, sends the documented
+  `DELETE /uploads/{id}` for each open session, and stops the foreground service. Rows already
+  `importing` are left alone: the bytes are on the server and the import is queued, so the track
+  arrives either way, and an import that finished stays imported. New IPC channel
+  `berry:upload:cancel-all` (`ipcChannels.uploadCancelAll`, result
+  `{ cancelled: number }` in `uploadCancelAllResultSchema`), exposed through preload as
+  `window.berry.uploads.cancelAll()`. The drawer shows one destructive control while anything is
+  pending, labelled with the count it will stop, and leaves one settled line (`Stopped 12
+  uploads`). No confirmation dialog and no explanatory copy.
+- **`retryAfterMs` on `UploadRow`**, so a paced transfer is a state the interface can render
+  instead of a failure it has to apologise for.
+
+### Changed
+
+- **`POST /uploads` is 3600 per hour and 64 open sessions per account, not 60 per hour.** The old
+  number was smaller than a library: the developer session's log has 282 `429`s, the hourly bucket
+  firing at file 61 with `Retry-After` advertising 43 minutes, so 979 of 1,039 files never left the
+  disk. The new pair expresses the two risks worth bounding — a retry loop creating sessions, and
+  staged bytes in the inbox — while `limits.maxUploadBytes`, `assertFreeSpace()` and `library.gc`
+  keep the disk honest. `GET /imports/{id}` gains its own 600/h per-job budget, and chunk `PUT`s and
+  import polls no longer consume the 600/min account read window: a transfer must not starve the
+  reads the interface needs to repaint. `docs/adr/0004-single-user-auth.md` carries the amendment,
+  `SECURITY.md` §5.3 and `API.md` §7.3/§11 the table, `TESTING.md` §4.2 the cases.
+- **Uploads pace themselves.** The desktop engine honours `Retry-After` with jittered backoff
+  instead of retrying a 429 after 900 ms, never has more than two files in flight, and treats a 429
+  as "wait" rather than "fail": the row keeps its session and its acknowledged bytes and restarts
+  when the window opens. Rows the old engine failed with `rate_limited` are healed back into the
+  queue on start. The drawer shows one `Paused · 43 min` line for the whole queue instead of one red
+  "Too many attempts" per file per attempt, and that copy is gone: `rate_limited` reads "Waiting
+  for the server." The mobile engine requeues a rate-limited row for the same reason.
+
+### Fixed
+
 - **Mobile client wired into CI, and its formatting debt paid.** `apps/mobile` had 120 passing
   tests, a clean `flutter analyze --fatal-infos` and a working debug APK, but nothing ran them on a
   pull request, and 96 of its 117 hand-written Dart files were not `dart format` clean.

@@ -22,9 +22,11 @@ export const ipcChannels = {
   uploadList: 'berry:upload:list',
   uploadRetry: 'berry:upload:retry',
   uploadCancel: 'berry:upload:cancel',
+  uploadCancelAll: 'berry:upload:cancel-all',
   uploadRemove: 'berry:upload:remove',
   uploadClearSettled: 'berry:upload:clear-settled',
   uploadChanged: 'berry:upload:changed',
+  uploadSkipped: 'berry:upload:skipped',
   telemetryEnqueue: 'berry:telemetry:enqueue',
   telemetryFlush: 'berry:telemetry:flush',
   settingsClearCache: 'berry:settings:clear-cache',
@@ -184,6 +186,8 @@ export interface UploadRow {
   receivedBytes: number;
   progress: number;
   resets: number;
+  /** Milliseconds until this row may be retried after a 429, or null. */
+  retryAfterMs: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -206,6 +210,12 @@ export const uploadRowSchema = z.object({
   receivedBytes: z.number().int().nonnegative(),
   progress: z.number().min(0).max(1),
   resets: z.number().int().min(0),
+  /**
+   * Milliseconds until this row may be retried, after a `429` with `Retry-After`.
+   * The transfer is not a failure: it is paused, and the drawer shows one line
+   * with this number instead of one red message per file (`DESIGN.md` §7).
+   */
+  retryAfterMs: z.number().int().nonnegative().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -227,6 +237,30 @@ export const uploadAddInputSchema = z
 export type UploadAddInput = z.infer<typeof uploadAddInputSchema>;
 
 export const uploadRowInputSchema = z.object({ id: uuidSchema }).strict();
+
+/**
+ * One selection's worth of files the picker refused, sent once per add.
+ *
+ * The count exists so the renderer writes one line (`3 files skipped`) instead of a failed row
+ * per unsupported file. It is never a failure: nothing was queued and nothing was sent.
+ */
+export interface UploadSkips {
+  skipped: number;
+}
+
+export const uploadSkipsSchema = z.object({ skipped: z.number().int().nonnegative() }).strict();
+
+/**
+ * How many transfers "Stop all" stopped. One number, so the drawer can leave a
+ * single settled line (`Stopped 12 uploads`) instead of a per-row state.
+ */
+export interface UploadCancelAllResult {
+  cancelled: number;
+}
+
+export const uploadCancelAllResultSchema = z
+  .object({ cancelled: z.number().int().nonnegative() })
+  .strict();
 
 export const telemetryEventInputSchema = z
   .object({
@@ -270,7 +304,9 @@ export interface UploadsBridge {
   cancel(input: { id: string }): Promise<IpcResult<UploadRow>>;
   remove(input: { id: string }): Promise<IpcResult<null>>;
   clearSettled(): Promise<IpcResult<null>>;
+  cancelAll(): Promise<IpcResult<UploadCancelAllResult>>;
   onChange(listener: (rows: UploadRow[]) => void): () => void;
+  onSkipped(listener: (skips: UploadSkips) => void): () => void;
 }
 
 export interface TelemetryBridge {

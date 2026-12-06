@@ -75,6 +75,10 @@ final class UploadEngine {
   bool _pumping = false;
   bool _stopped = false;
   bool _disposed = false;
+
+  /// Local ids "Stop all" removed. A coroutine from the cancelled batch may still
+  /// be unwinding; it must never write one of these rows back into the queue.
+  final Set<int> _stoppedIds = <int>{};
   int? _uploadLimit;
   bool _limitFetched = false;
 
@@ -97,6 +101,7 @@ final class UploadEngine {
       openKey: newId(),
       now: now(),
     );
+    _stoppedIds.remove(task.localId);
     await _emit();
     return task;
   }
@@ -119,6 +124,52 @@ final class UploadEngine {
       break;
     }
     await _emit();
+  }
+
+  /// "Stop all": the whole folder, not one file at a time.
+  ///
+  /// It stops rather than hides. The transfer in flight is aborted through the
+  /// gateway's cancellation token, the persisted rows are deleted so a restart
+  /// does not resume them, every open session is discarded with the documented
+  /// `DELETE /uploads/{id}` (`API.md` §7.1), and the foreground service is
+  /// stopped. Rows already `importing` are left alone: their bytes are on the
+  /// server and the import is queued, so that track will appear whether or not
+  /// the phone keeps polling — a finished import stays imported.
+  ///
+  /// Returns how many rows it stopped, so the sheet can leave one settled line.
+  /// The presentation layer calls exactly this:
+  ///
+  /// ```dart
+  /// final stopped = await engine.cancelAll();
+  /// ```
+  Future<int> cancelAll() async {
+    _stopped = true;
+    final gateway = this.gateway;
+    if (gateway is AbortableUploadGateway) {
+      (gateway as AbortableUploadGateway).abortInFlight();
+    }
+
+    final all = await queue.all();
+    var stopped = 0;
+    for (final task in all) {
+      if (task.isTerminal) continue;
+      if (task.stage == UploadStage.importing) continue;
+      stopped++;
+      _stoppedIds.add(task.localId);
+      final uploadId = task.uploadId;
+      await queue.remove(task.localId);
+      if (uploadId != null) {
+        // Best effort: the session expires on its own after 48 h idle.
+        try {
+          await gateway.cancel(uploadId);
+        } on Object {
+          // Nothing to report: the row is already gone locally.
+        }
+      }
+    }
+    await keepAlive.end();
+    await _emit();
+    return stopped;
   }
 
   /// Puts a failed row back in the queue. The digest is kept: it is the dedupe
@@ -431,6 +482,14 @@ final class UploadEngine {
   // ---------------------------------------------------------------------------
 
   Future<void> _handleFailure(UploadTask task, ApiFailure failure) async {
+    if (failure is ServerFailure &&
+        failure.code == Error2ErrorCode.rateLimited) {
+      // Not a failure: the server asked the client to wait. The row keeps its
+      // session and the bytes already acknowledged, and goes back to the queue.
+      // Failing it here is how a 1,000-file import became 1,000 red rows.
+      await _save(task.copyWith(stage: UploadStage.queued, clearError: true));
+      return;
+    }
     if (failure is ServerFailure) {
       switch (failure.code) {
         case Error2ErrorCode.duplicateTrack:
@@ -532,7 +591,13 @@ final class UploadEngine {
     return total;
   }
 
-  Future<UploadTask> _save(UploadTask task) => queue.save(task, now: now());
+  Future<UploadTask> _save(UploadTask task) async {
+    // A cancelled batch is gone. Without this, a coroutine that was waiting on a
+    // retry when "Stop all" was pressed would write its row back and the upload
+    // would resume by itself.
+    if (_stoppedIds.contains(task.localId)) return task;
+    return queue.save(task, now: now());
+  }
 
   Future<void> _emit() async {
     if (_disposed) return;

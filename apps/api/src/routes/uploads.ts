@@ -14,7 +14,7 @@ import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import { isAllowedExtension, sanitizeDisplayFilename } from '@berrydisco/fs';
 import type { AppContext } from '../context.js';
 import { consume, parseBody, parseUuidParam, requireAuth } from '../context.js';
-import { errors } from '../lib/errors.js';
+import { errors, ApiError } from '../lib/errors.js';
 import { withIdempotency } from '../lib/idempotency.js';
 import {
   assertFreeSpace,
@@ -40,6 +40,45 @@ import {
 } from '../repositories/uploads.js';
 
 const CHUNK_BODY_LIMIT = CHUNK_SIZE_BYTES + 1;
+
+/**
+ * SECURITY §5.3 / ADR-0004 amendment. `POST /uploads` used to be 60 per hour,
+ * which is smaller than a library: the 61st file of an import was answered 429
+ * and the remaining 979 were never sent. Creating a session is the cheap step
+ * (the expensive ones — bytes and disk — are bounded by `maxUploadBytes`,
+ * `assertFreeSpace` and the per-session chunk budget), so the rate that matters
+ * is only high enough to stop a runaway retry loop, while the *open session*
+ * cap below is what bounds the inbox.
+ */
+const SESSION_LIMIT_PER_HOUR = 3_600;
+
+/** Staged, unfinished sessions the server will hold at once (64 × 2 GiB worst case). */
+const MAX_OPEN_SESSIONS = 64;
+
+/** How long a client waits for an open slot; a session frees one within seconds. */
+const OPEN_SESSION_RETRY_AFTER_SEC = 30;
+
+/** `GET /imports/{id}` is polled per job, so it is budgeted per job, not per account. */
+const IMPORT_POLLS_PER_HOUR = 600;
+
+/**
+ * The inbox is the only unbounded resource an upload can grow. `assertFreeSpace`
+ * bounds the bytes; this bounds the number of half-finished sessions, which is
+ * what a retry loop with fresh idempotency keys would otherwise multiply.
+ */
+async function assertOpenSessionBudget(ctx: AppContext): Promise<void> {
+  const rows = await ctx.sql<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM uploads WHERE status = 'open' AND expires_at > now()
+  `;
+  if (Number(rows[0]?.count ?? 0) < MAX_OPEN_SESSIONS) return;
+  throw new ApiError(
+    429,
+    'rate_limited',
+    'Too many upload sessions are open. Finish or cancel one.',
+    { reason: 'too_many_open_sessions', maxOpenSessions: MAX_OPEN_SESSIONS },
+    { 'retry-after': String(OPEN_SESSION_RETRY_AFTER_SEC) },
+  );
+}
 
 function extensionOf(filename: string): string {
   const dot = filename.lastIndexOf('.');
@@ -70,7 +109,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
 
   app.post('/uploads', async (request, reply) => {
     requireAuth(request);
-    consume(ctx, `uploads:${request.auth!.userId}`, 60, 3600);
+    consume(ctx, `uploads:${request.auth!.userId}`, SESSION_LIMIT_PER_HOUR, 3600);
     const body = parseBody(uploadInitSchema, request.body);
 
     const size = body.sizeBytes;
@@ -94,6 +133,9 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!duplicateTrackId) await assertFreeSpace(ctx);
 
     return withIdempotency(ctx.sql, request, reply, async () => {
+      // Inside the idempotent handler: replaying a known key returns its session
+      // and must not be measured against the open-session cap.
+      await assertOpenSessionBudget(ctx);
       const row = await createUploadRecord(ctx.sql, {
         filename: sanitizeDisplayFilename(body.filename),
         sizeBytes: size,
@@ -351,6 +393,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
   app.get('/imports/:importId', async (request, reply) => {
     requireAuth(request);
     const id = parseUuidParam((request.params as { importId: string }).importId, 'import');
+    consume(ctx, `import-poll:${id}`, IMPORT_POLLS_PER_HOUR, 3600);
     const job = await getImportJob(ctx.sql, id);
     if (!job) throw errors.notFound('The import job does not exist.', { resource: 'import', id });
     if (job.status === 'queued' || job.status === 'running') {

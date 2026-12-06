@@ -8,7 +8,7 @@ import type { AppContext, EnqueueFn } from './context.js';
 import { consume, createContext } from './context.js';
 import type { AppConfig } from './config.js';
 import type { Sql } from '@berrydisco/db';
-import { createAuthService } from './lib/auth.js';
+import { createAuthService, type AuthService } from './lib/auth.js';
 import { ApiError, errors, zodToDetails } from './lib/errors.js';
 import { redactError, redactRequest } from './lib/redact.js';
 import { RateLimiter } from './lib/rate-limit.js';
@@ -134,6 +134,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
   }
 
+  registerAuthGate(app, ctx, auth);
+
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     reply.header('x-content-type-options', 'nosniff');
@@ -143,6 +145,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     reply.header('cross-origin-resource-policy', 'same-origin');
   });
 
+/**
+ * Transfer traffic carries its own bucket, one per session or per import job
+ * (`SECURITY.md` §5.3), so it must not also drain the 600/min account budget:
+ * a 1000-file import is thousands of chunk `PUT`s and import polls, and it used
+ * to starve the reads the interface needs to repaint (SECURITY §5.3, ADR-0004
+ * amendment). Everything else still pays for the shared read window here.
+ */
+function isScopedTransfer(url: string, method: string): boolean {
+  const path = url.split('?')[0] ?? '';
+  if (method === 'PUT') {
+    return /^\/api\/v1\/uploads\/[0-9a-f-]{36}\/chunks\/\d+$/i.test(path);
+  }
+  if (method === 'GET') {
+    return /^\/api\/v1\/imports\/[0-9a-f-]{36}$/i.test(path);
+  }
+  return false;
+}
+
+function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthService): void {
   app.addHook('preHandler', async (request, reply) => {
     const routeConfig = request.routeOptions.config as { public?: boolean } | undefined;
     if (request.method === 'OPTIONS') return;
@@ -154,9 +175,13 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     const claims = await auth.verifyAccessToken(header.slice('Bearer '.length));
     request.auth = claims;
-    consume(ctx, `auth-read:${claims.userId}`, 600, 60);
+    if (!isScopedTransfer(request.url, request.method)) {
+      consume(ctx, `auth-read:${claims.userId}`, 600, 60);
+    }
     void reply;
   });
+}
+
 
   app.setNotFoundHandler((request, reply) => {
     reply

@@ -51,6 +51,11 @@ export interface ApiResponse<T = unknown> {
   error: ApiErrorInfo | null;
   etag: string | null;
   notModified: boolean;
+  /**
+   * `Retry-After` in milliseconds, absolute-to-now, when the server sent one.
+   * The upload engine paces on this instead of guessing (API.md §11: honour it).
+   */
+  retryAfterMs: number | null;
 }
 
 export interface RequestOptions {
@@ -59,6 +64,8 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   retryAuth?: boolean;
+  /** Aborts the request. `Stop all` uses one controller for every in-flight call. */
+  signal?: AbortSignal;
 }
 
 export class NetworkError extends Error {
@@ -71,11 +78,27 @@ export class NetworkError extends Error {
   }
 }
 
+/** The caller aborted the request (upload "Stop all"); not a network failure. */
+export class AbortedError extends Error {
+  constructor() {
+    super('aborted');
+    this.name = 'AbortedError';
+  }
+}
+
 export class SignedOutError extends Error {
   constructor() {
     super('invalid_grant');
     this.name = 'SignedOutError';
   }
+}
+
+function retryAfterMsOf(raw: string | null, now: number): number | null {
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds * 1000));
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
 }
 
 function statusCode(status: number): string {
@@ -280,14 +303,14 @@ export class ApiClient {
       }
     }
     const send = async (): Promise<Response> => {
+      const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
       try {
-        return await fetch(this.urlFor(path), {
-          method,
-          headers,
-          body,
-          signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-        });
+        return await fetch(this.urlFor(path), { method, headers, body, signal });
       } catch {
+        // An abort is the caller's decision, not a network failure: retrying it
+        // is how a cancelled upload would come back to life.
+        if (options.signal?.aborted) throw new AbortedError();
         throw new NetworkError();
       }
     };
@@ -331,6 +354,7 @@ export class ApiClient {
 
     const response = await this.fetchAuthorized(path, { ...options, headers });
     const etag = response.headers.get('etag');
+    const retryAfterMs = retryAfterMsOf(response.headers.get('retry-after'), Date.now());
 
     if (response.status === 304) {
       if (cached) {
@@ -340,14 +364,15 @@ export class ApiClient {
           error: null,
           etag: cached.etag,
           notModified: true,
+          retryAfterMs,
         };
       }
-      return { status: 304, data: null, error: null, etag, notModified: true };
+      return { status: 304, data: null, error: null, etag, notModified: true, retryAfterMs };
     }
 
     if (!response.ok) {
       const error = await parseError(response);
-      return { status: response.status, data: null, error, etag, notModified: false };
+      return { status: response.status, data: null, error, etag, notModified: false, retryAfterMs };
     }
 
     const text = await response.text().catch(() => '');
@@ -371,7 +396,14 @@ export class ApiClient {
       this.etagCache.clear();
     }
 
-    return { status: response.status, data: data as T, error: null, etag, notModified: false };
+    return {
+      status: response.status,
+      data: data as T,
+      error: null,
+      etag,
+      notModified: false,
+      retryAfterMs,
+    };
   }
 
   static async health(serverUrl: string): Promise<Health> {

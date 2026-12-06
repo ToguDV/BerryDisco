@@ -8,6 +8,7 @@ import {
   logoutInputSchema,
   telemetryEventInputSchema,
   uploadAddInputSchema,
+  uploadCancelAllResultSchema,
   uploadRowInputSchema,
   type ApiResult,
   type IpcFailure,
@@ -16,6 +17,8 @@ import {
 import { NetworkError, SignedOutError, type ApiClient } from './api-client.js';
 import { isTrustedRendererUrl } from '../shared/external-links.js';
 import { rendererOrigins } from '../shared/app-scheme.js';
+import { audioExtensions } from '../shared/codecs.js';
+import { enqueueSelection } from './selection.js';
 import type { SessionManager } from './session-manager.js';
 import type { TelemetryQueue } from './telemetry.js';
 import type { UploadEngine } from './upload-engine.js';
@@ -26,7 +29,8 @@ interface IpcContext {
   uploads: UploadEngine;
   telemetry: TelemetryQueue;
   getWindow: () => BrowserWindow | null;
-  allowedFilter: () => string[];
+  /** `limits.allowedCodecs` from `GET /server/info`: the one list of what the picker offers. */
+  allowedCodecs: () => readonly string[];
 }
 
 function toFailure(error: unknown): IpcFailure {
@@ -85,6 +89,21 @@ function isTrusted(event: IpcMainInvokeEvent): boolean {
 
 export function registerIpc(context: IpcContext): void {
   const { api, session, uploads, telemetry, getWindow } = context;
+
+  const reportSkipped = (skipped: number): void => {
+    const target = getWindow();
+    if (!target || target.isDestroyed()) return;
+    target.webContents.send(ipcChannels.uploadSkipped, { skipped });
+  };
+
+  // Every path into the queue passes through the extension pre-filter, so an unsupported file is
+  // never queued and never becomes a failed row (`docs/SECURITY.md` §5 threat 23; ADR-0005).
+  const queueSelection = (paths: string[], albumHint?: { album?: string; albumArtist?: string; year?: number }) =>
+    enqueueSelection(paths, {
+      allowedCodecs: context.allowedCodecs(),
+      addPaths: (files) => uploads.addPaths(files, albumHint),
+      reportSkipped,
+    });
 
   const handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown> | unknown): void => {
     ipcMain.handle(channel, async (event, ...args) => {
@@ -147,7 +166,7 @@ export function registerIpc(context: IpcContext): void {
   handle(ipcChannels.uploadAdd, async (_event, raw) => {
     try {
       const input = uploadAddInputSchema.parse(raw);
-      return ok(await uploads.addPaths(input.paths, input.albumHint));
+      return ok(await queueSelection(input.paths, input.albumHint));
     } catch (error) {
       return bad(error);
     }
@@ -155,17 +174,19 @@ export function registerIpc(context: IpcContext): void {
 
   handle(ipcChannels.uploadChooseFiles, async () => {
     try {
-      const window = getWindow();
+      // One filter, the server's list: no "All files" entry, because the only file it could add
+      // is one the server refuses at import.
       const options = {
         title: 'Choose audio files',
         properties: ['openFile', 'multiSelections'] as const,
-        filters: [{ name: 'Audio', extensions: context.allowedFilter() }],
+        filters: [{ name: 'Audio', extensions: audioExtensions(context.allowedCodecs()) }],
       };
+      const window = getWindow();
       const result = window
         ? await dialog.showOpenDialog(window, { ...options, properties: [...options.properties] })
         : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
       if (result.canceled || result.filePaths.length === 0) return ok([]);
-      return ok(await uploads.addPaths(result.filePaths));
+      return ok(await queueSelection(result.filePaths));
     } catch (error) {
       return bad(error);
     }
@@ -182,7 +203,7 @@ export function registerIpc(context: IpcContext): void {
         ? await dialog.showOpenDialog(window, { ...options, properties: [...options.properties] })
         : await dialog.showOpenDialog({ ...options, properties: [...options.properties] });
       if (result.canceled || result.filePaths.length === 0) return ok([]);
-      return ok(await uploads.addPaths(result.filePaths));
+      return ok(await queueSelection(result.filePaths));
     } catch (error) {
       return bad(error);
     }
@@ -201,6 +222,17 @@ export function registerIpc(context: IpcContext): void {
     try {
       const { id } = uploadRowInputSchema.parse(raw);
       return ok(await uploads.cancel(id));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  // "Stop all": no payload to validate, because the engine owns which rows are
+  // pending — a renderer-supplied id list would be a second owner of the queue.
+  handle(ipcChannels.uploadCancelAll, async () => {
+    try {
+      const result = uploadCancelAllResultSchema.parse(await uploads.cancelAll());
+      return ok(result);
     } catch (error) {
       return bad(error);
     }

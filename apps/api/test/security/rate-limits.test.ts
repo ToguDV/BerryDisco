@@ -1,24 +1,33 @@
 /**
  * Rate limits from SECURITY §5.3 / API §11 that the API actually exposes:
  *
- *   Authenticated requests   600 / min   per account   (the preHandler bucket)
- *   `POST /uploads`           60 / h     per account
- *   `/health`                 60 / min   per client IP
- *   `POST /auth/login`         5 failed  per IP and per HMAC(email)  -> SEC-06
+ *   Authenticated JSON reads   600 / min   per account   (the preHandler bucket)
+ *   `POST /uploads`          3600 / h     per account   (ADR-0004 amendment)
+ *   open upload sessions       64         at once       per account
+ *   `GET /imports/{id}`       600 / h     per import job
+ *   `/health`                  60 / min   per client IP
+ *   `POST /auth/login`          5 failed  per IP and per HMAC(email)  -> SEC-06
  *
  * `RateLimiter` is in-process by design (§5.3), so a restart clears the
  * short-window buckets while the failed-login lockout (SEC-06) survives — that
  * difference is asserted, because it is what makes the lockout trustworthy.
  *
- * Not asserted here: the chunk `PUT` 1200/h limit. Every authenticated request
- * also consumes the shared 600/min account bucket, so the account window always
- * fires first and the per-session chunk limit is unreachable over HTTP. That is
- * recorded as `not implemented` in TESTING §4.
+ * The hourly session rate (3600) is asserted on the limiter itself: reaching it
+ * over HTTP would take 3601 requests. The reachable half of the same control —
+ * the open-session cap — is asserted end to end in
+ * `integration/uploads-throughput.test.ts`, together with the fact that a
+ * several-hundred-file import is never starved.
+ *
+ * Transfer traffic (chunk `PUT`, import polls) no longer drains the shared
+ * 600/min read bucket; it carries its own per-session budget, which is what
+ * `uploads-throughput.test.ts` proves by doing more than 600 transfers inside a
+ * minute without a single 429.
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import { RateLimiter } from '../../src/lib/rate-limit.js';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
 interface ErrorBody {
@@ -93,7 +102,7 @@ describe('authenticated request window', () => {
   });
 });
 
-describe('upload init window', () => {
+describe('upload session window', () => {
   let h: Harness;
   let token: string;
 
@@ -106,29 +115,71 @@ describe('upload init window', () => {
     await h.close();
   });
 
-  it('rate-limits the 61st POST /uploads inside an hour', async () => {
-    let limitedAt = -1;
-    let last: { status: number; body: ErrorBody; headers: Headers } = {
-      status: 0,
-      body: {} as ErrorBody,
-      headers: new Headers(),
-    };
-    for (let index = 1; index <= 61; index += 1) {
-      const response = await call<ErrorBody>(h.baseUrl, 'POST', '/uploads', {
+  it('does not starve a several-hundred-file import of session slots', async () => {
+    // 120 files is 2× the old hourly cap of 60: before the amendment the 61st
+    // `POST /uploads` was a 429 and the rest of the folder could never be sent.
+    // Each file is initialised and cancelled, the way a client that imports a
+    // folder and stops half-way leaves the server.
+    for (let index = 1; index <= 120; index += 1) {
+      const init = await call<{ uploadId: string } & ErrorBody>(h.baseUrl, 'POST', '/uploads', {
         token,
         headers: { 'idempotency-key': randomUUID() },
-        body: { filename: 'small.flac', sizeBytes: 1024 },
+        body: { filename: `track-${index}.flac`, sizeBytes: 1024 },
       });
-      if (response.status === 429 && limitedAt === -1) limitedAt = index;
-      last = response;
+      expect(init.status).toBe(201);
+      const cancelled = await call(h.baseUrl, 'DELETE', `/uploads/${init.body.uploadId}`, { token });
+      expect(cancelled.status).toBe(204);
     }
-    expect(limitedAt).toBe(61);
-    expect(last.status).toBe(429);
-    expect(last.body.error.code).toBe('rate_limited');
-    const retryAfter = Number(last.headers.get('retry-after'));
-    expect(retryAfter).toBeGreaterThan(0);
-    expect(retryAfter).toBeLessThanOrEqual(3600);
   }, 120_000);
+
+  it('caps concurrently open sessions instead of the hourly rate', async () => {
+    const open: string[] = [];
+    for (let index = 1; index <= 64; index += 1) {
+      const response = await call<{ uploadId: string } & ErrorBody>(h.baseUrl, 'POST', '/uploads', {
+        token,
+        headers: { 'idempotency-key': randomUUID() },
+        body: { filename: `held-${index}.flac`, sizeBytes: 1024 },
+      });
+      expect(response.status).toBe(201);
+      open.push(response.body.uploadId);
+    }
+
+    const capped = await call<{ error: { code: string; details?: Record<string, unknown> } }>(
+      h.baseUrl,
+      'POST',
+      '/uploads',
+      {
+        token,
+        headers: { 'idempotency-key': randomUUID() },
+        body: { filename: 'one-too-many.flac', sizeBytes: 1024 },
+      },
+    );
+    expect(capped.status).toBe(429);
+    expect(capped.body.error.code).toBe('rate_limited');
+    expect(capped.body.error.details?.reason).toBe('too_many_open_sessions');
+    expect(Number(capped.headers.get('retry-after'))).toBeGreaterThan(0);
+
+    // A slot freed by the client's own cancel is reusable immediately.
+    const released = await call(h.baseUrl, 'DELETE', `/uploads/${open[0]}`, { token });
+    expect(released.status).toBe(204);
+    const again = await call<{ uploadId: string } & ErrorBody>(h.baseUrl, 'POST', '/uploads', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body: { filename: 'after-cancel.flac', sizeBytes: 1024 },
+    });
+    expect(again.status).toBe(201);
+  }, 120_000);
+
+  it('rate-limits the hourly bucket only at its real limit', () => {
+    // The HTTP window is 3600/h; the limiter is the same object the route uses.
+    const limiter = new RateLimiter();
+    for (let index = 1; index <= 3_600; index += 1) {
+      expect(limiter.consume('uploads:user', 3_600, 3_600)).toBe(0);
+    }
+    const retryAfter = limiter.consume('uploads:user', 3_600, 3_600);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(3_600);
+  });
 });
 
 describe('health probe window', () => {

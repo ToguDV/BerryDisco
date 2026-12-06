@@ -5,22 +5,16 @@ import 'upload_queue.dart';
 /// The sheet asks for files and hands them to `UploadService.enqueue`; it never
 /// opens a platform dialog itself, so the sheet's states are testable with a fake
 /// picker and no device (`test/features/upload/upload_sheet_test.dart`).
+///
+/// The accept-list is not a constant here: the implementation filters the dialog by the
+/// extensions derived from `limits.allowedCodecs` (`core/media/codec_allow_list.dart`), and the
+/// sheet splits the result, because offering a file the server would reject with
+/// `unsupported_codec` is a failure the UI would have to explain while not offering it is a
+/// filter.
 abstract interface class AudioPicker {
-  /// The eight extensions the server accepts (`docs/api/API.md` §7.3). Offering a
-  /// file the server would reject with `unsupported_codec` is a failure the UI
-  /// would have to explain; not offering it is a filter.
-  static const List<String> extensions = <String>[
-    'flac',
-    'mp3',
-    'm4a',
-    'mp4',
-    'aac',
-    'ogg',
-    'opus',
-    'wav',
-  ];
-
   /// Opens the picker and returns what was chosen, or an empty list when the
-  /// dialog was dismissed. Never throws: a picker failure is a cancel.
+  /// dialog was dismissed. Never throws: a picker failure is a cancel. The list is what the
+  /// dialog returned, not what is supported: the caller splits it
+  /// (`splitAudioFiles`).
   Future<List<NewUpload>> pickAudioFiles();
 }

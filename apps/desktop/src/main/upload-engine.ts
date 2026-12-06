@@ -7,7 +7,13 @@ import type {
   UploadRow,
   UploadSession,
 } from '@berrydisco/contracts';
-import { ApiClient, NetworkError, SignedOutError, type ApiResponse } from './api-client.js';
+import {
+  AbortedError,
+  ApiClient,
+  NetworkError,
+  SignedOutError,
+  type ApiResponse,
+} from './api-client.js';
 import type { SessionManager } from './session-manager.js';
 
 const DEFAULT_ALLOWED_EXTENSIONS = [
@@ -24,6 +30,15 @@ const CHUNK_FALLBACK = 8_388_608;
 const CONCURRENCY = 2;
 const FILE = 'uploads.json';
 const MAX_FILES_PER_ADD = 2000;
+/** Attempts per request before a file waits for the window instead of failing. */
+const MAX_ATTEMPTS = 3;
+/** Exponential backoff for a 5xx or a dropped socket. */
+const RETRY_BASE_MS = 900;
+const RETRY_MAX_MS = 30_000;
+/** Never hold a timer longer than this; the gate is re-checked instead. */
+const MAX_WAIT_SLICE_MS = 60_000;
+/** Used when a 429 arrives without `Retry-After`. */
+const UNKNOWN_RATE_LIMIT_WAIT_MS = 5_000;
 
 const MIME: Record<string, string> = {
   flac: 'audio/flac',
@@ -47,6 +62,8 @@ interface StoredUpload extends UploadRow {
   receivedChunks: number[];
   importStartedAt: string | null;
   failedStage: FailureStage | null;
+  /** Epoch ms before which this row must not be started (`Retry-After`). */
+  retryAt: number | null;
   albumHint?: { album?: string; albumArtist?: string; year?: number };
 }
 
@@ -71,6 +88,24 @@ class CancelledError extends Error {
     this.name = 'CancelledError';
   }
 }
+
+/**
+ * The server said "wait". This is not a failure: the row goes back to the queue
+ * and waits, because a 429 that failed a file permanently is how a 1,000-file
+ * import turned into 1,000 red rows (ADR-0004 amendment).
+ */
+class RateLimitedError extends Error {
+  constructor(readonly retryAfterMs: number) {
+    super('rate_limited');
+    this.name = 'RateLimitedError';
+  }
+}
+
+const PENDING_STATUSES = new Set<StoredUpload['status']>([
+  'queued',
+  'hashing',
+  'uploading',
+]);
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -162,6 +197,13 @@ async function expandPaths(paths: string[]): Promise<string[]> {
  * Resumable upload engine. Owns file handles, the persisted queue and the import
  * poller, so a renderer reload or navigation never cancels a transfer.
  */
+export interface UploadEngineOptions {
+  /** Files in flight. Two, because the limit this protects is the server's. */
+  concurrency?: number;
+  maxAttempts?: number;
+  retryBaseMs?: number;
+}
+
 export class UploadEngine {
   private rows: StoredUpload[] = [];
   private active = new Set<string>();
@@ -169,6 +211,17 @@ export class UploadEngine {
   private removed = new Set<string>();
   private emitTimer: NodeJS.Timeout | null = null;
   private persistTimer: NodeJS.Timeout | null = null;
+  private pumpTimer: NodeJS.Timeout | null = null;
+  private pumpTimerAt = 0;
+  private readonly sleeps = new Set<NodeJS.Timeout>();
+  private abort = new AbortController();
+  /** Bumped by `cancelAll`: a continuation from an older generation must stop. */
+  private epoch = 0;
+  /** Epoch ms before which no request is sent, from the last 429. */
+  private gateUntil = 0;
+  private readonly concurrency: number;
+  private readonly maxAttempts: number;
+  private readonly retryBaseMs: number;
   private loaded = false;
   private listeners = new Set<(rows: UploadRow[]) => void>();
 
@@ -176,7 +229,12 @@ export class UploadEngine {
     private readonly directory: string,
     private readonly api: ApiClient,
     private readonly session: SessionManager,
-  ) {}
+    options: UploadEngineOptions = {},
+  ) {
+    this.concurrency = Math.max(1, options.concurrency ?? CONCURRENCY);
+    this.maxAttempts = Math.max(1, options.maxAttempts ?? MAX_ATTEMPTS);
+    this.retryBaseMs = Math.max(1, options.retryBaseMs ?? RETRY_BASE_MS);
+  }
 
   async init(): Promise<void> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -190,6 +248,15 @@ export class UploadEngine {
     }
     this.loaded = true;
     for (const row of this.rows) {
+      // The old engine failed a row when a 429 exhausted its retries, so an
+      // interrupted import is on disk as a wall of `rate_limited` failures.
+      // Nothing is wrong with those files: put them back in the queue.
+      if (row.errorCode === 'rate_limited') {
+        row.status = 'queued';
+        row.errorCode = null;
+        row.failedStage = null;
+        row.retryAt = null;
+      }
       if (row.status === 'hashing' || row.status === 'uploading') {
         row.status = 'queued';
         row.failedStage = null;
@@ -213,6 +280,7 @@ export class UploadEngine {
       receivedChunks: Array.isArray(row.receivedChunks) ? row.receivedChunks : [],
       importStartedAt: row.importStartedAt ?? null,
       failedStage: row.failedStage ?? null,
+      retryAt: typeof row.retryAt === 'number' ? row.retryAt : null,
       errorCode: row.errorCode ?? null,
       trackId: row.trackId ?? null,
       trackTitle: row.trackTitle ?? null,
@@ -251,6 +319,7 @@ export class UploadEngine {
       receivedBytes: row.receivedBytes,
       progress: row.progress,
       resets: row.resets,
+      retryAfterMs: row.retryAt === null ? null : Math.max(0, row.retryAt - Date.now()),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -291,7 +360,72 @@ export class UploadEngine {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
     }
+    this.clearTimers();
     await this.persistNow();
+  }
+
+  private clearTimers(): void {
+    if (this.pumpTimer) {
+      clearTimeout(this.pumpTimer);
+      this.pumpTimer = null;
+      this.pumpTimerAt = 0;
+    }
+    for (const timer of this.sleeps) clearTimeout(timer);
+    this.sleeps.clear();
+  }
+
+  /**
+   * A cancellable delay. `cancelAll` clears these, which is what keeps a 429
+   * backoff from waking up and resurrecting an upload the user stopped.
+   */
+  private wait(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    const signal = this.abort.signal;
+    if (signal.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = (): void => {
+        this.sleeps.delete(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, Math.min(ms, MAX_WAIT_SLICE_MS));
+      this.sleeps.add(timer);
+      signal.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  /** Waits out the current `Retry-After` window, with jitter so rows desync. */
+  private async waitForGate(): Promise<void> {
+    const remaining = this.gateUntil - Date.now();
+    if (remaining <= 0) return;
+    const jitter = Math.floor(Math.random() * Math.min(1_000, Math.max(1, remaining / 4)));
+    await this.wait(remaining + jitter);
+  }
+
+  /** Records a `429` and returns how long the caller should wait. */
+  private noteRateLimit(retryAfterMs: number | null): number {
+    const wait = retryAfterMs && retryAfterMs > 0 ? retryAfterMs : UNKNOWN_RATE_LIMIT_WAIT_MS;
+    this.gateUntil = Math.max(this.gateUntil, Date.now() + wait);
+    return wait;
+  }
+
+  private schedulePumpAt(time: number): void {
+    const delay = Math.max(0, time - Date.now());
+    // Re-arming an earlier timer would lose the later one; re-arming a later
+    // timer is harmless because `pump()` re-checks each row's own wait.
+    if (this.pumpTimer && this.pumpTimerAt <= time) return;
+    if (this.pumpTimer) clearTimeout(this.pumpTimer);
+    this.pumpTimerAt = time;
+    this.pumpTimer = setTimeout(() => {
+      this.pumpTimer = null;
+      this.pumpTimerAt = 0;
+      this.pump();
+    }, Math.min(delay, MAX_WAIT_SLICE_MS) + 25);
+    this.pumpTimer.unref?.();
+  }
+
+  private nextDelay(delay: number): number {
+    return Math.min(RETRY_MAX_MS, Math.round(delay * 2));
   }
 
   private touch(row: StoredUpload): void {
@@ -338,6 +472,7 @@ export class UploadEngine {
         receivedBytes: 0,
         progress: 0,
         resets: 0,
+        retryAfterMs: null,
         createdAt: nowIso(),
         updatedAt: nowIso(),
         idempotencyKey: randomUUID(),
@@ -348,6 +483,7 @@ export class UploadEngine {
         receivedChunks: [],
         importStartedAt: null,
         failedStage: null,
+        retryAt: null,
         albumHint,
       };
       if (!info?.isFile()) {
@@ -386,6 +522,7 @@ export class UploadEngine {
     const serverUrl = this.session.serverUrl;
     if (!serverUrl) return;
 
+    const now = Date.now();
     for (const row of this.rows) {
       if (this.removed.has(row.id)) continue;
       if (row.status === 'importing' && row.importId && !this.polling.has(row.id)) {
@@ -395,9 +532,15 @@ export class UploadEngine {
 
     let activeCount = this.active.size;
     for (const row of this.rows) {
-      if (activeCount >= CONCURRENCY) break;
+      if (activeCount >= this.concurrency) break;
       if (this.removed.has(row.id) || this.active.has(row.id)) continue;
       if (row.status !== 'queued') continue;
+      // Paced, not piled on: a row that is waiting out a `Retry-After` is not
+      // started early, and the pump wakes when its window opens.
+      if (row.retryAt !== null && row.retryAt > now) {
+        this.schedulePumpAt(row.retryAt);
+        continue;
+      }
       if (row.serverUrl !== serverUrl) {
         row.status = 'failed';
         row.errorCode = 'server_changed';
@@ -421,6 +564,7 @@ export class UploadEngine {
   }
 
   private async processRow(row: StoredUpload): Promise<void> {
+    const epoch = this.epoch;
     try {
       const info = await stat(row.path).catch(() => null);
       if (!info?.isFile()) throw new UploadFailure('file_missing', 'hash');
@@ -450,6 +594,7 @@ export class UploadEngine {
 
       row.status = 'uploading';
       row.failedStage = null;
+      row.retryAt = null;
       this.touch(row);
 
       for (;;) {
@@ -493,6 +638,21 @@ export class UploadEngine {
       await this.persistNow();
       void this.poll(row);
     } catch (error) {
+      // `Stop all` cleared this row and its timers; nothing may write it back.
+      if (epoch !== this.epoch || !this.rows.includes(row)) return;
+      if (error instanceof RateLimitedError) {
+        // Paused, not failed: the bytes already sent stay sent, the session
+        // stays open, and the row restarts when the window opens.
+        const retryAt = Date.now() + error.retryAfterMs;
+        row.status = 'queued';
+        row.errorCode = null;
+        row.failedStage = null;
+        row.retryAt = retryAt;
+        this.touch(row);
+        await this.persistNow();
+        this.schedulePumpAt(retryAt);
+        return;
+      }
       if (row.status === 'duplicate') {
         this.touch(row);
         await this.persistNow();
@@ -514,31 +674,64 @@ export class UploadEngine {
     }
   }
 
+  /**
+   * One request, paced.
+   *
+   * `API.md` §11: a `429` is answered by waiting `Retry-After` — never by
+   * retrying immediately, which is what turned one refusal into a burst — and
+   * after the attempts are spent the transfer waits for the window instead of
+   * failing the file. A `5xx` or a dropped socket keeps exponential backoff.
+   */
   private async retryingRequest(
     path: string,
     options: Parameters<ApiClient['request']>[1],
-    attempts = 3,
+    row?: StoredUpload,
+    attempts = this.maxAttempts,
   ): Promise<ApiResponse> {
-    let delay = 900;
+    const epoch = this.epoch;
+    let delay = this.retryBaseMs;
     for (let attempt = 0; ; attempt += 1) {
+      await this.waitForGate();
+      this.assertLive(epoch);
       try {
-        const response = await this.api.request(path, options);
-        const retryable =
-          response.error?.status === 429 ||
-          (response.error?.status !== null &&
-            response.error?.status !== undefined &&
-            response.error.status >= 500);
+        const response = await this.api.request(path, {
+          ...options,
+          signal: this.abort.signal,
+        });
+        if (response.error?.status === 429) {
+          const wait = this.noteRateLimit(response.retryAfterMs);
+          // Publish the wait immediately: the drawer shows one `Paused · 43 min`
+          // line instead of a red row per file (`DESIGN.md` §7).
+          if (row && this.rows.includes(row)) {
+            row.retryAt = Date.now() + wait;
+            this.touch(row);
+          }
+          if (attempt < attempts) {
+            await this.wait(wait);
+            this.assertLive(epoch);
+            continue;
+          }
+          throw new RateLimitedError(response.retryAfterMs ?? wait);
+        }
+        if (row && row.retryAt !== null && this.rows.includes(row)) {
+          row.retryAt = null;
+          this.touch(row);
+        }
+        const retryable = response.error?.status != null && response.error.status >= 500;
         if (retryable && attempt < attempts) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          delay *= 2;
+          await this.wait(delay);
+          delay = this.nextDelay(delay);
+          this.assertLive(epoch);
           continue;
         }
         return response;
       } catch (error) {
-        if (error instanceof SignedOutError) throw error;
+        if (error instanceof RateLimitedError || error instanceof SignedOutError) throw error;
+        if (error instanceof AbortedError) throw new CancelledError();
         if (error instanceof NetworkError && attempt < attempts) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          delay *= 2;
+          await this.wait(delay);
+          delay = this.nextDelay(delay);
+          this.assertLive(epoch);
           continue;
         }
         throw error;
@@ -546,9 +739,14 @@ export class UploadEngine {
     }
   }
 
+  /** Throws when `Stop all` (or a newer generation) took over while we waited. */
+  private assertLive(epoch: number): void {
+    if (epoch !== this.epoch || this.abort.signal.aborted) throw new CancelledError();
+  }
+
   private async ensureSession(row: StoredUpload): Promise<UploadSession> {
     if (row.uploadId) {
-      const response = await this.retryingRequest(`/uploads/${row.uploadId}`, { method: 'GET' });
+      const response = await this.retryingRequest(`/uploads/${row.uploadId}`, { method: 'GET' }, row);
       if (response.status === 404) {
         throw new UploadFailure('upload_session_lost', 'upload');
       }
@@ -588,7 +786,7 @@ export class UploadEngine {
       },
       headers: { 'idempotency-key': row.idempotencyKey },
       timeoutMs: 60_000,
-    });
+    }, row);
     if (response.error) {
       if (response.error.code === 'duplicate_track') {
         row.status = 'duplicate';
@@ -653,6 +851,7 @@ export class UploadEngine {
           },
           timeoutMs: 120_000,
         },
+        row,
       );
       if (response.status === 204) {
         received.add(index);
@@ -683,7 +882,7 @@ export class UploadEngine {
       body: { sha256: row.sha256 ?? undefined },
       headers: { 'idempotency-key': row.completeKey },
       timeoutMs: 90_000,
-    });
+    }, row);
     if (response.status === 202 && response.data) {
       return response.data as ImportJob;
     }
@@ -725,7 +924,8 @@ export class UploadEngine {
           if (networkFailures >= 10) {
             throw new UploadFailure('network_unreachable', 'import');
           }
-          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          await this.wait(5_000);
+          if (this.isCancelled(row)) return;
           continue;
         }
         networkFailures = 0;
@@ -734,14 +934,23 @@ export class UploadEngine {
             throw new UploadFailure('import_not_found', 'import');
           }
           if (response.error.status === 429) {
-            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            const wait = this.noteRateLimit(response.retryAfterMs);
+            row.retryAt = Date.now() + wait;
+            this.touch(row);
+            await this.wait(wait);
+            if (this.isCancelled(row)) return;
             continue;
           }
           if (response.error.status && response.error.status >= 500) {
-            await new Promise((resolve) => setTimeout(resolve, 5_000));
+            await this.wait(5_000);
+            if (this.isCancelled(row)) return;
             continue;
           }
           throw new UploadFailure(response.error.code, 'import');
+        }
+        if (row.retryAt !== null) {
+          row.retryAt = null;
+          this.touch(row);
         }
         const job = response.data as ImportJob;
         if (job.status === 'succeeded' || job.status === 'partial') {
@@ -770,7 +979,7 @@ export class UploadEngine {
           throw new UploadFailure('import_timeout', 'import');
         }
         const elapsed = Date.now() - started;
-        await new Promise((resolve) => setTimeout(resolve, elapsed > 30_000 ? 5_000 : 1_000));
+        await this.wait(elapsed > 30_000 ? 5_000 : 1_000);
       }
     } catch (error) {
       if (this.isCancelled(row)) {
@@ -791,9 +1000,13 @@ export class UploadEngine {
   private async cancelRemote(row: StoredUpload): Promise<void> {
     if (!row.uploadId) return;
     try {
-      await this.api.request(`/uploads/${row.uploadId}`, { method: 'DELETE', timeoutMs: 10_000 });
+      await this.api.request(`/uploads/${row.uploadId}`, {
+        method: 'DELETE',
+        timeoutMs: 10_000,
+        signal: this.abort.signal,
+      });
     } catch {
-      // Best effort; the server reaps expired sessions after 48 h.
+      // Best effort; the server reaps expired sessions after 48 h (`library.gc`).
     }
     row.uploadId = null;
   }
@@ -846,11 +1059,50 @@ export class UploadEngine {
     row.status = 'queued';
     row.errorCode = null;
     row.failedStage = null;
+    row.retryAt = null;
     this.touch(row);
     await this.persistNow();
     this.emitNow();
     this.pump();
     return this.publicRow(row);
+  }
+
+  /**
+   * "Stop all": the whole folder, not one row at a time.
+   *
+   * It stops (not hides): in-flight chunk requests are aborted through the one
+   * controller, pending retry/backoff timers are cleared so a `Retry-After`
+   * cannot wake a cancelled transfer, queued rows never start, and the stopped
+   * rows leave the persisted queue. Every open session is discarded with the
+   * documented `DELETE /uploads/{id}` (`API.md` §7.1) — there is no invented
+   * route, and anything that slips through is reaped by `library.gc` after the
+   * 48 h idle expiry.
+   *
+   * Rows already `importing` are left alone: the bytes are on the server and the
+   * import is already queued, so the track will appear whether or not we keep
+   * polling. Tracks that finished importing stay imported.
+   */
+  async cancelAll(): Promise<{ cancelled: number }> {
+    this.epoch += 1;
+    this.abort.abort();
+    this.abort = new AbortController();
+    this.clearTimers();
+    this.gateUntil = 0;
+
+    const stopped = this.rows.filter((row) => PENDING_STATUSES.has(row.status));
+    const stoppedIds = new Set(stopped.map((row) => row.id));
+    for (const row of stopped) this.removed.add(row.id);
+    this.rows = this.rows.filter((row) => !stoppedIds.has(row.id));
+
+    await Promise.all(
+      stopped.map(async (row) => {
+        if (row.uploadId) await this.cancelRemote(row);
+      }),
+    );
+
+    await this.persistNow();
+    this.emitNow();
+    return { cancelled: stopped.length };
   }
 
   async cancel(id: string): Promise<UploadRow> {

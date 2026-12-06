@@ -3,6 +3,7 @@ import { app, BrowserWindow, Menu, session as electronSession } from 'electron';
 import tokens from '@berrydisco/design-tokens/tokens.json';
 import { ipcChannels } from '@berrydisco/contracts';
 import { APP_URL, rendererOrigins } from '../shared/app-scheme.js';
+import { DEFAULT_ALLOWED_CODECS } from '../shared/codecs.js';
 import { ApiClient } from './api-client.js';
 import { ConfigStore } from './config-store.js';
 import { registerIpc } from './ipc.js';
@@ -138,16 +139,9 @@ async function bootstrap(): Promise<void> {
     uploads,
     telemetry,
     getWindow: () => window,
-    allowedFilter: () => sessionManager?.state().serverInfo?.limits.allowedCodecs ?? [
-      'flac',
-      'mp3',
-      'm4a',
-      'aac',
-      'ogg',
-      'opus',
-      'wav',
-      'aiff',
-    ],
+    // The server's allow-list, cached for the session in the session state; the shared reference
+    // set only covers the window before `/server/info` answered.
+    allowedCodecs: () => sessionManager?.state().serverInfo?.limits.allowedCodecs ?? DEFAULT_ALLOWED_CODECS,
   });
 
   if (sessionManager.signedIn) uploads.pump();

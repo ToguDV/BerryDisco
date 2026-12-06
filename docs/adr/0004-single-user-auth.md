@@ -50,6 +50,41 @@ Concretely:
   error message (`invalid_credentials`) that never reveals whether the account exists.
 - Signup endpoint does not exist. If a second account is ever needed, that is a new ADR.
 
+## Amendment 2026-12-06 — the upload rate limit
+
+Accepted, and narrower than the decision above: it changes one number in the rate-limit bullet,
+not the authentication model.
+
+`POST /uploads` was limited to 60 sessions per hour **per account**. In a single-user service that
+is the wrong instrument. The account is the owner's, the owner is the person importing, and the
+owner cannot abuse themselves; what the limit actually did was refuse a real library. Measured on
+the developer instance: a 1,039-file folder produced 282 `429` responses, the first at file 35
+(the shared 600/min read bucket, drained by chunk `PUT`s and UI polling), and the hard wall at file
+61 (the hourly session bucket, with `Retry-After` advertising 43 minutes). 60 files imported, 979
+never left the disk, and the client turned each refusal into a permanent per-file failure.
+
+| Surface | Limit | Window | Key | Why this and not less |
+| --- | --- | --- | --- | --- |
+| `POST /uploads` | 3600 | 1 h | account | only a retry loop creates sessions this fast |
+| Open upload sessions | 64 | at once | account | bounds staged bytes in the inbox, which is the one thing an upload can grow without limit |
+| Chunk `PUT` | 1200 | 1 h | upload session | unchanged; a retry loop on one file |
+| `GET /imports/{id}` | 600 | 1 h | import job | a poll loop on one job; enough for the 10-minute import budget at 1 s |
+
+Disk is bounded independently and already was: `limits.maxUploadBytes` per file,
+`assertFreeSpace()` before a session is created, and `library.gc` for staged directories whose
+session expired. Authentication and exposure are untouched — an unauthenticated caller still gets
+`401` before any bucket is consulted, so these numbers do not protect a login, they protect the
+inbox.
+
+Chunk `PUT`s and import polls also stop consuming the shared 600/min read window. That window
+exists to stop a runaway UI poll loop, not to meter a transfer the user asked for; a library import
+is thousands of such requests, and charging them to it starved the reads the interface needs to
+repaint. Browse, search, stream and session creation still pay for it.
+
+**Revisit if** the service stops being single-user (then a per-account quota is a product decision,
+not a guard), or if `maxUploadBytes` grows enough that 64 open sessions can plausibly exhaust the
+volume (then lower the cap or add a byte budget per account).
+
 ## Consequences
 
 **Positive**

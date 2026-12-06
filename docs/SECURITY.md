@@ -329,20 +329,39 @@ window turns reuse detection into a no-op.
 Numbers are fixed by [API §11](api/API.md); this table restates them so the security review has
 one place to look, and the contract wins if the two drift.
 
-| Surface | Limit | Window | Basis |
-| --- | --- | --- | --- |
-| `POST /auth/login` | 5 failed attempts | 15 min | client IP **and** `HMAC(email)` |
-| `POST /auth/refresh` | 60 | 1 h | token family |
-| Authenticated JSON reads | 600 | 1 min | account |
-| `POST /uploads` | 60 | 1 h | account |
-| Chunk `PUT` | 1200 | 1 h | upload session |
-| Stream, download, cover | 600 | 1 min | account |
-| `POST /playback/events` | 60 batches | 1 min | device |
-| `/health`, `/health/ready` | 60 | 1 min | client IP |
-| `GET /search` (M3) | 120 | 1 min | account |
+| Surface | Limit | Window | Basis | What it actually protects |
+| --- | --- | --- | --- | --- |
+| `POST /auth/login` | 5 failed attempts | 15 min | client IP **and** `HMAC(email)` | credential stuffing |
+| `POST /auth/refresh` | 60 | 1 h | token family | refresh churn |
+| Authenticated JSON reads | 600 | 1 min | account | a runaway UI poll loop |
+| `POST /uploads` | 3600 | 1 h | account | a retry loop creating sessions |
+| Open upload sessions | 64 | at once | account | staged bytes in the inbox |
+| Chunk `PUT` | 1200 | 1 h | upload session | a retry loop on one file |
+| `GET /imports/{id}` | 600 | 1 h | import job | a poll loop on one job |
+| Stream, download, cover | 600 | 1 min | account | range and cover floods |
+| `POST /playback/events` | 60 batches | 1 min | device | event churn |
+| `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
+| `GET /search` (M3) | 120 | 1 min | account | query cost |
 
 All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
-than retry immediately. Failed-login counters are stored in Postgres (`login_failures`), so a
+than retry immediately.
+
+The first two upload rows are an amendment, dated 2026-12-06 and recorded in
+[ADR-0004](adr/0004-single-user-auth.md). `POST /uploads` was 60 per hour per account — fewer
+sessions than a library has files — so importing a folder stopped dead at file 61 with a 429 that
+never cleared inside the hour. That number was protecting nothing: the account it protects belongs
+to the person doing the import, so the only real risks are a runaway retry loop and a full disk.
+The loop is bounded by 3600 sessions per hour, the disk by `limits.maxUploadBytes`,
+`assertFreeSpace()` at init, the 64 open-session cap and the existing `library.gc` reaper, and the
+staged bytes by the per-session chunk budget. Neither number weakens authentication or exposure:
+an unauthenticated caller still gets `401` before any of these buckets is touched.
+
+Transfer traffic carries its own bucket, keyed per session or per import job, and does **not**
+consume the 600/min read window. It used to: a folder import is thousands of chunk `PUT`s and
+import polls, so the shared window starved the reads the interface needs to repaint, and the client
+rendered one 429 per file. Only `PUT /uploads/{id}/chunks/{n}` and `GET /imports/{id}` are scoped
+that way; every other authenticated request, including session creation, still pays for the read
+window (`apps/api/src/app.ts`, `isScopedTransfer`). Failed-login counters are stored in Postgres (`login_failures`), so a
 restart does not silently clear a lockout and `node dist/cli.js unblock` works across processes;
 the short-window request limiter itself is in-process, which is sufficient for one container.
 Login lockout escalates from 15 minutes to 1 hour after a second cluster of failures within 24 h

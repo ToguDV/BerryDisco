@@ -7,6 +7,7 @@ import {
   type IpcResult,
   type SessionState,
   type UploadRow,
+  type UploadSkips,
 } from '@berrydisco/contracts';
 import { installExternalLinkInterceptor } from './links.js';
 
@@ -52,9 +53,11 @@ const api: DesktopApi = {
       ipcRenderer.invoke(ipcChannels.uploadRetry, input),
     cancel: (input): Promise<IpcResult<UploadRow>> =>
       ipcRenderer.invoke(ipcChannels.uploadCancel, input),
+    cancelAll: () => ipcRenderer.invoke(ipcChannels.uploadCancelAll),
     remove: (input) => ipcRenderer.invoke(ipcChannels.uploadRemove, input),
     clearSettled: () => ipcRenderer.invoke(ipcChannels.uploadClearSettled),
     onChange: (listener) => subscribe<UploadRow[]>(ipcChannels.uploadChanged, listener),
+    onSkipped: (listener) => subscribe<UploadSkips>(ipcChannels.uploadSkipped, listener),
   },
   telemetry: {
     enqueue: (event) => {
