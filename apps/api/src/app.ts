@@ -10,6 +10,7 @@ import type { AppConfig } from './config.js';
 import type { Sql } from '@berrydisco/db';
 import { createAuthService } from './lib/auth.js';
 import { ApiError, errors, zodToDetails } from './lib/errors.js';
+import { redactError, redactRequest } from './lib/redact.js';
 import { RateLimiter } from './lib/rate-limit.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
@@ -26,6 +27,11 @@ export interface BuildAppOptions {
   config: AppConfig;
   enqueue?: EnqueueFn;
   logger?: boolean;
+  /**
+   * Destination for pino output. The security suite injects a capturing stream so
+   * SEC-25/SEC-26 can assert on the real log lines (TESTING §3.2 `captureLogs()`).
+   */
+  loggerStream?: { write: (chunk: string) => void };
 }
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,128}$/;
@@ -80,7 +86,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
               ],
               censor: '[redacted]',
             },
+            // SEC-25/SEC-26: the query string never reaches the log, on every
+            // path — matched route, 404, redirect or error — because the
+            // redaction happens in the serializer, not in a handler.
+            serializers: { req: redactRequest, err: redactError },
             base: { service: 'berrydisco-api' },
+            ...(options.loggerStream ? { stream: options.loggerStream } : {}),
           },
     trustProxy: config.TRUST_PROXY,
     genReqId: (req) => genRequestId(req.headers),
@@ -100,7 +111,11 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await app.register(multipart, {
     limits: {
-      fileSize: config.maxUploadBytes,
+      // One byte of headroom over the cap so the route's counting stream — not
+      // busboy's silent truncation — decides whether the file is too large.
+      // Truncating at the cap turns an oversize upload into a short file and a
+      // `202`, which is silent data corruption (SEC-13). See POST /imports.
+      fileSize: config.maxUploadBytes + 1,
       files: 1,
       fields: 10,
       parts: 20,
@@ -181,10 +196,23 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         .code(404)
         .send(errorEnvelope(request, 'not_found', 'The requested resource does not exist.'));
     }
-    if (fastifyError.statusCode === 400) {
+    if (fastifyError.code === 'FST_INVALID_MULTIPART_CONTENT_TYPE') {
+      // A wrong or missing Content-Type is the client's mistake: 400
+      // `invalid_request` (API §5), never `internal_error` and never a logged
+      // server fault. The contract already declares 400 for `POST /imports`.
+      return reply.code(400).send(
+        errorEnvelope(request, 'invalid_request', 'This endpoint requires a multipart/form-data body.', {
+          reason: 'multipart_required',
+        }),
+      );
+    }
+    // Any other 4xx a parser or plugin raises is still a client error. Answer
+    // with the stable envelope instead of letting it fall through to 500.
+    const status = fastifyError.statusCode;
+    if (typeof status === 'number' && status >= 400 && status < 500) {
       return reply
         .code(400)
-        .send(errorEnvelope(request, 'invalid_request', fastifyError.message));
+        .send(errorEnvelope(request, 'invalid_request', 'The request could not be parsed.'));
     }
 
     request.log.error({ err: error }, 'unhandled request error');

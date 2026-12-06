@@ -22,10 +22,18 @@ const RESERVED_WINDOWS = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
  * Returns an absolute path that is guaranteed to be inside `root`.
  */
 export async function resolveLibraryPath(root: string, relative: string): Promise<string> {
+  // Step 1 has to run before anything touches the value: hashing a Buffer,
+  // number, object or null throws a TypeError, which callers cannot tell apart
+  // from a real server fault. A non-string is a rejected path, not a crash.
+  if (typeof relative !== 'string') {
+    const sentinel = await sha256Hex(Buffer.from(`non-string:${typeof relative}`, 'utf8'));
+    throw new PathRejected(1, 'invalid input', sentinel);
+  }
+
   const input = relative;
   const hash = await sha256Hex(Buffer.from(input, 'utf8'));
 
-  if (typeof relative !== 'string' || relative.length === 0 || Buffer.byteLength(relative) > 1024) {
+  if (relative.length === 0 || Buffer.byteLength(relative) > 1024) {
     throw new PathRejected(1, 'invalid input', hash);
   }
   if (CONTROL_RE.test(relative)) throw new PathRejected(2, 'control character', hash);

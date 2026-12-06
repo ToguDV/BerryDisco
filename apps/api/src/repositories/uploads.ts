@@ -1,5 +1,5 @@
 import { CHUNK_SIZE_BYTES, type ImportJob, type ImportWarning, type UploadSession } from '@berrydisco/contracts';
-import type { Sql } from '@berrydisco/db';
+import type { Sql, SqlFragment } from '@berrydisco/db';
 import { jsonValue, uuidv7 } from '@berrydisco/db';
 import { errors } from '../lib/errors.js';
 import { iso, requiredIso } from '../lib/time.js';
@@ -166,6 +166,12 @@ export interface RawImportRow {
   attempts: number;
 }
 
+/** Explicit column list (AGENTS.md §5): `SELECT *` would follow a schema change silently. */
+const selectImportJob = (sql: Sql): SqlFragment => sql`
+  id, upload_id, status, progress, track_id, warnings, error_code, error_message,
+  created_at, started_at, finished_at, attempts
+`;
+
 export function mapImportJob(row: RawImportRow): ImportJob {
   return {
     importId: row.id,
@@ -192,13 +198,17 @@ export async function createImportJob(
     INSERT INTO import_jobs (id, upload_id, status, progress)
     VALUES (${id}, ${uploadId}, 'queued', 0)
   `;
-  const rows = await sql<RawImportRow[]>`SELECT * FROM import_jobs WHERE id = ${id}`;
+  const rows = await sql<RawImportRow[]>`
+    SELECT ${selectImportJob(sql)} FROM import_jobs WHERE id = ${id}
+  `;
   if (!rows[0]) throw errors.internal('Import job was not stored');
   return rows[0];
 }
 
 export async function getImportJob(sql: Sql, id: string): Promise<ImportJob | null> {
-  const rows = await sql<RawImportRow[]>`SELECT * FROM import_jobs WHERE id = ${id}`;
+  const rows = await sql<RawImportRow[]>`
+    SELECT ${selectImportJob(sql)} FROM import_jobs WHERE id = ${id}
+  `;
   return rows[0] ? mapImportJob(rows[0]) : null;
 }
 

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
+import type { AppConfig } from '../src/config.js';
 import type { EnqueueFn } from '../src/context.js';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
 import { writeTrackTags } from '../../worker/src/tag-write.js';
@@ -19,6 +20,7 @@ import type { Sql } from '@berrydisco/db';
 export interface Harness {
   app: FastifyInstance;
   sql: Sql;
+  config: AppConfig;
   baseUrl: string;
   dataDir: string;
   workerCtx: WorkerContext;
@@ -35,17 +37,21 @@ const silentLogger = {
 
 export interface HarnessOptions {
   maxUploadBytes?: number;
+  corsOrigins?: string[];
+  /** Enables the real pino logger and forwards its output to this stream (SEC-25/26). */
+  logStream?: { write: (chunk: string) => void };
+  logLevel?: AppConfig['LOG_LEVEL'];
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
-  const { config, dataDir, cleanup } = await makeTestConfig(
-    options.maxUploadBytes
-      ? {
-          maxUploadBytes: options.maxUploadBytes,
-          MAX_UPLOAD_MB: Math.max(1, Math.ceil(options.maxUploadBytes / (1024 * 1024))),
-        }
-      : {},
-  );
+  const overrides: Partial<AppConfig> = {};
+  if (options.maxUploadBytes) {
+    overrides.maxUploadBytes = options.maxUploadBytes;
+    overrides.MAX_UPLOAD_MB = Math.max(1, Math.ceil(options.maxUploadBytes / (1024 * 1024)));
+  }
+  if (options.corsOrigins) overrides.corsOrigins = options.corsOrigins;
+  if (options.logLevel) overrides.LOG_LEVEL = options.logLevel;
+  const { config, dataDir, cleanup } = await makeTestConfig(overrides);
   const sql = await openTestDatabase();
   await resetDatabase(sql);
   await seedAdmin(sql, config);
@@ -88,7 +94,13 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     return `test-${randomUUID()}`;
   };
 
-  const app = await buildApp({ sql, config, enqueue, logger: false });
+  const app = await buildApp({
+    sql,
+    config,
+    enqueue,
+    logger: options.logStream ? true : false,
+    ...(options.logStream ? { loggerStream: options.logStream } : {}),
+  });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const address = app.server.address();
   if (!address || typeof address === 'string') throw new Error('Failed to bind test server');
@@ -97,6 +109,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   return {
     app,
     sql,
+    config,
     baseUrl,
     dataDir,
     workerCtx,

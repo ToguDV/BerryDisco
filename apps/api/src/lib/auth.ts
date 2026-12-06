@@ -3,7 +3,7 @@ import { Algorithm, hash as argonHash, verify as argonVerify } from '@node-rs/ar
 import { jwtVerify, SignJWT } from 'jose';
 import type { AuthTokens, User } from '@berrydisco/contracts';
 import { JWT_AUDIENCE } from '@berrydisco/contracts';
-import type { Sql, Tx } from '@berrydisco/db';
+import type { Sql, Tx, SqlFragment } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
 import type { AppConfig } from '../config.js';
 import { errors } from './errors.js';
@@ -53,6 +53,20 @@ export interface AccessClaims {
   jti: string;
 }
 
+/**
+ * Explicit column lists (AGENTS.md §5). `SELECT *` also meant a new column on `users` or
+ * `refresh_tokens` silently changed what the auth service selected, including into log lines that
+ * carry row objects.
+ */
+const selectUser = (sql: Sql | Tx): SqlFragment => sql`
+  id, email, display_name, password_hash, password_changed_at, created_at, last_login_at
+`;
+
+const selectRefreshToken = (sql: Sql | Tx): SqlFragment => sql`
+  id, family_id, user_id, token_hash, device_id, device_name, platform, user_agent,
+  expires_at, revoked_at, rotated_from
+`;
+
 export function mapUser(row: UserRow): User {
   return {
     id: row.id,
@@ -101,7 +115,7 @@ function needsRehash(hash: string): boolean {
 }
 
 export async function ensureAdminUser(sql: Sql, config: AppConfig): Promise<string> {
-  const existing = await sql<UserRow[]>`SELECT * FROM users LIMIT 1`;
+  const existing = await sql<UserRow[]>`SELECT ${selectUser(sql)} FROM users LIMIT 1`;
   if (existing.length > 0) return existing[0]!.id;
 
   if (!config.ADMIN_PASSWORD) {
@@ -120,7 +134,7 @@ export async function ensureAdminUser(sql: Sql, config: AppConfig): Promise<stri
     VALUES (${id}, ${config.ADMIN_EMAIL.toLowerCase()}, ${displayName}, ${passwordHash})
     ON CONFLICT (email) DO NOTHING
   `;
-  const row = await sql<UserRow[]>`SELECT * FROM users LIMIT 1`;
+  const row = await sql<UserRow[]>`SELECT ${selectUser(sql)} FROM users LIMIT 1`;
   if (!row[0]) throw new Error('Failed to bootstrap the admin account');
   return row[0].id;
 }
@@ -193,7 +207,9 @@ export class AuthService {
     const normalised = email.toLowerCase();
     await this.assertLoginAllowed(ip, normalised);
 
-    const rows = await this.sql<UserRow[]>`SELECT * FROM users WHERE email = ${normalised} LIMIT 1`;
+    const rows = await this.sql<UserRow[]>`
+      SELECT ${selectUser(this.sql)} FROM users WHERE email = ${normalised} LIMIT 1
+    `;
     const user = rows[0];
     const dummy = await this.dummyHashPromise;
     const ok = user
@@ -228,7 +244,9 @@ export class AuthService {
       )
     `;
 
-    const fresh = await this.sql<UserRow[]>`SELECT * FROM users WHERE id = ${user.id}`;
+    const fresh = await this.sql<UserRow[]>`
+      SELECT ${selectUser(this.sql)} FROM users WHERE id = ${user.id}
+    `;
     return this.tokenPair(fresh[0]!, familyId, refreshToken);
   }
 
@@ -239,7 +257,7 @@ export class AuthService {
     // thrown error inside `sql.begin` would roll the revocation back.
     const outcome = await this.sql.begin(async (tx) => {
       const rows = await tx<RefreshRow[]>`
-        SELECT * FROM refresh_tokens WHERE token_hash = ${tokenHash} FOR UPDATE
+        SELECT ${selectRefreshToken(tx)} FROM refresh_tokens WHERE token_hash = ${tokenHash} FOR UPDATE
       `;
       const row = rows[0];
       if (!row) return { kind: 'invalid' as const };
@@ -287,7 +305,9 @@ export class AuthService {
         )
       `;
 
-      const users = await tx<UserRow[]>`SELECT * FROM users WHERE id = ${row.user_id}`;
+      const users = await tx<UserRow[]>`
+        SELECT ${selectUser(tx)} FROM users WHERE id = ${row.user_id}
+      `;
       if (!users[0]) return { kind: 'invalid' as const };
       return { kind: 'ok' as const, tokens: await this.tokenPair(users[0], row.family_id, nextToken) };
     });
@@ -314,7 +334,9 @@ export class AuthService {
   }
 
   async userById(userId: string): Promise<UserRow | null> {
-    const rows = await this.sql<UserRow[]>`SELECT * FROM users WHERE id = ${userId} LIMIT 1`;
+    const rows = await this.sql<UserRow[]>`
+      SELECT ${selectUser(this.sql)} FROM users WHERE id = ${userId} LIMIT 1
+    `;
     return rows[0] ?? null;
   }
 

@@ -386,16 +386,20 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
     let bytes = 0;
     try {
       const out = createWriteStream(target, { flags: 'wx', mode: 0o640 });
+      // SEC-13: refuse the part and leave nothing behind. The multipart limit is
+      // one byte above the cap so this branch sees the overflow byte instead of
+      // busboy silently truncating the file into a valid-looking short one.
+      const rejectOversize = async (): Promise<never> => {
+        out.destroy();
+        await rm(target, { force: true });
+        throw errors.payloadTooLarge('The file exceeds limits.maxUploadBytes.', {
+          maxUploadBytes: ctx.config.maxUploadBytes,
+        });
+      };
       for await (const raw of part.file) {
         const chunk = Buffer.from(raw as Buffer);
         bytes += chunk.length;
-        if (bytes > ctx.config.maxUploadBytes) {
-          out.destroy();
-          await rm(target, { force: true });
-          throw errors.payloadTooLarge('The file exceeds limits.maxUploadBytes.', {
-            maxUploadBytes: ctx.config.maxUploadBytes,
-          });
-        }
+        if (bytes > ctx.config.maxUploadBytes) await rejectOversize();
         hash.update(chunk);
         if (!out.write(chunk)) {
           await new Promise<void>((resolve, reject) => {
@@ -412,6 +416,8 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
           });
         }
       }
+      // A truncated part is never a complete file, whatever the byte count says.
+      if (part.file.truncated) await rejectOversize();
       await new Promise<void>((resolve, reject) => {
         const onFinish = () => {
           out.off('error', onError);
