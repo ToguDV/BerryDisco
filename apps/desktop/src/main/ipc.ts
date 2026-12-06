@@ -14,6 +14,8 @@ import {
   type IpcResult,
 } from '@berrydisco/contracts';
 import { NetworkError, SignedOutError, type ApiClient } from './api-client.js';
+import { isTrustedRendererUrl } from '../shared/external-links.js';
+import { rendererOrigins } from '../shared/app-scheme.js';
 import type { SessionManager } from './session-manager.js';
 import type { TelemetryQueue } from './telemetry.js';
 import type { UploadEngine } from './upload-engine.js';
@@ -75,17 +77,10 @@ function fromApi<T>(response: Awaited<ReturnType<ApiClient['request']>>): ApiRes
 }
 
 function isTrusted(event: IpcMainInvokeEvent): boolean {
-  const url = event.senderFrame?.url ?? '';
-  if (url.startsWith('file://')) return true;
-  const devUrl = process.env.ELECTRON_RENDERER_URL;
-  if (devUrl) {
-    try {
-      if (new URL(url).origin === new URL(devUrl).origin) return true;
-    } catch {
-      // Fall through to the deny path.
-    }
-  }
-  return false;
+  // E8: the sender must be a document of this app — the packaged `app://` renderer or the dev
+  // server. `file://` used to be trusted by prefix match; the renderer is not served from it any
+  // more (E5), so nothing local is trusted by default.
+  return isTrustedRendererUrl(event.senderFrame?.url ?? '', rendererOrigins());
 }
 
 export function registerIpc(context: IpcContext): void {

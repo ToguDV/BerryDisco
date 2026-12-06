@@ -8,6 +8,7 @@ import {
   type SessionState,
   type UploadRow,
 } from '@berrydisco/contracts';
+import { installExternalLinkInterceptor } from './links.js';
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
   const wrapped = (_event: Electron.IpcRendererEvent, payload: T): void => listener(payload);
@@ -67,3 +68,6 @@ const api: DesktopApi = {
 };
 
 contextBridge.exposeInMainWorld('berry', api);
+
+// External links go through main, never through this window's own navigation (SECURITY §4.1 E7).
+installExternalLinkInterceptor();

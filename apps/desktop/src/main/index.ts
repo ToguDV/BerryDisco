@@ -1,10 +1,14 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, session as electronSession, shell } from 'electron';
+import { app, BrowserWindow, Menu, session as electronSession } from 'electron';
 import tokens from '@berrydisco/design-tokens/tokens.json';
 import { ipcChannels } from '@berrydisco/contracts';
+import { APP_URL, rendererOrigins } from '../shared/app-scheme.js';
 import { ApiClient } from './api-client.js';
 import { ConfigStore } from './config-store.js';
 import { registerIpc } from './ipc.js';
+import { registerExternalLinkHandler } from './links.js';
+import { registerAppScheme, serveRenderer } from './protocol.js';
+import { installSessionGuards, installWebContentsGuards, type GuardContext } from './security.js';
 import { SessionManager } from './session-manager.js';
 import { startStreamProxy, type StreamProxy } from './stream-proxy.js';
 import { TelemetryQueue } from './telemetry.js';
@@ -28,6 +32,23 @@ let telemetry: TelemetryQueue | null = null;
 let sessionManager: SessionManager | null = null;
 let quitting = false;
 
+// E14: full sandbox for every renderer, regardless of any future `sandbox` preference. CI runs
+// GitHub's runners, which cannot install Chromium's setuid helper, so the E2E suite passes
+// `--no-sandbox` explicitly (docs/qa/TESTING.md §7.3) and that flag wins here on purpose: it is
+// an opt-out for a runner, not a code path a user can reach through the app.
+if (!process.argv.includes('--no-sandbox')) app.enableSandbox();
+
+// E5: the privileged scheme must be declared before the app is ready.
+registerAppScheme();
+
+const guardContext: GuardContext = {
+  appOrigins: rendererOrigins,
+  serverOrigins: () => {
+    const origin = sessionManager?.serverUrl ?? null;
+    return origin === null ? [] : [origin];
+  },
+};
+
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1280,
@@ -42,10 +63,15 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      webviewTag: false,
       nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
       webSecurity: true,
       allowRunningInsecureContent: false,
+      experimentalFeatures: false,
       spellcheck: false,
+      // E14: devtools in a development build only; a packaged client exposes no inspector.
+      devTools: !app.isPackaged,
     },
   });
 
@@ -57,20 +83,12 @@ function createWindow(): void {
     void telemetry?.flush();
   });
 
-  const contents = window.webContents;
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  contents.on('will-navigate', (event, url) => {
-    if (url !== contents.getURL()) {
-      event.preventDefault();
-      if (url.startsWith('https://')) void shell.openExternal(url);
-    }
-  });
-
+  // E1–E3 are installed process-wide in `bootstrap`, not per window.
   const rendererUrl = process.env.ELECTRON_RENDERER_URL;
   if (rendererUrl) {
     void window.loadURL(rendererUrl);
   } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'));
+    void window.loadURL(APP_URL);
   }
 }
 
@@ -106,10 +124,11 @@ async function bootstrap(): Promise<void> {
   });
   uploads.onChange((rows) => broadcastUploads(rows));
 
-  electronSession.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
-    callback(false);
+  installSessionGuards(electronSession.defaultSession);
+  app.on('web-contents-created', (_event, contents) => {
+    installWebContentsGuards(contents, guardContext);
   });
-  electronSession.defaultSession.setPermissionCheckHandler(() => false);
+  registerExternalLinkHandler(guardContext);
 
   Menu.setApplicationMenu(null);
 
@@ -132,6 +151,7 @@ async function bootstrap(): Promise<void> {
   });
 
   if (sessionManager.signedIn) uploads.pump();
+  serveRenderer(join(__dirname, '../renderer'));
   createWindow();
 }
 
@@ -147,7 +167,21 @@ if (!gotLock) {
   });
 
   void app.whenReady().then(bootstrap).catch((error: unknown) => {
-    console.error('BerryDisco failed to start', error);
+    // Was `console.error('BerryDisco failed to start', error)`, which printed the raw error object:
+    // a failed bootstrap can carry a request URL or a header with a token into the main-process
+    // log, and `docs/SECURITY.md` forbids secrets in logs. The API and the worker log through pino
+    // with `redact` configured; the desktop main process has no such logger, so this is the same
+    // redaction applied at the one place it logs a failure.
+    console.error(
+      'BerryDisco failed to start',
+      JSON.stringify({
+        name: error instanceof Error ? error.name : typeof error,
+        code: (error as NodeJS.ErrnoException | undefined)?.code ?? null,
+        message: (error instanceof Error ? error.message : String(error))
+          .replace(/(bearer\s+)[\w.~+/=-]+/gi, '$1[redacted]')
+          .replace(/([?&](?:token|access_token|refresh_token|idempotency-key|key|sig)=)[^&\s]+/gi, '$1[redacted]'),
+      }),
+    );
     app.quit();
   });
 }
