@@ -10,6 +10,88 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **The tracks table is virtualised ([ADR-0017](docs/adr/0017-virtualised-upload-list.md)), and a
+  finished upload leaves the drawer after five seconds.** Both are the same complaint: the two
+  lists that grow with a library were drawn in full. The table keeps its real `<table>`, its
+  `<colgroup>`, `table-layout: fixed` and its sticky `thead`; only the rows between the first and
+  the last visible index exist, and two `aria-hidden` spacer rows carry the height of the rest.
+  That is why the columns, the responsive rules that hide genre/format below 1100 px and the
+  sticky header needed no rewrite — the alternative (a CSS-grid table) would have re-derived all
+  three. Rows are `memo` on the track's identity plus its index, and each row subscribes to its
+  own playing state, so pressing play re-renders one row instead of every visible one. The window
+  is computed against `.route-scroll` (the route scrolls, not the table) with `scrollMargin` set
+  to the table's offset inside it, because every page renders a header above the list. If no
+  scroll container is found the table falls back to rendering every row: a slow list beats an
+  empty one. On the drawer side, `done`, `duplicate` and `cancelled` rows leave the list five
+  seconds after they settled, so a folder import ends as an empty list with an accurate footer
+  rather than as a scroll of things that already happened; failures stay, because `Retry failed`
+  lives on them, and the footer counts every row of the batch, retired or not
+  (`lib/upload-expiry.ts`). Retirement hides rows in the renderer only — the engine keeps the
+  queue, so closing and reopening the drawer does not bring them back and `Clear finished` is
+  still what actually drops them. One timeout for the whole list, not one per row. Not ported to
+  the Android sheet, which still keeps every finished row (`design/DESIGN.md` §5.4).
+
+- **The desktop upload drawer is virtualised ([ADR-0017](docs/adr/0017-virtualised-upload-list.md)).**
+  A 1,039-file folder put 15k–19k nodes in the document and rebuilt them on every emit, so the
+  drawer crawled while the engine worked. `.drawer-body` is now the scroll element of a
+  `@tanstack/react-virtual` window over `.upload-list`: measured with `measureElement` (the error
+  line grows a row from 76 px to 98 px), keyed on `UploadRow.id`, `overscan: 8`, 84 px estimate.
+  The 8 px gap is the `<li>`'s bottom padding, so spacing is written down once and is part of the
+  measured height. `UploadRowItem` is `memo` with an explicit comparator over the fields it
+  renders plus four `useCallback` handlers: a delta may carry a row again with a fresh object
+  and a recomputed `retryAfterMs`, so identity alone would never bail out. The one upload context is split into actions,
+  rows (the drawer is the only consumer), a one-pass summary (`lib/upload-summary.ts`) and a
+  primitive active count, so the topbar, the sidebar and its playlist links stop re-rendering
+  behind the scrim; the route tree is built once in `App.tsx`. The progress fill is `scaleX()` on
+  a 100 % width instead of a `width` transition, so a tick composites instead of re-laying-out
+  the row, and scroll anchoring is kept by hand (`overflow-anchor: none`) because rows are
+  removed under the window. One new dependency, `@tanstack/react-virtual` 3.14, renderer-only:
+  the virtualisation touches neither the main process nor the IPC contract. The list is virtualised
+  for two rows as well as two thousand — one code path, and the one the e2e journeys exercise — and focus returns
+  to the list container when a focused Cancel/Retry button scrolls out of the window.
+
+- **The uploads IPC channel carries deltas, not the whole queue.** `berry:upload:changed` sent
+  every row every 180 ms: 236 kB of JSON and a 278 kB structured clone per tick at 500 rows, and
+  a brand-new array of brand-new objects each time, so no consumer could bail out. It now carries
+  `UploadsDelta` — `{rev, upserts, removed}` — the rows that actually moved, tombstones for the
+  rows that left, and a monotonic revision that increases by exactly one per delta.
+  `uploads.list()` stays the full list and gains `snapshot()` (`UploadsSnapshot`: rows plus the
+  revision they are current at) as the resync path, which is the only way a caller can prove
+  which rows no longer exist (ADR-0007).
+  `apps/desktop/src/renderer/src/lib/uploads-cache.ts` is the reducer: a revision gap
+  (`rev > state.rev + 1`) resyncs from the snapshot instead of guessing, a duplicate or
+  out-of-order revision is ignored, a repeated id inside one delta is last-write-wins, a row the
+  same delta both upserts and removes is removed, and an empty delta keeps the array's identity
+  so a 500-row queue that is not moving costs zero renders. `retryAll` is one call:
+  `berry:upload:retry-many` (`uploadRetryManyInputSchema`, `{retried}` result) prepares every
+  failed row, then writes the queue once and emits one delta, instead of 400 queue rewrites and
+  400 copies of the queue. Library refetches are held to one per 1.5 s over the keys an import
+  can change, replacing the catch-all invalidation that refetched every active query once per
+  imported file.
+
+- **`pnpm bench:upload` (`scripts/bench-upload.ts`).** Measures the three costs the queue pays,
+  without a server and without Electron: the public snapshot (`list()`, its JSON, and a
+  `structuredClone` round trip — one IPC hop) at 100, 500 and 2,000 rows; the persisted queue
+  (`persistNow()`, bytes on disk, and the share of them that is `chunkRanges`); and
+  `collectAudioFiles()`, the walk every desktop path into the queue goes through, with `strace -c`
+  syscall counts when it is installed. The engine is the real one driven through its real
+  `init()` / `list()` / `persistNow()`; the last line is one JSON object of the same data, so two
+  runs can be diffed line by line.
+
+- **`GET /imports?ids=` polls a whole importing queue in one request.** The desktop engine polled
+  one request per importing row at 1 Hz and then 0.2 Hz, which is ~744 requests/h against a per-job
+  budget of 600/h: a job that queued for longer than ~50 minutes was answered `429` and the client
+  paused the row. The new operation takes up to 100 comma-separated import ids and answers
+  `{items: [ImportJob]}` in request order, reusing the single-id read's query and its `Retry-After:
+  1` while anything is unsettled; ids that name no job are omitted rather than answered 404. It
+  carries its own per-account bucket (7200/h, `SECURITY.md` §5.3) so it is not starved by the
+  600/min read window, and the per-job 600/h of `GET /imports/{id}` is unchanged. The engine's
+  scheduler keeps its shape — one timer, `POLL_CONCURRENCY` requests in flight, the shared 429 gate,
+  the 10-minute `import_timeout` per row, `cancelAll` clearing every poll — but a tick now costs one
+  request whatever N is. `docs/api/openapi.yaml` (`listImports`, `ImportJobList`, `ImportIds`),
+  `packages/contracts` (`importIdsQuerySchema`, `MAX_IMPORT_BATCH`), `API.md` §7.1/§10/§11 and the
+  Dart client (hand-written until `dart run swagger_parser` runs) follow.
+
 - **"Stop all" for a folder upload, desktop and mobile.** The upload drawer had one cancel per
   row, which is the wrong unit when a folder of 1,039 files is queued. `Engine.cancelAll()` /
   `UploadEngine.cancelAll()` stops rather than hides: it aborts the request in flight (one
@@ -29,6 +111,59 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The desktop engine does one pass per tick, not one pass per row.** At 1,000 queued files
+  every row change touched the queue file, the emit and the poller on its own.
+  - Queue writes go through one debounced, single-flight chain (`schedulePersist`, 700 ms), and
+    `persistNow()` is an awaited barrier only where a caller needs one (`close`, `cancelAll`), so
+    500 finishing rows are one write and one rename instead of 500 of each. The file is v2:
+    acknowledged indexes are stored as runs (`chunkRanges`), 8 bytes per row instead of 1,641 for
+    a 2 GiB file at `CHUNK_SIZE_BYTES`. v1 is still read, because a downgrade or a crash can
+    leave one behind.
+  - `publicRow` memoises one snapshot object per row per revision and takes the clock once for
+    the whole snapshot (two rows with the same `retryAt` report the same `retryAfterMs`); `rows`
+    gained an id index, so "is this row still mine" is a lookup instead of a scan; and `pump()`
+    coalesces concurrent calls into one queue scan (`pumpRuns` instrumentation).
+  - An acknowledged chunk is inserted into the ordered index (`insertChunkIndex`) instead of
+    re-sorting the array per chunk: `O(k² log k)` becomes `O(k log k)` for k chunks in one file.
+  - sha256 runs in two `node:worker_threads` workers (`HashPool`) instead of the main thread, with
+    a fallback to this thread when the runtime refuses a worker: hashing no longer blocks the IPC
+    channel or the drawer, and a worker that dies does not fail a file.
+  - The selection walk is a bounded pool (`WALK_CONCURRENCY = 12`) instead of one `await` per
+    entry, each path is stat'd exactly once and the size travels with it (`PathWithSize`, so the
+    engine never stats it again), entries are sorted by code unit rather than by locale, and
+    `MAX_FILES_PER_ADD` is applied once after collection over a deterministic list instead of
+    mid-recursion.
+  - Import status is one scheduler: one timer, `POLL_CONCURRENCY` requests in flight, and a tick
+    is one `GET /imports?ids=` (the entry above). A pending poll no longer touches its row, so a
+    queue that is only waiting is not rewritten.
+  - Tests: `main/upload-engine.test.ts` 6 → 26 cases, `main/selection.test.ts` 8 → 11,
+    `integration/uploads-throughput.test.ts` 3 → 5 (statement counts per chunk `PUT`),
+    `integration/concurrency.test.ts` 8 → 9, plus the new
+    `integration/uploads-batch.test.ts` (7), `lib/uploads-cache.test.ts` (18) and
+    `lib/upload-summary.test.ts` (5).
+
+- **A chunk `PUT` is one statement, not seven.** The route read the session, then the session's
+  chunk list, then the index, then asked the repository for the index again, inserted,
+  re-aggregated `sum(size)` over every chunk of the session and updated the counter — an
+  `O(chunks²)` session, ~29 000 statements for 500 files of six chunks. `storeChunk`
+  (`apps/api/src/repositories/uploads.ts`) is one `WITH` that inserts the chunk, bumps
+  `bytes_received` by the bytes it actually stored and returns the digest already stored for that
+  index, so the counter is incremental, a stored chunk cannot exist without a counted one, and a
+  retried index is still answered `existing-identical` or `chunk_mismatch` correctly (one extra
+  statement only when a concurrent writer's row is invisible to the same snapshot).
+  `getUploadState` reads the session without its chunk list on the write path, a session created
+  by `POST /uploads` answers `receivedChunks: []` by construction, and `POST /imports` is one
+  `INSERT … RETURNING` instead of an insert and a read.
+
+- **The worker writes fewer statements per track.** Assembly used to write `import_jobs.progress`
+  once per chunk — the most statement-heavy step of an import, 3,000 UPDATEs for 500 files — so
+  progress is now rate-limited to one write per 250 ms with the final chunk always written
+  (`PROGRESS_WRITE_INTERVAL_MS`, `apps/worker/src/import.ts`). The `tracks` row and its
+  `track_artists` link are one `WITH`, because the link can only exist for a row the transaction
+  just inserted. `indexFile` reuses the digest the caller already resolved and the size the
+  assembler already counted instead of re-reading them, and it removes the copy it moved when it
+  loses the `ON CONFLICT (sha256)` race to another writer.
+
 - **`POST /uploads` is 3600 per hour and 64 open sessions per account, not 60 per hour.** The old
   number was smaller than a library: the developer session's log has 282 `429`s, the hourly bucket
   firing at file 61 with `Retry-After` advertising 43 minutes, so 979 of 1,039 files never left the
@@ -47,6 +182,19 @@ are met (first `1.0.0`).
   for the server." The mobile engine requeues a rate-limited row for the same reason.
 
 ### Fixed
+
+- **A `Retry-After` longer than a minute no longer reopens the queue early.** `wait()` clamps a
+  sleep to one `MAX_WAIT_SLICE_MS` slice (60 s) and returns, and `waitForGate()` used it once: a
+  gate advertising 43 minutes came back after one slice, so every request the burst was made of
+  re-hit a closed window and collected another 429 (`API.md` §11). `waitForGate()` now walks the
+  gate slice by slice until `gateUntil` is actually reached, and `Stop all` still aborts the
+  sleeps, so a stopped queue cannot wake on a backoff.
+
+- **An import that loses the digest race no longer leaves an orphan file.** When the `tracks`
+  insert's `ON CONFLICT (sha256) DO NOTHING` found a row another writer had just committed, the
+  file this job had already moved into `library/` stayed behind with no `tracks` row pointing at
+  it. `indexFile` now removes the copy it moved before it returns the other writer's track id
+  (`apps/worker/src/import.ts`).
 
 - **Mobile client wired into CI, and its formatting debt paid.** `apps/mobile` had 120 passing
   tests, a clean `flutter analyze --fatal-infos` and a working debug APK, but nothing ran them on a
