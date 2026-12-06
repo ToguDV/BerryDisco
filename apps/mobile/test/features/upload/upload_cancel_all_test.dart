@@ -176,12 +176,11 @@ final class _AbortableGateway implements UploadGateway, AbortableUploadGateway {
       const ImportState(importId: 'import-1', status: 'queued', progress: 0);
 
   @override
-  Future<ImportState> importState(String importId) async =>
-      const ImportState(
-        importId: 'import-1',
-        status: 'succeeded',
-        progress: 100,
-      );
+  Future<ImportState> importState(String importId) async => const ImportState(
+    importId: 'import-1',
+    status: 'succeeded',
+    progress: 100,
+  );
 
   @override
   Future<void> cancel(String uploadId) async {}

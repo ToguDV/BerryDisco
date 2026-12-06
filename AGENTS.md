@@ -129,9 +129,16 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/lib/design/tokens.g.dart` and `packages/design-tokens/dist` are current |
 
 Not covered by `verify`, and therefore run by hand when you touch that area: `flutter analyze`,
-`flutter test`, `dart run swagger_parser --check` and `bash scripts/check-mobile-format.sh` in
+`flutter test`, `dart run swagger_parser` and `bash scripts/check-mobile-format.sh` in
 `apps/mobile` ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the
 desktop journeys (§7.3 there); and `pnpm test:db`, which starts the local Postgres container.
+
+**The Flutter and Dart SDKs are installed on this host and are not on `PATH`.**
+`/home/togu/.local/flutter/bin/flutter` (Flutter 3.50.2, Dart 3.14.2) is the real toolchain; a
+bare `which flutter` returning nothing is a `PATH` artefact, not a missing SDK, and concluding
+otherwise is how code gets hand-written that a generator should have produced. Everything mobile
+tests as `flutter test` on `flutter_tester`, with no emulator and no Android SDK: see §8, including
+the RAM budget (`--concurrency=1`) before you start a suite.
 
 Documentation-only changes still run `pnpm docs:check` (links and anchors). A broken link is a
 failing test. Mermaid rendering, `redocly lint` and the rest of the planned docs job are **not**

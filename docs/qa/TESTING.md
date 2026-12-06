@@ -491,15 +491,91 @@ login journey already proves the window opens, `window.berry` is exposed and the
 `require` are unreachable from the renderer, or a cold-start time (§6). A three-line addition to the
 login spec would cover the former; the latter needs a timing hook.
 
+### 7.5 Screenshots of the running app
+
+There is no screenshot test, and none is needed: the Playwright context that §7.3 already
+launches is a real window, so `page.screenshot()` is the picture. Write a throwaway spec beside
+the others, run only it, and delete it (it is not a gate: a PNG in the repository rots):
+
+```ts
+// apps/desktop/e2e/specs/zz-screenshot.spec.ts -> run, look, delete
+test('shot', async () => {
+  const state = readStack();
+  const { page, close } = await launchApp();
+  try {
+    await signIn(page, state);
+    await waitForTracks(page);
+    await page.screenshot({ path: '/tmp/shots/1-library.png' });
+  } finally {
+    await close();
+  }
+});
+```
+
+```bash
+pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts zz-screenshot
+```
+
+The global setup brings up its own API and worker, so this needs no running stack; the packaged
+binary is reused if `apps/desktop/release/linux-unpacked` exists, otherwise build it first with
+`pnpm --filter @berrydisco/desktop package:dir`. Two things to know from doing it:
+
+- **The drawer slides in.** `.drawer` has a `drawer-in` animation, so a screenshot taken right
+after clicking Upload catches it half off the right edge. Wait for a row or for the footer, not
+for the click.
+- **Themes and scale matter.** The app has one theme and `devicePixelRatio: 1` here; a screenshot
+is evidence of layout at that size (1280x800 in the runs so far), not of every window size.
+
+The mobile equivalent is a golden (§8.1): same idea, offscreen, no window at all.
+
 ## 8. Mobile testing
+
+**Read this before running anything.** The toolchain is installed on the development host but it
+is **not on `PATH`**, so `which flutter` and `which dart` return nothing and it is easy to
+conclude, wrongly, that there is no SDK and to hand-write code a generator should have emitted:
+
+```bash
+/home/togu/.local/flutter/bin/flutter --version   # Flutter 3.50.2, Dart 3.14.2, linux_x64
+export PATH="/home/togu/.local/flutter/bin:$PATH" # or call the absolute path
+```
+
+No test in this section needs an emulator, an Android SDK or a device. `flutter test` runs the
+suites on `flutter_tester`, the headless engine: about 20 s and 156 cases for the whole suite on
+this host, with no window and no `adb`.
 
 ```bash
 cd apps/mobile
-flutter analyze --fatal-infos
-flutter test                                   # unit + widget, no network
-flutter test integration_test/app_test.dart -d emulator-5554
+flutter analyze --fatal-infos                  # 5 s, static, ~400 MB briefly
+flutter test --concurrency=1                   # unit + widget, no network, ~20 s
+flutter test --concurrency=1 test/features/upload/upload_sheet_test.dart   # one file, ~150 MB
+flutter test integration_test/app_test.dart -d emulator-5554              # needs a device: not here
 flutter test --update-goldens test/golden      # deliberate rebaseline only
 ```
+
+### 8.0 The RAM budget (this host swaps easily)
+
+The machine has 15 GiB, no swap headroom and a browser that takes 5 GiB. A mobile run is cheap;
+the way to make it expensive is concurrency and orphans, not the engine:
+
+| What | Cost | Notes |
+| --- | --- | --- |
+| `flutter_tester`, one suite | 60-200 MB, measured | Each concurrent suite is another process |
+| `flutter test` (default) | one runner per core | `--concurrency=1` caps it; use it unless you need speed |
+| `flutter analyze` | transient, short | Static; no `flutter_tester` |
+| Android emulator | 2-4 GiB | Why there is none on this host |
+| Orphans | 60-150 MB each, forever | `pgrep -fa flutter_tester`; kill what a dead run left |
+
+A killed or timed-out run leaves `flutter_tester` behind and it keeps its memory: two of them from
+an earlier session held ~213 MB for six hours before anyone looked. Check before and after a run,
+and never start a suite in parallel with an emulator, a Playwright run or the packaged desktop
+app.
+
+### 8.1 Golden screenshots of the mobile UI
+
+Goldens are the screenshot path that needs no device: `matchesGoldenFile` renders the widget
+offscreen in `flutter_tester` and writes a PNG, which is the picture a reviewer looks at
+(`flutter test --update-goldens` to rebaseline). They are pixel-exact per engine, so they belong
+in CI's image, not in a rule that fails on every machine. There are none yet (§8.2).
 
 - **Widget tests never touch the network.** `dio` is replaced with `http_mock_adapter` responses
   generated from the OpenAPI examples, or with a hand-written `HttpClientAdapter`
@@ -517,14 +593,14 @@ flutter test --update-goldens test/golden      # deliberate rebaseline only
   upload one file, play a streamed track, and download a track for offline. Nightly and before a
   release tag; flaky by nature, which is why it is not a PR gate.
 
-### 8.1 Status (M2, phases 1, 2a and 2b)
+### 8.2 Status (M2, phases 1, 2a and 2b)
 
 What exists, and what does not, as of the phase 2b commit:
 
 | Area | State |
 | --- | --- |
 | `flutter analyze` | Clean, zero findings. `lib/api/**` is excluded in `apps/mobile/analysis_options.yaml` because it is generated (ADR-0016); the exclusion is documented there. |
-| `flutter test` | 120 tests, no network. `test/domain` (number/date formats, album ordering, page merge), `test/core` (server-origin parsing, Dio→contract-code mapping, the code→copy table, `FailureSurface`, the authenticated cover pipeline and its disk cache), `test/features/auth` (connect, login, restore, rotation, sign-out, AC-05/AC-06), `test/features/library` (pagination, dedupe, query shape, empty and failed pages), `test/features/upload` (state machine, duplicates, per-code failures, session re-creation, SQLite queue persistence and resume-after-kill, and the sheet's empty/stage/duplicate/failed/cancel/retry states), `test/features/telemetry` (ten-events/thirty-seconds batching on a fake clock, background flush, idempotent retries, the 200-event cap), `test/features/player` (the queue state machine on a fake `AudioEngine`: server duration wins, linear end-of-queue, previous-after-three-seconds, seek clamping, buffering, a failed load and its retry, one telemetry record per listen, one machine per process; and the loopback proxy), `test/features/playlists` (optimistic reorder with rollback, AC-28's permutation, removal rollback, the closed rule vocabulary and AC-27's client-side refusal before any request). |
+| `flutter test` | 156 tests, no network (`--concurrency=1`: the whole suite is ~20 s on this host). `test/domain` (number/date formats, album ordering, page merge), `test/core` (server-origin parsing, Dio→contract-code mapping, the code→copy table, `FailureSurface`, the authenticated cover pipeline and its disk cache), `test/features/auth` (connect, login, restore, rotation, sign-out, AC-05/AC-06), `test/features/library` (pagination, dedupe, query shape, empty and failed pages), `test/features/upload` (state machine, duplicates, per-code failures, session re-creation, SQLite queue persistence and resume-after-kill, and the sheet's empty/stage/duplicate/failed/cancel/retry states), `test/features/telemetry` (ten-events/thirty-seconds batching on a fake clock, background flush, idempotent retries, the 200-event cap), `test/features/player` (the queue state machine on a fake `AudioEngine`: server duration wins, linear end-of-queue, previous-after-three-seconds, seek clamping, buffering, a failed load and its retry, one telemetry record per listen, one machine per process; and the loopback proxy), `test/features/playlists` (optimistic reorder with rollback, AC-28's permutation, removal rollback, the closed rule vocabulary and AC-27's client-side refusal before any request). |
 | Player without a device | `test/features/player/player_state_machine_test.dart` drives `lib/features/player/domain/player_machine.dart` through a fake `AudioEngine` and a real `PlayTelemetry` on a fake clock: no plugin, no socket, no emulator. `test/features/player/stream_proxy_test.dart` binds the loopback proxy and proves, over a real `HttpClient`, that the URL the engine fetches carries neither the token nor the track id, that `Range` and `Authorization` reach the upstream request, that a `401` is refreshed once and retried once, and that an unrefreshed `401` is answered instead of hanging. |
 | Playlists without a device | `test/features/playlists/playlist_reorder_test.dart` runs the real `PlaylistEntriesController` over a fake repository: the drag is applied optimistically, one `PATCH` carries a permutation of the current item ids, and a rejected reorder restores the previous order and hands the copy to `FailureSurface`. `smart_rule_validation_test.dart` proves that an operator outside a field's type, an empty rule list and a nameless playlist are refused before the repository is touched. |
 | Upload resume | `test/features/upload/upload_queue_resume_test.dart` runs `lib/features/upload/data/sqflite_upload_queue.dart` on the host through `sqflite_common_ffi` with a temporary database file, stops the engine mid-chunks, closes the database (a process kill), reopens it with a new engine and asserts the second run sends only the missing index — never byte 0. A second case kills the engine inside a chunk `PUT` so the row is one chunk behind the server, and proves `GET /uploads/{id}` wins over the persisted row. The physical-device half of `ROADMAP.md` M2 exit criterion 4 (screen off, real 500 MB file) is still unproven. |

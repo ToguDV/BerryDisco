@@ -111,6 +111,17 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The mobile client's batch import poll is generated, not written by hand.** The two files that
+  carried `GET /imports?ids=` were hand-written in `swagger_parser`'s style because the toolchain
+  looked absent: `which flutter` and `which dart` return nothing on this host, but the SDK is
+  installed at `/home/togu/.local/flutter/bin` (Flutter 3.50.2, Dart 3.14.2). Regenerating with
+  `dart run swagger_parser -f swagger_parser.yaml` replaced both with the real output — the model
+  identical apart from formatting, the client minus its "hand-written" note — so the drift gate in
+  `.github/workflows/ci.yml` now compares generated code against generated code. The generator
+  refuses to overwrite a file it did not write, so the hand-written model had to be deleted first;
+  that is documented in `docs/qa/TESTING.md` §8 with the RAM budget (`flutter test
+  --concurrency=1`, ~20 s, 156 cases) and the golden and Playwright screenshot recipes.
+
 - **The desktop engine does one pass per tick, not one pass per row.** At 1,000 queued files
   every row change touched the queue file, the emit and the poller on its own.
   - Queue writes go through one debounced, single-flight chain (`schedulePersist`, 700 ms), and

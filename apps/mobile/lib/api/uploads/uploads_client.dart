@@ -401,8 +401,6 @@ class UploadsClient {
     return models.ImportJob.fromJson(response.data as Map<String, Object?>);
   }
 
-  // Hand-written in swagger_parser's output style: Dart and Flutter were unavailable when this
-  // operation landed, so `dart run swagger_parser` has not emitted it yet and will replace it.
   /// Poll several import jobs in one request
   ///
   /// The batch form of `GET /imports/{importId}`: one request answers the state of up to 100 import jobs, in the order their ids were requested. It exists because a folder import finishes many uploads at once and the client polls every importing row on the same tick; one request per row spent the per-job budget on rows that were merely waiting. Ids that do not name an existing job are omitted rather than answered with 404, so one stale id cannot fail a whole batch. While any returned job is `queued` or `running` the response carries `Retry-After: 1`, exactly as the single-id read does.
