@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, Menu, session as electronSession } from 'electron';
 import tokens from '@berrydisco/design-tokens/tokens.json';
-import { ipcChannels } from '@berrydisco/contracts';
+import { ipcChannels, type UploadsDelta } from '@berrydisco/contracts';
 import { APP_URL, rendererOrigins } from '../shared/app-scheme.js';
 import { DEFAULT_ALLOWED_CODECS } from '../shared/codecs.js';
 import { ApiClient } from './api-client.js';
@@ -98,9 +98,9 @@ function broadcastSession(): void {
   window.webContents.send(ipcChannels.sessionChanged, sessionManager.state());
 }
 
-function broadcastUploads(rows: unknown): void {
+function broadcastUploads(delta: UploadsDelta): void {
   if (!window || window.isDestroyed()) return;
-  window.webContents.send(ipcChannels.uploadChanged, rows);
+  window.webContents.send(ipcChannels.uploadChanged, delta);
 }
 
 async function bootstrap(): Promise<void> {
@@ -123,7 +123,7 @@ async function bootstrap(): Promise<void> {
     if (state.signedIn) uploads?.pump();
     else telemetry?.clear();
   });
-  uploads.onChange((rows) => broadcastUploads(rows));
+  uploads.onDelta((delta) => broadcastUploads(delta));
 
   installSessionGuards(electronSession.defaultSession);
   app.on('web-contents-created', (_event, contents) => {

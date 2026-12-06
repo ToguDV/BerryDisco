@@ -21,10 +21,12 @@ export const ipcChannels = {
   uploadChooseFolder: 'berry:upload:choose-folder',
   uploadList: 'berry:upload:list',
   uploadRetry: 'berry:upload:retry',
+  uploadRetryMany: 'berry:upload:retry-many',
   uploadCancel: 'berry:upload:cancel',
   uploadCancelAll: 'berry:upload:cancel-all',
   uploadRemove: 'berry:upload:remove',
   uploadClearSettled: 'berry:upload:clear-settled',
+  /** Carries an `UploadsDelta`, not the whole queue. See `UploadsDelta`. */
   uploadChanged: 'berry:upload:changed',
   uploadSkipped: 'berry:upload:skipped',
   telemetryEnqueue: 'berry:telemetry:enqueue',
@@ -239,6 +241,79 @@ export type UploadAddInput = z.infer<typeof uploadAddInputSchema>;
 export const uploadRowInputSchema = z.object({ id: uuidSchema }).strict();
 
 /**
+ * One tick of the queue: the rows that changed since the last tick, and the ids of
+ * the rows that no longer exist.
+ *
+ * The engine used to send every row every 180 ms. At 500 rows that is 236 kB of JSON and
+ * a 278 kB structured clone per tick, and a brand-new array of brand-new objects each
+ * time, so no consumer could ever bail out on a row that had not changed. A delta is the
+ * rows that actually moved, plus a revision that makes a dropped message detectable.
+ *
+ * `rev` is monotonic and increases by exactly one per delta. A receiver that holds
+ * revision `n` and gets `n + 1` can apply it directly; anything else means a message
+ * was missed (or a second window is racing the first), and the receiver resyncs from
+ * `uploads.list()` rather than guessing. `uploads.list()` stays the full-list source
+ * of truth on purpose: the local cache is keyed by server ids and must still drop
+ * every entry the server no longer returns (ADR-0007), which only a whole snapshot
+ * can prove.
+ *
+ * `removed` is a tombstone list, not a hint: a receiver drops exactly those ids and
+ * nothing else, and never invents a row or a status of its own (ADR-0007, AGENTS §2.2).
+ */
+export interface UploadsDelta {
+  rev: number;
+  upserts: UploadRow[];
+  removed: string[];
+}
+
+/**
+ * The whole queue plus the revision it is current at: `uploads.list()`'s payload.
+ *
+ * A renderer that starts in the middle of a 500-file import is correct from this one
+ * call, and the revision is what it compares against the next delta's.
+ */
+export interface UploadsSnapshot {
+  rev: number;
+  rows: UploadRow[];
+}
+
+export const uploadsDeltaSchema = z
+  .object({
+    rev: z.number().int().nonnegative(),
+    upserts: z.array(uploadRowSchema),
+    removed: z.array(uuidSchema),
+  })
+  .strict();
+
+export const uploadsSnapshotSchema = z
+  .object({ rev: z.number().int().nonnegative(), rows: z.array(uploadRowSchema) })
+  .strict();
+
+/**
+ * "Retry failed", as one request.
+ *
+ * The ids are the rows the drawer is already showing as retryable; the engine decides
+ * per id whether the row may be retried at all and ignores the rest. What changes is
+ * the cost: 400 rows was 400 queue rewrites and 400 copies of the whole queue, and it
+ * is now one persist flush and one delta. The ceiling is the IPC payload bound, not a
+ * queue limit.
+ */
+export const uploadRetryManyInputSchema = z
+  .object({ ids: z.array(uuidSchema).min(1).max(10_000) })
+  .strict();
+
+export type UploadRetryManyInput = z.infer<typeof uploadRetryManyInputSchema>;
+
+/** How many rows the batch actually put back in the queue, not how many were sent. */
+export interface UploadRetryManyResult {
+  retried: number;
+}
+
+export const uploadRetryManyResultSchema = z
+  .object({ retried: z.number().int().nonnegative() })
+  .strict();
+
+/**
  * One selection's worth of files the picker refused, sent once per add.
  *
  * The count exists so the renderer writes one line (`3 files skipped`) instead of a failed row
@@ -299,13 +374,21 @@ export interface UploadsBridge {
   add(input: UploadAddInput): Promise<IpcResult<UploadRow[]>>;
   chooseFiles(): Promise<IpcResult<UploadRow[]>>;
   chooseFolder(): Promise<IpcResult<UploadRow[]>>;
+  /**
+   * The full list, rows only. It is the resync payload for a caller that does not
+   * need the revision (the E2E helper); the renderer uses `snapshot()`.
+   */
   list(): Promise<UploadRow[]>;
+  /** The full list plus the revision it is current at: the resync path (ADR-0007). */
+  snapshot(): Promise<UploadsSnapshot>;
   retry(input: { id: string }): Promise<IpcResult<UploadRow>>;
+  retryMany(input: UploadRetryManyInput): Promise<IpcResult<UploadRetryManyResult>>;
   cancel(input: { id: string }): Promise<IpcResult<UploadRow>>;
   remove(input: { id: string }): Promise<IpcResult<null>>;
   clearSettled(): Promise<IpcResult<null>>;
   cancelAll(): Promise<IpcResult<UploadCancelAllResult>>;
-  onChange(listener: (rows: UploadRow[]) => void): () => void;
+  /** Deltas, not snapshots: `applyUploadsDelta` in the renderer consumes these. */
+  onDelta(listener: (delta: UploadsDelta) => void): () => void;
   onSkipped(listener: (skips: UploadSkips) => void): () => void;
 }
 

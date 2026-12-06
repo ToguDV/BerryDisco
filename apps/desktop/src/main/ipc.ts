@@ -9,6 +9,8 @@ import {
   telemetryEventInputSchema,
   uploadAddInputSchema,
   uploadCancelAllResultSchema,
+  uploadRetryManyInputSchema,
+  uploadRetryManyResultSchema,
   uploadRowInputSchema,
   type ApiResult,
   type IpcFailure,
@@ -161,7 +163,10 @@ export function registerIpc(context: IpcContext): void {
     }
   });
 
-  handle(ipcChannels.uploadList, () => uploads.list());
+  // The full queue plus the revision: the resync path for a renderer that missed a
+  // delta (`UploadsDelta`), and the only way to learn which rows no longer exist
+  // server-side (ADR-0007).
+  handle(ipcChannels.uploadList, () => uploads.snapshot());
 
   handle(ipcChannels.uploadAdd, async (_event, raw) => {
     try {
@@ -213,6 +218,18 @@ export function registerIpc(context: IpcContext): void {
     try {
       const { id } = uploadRowInputSchema.parse(raw);
       return ok(await uploads.retry(id));
+    } catch (error) {
+      return bad(error);
+    }
+  });
+
+  // "Retry failed": one request for the whole batch, so 400 failed rows are one queue
+  // write and one delta instead of 400 of each.
+  handle(ipcChannels.uploadRetryMany, async (_event, raw) => {
+    try {
+      const { ids } = uploadRetryManyInputSchema.parse(raw);
+      const result = uploadRetryManyResultSchema.parse(await uploads.retryMany(ids));
+      return ok(result);
     } catch (error) {
       return bad(error);
     }

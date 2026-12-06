@@ -6,72 +6,220 @@ import {
   useMemo,
   useRef,
   useState,
+  type Context,
   type ReactNode,
 } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UploadRow } from '@berrydisco/contracts';
+import { useQueryClient } from '@tanstack/react-query';
+import type { UploadRow, UploadsDelta } from '@berrydisco/contracts';
 import { errorMessage, failureCode } from '../lib/errors';
+import { summariseUploads, type UploadSummary } from '../lib/upload-summary';
+import {
+  applyUploadsDelta,
+  applyUploadsSnapshot,
+  NO_UPLOADS_CACHE,
+  type UploadsCacheState,
+} from '../lib/uploads-cache';
 import { useUi } from '../store/ui';
 
-interface UploadsContextValue {
-  rows: UploadRow[];
-  activeCount: number;
+/**
+ * The upload state is split into four contexts because the drawer is not the only
+ * consumer and it is the only one that needs rows. The engine pushes deltas at up to
+ * 10 Hz (`UploadsDelta`); while a full snapshot travelled through one context value,
+ * the shell, the sidebar, its 200 playlist links, the topbar and the current route all
+ * re-rendered behind the scrim for every tick (`docs/adr/0017-virtualised-upload-list.md`).
+ *
+ *  - actions: stable callbacks, no rows in the dependency list.
+ *  - rows: rows plus the last bulk-cancel count; the drawer, and nothing else.
+ *  - summary: numbers only, computed in one pass (`lib/upload-summary.ts`).
+ *  - activeCount: a primitive, so the two badges only re-render when the badge changes.
+ */
+
+/**
+ * How long one library refresh is held, after the last imported row.
+ *
+ * Every `done` row used to invalidate every query in the client through the catch-all
+ * predicate: 500 rows in one folder was 500 refetches of every active query — around
+ * 9 requests each time, including every loaded page of the library — which spent the
+ * shared 600/min read window and came back `429`. One refresh per 1.5 s, over the keys
+ * an import can actually change, is 1-2 s of lag in the library for a fraction of the
+ * reads; the server stays authoritative either way (ADR-0007).
+ *
+ * A window rather than a pure debounce on purpose: a stream of `done` rows every 200 ms
+ * would push a trailing debounce forever and the library would never refresh at all.
+ */
+const LIBRARY_REFRESH_MS = 1_500;
+
+/**
+ * The query keys an import can change, enumerated.
+ *
+ * `uploads`, `session` and `album-cover` are deliberately absent: the drawer is fed by
+ * the delta stream, a session refresh is a token round trip, and cover art is
+ * ETag-cached per album. Prefixes, so `['genres', 'filter']` and `['genres', 'lookup']`
+ * are one entry.
+ */
+const LIBRARY_QUERY_KEYS: readonly unknown[][] = [
+  ['tracks'],
+  ['albums'],
+  ['album'],
+  ['album-tracks'],
+  ['artists'],
+  ['artist'],
+  ['artist-albums'],
+  ['genres'],
+  ['server-stats'],
+  ['collections'],
+];
+
+export interface UploadActions {
   addPaths: (paths: string[]) => Promise<void>;
   chooseFiles: () => Promise<void>;
   chooseFolder: () => Promise<void>;
   retry: (id: string) => Promise<void>;
+  retryMany: (ids: string[]) => Promise<void>;
   cancel: (id: string) => Promise<void>;
   cancelAll: () => Promise<void>;
   remove: (id: string) => Promise<void>;
   clearSettled: () => Promise<void>;
+}
+
+interface UploadRowsValue {
+  /** Everything main sent, hidden rows included: the counts and `Clear finished` need it. */
+  rows: UploadRow[];
   /** How many uploads the last "Stop all" stopped; one line, then it is stale. */
   stoppedCount: number;
 }
 
-const UploadsContext = createContext<UploadsContextValue | null>(null);
+interface UploadsContextValue extends UploadActions, UploadRowsValue {
+  summary: UploadSummary;
+}
+
+/** One array for "no rows yet", so the empty state does not allocate on every render. */
+const EMPTY_ROWS: UploadRow[] = [];
+
+const UploadActionsContext = createContext<UploadActions | null>(null);
+const UploadRowsContext = createContext<UploadRowsValue | null>(null);
+const UploadSummaryContext = createContext<UploadSummary | null>(null);
+const UploadActiveCountContext = createContext<number | null>(null);
 
 export function UploadsProvider({ children }: { children: ReactNode }): ReactNode {
   const queryClient = useQueryClient();
   const showToast = useUi((state) => state.showToast);
   const openUpload = useUi((state) => state.openUpload);
-  const doneRef = useRef<Set<string>>(new Set());
-  const initialized = useRef(false);
+  const [rows, setRows] = useState<UploadRow[]>(EMPTY_ROWS);
   const [stoppedCount, setStoppedCount] = useState(0);
+  /**
+   * The queue as main sent it. A ref, not state: the revision drives no pixel, and a
+   * `setState` per delta would re-render the four providers on every tick even when the
+   * rows did not move (an empty delta keeps the array's identity).
+   */
+  const cache = useRef<UploadsCacheState>(NO_UPLOADS_CACHE);
+  const doneRef = useRef<Set<string>>(new Set());
+  /** The first snapshot seeds `doneRef`, so rows that finished before mount do not refetch. */
+  const seeded = useRef(false);
+  const resyncing = useRef(false);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const query = useQuery({
-    queryKey: ['uploads'],
-    queryFn: () => window.berry.uploads.list(),
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
-
-  useEffect(() => {
-    if (!initialized.current && query.data) {
-      initialized.current = true;
-      doneRef.current = new Set(query.data.filter((row) => row.status === 'done').map((row) => row.id));
+  const refreshLibrary = useCallback(() => {
+    refreshTimer.current = null;
+    for (const key of LIBRARY_QUERY_KEYS) {
+      void queryClient.invalidateQueries({ queryKey: key });
     }
-  }, [query.data]);
+  }, [queryClient]);
 
-  useEffect(() => {
-    return window.berry.uploads.onChange((rows) => {
-      queryClient.setQueryData(['uploads'], rows);
+  const scheduleLibraryRefresh = useCallback(() => {
+    if (refreshTimer.current !== null) return;
+    refreshTimer.current = setTimeout(refreshLibrary, LIBRARY_REFRESH_MS);
+  }, [refreshLibrary]);
+
+  useEffect(
+    () => () => {
+      if (refreshTimer.current !== null) {
+        clearTimeout(refreshTimer.current);
+        refreshTimer.current = null;
+      }
+    },
+    [],
+  );
+
+  /** A row that reached `done` and was not `done` before: the library is one refetch behind. */
+  const noteImported = useCallback(
+    (changed: readonly UploadRow[]) => {
       let imported = false;
-      for (const row of rows) {
-        if (row.status === 'done' && !doneRef.current.has(row.id)) {
-          doneRef.current.add(row.id);
-          imported = true;
+      for (const row of changed) {
+        if (row.status !== 'done' || doneRef.current.has(row.id)) continue;
+        doneRef.current.add(row.id);
+        imported = true;
+      }
+      if (imported) scheduleLibraryRefresh();
+    },
+    [scheduleLibraryRefresh],
+  );
+
+  /**
+   * The full list, adopted as-is: the mount path and the answer to a revision gap.
+   *
+   * Never overwrites a newer state: `applyUploadsSnapshot` ignores a snapshot older than
+   * the delta that already landed, so a slow resync cannot roll the queue backwards.
+   */
+  const resync = useCallback(async () => {
+    if (resyncing.current) return;
+    resyncing.current = true;
+    try {
+      // A rejected invoke is the main process being gone, not a queue state: leave the
+      // cache as it is and let the next revision gap ask again.
+      const snapshot = await window.berry.uploads.snapshot().catch(() => null);
+      if (snapshot === null || !Array.isArray(snapshot.rows)) return;
+      const previous = cache.current;
+      const next = applyUploadsSnapshot(previous, snapshot);
+      if (next === previous) return;
+      cache.current = next;
+      if (seeded.current) {
+        noteImported(next.rows);
+      } else {
+        seeded.current = true;
+        for (const row of next.rows) {
+          if (row.status === 'done') doneRef.current.add(row.id);
         }
       }
-      if (imported) {
-        void queryClient.invalidateQueries({
-          predicate: (candidate) => {
-            const key = candidate.queryKey[0];
-            return key !== 'uploads' && key !== 'session' && key !== 'album-cover';
-          },
-        });
+      setRows(next.rows);
+    } finally {
+      resyncing.current = false;
+    }
+  }, [noteImported]);
+
+  /**
+   * One delta, through the reducer. The renderer applies what main sent and nothing else:
+   * it never invents a row, a status, or an order (ADR-0007, AGENTS.md §2.2).
+   */
+  const receive = useCallback(
+    (delta: UploadsDelta) => {
+      const previous = cache.current;
+      const result = applyUploadsDelta(previous, delta);
+      if (result.kind === 'gap') {
+        void resync();
+        return;
       }
+      if (result.kind === 'stale') return;
+      cache.current = result.state;
+      noteImported(delta.upserts);
+      if (result.state.rows !== previous.rows) setRows(result.state.rows);
+    },
+    [noteImported, resync],
+  );
+
+  useEffect(() => {
+    let disposed = false;
+    // Subscribe before the first snapshot: a delta that lands while the snapshot is in
+    // flight is either applicable or a gap, and both ends are handled.
+    const unsubscribe = window.berry.uploads.onDelta((delta) => {
+      if (!disposed) receive(delta);
     });
-  }, [queryClient]);
+    void resync();
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [receive, resync]);
 
   const addPaths = useCallback(
     async (paths: string[]) => {
@@ -83,9 +231,8 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
         return;
       }
       openUpload();
-      void queryClient.invalidateQueries({ queryKey: ['uploads'] });
     },
-    [openUpload, queryClient, showToast],
+    [openUpload, showToast],
   );
 
   const chooseFiles = useCallback(async () => {
@@ -115,6 +262,20 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
   const retry = useCallback(
     async (id: string) => {
       const result = await window.berry.uploads.retry({ id });
+      if (!result.ok) {
+        showToast(errorMessage(result.error.code), { persistent: true });
+        return;
+      }
+      setStoppedCount(0);
+    },
+    [showToast],
+  );
+
+  const retryMany = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      // One request for the batch: one queue write, one delta (see `UploadsDelta`).
+      const result = await window.berry.uploads.retryMany({ ids });
       if (!result.ok) {
         showToast(errorMessage(result.error.code), { persistent: true });
         return;
@@ -156,51 +317,57 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
     }
   }, [showToast]);
 
-  const rows = query.data ?? [];
-  const activeCount = rows.filter(
-    (row) => row.status === 'queued' || row.status === 'hashing' || row.status === 'uploading' || row.status === 'importing',
-  ).length;
-
-  const value = useMemo<UploadsContextValue>(
-    () => ({
-      rows,
-      activeCount,
-      addPaths,
-      chooseFiles,
-      chooseFolder,
-      retry,
-      cancel,
-      cancelAll,
-      remove,
-      clearSettled,
-      stoppedCount,
-    }),
-    [
-      rows,
-      activeCount,
-      addPaths,
-      chooseFiles,
-      chooseFolder,
-      retry,
-      cancel,
-      cancelAll,
-      remove,
-      clearSettled,
-      stoppedCount,
-    ],
+  const actions = useMemo<UploadActions>(
+    () => ({ addPaths, chooseFiles, chooseFolder, retry, retryMany, cancel, cancelAll, remove, clearSettled }),
+    [addPaths, chooseFiles, chooseFolder, retry, retryMany, cancel, cancelAll, remove, clearSettled],
   );
 
-  return <UploadsContext.Provider value={value}>{children}</UploadsContext.Provider>;
+  const summary = useMemo(() => summariseUploads(rows), [rows]);
+
+  const rowsValue = useMemo<UploadRowsValue>(() => ({ rows, stoppedCount }), [rows, stoppedCount]);
+
+  return (
+    <UploadActionsContext.Provider value={actions}>
+      <UploadRowsContext.Provider value={rowsValue}>
+        <UploadSummaryContext.Provider value={summary}>
+          <UploadActiveCountContext.Provider value={summary.activeCount}>
+            {children}
+          </UploadActiveCountContext.Provider>
+        </UploadSummaryContext.Provider>
+      </UploadRowsContext.Provider>
+    </UploadActionsContext.Provider>
+  );
 }
 
+function useRequired<T>(context: Context<T | null>, hook: string): T {
+  const value = useContext(context);
+  if (value === null) throw new Error(`${hook} must be used inside UploadsProvider`);
+  return value;
+}
+
+/**
+ * The drawer's hook: every row, the rows still worth drawing, every number, and the actions.
+ * Nothing else uses rows.
+ */
 export function useUploads(): UploadsContextValue {
-  const context = useContext(UploadsContext);
-  if (!context) throw new Error('useUploads must be used inside UploadsProvider');
-  return context;
+  const actions = useRequired(UploadActionsContext, 'useUploads');
+  const { rows, stoppedCount } = useRequired(UploadRowsContext, 'useUploads');
+  const summary = useRequired(UploadSummaryContext, 'useUploads');
+  return useMemo(() => ({ ...actions, rows, stoppedCount, summary }), [actions, rows, stoppedCount, summary]);
+}
+
+/** The topbar and the sidebar badge: a number, not the rows behind it. */
+export function useUploadActiveCount(): number {
+  return useRequired(UploadActiveCountContext, 'useUploadActiveCount');
+}
+
+/** A stable object: adding a path must not re-render anything that did not change. */
+export function useUploadActions(): UploadActions {
+  return useRequired(UploadActionsContext, 'useUploadActions');
 }
 
 export function useFileDrop(): { dragging: boolean; count: number } {
-  const { addPaths } = useUploads();
+  const { addPaths } = useUploadActions();
   const [dragging, setDragging] = useState(false);
   const [count, setCount] = useState(0);
 

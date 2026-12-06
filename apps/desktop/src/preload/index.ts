@@ -6,7 +6,10 @@ import {
   type DesktopApi,
   type IpcResult,
   type SessionState,
+  type UploadRetryManyResult,
   type UploadRow,
+  type UploadsDelta,
+  type UploadsSnapshot,
   type UploadSkips,
 } from '@berrydisco/contracts';
 import { installExternalLinkInterceptor } from './links.js';
@@ -48,15 +51,21 @@ const api: DesktopApi = {
     add: (input) => ipcRenderer.invoke(ipcChannels.uploadAdd, input),
     chooseFiles: () => ipcRenderer.invoke(ipcChannels.uploadChooseFiles),
     chooseFolder: () => ipcRenderer.invoke(ipcChannels.uploadChooseFolder),
-    list: (): Promise<UploadRow[]> => ipcRenderer.invoke(ipcChannels.uploadList),
+    list: async (): Promise<UploadRow[]> => {
+      const snapshot = (await ipcRenderer.invoke(ipcChannels.uploadList)) as UploadsSnapshot;
+      return snapshot.rows;
+    },
+    snapshot: (): Promise<UploadsSnapshot> => ipcRenderer.invoke(ipcChannels.uploadList),
     retry: (input): Promise<IpcResult<UploadRow>> =>
       ipcRenderer.invoke(ipcChannels.uploadRetry, input),
+    retryMany: (input): Promise<IpcResult<UploadRetryManyResult>> =>
+      ipcRenderer.invoke(ipcChannels.uploadRetryMany, input),
     cancel: (input): Promise<IpcResult<UploadRow>> =>
       ipcRenderer.invoke(ipcChannels.uploadCancel, input),
     cancelAll: () => ipcRenderer.invoke(ipcChannels.uploadCancelAll),
     remove: (input) => ipcRenderer.invoke(ipcChannels.uploadRemove, input),
     clearSettled: () => ipcRenderer.invoke(ipcChannels.uploadClearSettled),
-    onChange: (listener) => subscribe<UploadRow[]>(ipcChannels.uploadChanged, listener),
+    onDelta: (listener) => subscribe<UploadsDelta>(ipcChannels.uploadChanged, listener),
     onSkipped: (listener) => subscribe<UploadSkips>(ipcChannels.uploadSkipped, listener),
   },
   telemetry: {
