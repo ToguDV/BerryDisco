@@ -355,7 +355,7 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    border inset 8 px, `upload.dropzone-bg` tint, copy "Drop to add to your library" plus a
    `numeric-md` summary ("4 files · 1.2 GB"). Dropping on the table does not trigger playback.
 2. On drop the drawer opens at 520 px on the right and appends one row per file in selection
-   order. The list is virtualised above 200 rows; rows never reorder after creation.
+   order. The list is virtualised (ADR-0017); rows never reorder after creation.
 3. Each row enters **queued**, then **hashing** (`sha256` is required by `POST /uploads`), shown
    as `Hashing 34%` plus a violet determinate bar. Files whose extension is not in the allow-list
    are never queued: the allow-list is the server's (`limits.allowedCodecs` on `GET /server/info`),
@@ -371,14 +371,20 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    `182.4 MB / 412.8 MB · 44%` in `numeric-md` next to a violet bar. Pause and resume are always
    available; resuming continues from the last acknowledged chunk index.
 6. `POST /uploads/{id}/complete` returns `202 {importId}`; the row becomes **processing**
-   (indeterminate bar, "Reading tags and artwork"). The client polls `GET /imports/{id}` at 1 s,
-   backing off to 5 s after 30 s.
+   (indeterminate bar, "Reading tags and artwork"). The client polls at 1 s, backing off to 5 s
+   after 30 s: the importing set in one request (`GET /imports?ids=`), or one row on its own
+   (`GET /imports/{id}`) when it is the only one.
 7. On `status: "done"` the row becomes **done**: success check, the resolved title in
-   `title-sm`, and "Open" to jump to the track. Failures use `error_code` and stay in the list.
+   `title-sm`, and "Open" to jump to the track. It leaves the list **five seconds** after it
+   settled, as does `duplicate` ("Already in library") and `cancelled`: the drawer is the work in
+   flight, not a log, and a folder import otherwise ends as a scroll of things that already
+   happened. Failures do not retire — `error_code` stays and `Retry failed` lives on those rows.
+   The footer keeps the record (item 8), and `Clear finished` is still what drops a row from the
+   queue itself; retirement only decides what is drawn.
 8. The drawer footer is a running summary: "3 imported · 1 uploading · 1 failed" with
-   **Retry failed (1)**. Closing the drawer changes nothing; the sidebar Upload item carries a
-   violet count badge while a batch is active, and exactly one notification fires when the batch
-   settles — never one per file.
+   **Retry failed (1)**, counted over every row of the batch, retired or not. Closing the drawer
+   changes nothing; the sidebar Upload item carries a violet count badge while a batch is
+   active, and exactly one notification fires when the batch settles — never one per file.
 
 ### 5.4 Upload — Android share or browse
 
@@ -387,8 +393,10 @@ own allow-list, `limits.allowedCodecs`), one `3 files skipped` line when a pick 
 the server refuses, per-row stage and acknowledged-chunk progress, `duplicate` as "Already in
 library", failures with the shared copy, cancel/retry per row (item 6's geometry), and the
 batch-level `Stop 12 uploads` control with its single `Stopped 12 uploads` line.
-Not implemented: the `ACTION_SEND` share target (item 1) and the "Wi-Fi only" gate with its "Use
-mobile data" escape (items 3 and 5). Item 4's warning still holds:
+Not implemented: the `ACTION_SEND` share target (item 1), the "Wi-Fi only" gate with its "Use
+mobile data" escape (items 3 and 5), and item 7's five-second retirement — the sheet still keeps
+every finished row, so the desktop drawer and the sheet diverge until it is ported (`apps/mobile`,
+which needs the Flutter SDK to verify). Item 4's warning still holds:
 the queue survives a restart because it is persisted, and the sheet never claims an interrupted
 batch continues by itself.
 

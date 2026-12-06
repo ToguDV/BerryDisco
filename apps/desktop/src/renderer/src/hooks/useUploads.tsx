@@ -13,6 +13,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { UploadRow, UploadsDelta } from '@berrydisco/contracts';
 import { errorMessage, failureCode } from '../lib/errors';
 import { summariseUploads, type UploadSummary } from '../lib/upload-summary';
+import { hideSettled, nextSettleExpiry } from '../lib/upload-expiry';
 import {
   applyUploadsDelta,
   applyUploadsSnapshot,
@@ -85,6 +86,8 @@ export interface UploadActions {
 interface UploadRowsValue {
   /** Everything main sent, hidden rows included: the counts and `Clear finished` need it. */
   rows: UploadRow[];
+  /** What the drawer draws: `rows` minus the rows that settled more than five seconds ago. */
+  visibleRows: UploadRow[];
   /** How many uploads the last "Stop all" stopped; one line, then it is stale. */
   stoppedCount: number;
 }
@@ -324,7 +327,25 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
 
   const summary = useMemo(() => summariseUploads(rows), [rows]);
 
-  const rowsValue = useMemo<UploadRowsValue>(() => ({ rows, stoppedCount }), [rows, stoppedCount]);
+  /**
+   * Finished rows retire from the drawer five seconds after they settle, so a folder import
+   * ends as an empty list and a correct footer rather than as a scroll of things that already
+   * happened (`lib/upload-expiry.ts`). `now` only moves when a row is actually due, and the
+   * timer is the next deadline for the whole list: 500 finished rows are one timeout, not 500.
+   */
+  const [now, setNow] = useState(() => Date.now());
+  const expiry = useMemo(() => nextSettleExpiry(rows, now), [rows, now]);
+  useEffect(() => {
+    if (expiry === null) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiry]);
+  const visibleRows = useMemo(() => hideSettled(rows, now), [rows, now]);
+
+  const rowsValue = useMemo<UploadRowsValue>(
+    () => ({ rows, visibleRows, stoppedCount }),
+    [rows, visibleRows, stoppedCount],
+  );
 
   return (
     <UploadActionsContext.Provider value={actions}>
@@ -351,9 +372,12 @@ function useRequired<T>(context: Context<T | null>, hook: string): T {
  */
 export function useUploads(): UploadsContextValue {
   const actions = useRequired(UploadActionsContext, 'useUploads');
-  const { rows, stoppedCount } = useRequired(UploadRowsContext, 'useUploads');
+  const { rows, visibleRows, stoppedCount } = useRequired(UploadRowsContext, 'useUploads');
   const summary = useRequired(UploadSummaryContext, 'useUploads');
-  return useMemo(() => ({ ...actions, rows, stoppedCount, summary }), [actions, rows, stoppedCount, summary]);
+  return useMemo(
+    () => ({ ...actions, rows, visibleRows, stoppedCount, summary }),
+    [actions, rows, visibleRows, stoppedCount, summary],
+  );
 }
 
 /** The topbar and the sidebar badge: a number, not the rows behind it. */

@@ -897,6 +897,20 @@ img {
   text-align: right;
 }
 
+/*
+ * Virtualised rows (ADR-0017). The two spacer rows stand in for everything outside the window,
+ * so they carry height and nothing else: no divider line, no hover band under the pointer, no
+ * hit area. `pointer-events: none` is what stops an empty stretch of table from lighting up.
+ */
+.track-table .track-spacer {
+  pointer-events: none;
+}
+
+.track-table .track-spacer td {
+  padding: 0;
+  border-bottom: 0;
+}
+
 .index-number {
   color: var(--color-text-tertiary);
 }
@@ -1542,10 +1556,26 @@ img {
   flex: 1;
 }
 
+/*
+ * The list is virtualised: the <ul> is a spacer of the measured total height and each
+ * <li> is positioned by the virtualiser's translateY. The gap between rows lives in the
+ * <li>'s bottom padding so it is part of the measured height (react-virtual measures the
+ * <li>, not the card).
+ */
 .upload-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  position: relative;
+  display: block;
+  /* Scroll anchoring is kept by hand in `UploadDrawer` (`anchorRef`), so the browser must
+   * not move the scroll offset too: a row removal is corrected once, not twice. */
+  overflow-anchor: none;
+}
+
+.upload-list > li {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding-bottom: var(--space-2);
 }
 
 .upload-row {
@@ -1604,9 +1634,12 @@ img {
 
 .upload-bar i {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--component-upload-progress-fill);
-  transition: width var(--motion-duration-instant) linear;
+  transform-origin: left center;
+  /* scaleX, not width: a width transition re-lays-out the row on every progress tick. */
+  transition: transform var(--motion-duration-instant) linear;
 }
 
 .upload-bar i.is-done {

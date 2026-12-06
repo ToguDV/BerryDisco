@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useFileDrop, UploadsProvider } from './hooks/useUploads';
@@ -46,6 +46,42 @@ function Shell(): ReactNode {
   const openQueue = useUi((state) => state.openQueue);
   const closePanel = useUi((state) => state.closePanel);
 
+  // Built once: a drawer opening, a queue panel or a toast must not re-create the route
+  // tree. <Routes> subscribes to the router itself, so navigation still works.
+  const routes = useMemo(
+    () => (
+      <Routes>
+        <Route path="/" element={<Navigate to="/tracks" replace />} />
+        <Route path="/tracks" element={<TracksPage />} />
+        <Route path="/albums" element={<AlbumsPage />} />
+        <Route path="/albums/:albumId" element={<AlbumPage />} />
+        <Route path="/artists" element={<ArtistsPage />} />
+        <Route path="/artists/:artistId" element={<ArtistPage />} />
+        <Route path="/genres" element={<GenresPage />} />
+        <Route path="/genres/:genreId" element={<GenrePage />} />
+        <Route path="/playlists" element={<PlaylistsPage />} />
+        <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
+        <Route path="/needs-review" element={<NeedsReviewPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route
+          path="*"
+          element={
+            <EmptyState
+              icon={<span className="t-title-lg">404</span>}
+              title="Not found"
+              action={
+                <a href="#/tracks" className="btn btn-secondary">
+                  All tracks
+                </a>
+              }
+            />
+          }
+        />
+      </Routes>
+    ),
+    [],
+  );
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (isTextTarget(event.target) || event.altKey || event.metaKey) return;
@@ -77,36 +113,7 @@ function Shell(): ReactNode {
         <Sidebar />
         <div className="main">
           <Topbar />
-          <main className="route-scroll">
-            <Routes>
-              <Route path="/" element={<Navigate to="/tracks" replace />} />
-              <Route path="/tracks" element={<TracksPage />} />
-              <Route path="/albums" element={<AlbumsPage />} />
-              <Route path="/albums/:albumId" element={<AlbumPage />} />
-              <Route path="/artists" element={<ArtistsPage />} />
-              <Route path="/artists/:artistId" element={<ArtistPage />} />
-              <Route path="/genres" element={<GenresPage />} />
-              <Route path="/genres/:genreId" element={<GenrePage />} />
-              <Route path="/playlists" element={<PlaylistsPage />} />
-              <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
-              <Route path="/needs-review" element={<NeedsReviewPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route
-                path="*"
-                element={
-                  <EmptyState
-                    icon={<span className="t-title-lg">404</span>}
-                    title="Not found"
-                    action={
-                      <a href="#/tracks" className="btn btn-secondary">
-                        All tracks
-                      </a>
-                    }
-                  />
-                }
-              />
-            </Routes>
-          </main>
+          <main className="route-scroll">{routes}</main>
         </div>
       </div>
       <PlayerBar />

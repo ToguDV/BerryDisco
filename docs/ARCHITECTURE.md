@@ -185,7 +185,7 @@ sequenceDiagram
   W->>F: move inbox → library/{AlbumArtist}/{Album}/{NN} {Title}.ext
   W->>W: normalise metadata, resolve artist/album/genre, write derived cover
   W->>A: (row in tracks + albums + artists)
-  C->>A: GET /api/v1/imports/{id} (poll 1s, then 5s)
+  C->>A: GET /api/v1/imports?ids= (poll 1s, then 5s; up to 100 jobs)
   A-->>C: {status:"done", trackId}
   C->>A: GET /api/v1/tracks/{id}/stream (Range: bytes=0-)
 ```
@@ -405,7 +405,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}` |
 | Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
-| Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}` |
+| Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
 | Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Playback | `POST /playback/events` |
@@ -585,5 +585,6 @@ event per device; no synchronisation protocol needed.
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
 | [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Proposed |
+| [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

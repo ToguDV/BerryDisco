@@ -46,3 +46,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0014](0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted | API |
 | [0015](0015-tag-writeback.md) | Tag write-back to audio files | Proposed | Media |
 | [0016](0016-dart-client-generation.md) | Dart client generation: swagger_parser with plain DTOs and Dio | Proposed | Clients |
+| [0017](0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted | Clients |

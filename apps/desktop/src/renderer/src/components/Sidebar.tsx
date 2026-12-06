@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { memo, useCallback, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
@@ -16,7 +16,7 @@ import type { Collection, Playlist, ServerStats } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { formatCount, hostOf, plural } from '../lib/format';
 import { useSessionState } from '../lib/session';
-import { useUploads } from '../hooks/useUploads';
+import { useUploadActiveCount } from '../hooks/useUploads';
 import { useUi } from '../store/ui';
 import { PlaylistDialog } from './PlaylistDialog';
 import { cx } from './ui';
@@ -45,13 +45,42 @@ function NavItem({
   );
 }
 
+const EMPTY_PLAYLISTS: Playlist[] = [];
+
+/**
+ * Up to 200 playlist links behind a memo boundary: a changing upload badge must not
+ * rebuild them (`docs/adr/0017-virtualised-upload-list.md`).
+ */
+const PlaylistNav = memo(function PlaylistNav({
+  items,
+  onCreate,
+}: {
+  items: Playlist[];
+  onCreate: () => void;
+}): ReactNode {
+  return (
+    <div className="playlist-nav">
+      {items.map((playlist) => (
+        <NavItem key={playlist.id} to={`/playlists/${playlist.id}`} icon={<ListMusic className="icon" />} label={playlist.name} />
+      ))}
+      <button type="button" className="nav-item nav-add" onClick={onCreate}>
+        <span className="nav-icon" aria-hidden>
+          <Plus className="icon" />
+        </span>
+        <span className="nav-label">New playlist</span>
+      </button>
+    </div>
+  );
+});
+
 export function Sidebar(): ReactNode {
   const session = useSessionState();
   const signedIn = session?.signedIn === true;
-  const uploads = useUploads();
+  const uploads = useUploadActiveCount();
   const toggleUpload = useUi((state) => state.toggleUpload);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const openCreate = useCallback(() => setCreating(true), []);
 
   const stats = useQuery({
     queryKey: ['server-stats'],
@@ -117,38 +146,21 @@ export function Sidebar(): ReactNode {
 
       <nav className="nav-group nav-playlists" aria-label="Playlists">
         <span className="nav-heading t-label-xs">Playlists</span>
-        <div className="playlist-nav">
-          {(playlists.data?.items ?? []).map((playlist) => (
-            <NavItem
-              key={playlist.id}
-              to={`/playlists/${playlist.id}`}
-              icon={playlist.isSmart ? <ListMusic className="icon" /> : <ListMusic className="icon" />}
-              label={playlist.name}
-            />
-          ))}
-          <button type="button" className="nav-item nav-add" onClick={() => setCreating(true)}>
-            <span className="nav-icon" aria-hidden>
-              <Plus className="icon" />
-            </span>
-            <span className="nav-label">New playlist</span>
-          </button>
-        </div>
+        <PlaylistNav items={playlists.data?.items ?? EMPTY_PLAYLISTS} onCreate={openCreate} />
       </nav>
 
       <div className="sidebar-spacer" />
 
       <button
         type="button"
-        className={cx('nav-item', uploads.activeCount > 0 && 'has-activity')}
+        className={cx('nav-item', uploads > 0 && 'has-activity')}
         onClick={toggleUpload}
       >
         <span className="nav-icon" aria-hidden>
           <Upload className="icon" />
         </span>
         <span className="nav-label">Upload</span>
-        {uploads.activeCount > 0 ? (
-          <span className="nav-count t-numeric-md">{formatCount(uploads.activeCount)}</span>
-        ) : null}
+        {uploads > 0 ? <span className="nav-count t-numeric-md">{formatCount(uploads)}</span> : null}
       </button>
       <NavItem to="/settings" icon={<Settings className="icon" />} label="Settings" />
 

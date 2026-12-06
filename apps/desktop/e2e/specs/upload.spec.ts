@@ -55,6 +55,10 @@ test('upload: three paths, one byte-identical duplicate, imports polled to succe
     await expect
       .poll(async () => (await uploadRows(page)).filter((row) => SETTLED.has(row.status)).length)
       .toBe(2);
+    // A settled row leaves the drawer five seconds after it settled (`DESIGN.md` §5.3 item 7),
+    // so what a row renders has to be asserted while that row has just settled, not after the
+    // next import has been polled: those two rows would be gone and the count would be 0.
+    await expect(drawer.getByText('Imported', { exact: true })).toHaveCount(2);
 
     await addUploads(page, [duplicateCopy]);
     await expect(drawer.getByRole('listitem')).toHaveCount(3);
@@ -82,10 +86,16 @@ test('upload: three paths, one byte-identical duplicate, imports polled to succe
       expect(row.trackId).not.toBeNull();
     }
 
-    // Same facts as rendered in the drawer.
+    // Same facts as rendered in the drawer. The duplicate has just settled, so its line is
+    // still there; the two imported rows may already have retired, which is why the batch
+    // facts are read from the footer at the end of this block instead of from their rows.
     await expect(drawer.getByText('Already in library')).toHaveCount(1);
-    await expect(drawer.getByText('Imported', { exact: true })).toHaveCount(2);
     await expect(drawer.getByText('0 failed')).toHaveCount(1);
+
+    // The drawer empties itself as the rows retire, and the footer keeps the record of the
+    // batch: this is the whole point of retiring them, so assert both halves.
+    await expect(drawer.getByRole('listitem')).toHaveCount(0, { timeout: 20_000 });
+    await expect(drawer.getByText(/2 imported/)).toHaveCount(1);
 
     // The two imports the API created for those uploads reach `succeeded`; the client polls
     // GET /imports/{id}, this asserts the same endpoint agrees. The duplicate never creates one.
