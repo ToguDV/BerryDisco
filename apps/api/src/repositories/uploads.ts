@@ -27,6 +27,13 @@ export interface UploadRecord extends RawUploadRow {
   receivedChunks: number[];
 }
 
+/**
+ * An upload session without its chunk list. The chunk write path validates every
+ * request against this row and never reads `receivedChunks`, so it must not pay
+ * for the chunk query: one statement, not two, on the hottest route in the API.
+ */
+export type UploadState = RawUploadRow;
+
 async function chunksFor(sql: Sql, uploadId: string): Promise<number[]> {
   const rows = await sql<{ idx: number }[]>`
     SELECT idx FROM upload_chunks WHERE upload_id = ${uploadId} ORDER BY idx ASC
@@ -34,14 +41,19 @@ async function chunksFor(sql: Sql, uploadId: string): Promise<number[]> {
   return rows.map((row) => row.idx);
 }
 
-export async function getUploadRecord(sql: Sql, id: string): Promise<UploadRecord | null> {
+export async function getUploadState(sql: Sql, id: string): Promise<UploadState | null> {
   const rows = await sql<RawUploadRow[]>`
     SELECT id, status, original_filename, declared_size, bytes_received, content_type,
            sha256_declared, sha256_actual, chunk_size, chunk_count, album_hint,
            created_at, expires_at, completed_at, duplicate_track_id, error_code
     FROM uploads WHERE id = ${id}
   `;
-  const row = rows[0];
+  return rows[0] ?? null;
+}
+
+/** The session plus the resume list `GET /uploads/{id}` and `/complete` need. */
+export async function getUploadRecord(sql: Sql, id: string): Promise<UploadRecord | null> {
+  const row = await getUploadState(sql, id);
   if (!row) return null;
   return { ...row, receivedChunks: await chunksFor(sql, id) };
 }
@@ -89,17 +101,11 @@ export async function createUploadRecord(
       now() + interval '48 hours', ${input.duplicateTrackId ?? null}
     )
   `;
-  const row = await getUploadRecord(sql, id);
+  const row = await getUploadState(sql, id);
   if (!row) throw errors.internal('Upload session was not stored');
-  return row;
-}
-
-export async function touchUpload(sql: Sql, id: string, bytesReceived: number): Promise<void> {
-  await sql`
-    UPDATE uploads
-    SET bytes_received = ${bytesReceived}, expires_at = now() + interval '48 hours'
-    WHERE id = ${id}
-  `;
+  // A session created by this call has no chunks: the resume list is empty by
+  // construction, so the chunk query is not worth a round trip.
+  return { ...row, receivedChunks: [] };
 }
 
 export async function markUploadExpired(sql: Sql, id: string): Promise<void> {
@@ -124,31 +130,78 @@ export async function markUploadCompleted(
   `;
 }
 
-export async function recordChunk(
+export type ChunkWriteOutcome =
+  | { outcome: 'stored'; bytesReceived: number }
+  | { outcome: 'existing-identical' }
+  | { outcome: 'existing-different' };
+
+interface ChunkWriteRow {
+  stored: boolean;
+  bytes_received: string | number | null;
+  existing_sha256: string | null;
+  existing_size: number | null;
+}
+
+/**
+ * Record one chunk in a single statement.
+ *
+ * The previous shape cost a chunk write seven statements — the session SELECT and its
+ * chunk list, a chunk SELECT, a duplicate SELECT inside `recordChunk`, the INSERT, a
+ * `sum(size)` over every chunk of the session and an UPDATE — and the `sum(size)` made
+ * a session O(chunks²): 500 files of 6 chunks is ~29 000 statements. Here the INSERT
+ * and the counter bump are one statement (so a crash cannot leave a stored chunk that
+ * `bytes_received` does not know about), the counter is incremental instead of a
+ * re-aggregation, and the same round trip reports the digest already stored for this
+ * index, which is what a retried index has to be compared against. Nothing about
+ * `bytes_received` depends on the number of chunks.
+ */
+export async function storeChunk(
   sql: Sql,
   uploadId: string,
   index: number,
   size: number,
   sha256: string,
-): Promise<'stored' | 'existing-identical' | 'existing-different'> {
-  const existing = await sql<{ sha256: string; size: number }[]>`
-    SELECT sha256, size FROM upload_chunks WHERE upload_id = ${uploadId} AND idx = ${index}
+): Promise<ChunkWriteOutcome> {
+  const rows = await sql<ChunkWriteRow[]>`
+    WITH inserted AS (
+      INSERT INTO upload_chunks (upload_id, idx, size, sha256)
+      VALUES (${uploadId}, ${index}, ${size}, ${sha256})
+      ON CONFLICT (upload_id, idx) DO NOTHING
+      RETURNING size
+    ), bumped AS (
+      UPDATE uploads
+      SET bytes_received = bytes_received + COALESCE((SELECT size FROM inserted), 0),
+          expires_at = now() + interval '48 hours'
+      WHERE id = ${uploadId} AND EXISTS (SELECT 1 FROM inserted)
+      RETURNING bytes_received
+    )
+    SELECT (SELECT size FROM inserted) IS NOT NULL AS stored,
+           (SELECT bytes_received FROM bumped) AS bytes_received,
+           (SELECT sha256 FROM upload_chunks
+             WHERE upload_id = ${uploadId} AND idx = ${index}) AS existing_sha256,
+           (SELECT size FROM upload_chunks
+             WHERE upload_id = ${uploadId} AND idx = ${index}) AS existing_size
   `;
-  if (existing[0]) {
-    return existing[0].sha256 === sha256 && Number(existing[0].size) === size
-      ? 'existing-identical'
-      : 'existing-different';
-  }
-  await sql`
-    INSERT INTO upload_chunks (upload_id, idx, size, sha256)
-    VALUES (${uploadId}, ${index}, ${size}, ${sha256})
-    ON CONFLICT (upload_id, idx) DO NOTHING
-  `;
-  const rows = await sql<{ size: string | number }[]>`
-    SELECT COALESCE(sum(size), 0) AS size FROM upload_chunks WHERE upload_id = ${uploadId}
-  `;
-  await touchUpload(sql, uploadId, Number(rows[0]?.size ?? 0));
-  return 'stored';
+  const row = rows[0];
+  if (!row) throw errors.internal('Chunk write returned no row');
+  if (row.stored) return { outcome: 'stored', bytesReceived: Number(row.bytes_received) };
+
+  // A conflicting row that this statement's snapshot cannot see was committed by a
+  // concurrent writer of the same index while `ON CONFLICT` waited for it. One more
+  // statement takes a fresh snapshot; without it a retried index could be answered
+  // `chunk_mismatch` although the bytes are identical.
+  const existing =
+    row.existing_sha256 === null
+      ? (
+          await sql<{ sha256: string; size: number }[]>`
+            SELECT sha256, size FROM upload_chunks WHERE upload_id = ${uploadId} AND idx = ${index}
+          `
+        )[0]
+      : { sha256: row.existing_sha256, size: Number(row.existing_size) };
+  if (!existing) return { outcome: 'existing-different' };
+  return existing.sha256 === sha256 && Number(existing.size) === size
+    ? { outcome: 'existing-identical' }
+    : { outcome: 'existing-different' };
 }
 
 export interface RawImportRow {
@@ -194,12 +247,10 @@ export async function createImportJob(
   uploadId: string | null,
 ): Promise<RawImportRow> {
   const id = uuidv7();
-  await sql`
+  const rows = await sql<RawImportRow[]>`
     INSERT INTO import_jobs (id, upload_id, status, progress)
     VALUES (${id}, ${uploadId}, 'queued', 0)
-  `;
-  const rows = await sql<RawImportRow[]>`
-    SELECT ${selectImportJob(sql)} FROM import_jobs WHERE id = ${id}
+    RETURNING ${selectImportJob(sql)}
   `;
   if (!rows[0]) throw errors.internal('Import job was not stored');
   return rows[0];

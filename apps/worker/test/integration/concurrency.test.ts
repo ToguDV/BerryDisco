@@ -209,6 +209,41 @@ describe('batch runner', () => {
   });
 });
 
+describe('the track row and its artist link', () => {
+  /**
+   * The track insert and its `track_artists` link are one statement in one transaction
+   * (`indexFile`), and `file_size` comes from the byte count `assembleUpload` produced
+   * instead of a second `stat`. Neither shortcut is visible from `import_jobs`, so both
+   * are asserted from the rows themselves.
+   */
+  it('writes the track, its artist link and its size in one transaction', async () => {
+    const seeded = await seedImport();
+    const bytes = await readFile(fixture(AUDIO));
+
+    await importUpload(ctx, seeded.importId, seeded.uploadId, 0, JOB_RETRY_LIMIT);
+
+    const rows = await sql<
+      { title: string; file_size: string; file_path: string; artist: string; album: string }[]
+    >`
+      SELECT t.title, t.file_size, t.file_path, a.name AS artist, al.title AS album
+      FROM tracks t
+      JOIN track_artists ta ON ta.track_id = t.id AND ta.position = 0
+      JOIN artists a ON a.id = ta.artist_id
+      JOIN albums al ON al.id = t.album_id
+    `;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.title).toBe('Test Track');
+    expect(rows[0]!.artist).toBe('Test Artist');
+    expect(rows[0]!.album).toBe('Test Album');
+    expect(Number(rows[0]!.file_size)).toBe(bytes.length);
+    await expect(stat(join(ctx.libraryRoot, rows[0]!.file_path))).resolves.toBeTruthy();
+
+    const jobs = await importRows();
+    expect(jobs[0]!.status).toBe('succeeded');
+    expect(jobs[0]!.track_id).toBeTruthy();
+  });
+});
+
 describe('import.upload over real pg-boss', () => {
   it('imports the healthy jobs in a batch and retries only the failing one', async () => {
     const healthy = [

@@ -31,12 +31,14 @@ import {
   createUploadRecord,
   getImportJob,
   getUploadRecord,
+  getUploadState,
   mapImportJob,
   mapUploadSession,
   markUploadCancelled,
   markUploadCompleted,
   markUploadExpired,
-  recordChunk,
+  storeChunk,
+  type UploadState,
 } from '../repositories/uploads.js';
 
 const CHUNK_BODY_LIMIT = CHUNK_SIZE_BYTES + 1;
@@ -85,9 +87,7 @@ function extensionOf(filename: string): string {
   return dot === -1 ? '' : filename.slice(dot + 1).toLowerCase();
 }
 
-function requireOpenUpload(
-  row: NonNullable<Awaited<ReturnType<typeof getUploadRecord>>>,
-): void {
+function requireOpenUpload(row: UploadState): void {
   if (row.status === 'completed') {
     throw errors.conflict('This upload session is already completed.', {
       reason: 'upload_already_completed',
@@ -176,7 +176,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
       const id = parseUuidParam(params.uploadId, 'upload');
       consume(ctx, `chunks:${id}`, 1200, 3600);
 
-      const row = await getUploadRecord(ctx.sql, id);
+      const row = await getUploadState(ctx.sql, id);
       if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
       if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
         await markUploadExpired(ctx.sql, id);
@@ -247,18 +247,25 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
       const target = chunkPath(ctx, id, index);
       await ensureUploadDirectory(ctx, id);
 
-      const stored = await ctx.sql<{ sha256: string; size: number }[]>`
-        SELECT sha256, size FROM upload_chunks WHERE upload_id = ${id} AND idx = ${index}
-      `;
-      if (stored[0]) {
-        if (stored[0].sha256 !== sha256 || Number(stored[0].size) !== body.length) {
-          throw errors.conflict('This chunk is already stored with different bytes.', {
-            reason: 'chunk_mismatch',
-          });
-        }
-        const present = await stat(target).catch(() => null);
-        if (present) return reply.code(204).send();
+      // One statement answers all three questions this route has about the index
+      // (new, stored with these bytes, stored with other bytes) and keeps
+      // `bytes_received` exact. It replaced the session's chunk-list query, a chunk
+      // SELECT, a second duplicate SELECT inside the repository, the INSERT, a
+      // `sum(size)` over every chunk of the session and an UPDATE — the SUM made a
+      // session O(chunks²) in statements.
+      const write = await storeChunk(ctx.sql, id, index, body.length, sha256);
+      if (write.outcome === 'existing-different') {
+        throw errors.conflict('This chunk is already stored with different bytes.', {
+          reason: 'chunk_mismatch',
+        });
       }
+      // A retried index whose digest matches is a no-op (`API.md` §7.1). The file is
+      // only re-written when it is missing, which is the repair path after a crash
+      // between the statement above and the rename below.
+      const present =
+        write.outcome === 'existing-identical' ? await stat(target).catch(() => null) : null;
+      if (present) return reply.code(204).send();
+
       const temp = join(uploadDirectory(ctx, id), `.${index}.${uuidv7()}.tmp`);
       await new Promise<void>((resolve, reject) => {
         const out = createWriteStream(temp, { flags: 'wx', mode: 0o640 });
@@ -267,13 +274,6 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
         out.end(body);
       });
       await rename(temp, target);
-
-      const result = await recordChunk(ctx.sql, id, index, body.length, sha256);
-      if (result === 'existing-different') {
-        throw errors.conflict('This chunk is already stored with different bytes.', {
-          reason: 'chunk_mismatch',
-        });
-      }
       return reply.code(204).send();
     },
   );

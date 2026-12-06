@@ -69,10 +69,13 @@ async function readHeader(path: string, bytes = 4096): Promise<Buffer> {
   }
 }
 
+/** Minimum spacing between two `import_jobs.progress` writes during assembly. */
+const PROGRESS_WRITE_INTERVAL_MS = 250;
+
 export async function assembleUpload(
   ctx: WorkerContext,
   upload: UploadRow,
-  onProgress?: (progress: number) => Promise<void>,
+  onProgress?: (progress: number, final: boolean) => Promise<void>,
 ): Promise<{ path: string; sha256: string; size: number }> {
   const dir = join(ctx.inboxRoot, upload.id);
   const target = join(dir, 'assembled.bin');
@@ -103,7 +106,10 @@ export async function assembleUpload(
           });
         }
       }
-      await onProgress?.(20 + Math.round(((index + 1) / upload.chunk_count) * 20));
+      await onProgress?.(
+        20 + Math.round(((index + 1) / upload.chunk_count) * 20),
+        index + 1 === upload.chunk_count,
+      );
     }
     await new Promise<void>((resolve, reject) => {
       const onFinish = () => {
@@ -266,11 +272,19 @@ async function indexFile(
   filename: string,
   hint: AlbumHint,
   mode: 'move' | 'in-place',
+  options: {
+    /** The caller already resolved this digest and found no track (saves one SELECT). */
+    duplicateChecked?: boolean;
+    /** Size of the file being indexed, when the caller counted the bytes already. */
+    sizeBytes?: number;
+  } = {},
 ): Promise<IndexResult> {
-  const duplicate = await findTrackIdByContentHash(ctx.sql, sha256);
-  if (duplicate) {
-    if (mode === 'move') await rm(sourcePath, { force: true });
-    return { trackId: duplicate, warnings: [], status: 'succeeded', reused: true };
+  if (!options.duplicateChecked) {
+    const duplicate = await findTrackIdByContentHash(ctx.sql, sha256);
+    if (duplicate) {
+      if (mode === 'move') await rm(sourcePath, { force: true });
+      return { trackId: duplicate, warnings: [], status: 'succeeded', reused: true };
+    }
   }
 
   const header = await readHeader(sourcePath);
@@ -295,6 +309,7 @@ async function indexFile(
   }
 
   try {
+    const fileSize = options.sizeBytes ?? (await stat(destination)).size;
     const trackId = await ctx.sql.begin(async (tx) => {
       const albumArtist = await upsertArtist(tx, parsed.albumArtist);
       const artist = await upsertArtist(tx, parsed.artist);
@@ -307,28 +322,44 @@ async function indexFile(
       );
       const genreId = await resolveGenre(tx, parsed.genre);
 
-      const inserted = await tx<{ id: string }[]>`
-        INSERT INTO tracks (
-          id, album_id, genre_id, title, title_key, track_no, disc_no, duration_ms, year,
-          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
-          metadata_confidence, file_path, sha256, file_size, search_doc
-        )
-        VALUES (
-          ${uuidv7()}, ${albumId}, ${genreId}, ${parsed.title}, ${normalizeNameKey(parsed.title)},
-          ${parsed.trackNo}, ${parsed.discNo}, ${parsed.durationMs}, ${parsed.year},
-          ${parsed.codec}, ${parsed.container}, ${parsed.bitrateKbps}, ${parsed.bitrateMode},
-          ${parsed.sampleRateHz}, ${parsed.channels}, ${parsed.metadataConfidence},
-          ${relativePath}, ${sha256}, ${(await stat(destination)).size},
-          to_tsvector(
-            'simple',
-            ${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album}
+      // The track row and its artist link are one statement: the link can only exist
+      // for a row this transaction just inserted, so a separate round trip added
+      // nothing a `WITH` cannot express (and `track_artists` needed no result).
+      const rows = await tx<{ inserted: boolean; id: string | null }[]>`
+        WITH new_track AS (
+          INSERT INTO tracks (
+            id, album_id, genre_id, title, title_key, track_no, disc_no, duration_ms, year,
+            codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+            metadata_confidence, file_path, sha256, file_size, search_doc
           )
+          VALUES (
+            ${uuidv7()}, ${albumId}, ${genreId}, ${parsed.title}, ${normalizeNameKey(parsed.title)},
+            ${parsed.trackNo}, ${parsed.discNo}, ${parsed.durationMs}, ${parsed.year},
+            ${parsed.codec}, ${parsed.container}, ${parsed.bitrateKbps}, ${parsed.bitrateMode},
+            ${parsed.sampleRateHz}, ${parsed.channels}, ${parsed.metadataConfidence},
+            ${relativePath}, ${sha256}, ${fileSize},
+            to_tsvector(
+              'simple',
+              ${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album}
+            )
+          )
+          ON CONFLICT (sha256) DO NOTHING
+          RETURNING id
+        ), linked AS (
+          INSERT INTO track_artists (track_id, artist_id, position)
+          SELECT id, ${artist.id}, 0 FROM new_track
+          ON CONFLICT DO NOTHING
         )
-        ON CONFLICT (sha256) DO NOTHING
-        RETURNING id
+        SELECT EXISTS (SELECT 1 FROM new_track) AS inserted,
+               (SELECT id FROM new_track) AS id
       `;
+      const landing = rows[0];
 
-      if (!inserted[0]) {
+      if (!landing?.inserted || landing.id === null) {
+        // Another writer won the digest between the check above and this insert. Its
+        // row owns the bytes; the copy this job moved in would be an orphan with no
+        // `tracks` row pointing at it.
+        if (moved) await rm(destination, { force: true });
         const existing = await tx<{ id: string }[]>`
           SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
         `;
@@ -342,13 +373,7 @@ async function indexFile(
         return existing[0].id;
       }
 
-      const trackId = inserted[0].id;
-      await tx`
-        INSERT INTO track_artists (track_id, artist_id, position)
-        VALUES (${trackId}, ${artist.id}, 0)
-        ON CONFLICT DO NOTHING
-      `;
-      return trackId;
+      return landing.id;
     });
 
     return {
@@ -441,14 +466,26 @@ export async function importUpload(
       }
     }
 
-    const assembled = await assembleUpload(ctx, upload, async (progress) => {
-      await ctx.sql`UPDATE import_jobs SET progress = ${progress} WHERE id = ${importId} AND status = 'running'`;
-    });
+    // One progress row per chunk made assembly the most statement-heavy step of an
+    // import (6 chunks became 6 UPDATEs, so 500 files became 3 000). The bar only has
+    // to move, not to record every chunk, so writes are rate-limited and the final
+    // chunk is always written.
+    let progressWrittenAt = 0;
+    const writeProgress = async (progress: number, final = false): Promise<void> => {
+      const now = Date.now();
+      if (!final && now - progressWrittenAt < PROGRESS_WRITE_INTERVAL_MS) return;
+      progressWrittenAt = now;
+      await ctx.sql`
+        UPDATE import_jobs SET progress = ${progress} WHERE id = ${importId} AND status = 'running'
+      `;
+    };
+
+    const assembled = await assembleUpload(ctx, upload, writeProgress);
 
     if (knownSha && knownSha !== assembled.sha256) {
       throw new Error('checksum_mismatch');
     }
-    await ctx.sql`UPDATE import_jobs SET progress = 45 WHERE id = ${importId}`;
+    await writeProgress(45, true);
 
     const hint = (upload.album_hint ?? {}) as AlbumHint;
     const result = await indexFile(
@@ -458,6 +495,9 @@ export async function importUpload(
       upload.original_filename,
       hint,
       'move',
+      // The digest was resolved above, and the transaction's `ON CONFLICT` covers the
+      // window since; `assembled.size` is the byte count of the file just written.
+      { duplicateChecked: knownSha !== null, sizeBytes: assembled.size },
     );
     await finish(ctx, importId, result.status, result.trackId, result.warnings);
     await rm(inbox, { recursive: true, force: true });
