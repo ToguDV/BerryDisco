@@ -124,8 +124,6 @@ final class LibraryApiRepository implements LibraryRepository {
     );
   }
 
-  static const wire.TrackBitrateMode _lossless = wire.TrackBitrateMode.lossless;
-
   /// Contract codec enum, or null when the value is not one this client knows.
   /// An unknown codec is a filter that does not apply, not a crash (AC-03).
   wire.ListTracksCodec? _codec(String? value) {
@@ -147,35 +145,7 @@ final class LibraryApiRepository implements LibraryRepository {
     }
   }
 
-  Track _track(wire.Track track) => Track(
-    id: track.id,
-    title: track.title,
-    artists: track.artists
-        .map((artist) => ArtistRef(id: artist.id, name: artist.name))
-        .toList(growable: false),
-    albumId: track.albumId,
-    albumTitle: track.albumTitle,
-    albumArtistId: track.albumArtistId,
-    albumArtistName: track.albumArtistName,
-    genreId: track.genreId,
-    genreName: track.genreName,
-    discNo: track.discNo,
-    trackNo: track.trackNo,
-    year: track.year,
-    durationMs: track.durationMs,
-    codec: track.codec.value,
-    container: track.container.value,
-    bitrateKbps: track.bitrateKbps,
-    lossless: track.bitrateMode == _lossless,
-    sampleRateHz: track.sampleRateHz,
-    channels: track.channels,
-    fileSizeBytes: track.fileSizeBytes,
-    metadataConfidence: track.metadataConfidence.value,
-    playCount: track.playCount,
-    lastPlayedAt: track.lastPlayedAt,
-    addedAt: track.addedAt,
-    hasCover: track.hasCover,
-  );
+  Track _track(wire.Track track) => trackFromWire(track);
 
   Album _album(wire.Album album) => Album(
     id: album.id,
@@ -208,4 +178,38 @@ final class LibraryApiRepository implements LibraryRepository {
 /// The library data layer. Overridden in tests with a fake repository.
 final libraryRepositoryProvider = Provider<LibraryRepository>(
   (ref) => LibraryApiRepository(ref.watch(apiProvider)),
+);
+
+/// Maps a contract `Track` to the domain projection.
+///
+/// One function, one place: a playlist reads tracks too, and two mappers would
+/// drift the moment the contract gains a field.
+Track trackFromWire(wire.Track track) => Track(
+  id: track.id,
+  title: track.title,
+  artists: track.artists
+      .map((artist) => ArtistRef(id: artist.id, name: artist.name))
+      .toList(growable: false),
+  albumId: track.albumId,
+  albumTitle: track.albumTitle,
+  albumArtistId: track.albumArtistId,
+  albumArtistName: track.albumArtistName,
+  genreId: track.genreId,
+  genreName: track.genreName,
+  discNo: track.discNo,
+  trackNo: track.trackNo,
+  year: track.year,
+  durationMs: track.durationMs,
+  codec: track.codec.value,
+  container: track.container.value,
+  bitrateKbps: track.bitrateKbps,
+  lossless: track.bitrateMode == wire.TrackBitrateMode.lossless,
+  sampleRateHz: track.sampleRateHz,
+  channels: track.channels,
+  fileSizeBytes: track.fileSizeBytes,
+  metadataConfidence: track.metadataConfidence.value,
+  playCount: track.playCount,
+  lastPlayedAt: track.lastPlayedAt,
+  addedAt: track.addedAt,
+  hasCover: track.hasCover,
 );

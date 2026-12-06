@@ -218,31 +218,51 @@ links never 404 in a confusing way (§4).
 
 ### 3.2 Android (Flutter)
 
+What the phone client has, as built. A destination that does not exist is not listed here and not
+rendered in the app; the phase that adds it updates this block (AGENTS.md §3).
+
 ```
 BOTTOM NAV 72 (4 tabs, always visible when a route is not full-screen)
   [Library] [Search] [Playlists] [Settings]
-  All four tabs are MVP; only Search results depend on `GET /search` (M3), and the tab says so once.
+  Search results depend on GET /search (M3); the tab is a labelled placeholder, not a dead link.
 
 Library tab
-  AppBar 56   "Library"                    [search] [filter]
-  chips       All · Albums · Artists · Lossless · Needs review (2)
-  list        64dp rows: 56dp art | title + artist | ⋮
-  MINI PLAYER 64 (above nav, only when something is loaded)
-  FAB         none — upload lives in the overflow and in the share target
+  AppBar 56   "Library"                                  [upload]
+  chips       Tracks · Albums · Artists · Genres (Tracks is the default)
+  list        64dp rows: 56dp art | title + artist · duration | ▷ (play from here)
+  tap         row → track detail; ▷ → plays the loaded list from that row
+  empty       glyph + "Library empty" + Upload
+  FAB         none — upload is the AppBar action and the empty-state action
 
-Search tab      query field + recent + results grouped (tracks/albums/artists)   [M3]
-Playlists tab   list + smart collections, same model as desktop
-Settings tab    Server · Storage & offline · Playback · Upload · Devices · About
+Playlists tab
+  AppBar      "Playlists"                                [+]
+  chips       Playlists · Collections
+  playlist    64dp rows: glyph (manual ▤ / smart ⚙) | name | N tracks · duration
+  detail      ordered rows; manual: drag handle + remove per row, [add tracks] in the AppBar
+              smart: the rule tree at the top, membership read-only, [rules] in the AppBar
+              overflow: Rename · Delete (Delete confirms with the item count)
+  collections read-only rows with the server's evaluated count → rules + matching tracks
+  empty       "No playlists yet" + New playlist · "No collections"
 
-FULL-SCREEN ROUTES (pushed over the tabs, hide both bars)
-  Now playing    swipe down or ▽ to collapse to mini player
-  Album          back to library, bottom bars remain
-  Upload sheet   modal bottom sheet, 90% height, does not navigate
+Search tab      labelled M3 placeholder                                   [M3]
+Settings tab    Server · Capabilities · Account · Session (sign out, all devices)
+
+MINI PLAYER 64 (above the nav, only when a queue is loaded)
+  art 40 + title + artist | play/pause; tap opens Now playing
+
+FULL-SCREEN ROUTES (hide both bars)
+  Now playing    swipe down on the artwork, or ▽, collapses to the mini player; seek,
+                 previous/play/next; shuffle and repeat are rendered disabled until M3
+
+SHEETS AND OVERLAYS (do not navigate)
+  Upload sheet   modal bottom sheet, 90% height, per-file stage/progress
+  New playlist   sheet: Playlist (name dialog) · Smart playlist (rules form)
 
 SYSTEM ENTRY POINTS
-  ACTION_SEND / ACTION_SEND_MULTIPLE  → Upload sheet with files staged
-  Notification (media)                → Now playing
-  Deep link berrydisco://track/{id}   → Now playing
+  Media notification  transport controls (play/pause, previous, next) + seek bar
+  ACTION_SEND / ACTION_SEND_MULTIPLE  not implemented: the picker inside the Upload sheet is
+                                      the only way in, and Back has somewhere to go
+  Deep link berrydisco://track/{id}   not implemented
 ```
 
 Tab switching preserves each tab's scroll position and filter state for the session; it does not
@@ -266,7 +286,7 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 5 | Album detail | Play or queue a whole album; inspect metadata | Play album | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
 | 6 | Artist detail | See an artist's albums and tracks | Play artist | Both | MVP | E: "No albums under this artist" · L: skeleton header |
 | 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | Both | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
-| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line |
+| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line; a rejected reorder restores the previous order with one line (AC-28) |
 | 9 | Upload | Acquire music: dropzone, per-file queue | Add files | Both | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
 | 10 | Metadata review | Fix low-confidence tags before they rot | Save changes | Both | MVP | E: "Nothing to review" · Err: inline field errors |
 | 11 | Import results | Durable outcome of a batch | Open imported track | Both | MVP | E: n/a · Err: listed per file with reason |
@@ -281,6 +301,7 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 20 | Search | Cross-entity query | Open result | Android (M3) | **M3** | E: recent + hint · L: 6 skeleton rows · `GET /search` reserved, tab is labelled M3 |
 | 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
+| 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
 designed once. They ship empty-but-labelled, and no other screen may link to them as if complete.
@@ -357,6 +378,14 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    settles — never one per file.
 
 ### 5.4 Upload — Android share or browse
+
+**Status (phase 2b, as built).** Implemented: the in-app picker (item 2, filtered to the eight
+extensions the server accepts), per-row stage and acknowledged-chunk progress, `duplicate` as
+"Already in library", failures with the shared copy, and cancel/retry per row (item 6's geometry).
+Not implemented: the `ACTION_SEND` share target (item 1), the batch-level Cancel and the
+"Wi-Fi only" gate with its "Use mobile data" escape (items 3 and 5). Item 4's warning still holds:
+the queue survives a restart because it is persisted, and the sheet never claims an interrupted
+batch continues by itself.
 
 1. **Share target.** From Files or another app: `ACTION_SEND_MULTIPLE` → the app opens on the
    Upload sheet with the files already staged, before any navigation. If the app was cold

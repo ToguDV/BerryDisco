@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
+    <!-- Playback foreground service. audio_service runs a media session, so the
+         type is `mediaPlayback` (Android 14+ requires the typed permission) and
+         the notification survives the screen going off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+
     <!-- Contributed by the foreground-service plugin's own manifest but unused
          here: the queue resumes from SQLite on launch, it is never started at
          boot (`autoRunOnBoot: false`). Dropped explicitly so the app does not ask
@@ -26,7 +31,8 @@
     <application
         android:label="berrydisco"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -49,6 +55,27 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- audio_service's media session: the notification, the lock screen and
+             the headset buttons. `mediaPlayback` is the service type, and the
+             exported intent filter is how Android's media browser finds it. -->
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
+        </service>
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON"/>
+            </intent-filter>
+        </receiver>
+
         <!-- flutter_foreground_task's service. The name is the plugin's and must
              not change; `stopWithTask` keeps it tied to the app's lifetime, and
              the queue resumes from SQLite if the process is killed anyway. -->

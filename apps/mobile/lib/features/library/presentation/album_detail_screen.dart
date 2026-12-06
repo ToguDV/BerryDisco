@@ -13,6 +13,7 @@ import '../domain/entities.dart';
 import '../domain/format.dart';
 import '../domain/ordering.dart';
 import '../domain/queries.dart';
+import '../../player/presentation/player_providers.dart';
 import 'library_providers.dart';
 import 'widgets/failure_view.dart';
 import 'widgets/track_row.dart';
@@ -126,6 +127,11 @@ class _AlbumTracks extends ConsumerWidget {
                 track: track,
                 showArtwork: false,
                 onTap: () => context.push('/library/tracks/${track.id}'),
+                onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                      List<Track>.of(tracks),
+                      startIndex: tracks.indexOf(track),
+                      context: track.albumTitle,
+                    ),
               ),
             ListFooter(
               loadingMore: data.loadingMore,

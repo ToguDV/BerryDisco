@@ -6,6 +6,9 @@ import '../../../core/config/api_config.dart';
 import '../../../design/tokens.g.dart';
 import '../../../design/widgets/berry_empty_state.dart';
 import '../../../design/widgets/berry_skeleton.dart';
+import '../../player/presentation/player_providers.dart';
+import '../../upload/presentation/upload_sheet.dart';
+import '../domain/entities.dart';
 import '../domain/queries.dart';
 import 'library_providers.dart';
 import 'widgets/album_card.dart';
@@ -46,7 +49,18 @@ class LibraryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final section = ref.watch(librarySectionProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Library')),
+      appBar: AppBar(
+        title: const Text('Library'),
+        actions: [
+          // Upload lives here, not in a FAB: the tab's primary action is
+          // browsing, and the sheet is one tap from it (DESIGN.md §5.4).
+          IconButton(
+            onPressed: () => showUploadSheet(context),
+            icon: const Icon(Icons.upload_file),
+            tooltip: 'Upload',
+          ),
+        ],
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -126,11 +140,13 @@ class _TracksView extends ConsumerWidget {
       ),
       data: (data) {
         if (data.isEmpty) {
-          // The Upload action exists in phase 2; the empty state is already
-          // designed for it (DESIGN.md §4 screen 3).
-          return const BerryEmptyState(
+          return BerryEmptyState(
             icon: Icons.library_music_outlined,
             label: 'Library empty',
+            action: FilledButton(
+              onPressed: () => showUploadSheet(context),
+              child: const Text('Upload'),
+            ),
           );
         }
         return RefreshIndicator(
@@ -155,6 +171,11 @@ class _TracksView extends ConsumerWidget {
                 return TrackRow(
                   track: track,
                   onTap: () => context.push('/library/tracks/${track.id}'),
+                  onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                        List<Track>.of(data.items),
+                        startIndex: index,
+                        context: 'your library',
+                      ),
                 );
               },
             ),

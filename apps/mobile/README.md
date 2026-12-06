@@ -1,9 +1,10 @@
 # BerryDisco — Android client
 
 Flutter client for the BerryDisco server. Phase 1 delivered connecting to a server, signing in,
-session restore, and browsing tracks, albums, artists and genres. Phase 2a adds the upload
-pipeline, batched playback telemetry, authenticated cover art and the error surfaces. The player
-and playlists are phase 2b and are not here yet.
+session restore, and browsing tracks, albums, artists and genres. Phase 2a added the upload
+pipeline, batched playback telemetry, authenticated cover art and the error surfaces. Phase 2b adds
+the player (media notification, lock-screen controls), playlists and smart collections, and the
+upload sheet with the device picker.
 
 ## Generate
 
@@ -46,7 +47,44 @@ small host.
 | `lib/design/` | `tokens.g.dart` (generated) plus the theme and shared widgets built from it, including the monogram/cover widget and the one failure banner. |
 | `lib/features/<name>/` | `data` (repository over the generated client), `domain` (entities, pure logic), `presentation` (Riverpod controllers and screens). |
 
-Feature folders that exist: `auth`, `library`, `settings`, `upload`, `telemetry`.
+Feature folders that exist: `auth`, `library`, `player`, `playlists`, `settings`, `upload`,
+`telemetry`.
+
+## Player
+
+`features/player/domain/player_machine.dart` owns the queue and the transport and is created once
+per process (`playerMachineProvider`), so a rebuild or a route change cannot restart a track.
+`data/just_audio_engine.dart` is the only file that imports `just_audio`; `data/berry_audio_handler.dart`
+is the `audio_service` media session, a bridge in both directions (its commands call the machine,
+the machine's snapshot becomes `playbackState`).
+
+**The token never reaches the audio plugin.** `GET /tracks/{id}/stream` needs a bearer header, and
+a plugin can only be given headers at load time — a token it holds cannot be refreshed, so a track
+would die on its eighth minute. Instead `data/stream_proxy.dart` binds `127.0.0.1` and serves the
+track under a 32-character random path segment (not the track id), fetching upstream with the app's
+own `Dio`. That means the bearer header, the single-flight refresh and the one 401 policy are the
+same ones every other request uses; the engine's `Range` header is forwarded and `206`/`Content-Range`
+is relayed, so seeking is the server's range logic. A `401` that survives one refresh is relayed as
+`401`, which becomes the player's failure line with a Retry. The media notification's artwork uses
+the same proxy, because `audio_service` fetches `MediaItem.artUri` itself.
+
+Android allows cleartext for `127.0.0.1`/`localhost` only
+(`android/app/src/main/res/xml/network_security_config.xml`). The server origin is fetched by Dart's
+socket stack, which that policy does not govern, so a plain `http://` LAN server still works and
+TLS to a real host is unchanged.
+
+**Telemetry.** Every listen produces exactly one `PlayTelemetry.record`: on pause, track change,
+completion and stop, with the milliseconds actually played. There is no second telemetry path.
+
+## Playlists and collections
+
+`features/playlists/domain/smart_rules.dart` is the contract's closed vocabulary plus the check
+that runs **before** a request: a field/operator pair the contract does not allow (`withinDays` on
+a genre, `contains` on a year) is refused inline and never sent (AC-27). Reordering a manual
+playlist applies the drag locally and sends the whole permutation to `PATCH /playlists/{id}/items`;
+a failure restores the previous order and reports it once through `FailureSurface` (AC-28). Smart
+playlists are read-only by membership; their rules are editable and the count shown is the
+server's own `itemCount`, because v1 has no dry-run route (`API.md` §13).
 
 ## Upload pipeline
 
@@ -89,10 +127,12 @@ list wins.
 fails the file with `payload_too_large` before the first request (AC-10). A file whose size changed
 since it was queued fails with a local `file_changed` code instead of uploading the wrong bytes.
 
-**Not here yet.** There is no upload screen and no file picker: `UploadService.enqueue` takes
-paths, and the per-file state (`queued`, `hashing`, `uploading`, `importing`, `done`, `duplicate`,
-`failed`) is already what `design/DESIGN.md` §4 screen 9 and §5.4 ask for. The picker, the sheet
-and the notification's cancel action belong to whoever builds the upload surface.
+**The surface.** `presentation/upload_sheet.dart` renders `UploadSnapshot` and calls the service's
+own `cancel`/`retry`; it owns no transfer, so closing it changes nothing. The device picker lives
+behind `domain/audio_picker.dart` (implemented by `data/file_picker_audio_picker.dart` with
+`file_picker`, filtered to the eight extensions the server accepts), which is also what makes the
+sheet's states testable without a device. Not implemented, and named in `design/DESIGN.md` §5.4:
+the `ACTION_SEND` share target, a batch-level cancel and the "Wi-Fi only" gate.
 
 ## Playback telemetry
 

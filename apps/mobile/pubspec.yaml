@@ -20,6 +20,9 @@ dependencies:
   flutter_foreground_task: ^11.0.3
   crypto: ^3.0.8
   path: ^1.9.1
+  just_audio: ^0.10.6
+  audio_service: ^0.18.19
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:

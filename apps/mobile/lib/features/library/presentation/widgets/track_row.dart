@@ -10,12 +10,24 @@ import '../../domain/format.dart';
 /// One track in a list: artwork, title and a single data secondary line.
 ///
 /// No badge, no format chip, no helper text (DESIGN.md R1, R5). The tap target is
-/// the whole 64 dp row.
+/// the whole 64 dp row, and the tap opens the track; the trailing control is the
+/// one action a list of tracks needs everywhere it appears — play from here.
 class TrackRow extends StatelessWidget {
-  const TrackRow({required this.track, required this.onTap, this.showArtwork = true, super.key});
+  const TrackRow({
+    required this.track,
+    required this.onTap,
+    this.onPlay,
+    this.showArtwork = true,
+    super.key,
+  });
 
   final Track track;
+
+  /// Opens the track's detail.
   final VoidCallback onTap;
+
+  /// Plays the row's list starting here. Null keeps the detail chevron.
+  final VoidCallback? onPlay;
 
   /// Detail screens repeat the row without artwork for the album's own tracks.
   final bool showArtwork;
@@ -88,7 +100,24 @@ class TrackRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, size: BerrySize.iconMd, color: BerryColor.textTertiary),
+              if (onPlay == null)
+                const Icon(
+                  Icons.chevron_right,
+                  size: BerrySize.iconMd,
+                  color: BerryColor.textTertiary,
+                )
+              else
+                IconButton(
+                  onPressed: onPlay,
+                  icon: const Icon(Icons.play_arrow),
+                  iconSize: BerrySize.iconMd,
+                  color: BerryColor.textSecondary,
+                  tooltip: 'Play',
+                  constraints: const BoxConstraints(
+                    minWidth: BerrySize.touchTargetMin,
+                    minHeight: BerrySize.touchTargetMin,
+                  ),
+                ),
             ],
           ),
         ),

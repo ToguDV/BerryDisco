@@ -7,7 +7,9 @@ import '../../../design/widgets/berry_empty_state.dart';
 import '../../../design/widgets/berry_skeleton.dart';
 import '../../../design/widgets/section_header.dart';
 import '../domain/format.dart';
+import '../domain/entities.dart';
 import '../domain/queries.dart';
+import '../../player/presentation/player_providers.dart';
 import 'library_providers.dart';
 import 'widgets/album_card.dart';
 import 'widgets/failure_view.dart';
@@ -135,6 +137,11 @@ class _ArtistTracks extends ConsumerWidget {
               TrackRow(
                 track: track,
                 onTap: () => context.push('/library/tracks/${track.id}'),
+                onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                      List<Track>.of(data.items),
+                      startIndex: data.items.indexOf(track),
+                      context: track.artistLine,
+                    ),
               ),
             ListFooter(
               loadingMore: data.loadingMore,

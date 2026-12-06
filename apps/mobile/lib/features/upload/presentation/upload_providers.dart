@@ -9,10 +9,12 @@ import '../../../core/errors/failure_surface.dart';
 import '../../../core/http/api_providers.dart';
 import '../../auth/domain/auth_session.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../data/file_picker_audio_picker.dart';
 import '../data/foreground_upload_keep_alive.dart';
 import '../data/io_upload_file_source.dart';
 import '../data/sqflite_upload_queue.dart';
 import '../data/upload_api_gateway.dart';
+import '../domain/audio_picker.dart';
 import '../domain/upload_engine.dart';
 import '../domain/upload_file_source.dart';
 import '../domain/upload_gateway.dart';
@@ -38,6 +40,10 @@ final uploadGatewayProvider = Provider<UploadGateway>(
 final uploadFileSourceProvider = Provider<UploadFileSource>(
   (ref) => const IoUploadFileSource(),
 );
+
+/// The device picker. Overridden in tests, so the sheet's states are provable
+/// without a platform dialog.
+final audioPickerProvider = Provider<AudioPicker>((ref) => const FilePickerAudioPicker());
 
 /// A foreground service on Android, nothing elsewhere. Overridden in tests.
 final uploadKeepAliveProvider = Provider<UploadKeepAlive>(
@@ -99,7 +105,7 @@ final class UploadSnapshot {
 /// it waits for a session, pumps the queue once it has one, and does nothing
 /// while signed out. Navigation, rotation and rebuilds cannot cancel a transfer,
 /// because none of them owns one.
-final class UploadService extends Notifier<UploadSnapshot> {
+class UploadService extends Notifier<UploadSnapshot> {
   bool _pumping = false;
 
   @override

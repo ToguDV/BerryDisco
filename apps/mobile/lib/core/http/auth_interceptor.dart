@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../errors/api_failure.dart';
@@ -39,7 +42,7 @@ final class AuthInterceptor extends Interceptor {
     // A refresh must never trigger a refresh: `POST /auth/refresh` failing is
     // the end of the session, not a retry candidate.
     if (options.path.contains('/auth/')) return handler.next(err);
-    if (!_isExpired(err)) return handler.next(err);
+    if (!await _isExpired(err)) return handler.next(err);
 
     final token = await tokens.rotate();
     if (token == null) return handler.next(err);
@@ -57,15 +60,52 @@ final class AuthInterceptor extends Interceptor {
 
   /// `token_expired` is the only 401 the contract defines as retryable. A body
   /// without a readable code is not assumed to be one.
-  bool _isExpired(DioException err) {
+  ///
+  /// The body arrives in two shapes because this client uses both response modes:
+  /// a decoded map for JSON requests, and a [ResponseBody] for streamed ones — the
+  /// audio proxy streams (`features/player/data/stream_proxy.dart`), and its 401 is
+  /// an ordinary contract error envelope. Reading a few kilobytes of an error body
+  /// is what keeps one 401 policy for both.
+  Future<bool> _isExpired(DioException err) async {
     final data = err.response?.data;
-    if (data is Map<String, Object?>) {
-      final envelope = data['error'];
-      if (envelope is Map<String, Object?>) {
-        return envelope['code'] == 'token_expired';
+    if (data is Map<String, Object?>) return _isExpiredCode(data);
+    if (data is ResponseBody) {
+      final body = await _readText(data.stream);
+      if (body == null) return false;
+      try {
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, Object?>) return _isExpiredCode(decoded);
+      } on FormatException {
+        return false;
       }
     }
     return false;
+  }
+
+  static bool _isExpiredCode(Map<String, Object?> body) {
+    final envelope = body['error'];
+    if (envelope is Map<String, Object?>) {
+      return envelope['code'] == 'token_expired';
+    }
+    return false;
+  }
+
+  /// Reads at most [maxErrorBodyBytes] of an error body. A 401 envelope is a few
+  /// hundred bytes; anything larger is not the contract's answer and is ignored
+  /// rather than buffered.
+  static Future<String?> _readText(Stream<Uint8List> stream) async {
+    const int maxErrorBodyBytes = 4096;
+    final bytes = <int>[];
+    try {
+      await for (final chunk in stream) {
+        bytes.addAll(chunk);
+        if (bytes.length >= maxErrorBodyBytes) break;
+      }
+    } on Object {
+      return null;
+    }
+    if (bytes.isEmpty) return null;
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// Exposed so a test can assert the mapping the interceptor relies on.

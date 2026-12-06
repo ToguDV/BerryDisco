@@ -8,19 +8,20 @@ import 'design/berry_theme.dart';
 import 'features/auth/domain/auth_session.dart';
 import 'features/auth/presentation/auth_controller.dart';
 import 'features/library/presentation/library_providers.dart';
+import 'features/player/presentation/player_providers.dart';
+import 'features/playlists/presentation/playlists_providers.dart';
 import 'features/telemetry/presentation/telemetry_providers.dart';
 import 'features/upload/presentation/upload_providers.dart';
 import 'router.dart';
 
 /// Root widget.
 ///
-/// It also owns the two things that must outlive any screen:
-/// * the browse cache is emptied when a session ends, because every key is a
-///   server id and answering after a sign-out would be a request without a token
-///   (ADR-0007);
-/// * the upload queue and the telemetry timer are watched here, so they start with
-///   the app and not with a route. Neither is visible: the upload surface and the
-///   player arrive with phase 2b.
+/// It also owns the things that must outlive any screen:
+/// * every cache keyed by a server id — browse pages, playlists, collections — is
+///   emptied when a session ends, because answering after a sign-out would be a
+///   request without a token (ADR-0007), and playback stops for the same reason;
+/// * the upload queue, the telemetry timer and the player are watched here, so
+///   they start with the app and not with a route.
 class BerryDiscoApp extends ConsumerStatefulWidget {
   const BerryDiscoApp({super.key});
 
@@ -61,6 +62,11 @@ class _BerryDiscoAppState extends ConsumerState<BerryDiscoApp> {
         ref.invalidate(albumDetailProvider);
         ref.invalidate(artistDetailProvider);
         ref.invalidate(serverDescriptionProvider);
+        ref.invalidate(playlistsProvider);
+        ref.invalidate(collectionsProvider);
+        // Nothing can be streamed without a session: the proxy's every request
+        // would answer 401, so the transport goes back to idle instead.
+        unawaited(ref.read(playerControllerProvider.notifier).stop());
         // Cover keys are server ids too, and the in-memory layer must not answer
         // for a server the app is no longer signed in to.
         ref.read(coverRepositoryProvider).forget();

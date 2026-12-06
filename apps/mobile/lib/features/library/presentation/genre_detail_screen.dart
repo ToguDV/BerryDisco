@@ -6,7 +6,9 @@ import '../../../design/tokens.g.dart';
 import '../../../design/widgets/berry_empty_state.dart';
 import '../../../design/widgets/berry_skeleton.dart';
 import '../domain/format.dart';
+import '../domain/entities.dart';
 import '../domain/queries.dart';
+import '../../player/presentation/player_providers.dart';
 import 'library_providers.dart';
 import 'widgets/failure_view.dart';
 import 'widgets/track_row.dart';
@@ -60,6 +62,11 @@ class GenreDetailScreen extends ConsumerWidget {
                 return TrackRow(
                   track: track,
                   onTap: () => context.push('/library/tracks/${track.id}'),
+                  onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                        List<Track>.of(data.items),
+                        startIndex: data.items.indexOf(track),
+                        context: genreName,
+                      ),
                 );
               },
             ),
