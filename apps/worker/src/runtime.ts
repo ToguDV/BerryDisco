@@ -7,7 +7,7 @@ import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
 import { runGc } from './gc.js';
 import { importUpload, scanLibrary, type WorkerContext } from './import.js';
-import { reapTagWrites, writeTrackTags } from './tag-write.js';
+import { reapTagWrites, TAG_WRITE_REAP_INTERVAL_MS, writeTrackTags } from './tag-write.js';
 
 export interface ImportJobData {
   importId: string;
@@ -93,14 +93,7 @@ export async function registerQueues(
       await runGc(ctx);
       // Lost `tags.write` jobs (enqueue failure, worker crash, the window between
       // rename() and the digest update) are re-sent from the row state.
-      const reaped = await reapTagWrites(ctx);
-      for (const item of reaped.requeued) {
-        await boss
-          .send(QUEUES.tagsWrite, { trackId: item.trackId, revision: item.revision })
-          .catch((error: unknown) => {
-            logger.warn({ err: error, trackId: item.trackId }, 'could not re-enqueue tags.write');
-          });
-      }
+      await requeueStaleTagWrites(boss, ctx);
     }
   });
 
@@ -109,4 +102,46 @@ export async function registerQueues(
     importConcurrency: effective,
     requestedConcurrency,
   };
+}
+
+/**
+ * Re-sends `tags.write` for the rows the reaper selected (ADR-0015 §4). Shared by the `library.gc`
+ * handler and the reaper timer so the two paths cannot disagree about the payload or the state
+ * they expect from the reaper.
+ */
+export async function requeueStaleTagWrites(boss: PgBoss, ctx: WorkerContext): Promise<void> {
+  const reaped = await reapTagWrites(ctx);
+  for (const item of reaped.requeued) {
+    await boss
+      .send(QUEUES.tagsWrite, { trackId: item.trackId, revision: item.revision })
+      .catch((error: unknown) => {
+        ctx.logger.warn({ err: error, trackId: item.trackId }, 'could not re-enqueue tags.write');
+      });
+  }
+}
+
+export interface TagWriteReaper {
+  /** Interval the sweep runs on, in milliseconds. */
+  readonly intervalMs: number;
+  stop: () => void;
+}
+
+/**
+ * Runs the `tags.write` reaper on its own schedule instead of only at boot and on the six-hourly
+ * library GC. ADR-0015 §4 promises a stale `pending` row is re-enqueued after ten minutes, and
+ * `docs/api/API.md` tells the client to poll until the status settles: a six-hour gap made that
+ * promise false. `intervalMs` is injectable so a test can drive the timer without waiting.
+ */
+export function startTagWriteReaper(
+  boss: PgBoss,
+  ctx: WorkerContext,
+  intervalMs: number = TAG_WRITE_REAP_INTERVAL_MS,
+): TagWriteReaper {
+  const timer = setInterval(() => {
+    void requeueStaleTagWrites(boss, ctx).catch((error: unknown) => {
+      ctx.logger.warn({ err: error }, 'tags.write reaper failed');
+    });
+  }, intervalMs);
+  timer.unref?.();
+  return { intervalMs, stop: () => clearInterval(timer) };
 }

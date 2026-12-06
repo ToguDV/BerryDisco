@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { parseFile } from 'music-metadata';
 import { fixture } from '@berrydisco/test-utils';
 import type { TagValues } from './plan.js';
 import { makeReaderForPath } from './reader.js';
-import { planFor, TagWriteError, writeTagsAtomic } from './write.js';
+import { NAME_MAX_BYTES, planFor, TagWriteError, writeTagsAtomic } from './write.js';
 import { TagWriteUnsupported } from './plan.js';
 
 const values: TagValues = {
@@ -223,8 +223,7 @@ describe('tag write-back writers', () => {
     expect(files.subarray(0, 4).toString('latin1')).toBe('RIFF');
   });
 
-  it('leaves no temporary file behind when the commit hook aborts', async () => {
-    const path = await copyFixture('02-mp3-track.mp3');
+  it('leaves no temporary file behind when the commit hook aborts', async () => {    const path = await copyFixture('02-mp3-track.mp3');
     const original = await readFile(path);
     await expect(
       writeTagsAtomic({
@@ -237,6 +236,68 @@ describe('tag write-back writers', () => {
     ).rejects.toBeInstanceOf(TagWriteError);
     expect(await readFile(path)).toEqual(original);
     expect((await readdir(dir)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('refuses a symlinked track and leaves the target untouched', async () => {
+    // `stat`/`open` follow a final-component link, so the old writer copied the target into a new
+    // file and renamed it over the link: double disk use and the link silently gone
+    // (docs/SECURITY.md, ADR-0015 §2).
+    const target = await copyFixture('01-test-track.flac');
+    const original = await readFile(target);
+    const link = join(dir, 'linked-track.flac');
+    await symlink(target, link);
+
+    await expect(writeTagsAtomic({ path: link, values })).rejects.toMatchObject({
+      code: 'file_missing',
+      retryable: false,
+    });
+
+    // The link is still a link and the bytes it points at are unchanged.
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await readFile(target)).toEqual(original);
+    const parsed = await parseFile(target, { duration: false });
+    expect(parsed.common.title).not.toBe(values.title);
+  });
+
+  it('preserves permission bits but not setuid or setgid', async () => {
+    const path = await copyFixture('02-mp3-track.mp3');
+    await chmod(path, 0o4755);
+    await writeTagsAtomic({ path, values });
+    const written = await stat(path);
+    expect(written.mode & 0o777).toBe(0o755);
+    expect(written.mode & 0o7000).toBe(0);
+  });
+
+  it('keeps the temporary name inside NAME_MAX for a 240-byte basename', async () => {
+    // `.` + basename + `.berrydisco-<suffix>.tmp` overflowed the 255-byte component limit and
+    // `open(…, 'wx')` failed as the retryable `write_failed`. The prefix/suffix/link discipline is
+    // kept; only the basename part is truncated.
+    const longName = `${'a'.repeat(236)}.mp3`;
+    expect(Buffer.byteLength(longName)).toBe(240);
+    const path = join(dir, longName);
+    await writeFile(path, await readFile(fixture('02-mp3-track.mp3')));
+
+    let seen: string[] = [];
+    const result = await writeTagsAtomic({
+      path,
+      values,
+      beforeCommit: async () => {
+        seen = (await readdir(dir)).filter((name) => name.endsWith('.tmp'));
+      },
+    });
+
+    expect(seen).toHaveLength(1);
+    const tempName = seen[0]!;
+    expect(Buffer.byteLength(tempName)).toBeLessThanOrEqual(NAME_MAX_BYTES);
+    // Prefix, infix and extension survive; only the basename is shortened.
+    expect(tempName.startsWith('.')).toBe(true);
+    expect(tempName).toContain('.berrydisco-');
+    expect(tempName.endsWith('.tmp')).toBe(true);
+    expect((await stat(path)).size).toBe(result.sizeBytes);
+    expect(result.sha256).toBe(sha(await readFile(path)));
+    const parsed = await parseFile(path, { duration: false });
+    expect(parsed.common.title).toBe(values.title);
+    await rm(path, { force: true });
   });
 });
 

@@ -35,6 +35,12 @@ const silentLogger = {
 
 const AUDIO = '01-test-track.flac';
 
+/**
+ * The readiness line `apps/worker/src/worker.ts` writes once the queues are registered and the
+ * shutdown path is armed. Waiting for it is the test's contract with the child.
+ */
+const WORKER_READY = 'BerryDisco worker listening';
+
 let sql: Sql;
 let ctx: WorkerContext;
 let dataDir: string;
@@ -397,10 +403,11 @@ describe('worker process', () => {
     const repoRoot = resolve(new URL('../../../..', import.meta.url).pathname);
     // The child gets the same DATA_DIR as `ctx`, so the chunks seeded below are the ones it reads.
     const workerDataDir = dataDir;
-    const imports = [];
+    const imports: SeededImport[] = [];
     for (const name of [AUDIO, '05-second-track.flac', '02-mp3-track.mp3', AUDIO, '05-second-track.flac']) {
       imports.push(await seedImport(name));
     }
+    const importIds = imports.map((item) => item.importId);
     // Enqueue through a real pg-boss instance; the spawned worker is the only consumer.
     const queue = await startBoss(TEST_DATABASE_URL, silentLogger);
     for (const item of imports) {
@@ -422,34 +429,56 @@ describe('worker process', () => {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let exitCode: number | null = null;
+    let output = '';
+    let exitStatus: { code: number | null; signal: NodeJS.Signals | null } | null = null;
     const exited = new Promise<void>((resolveExit) => {
-      child.on('exit', (code) => {
-        exitCode = code;
+      child.on('exit', (code, signal) => {
+        exitStatus = { code, signal };
         resolveExit();
       });
     });
-    let output = '';
-    child.stdout?.on('data', (chunk: Buffer) => {
-      output += chunk.toString();
+    // Readiness is the child's own promise, not an inference from the database. The line is written
+    // after the queues are registered **and** the SIGTERM handler is armed
+    // (`apps/worker/src/worker.ts`), so from the moment it appears a signal takes the drain path.
+    // The previous condition ("some `import_jobs` row is running") instead raced the handler
+    // installation: a SIGTERM in that window killed the child with `exitCode === null`.
+    let readyResolve!: () => void;
+    let readyReject!: (error: Error) => void;
+    const ready = new Promise<void>((resolveReady, rejectReady) => {
+      readyResolve = resolveReady;
+      readyReject = rejectReady;
     });
-    child.stderr?.on('data', (chunk: Buffer) => {
+    const readyTimer = setTimeout(() => {
+      readyReject(new Error(`the worker never reported readiness\n${output.slice(-4_000)}`));
+    }, 30_000);
+    readyTimer.unref?.();
+    const absorb = (chunk: Buffer): void => {
       output += chunk.toString();
-    });
+      if (output.includes(WORKER_READY)) {
+        clearTimeout(readyTimer);
+        readyResolve();
+      }
+    };
+    child.stdout?.on('data', absorb);
+    child.stderr?.on('data', absorb);
     let signalled = false;
     const kill = async () => {
-      if (exitCode === null) {
+      if (exitStatus === null) {
         child.kill('SIGKILL');
         await exited;
       }
     };
 
     try {
-      // Wait until the first import is being processed, then ask the process to stop mid-batch.
+      await ready;
+      // Wait until an import *of this test* is being processed, then ask the process to stop
+      // mid-batch. Only the ids seeded above count: a `running` row left by anything else must not
+      // decide when we signal.
       const deadline = Date.now() + 25_000;
       for (;;) {
         const running = await sql<{ count: number }[]>`
-          SELECT count(*)::int AS count FROM import_jobs WHERE status = 'running'
+          SELECT count(*)::int AS count FROM import_jobs
+          WHERE status = 'running' AND id IN ${sql(importIds)}
         `;
         if (running[0]!.count > 0) break;
         if (Date.now() > deadline) {
@@ -464,7 +493,19 @@ describe('worker process', () => {
         timer.unref?.();
       });
       await Promise.race([exited, exitDeadline]);
-      expect(exitCode).toBe(0);
+      // "Exited 0" and "killed by a signal" are different failures and used to collapse into the
+      // same `null`; name which one happened.
+      if (exitStatus === null) {
+        throw new Error(`the worker never exited\n${output.slice(-4_000)}`);
+      }
+      const status: { code: number | null; signal: NodeJS.Signals | null } = exitStatus;
+      if (status.signal !== null) {
+        throw new Error(
+          `the worker was killed by ${status.signal} instead of exiting cleanly: SIGTERM was ` +
+            `delivered before its shutdown handler ran\n${output.slice(-4_000)}`,
+        );
+      }
+      expect(status.code, `the worker exited with code ${String(status.code)}`).toBe(0);
     } finally {
       await kill();
       if (!signalled) child.kill('SIGKILL');

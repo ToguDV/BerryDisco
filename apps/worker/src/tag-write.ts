@@ -18,6 +18,14 @@ import { classifyFileError, TagWriteError, writeTagsAtomic } from './tags/write.
 
 export const TAG_WRITE_STALE_MS = 10 * 60 * 1000;
 
+/**
+ * How often the reaper runs (ADR-0015 §4). The ADR bounds a lost `tags.write` to "more than ten
+ * minutes old", so the sweep has to be much shorter than `TAG_WRITE_STALE_MS` for the bound to
+ * hold: with a one-minute cadence a row is re-sent at eleven minutes worst case. It is deliberately
+ * separate from the six-hourly `library.gc` sweep.
+ */
+export const TAG_WRITE_REAP_INTERVAL_MS = 60 * 1000;
+
 export type TagWriteOutcome =
   | 'written'
   | 'superseded'

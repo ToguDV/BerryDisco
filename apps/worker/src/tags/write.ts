@@ -6,7 +6,8 @@
  * the original. Nothing is ever written in place and the path never changes.
  */
 import { createHash } from 'node:crypto';
-import { chmod, chown, open, rename, stat, unlink, type FileHandle } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { chmod, chown, lstat, open, rename, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { parseFile } from 'music-metadata';
 import type { PlanFormat, SourceReader, TagPlan, TagValues } from './plan.js';
@@ -16,6 +17,13 @@ import { planFlac } from './flac.js';
 import { planMp4 } from './mp4.js';
 
 const COPY_CHUNK_BYTES = 256 * 1024;
+
+/** `NAME_MAX` on the filesystems this ships to; a path component above it fails with ENAMETOOLONG. */
+export const NAME_MAX_BYTES = 255;
+
+const TEMP_PREFIX = '.';
+const TEMP_INFIX = '.berrydisco-';
+const TEMP_EXTENSION = '.tmp';
 
 export interface TagWriteResult {
   sha256: string;
@@ -73,6 +81,8 @@ export function classifyFileError(error: unknown): TagWriteError {
   const code = (error as NodeJS.ErrnoException | undefined)?.code ?? 'EUNKNOWN';
   const message = error instanceof Error ? error.message : 'The file could not be rewritten.';
   switch (code) {
+    case 'ELOOP':
+      return symlinkRefused();
     case 'EROFS':
     case 'EACCES':
     case 'EPERM':
@@ -93,6 +103,62 @@ export function classifyFileError(error: unknown): TagWriteError {
     default:
       return new TagWriteError('write_failed', true, message);
   }
+}
+
+/**
+ * A symlinked track is refused, terminally. `docs/SECURITY.md` and ADR-0015 §2 make symlinks
+ * unsupported anywhere under `data/library`, and `packages/fs` opens library files with
+ * `O_NOFOLLOW`. There is no dedicated `tagWriteError` value for this in `docs/api/openapi.yaml`;
+ * `file_missing` is the honest one of the existing codes: the row's `file_path` no longer names
+ * the regular file that was indexed. Adding `symlink_refused` would touch the OpenAPI document,
+ * `docs/api/API.md` and the generated clients, which this change may not do.
+ */
+function symlinkRefused(): TagWriteError {
+  return new TagWriteError(
+    'file_missing',
+    false,
+    'The track is a symbolic link; symlinks are unsupported under the library root.',
+  );
+}
+
+/**
+ * Truncates a filename to `maxBytes` UTF-8 bytes without splitting a code point. A 240-byte
+ * basename plus the `.`/`.berrydisco-<suffix>.tmp` wrapper used to exceed `NAME_MAX`, and
+ * `open(…, 'wx')` then failed with `ENAMETOOLONG` — retried three times as `write_failed`
+ * because it looked transient.
+ */
+export function truncateForTempName(name: string, maxBytes: number): string {
+  if (maxBytes <= 0) return '';
+  if (Buffer.byteLength(name) <= maxBytes) return name;
+  let truncated = '';
+  let used = 0;
+  for (const character of name) {
+    const size = Buffer.byteLength(character);
+    if (used + size > maxBytes) break;
+    truncated += character;
+    used += size;
+  }
+  return truncated;
+}
+
+/**
+ * `.<basename>.berrydisco-<suffix>.tmp` in the same directory (ADR-0015 §2), with the basename
+ * shortened so the component always fits `NAME_MAX`.
+ */
+export function tempPathFor(path: string, suffix: string): string {
+  const wrapperBytes = Buffer.byteLength(
+    `${TEMP_PREFIX}${TEMP_INFIX}${suffix}${TEMP_EXTENSION}`,
+  );
+  const stem = truncateForTempName(basename(path), NAME_MAX_BYTES - wrapperBytes);
+  const name = `${TEMP_PREFIX}${stem}${TEMP_INFIX}${suffix}${TEMP_EXTENSION}`;
+  if (Buffer.byteLength(name) > NAME_MAX_BYTES) {
+    throw new TagWriteError(
+      'write_failed',
+      false,
+      'The temporary file name would exceed the filesystem limit.',
+    );
+  }
+  return join(dirname(path), name);
 }
 
 async function copyRange(
@@ -157,12 +223,18 @@ export interface WriteTagsOptions {
 }
 
 export async function writeTagsAtomic(options: WriteTagsOptions): Promise<TagWriteResult> {
-  const info = await stat(options.path);
-  if (!info.isFile()) {
-    throw new TagWriteError('file_missing', false, 'The path is not a regular file.');
-  }
+  // Refuse a symlinked source before opening anything. `stat`/`open` follow a final-component
+  // symlink, so the old code read and copied the *target* into a new file and then `rename()`d
+  // that copy over the link: the link vanished, the audio was duplicated on disk, and whatever
+  // the link pointed at was left untouched. `docs/SECURITY.md` makes symlinks unsupported
+  // anywhere under `data/library` (`packages/fs/src/paths.ts` opens with `O_NOFOLLOW`).
+  const linkInfo = await lstat(options.path).catch((error: unknown) => {
+    throw classifyFileError(error);
+  });
+  if (linkInfo.isSymbolicLink()) throw symlinkRefused();
+
   const directory = dirname(options.path);
-  const tempPath = join(directory, `.${basename(options.path)}.berrydisco-${tempSuffix()}.tmp`);
+  const tempPath = tempPathFor(options.path, tempSuffix());
 
   const hash = createHash('sha256');
   let sizeBytes = 0;
@@ -172,7 +244,13 @@ export async function writeTagsAtomic(options: WriteTagsOptions): Promise<TagWri
   let committed = false;
 
   try {
-    source = await open(options.path, 'r');
+    // `O_NOFOLLOW` closes the race between the `lstat` above and this open: it fails with `ELOOP`
+    // instead of silently following a link planted in between.
+    source = await open(options.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const info = await source.stat();
+    if (!info.isFile()) {
+      throw new TagWriteError('file_missing', false, 'The path is not a regular file.');
+    }
     const plan = await planFor(await makeReader(source, info.size), options.values);
     format = plan.format;
 
@@ -190,9 +268,10 @@ export async function writeTagsAtomic(options: WriteTagsOptions): Promise<TagWri
     await destination.close();
     destination = null;
 
-    // Preserve mode, and ownership where the process may hand the file to
-    // another owner (a rootless container cannot, and that is not an error).
-    await chmod(tempPath, info.mode & 0o7777);
+    // Preserve the permission bits, and ownership where the process may hand the file to another
+    // owner (a rootless container cannot, and that is not an error). `0o7777` also carried
+    // setuid/setgid/sticky onto a file we just rewrote, which no tag edit has any business doing.
+    await chmod(tempPath, info.mode & 0o777);
     try {
       await chown(tempPath, info.uid, info.gid);
     } catch (error) {

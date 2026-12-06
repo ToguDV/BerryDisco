@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseFile } from 'music-metadata';
@@ -276,6 +276,54 @@ describe('tag write-back', () => {
       SELECT sha256 FROM track_content_hashes WHERE track_id = ${id}
     `;
     expect(history.map((entry) => entry.sha256)).toContain(uploaded.sha256);
+  });
+
+  it('refuses a symlinked track terminally and leaves the target untouched', async () => {
+    // `stat`/`open` follow a final-component symlink, so the writer used to copy the target into a
+    // new file and `rename()` that copy over the link: the audio was duplicated on disk and the
+    // link disappeared. `docs/SECURITY.md` makes symlinks unsupported under `data/library`.
+    const uploaded = await uploadFixture(h.baseUrl, token, '06-aac-faststart.m4a');
+    const rows = await h.sql<{ id: string; file_path: string }[]>`
+      SELECT id, file_path FROM tracks WHERE sha256 = ${uploaded.sha256}
+    `;
+    const id = rows[0]!.id;
+    const path = `${h.dataDir}/library/${rows[0]!.file_path}`;
+    const bytes = await readFile(path);
+    // The link target stays *inside* the library root, so the only rule that can reject this is
+    // the writer's own symlink refusal, not the path resolver's escape check.
+    const target = `${h.dataDir}/library/link-target.flac`;
+    await writeFile(target, bytes);
+    await rm(path, { force: true });
+    await symlink(target, path);
+
+    const patch = await call<TrackPatchResponse>(h.baseUrl, 'PATCH', `/tracks/${id}`, {
+      token,
+      body: { title: 'Linked Edit' },
+    });
+    expect(patch.status).toBe(200);
+    await h.awaitTagWrites();
+
+    const track = await call<TrackPatchResponse>(h.baseUrl, 'GET', `/tracks/${id}`, { token });
+    expect(track.body.tagWriteStatus).toBe('failed');
+    expect(track.body.tagWriteError).toBe('file_missing');
+    // The index value is what the user asked for; the file is what `failed` reports.
+    expect(track.body.title).toBe('Linked Edit');
+
+    // The link is still a link, the target is byte-identical and nothing was renamed over it.
+    expect((await lstat(path)).isSymbolicLink()).toBe(true);
+    expect(await readFile(target)).toEqual(bytes);
+    expect(
+      (await readdir(`${h.dataDir}/library`)).filter((name) => name.endsWith('.tmp')),
+    ).toEqual([]);
+
+    // Terminal, not a retry storm: the job settled on the first attempt.
+    const retries = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM pgboss.job
+      WHERE name = 'tags.write' AND data->>'trackId' = ${id} AND retry_count > 0
+    `;
+    expect(retries[0]!.count).toBe(0);
+    await rm(path, { force: true });
+    await rm(target, { force: true });
   });
 
 });

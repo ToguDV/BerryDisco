@@ -4,7 +4,7 @@ import pino from 'pino';
 import { loadConfig, derivedDir, inboxDir, libraryDir } from '@berrydisco/config';
 import { assertSchemaCurrent, createSql, QUEUES, startBoss } from '@berrydisco/db';
 import { MAX_PARALLEL_IMPORTS } from './batch.js';
-import { registerQueues } from './runtime.js';
+import { registerQueues, startTagWriteReaper, type TagWriteReaper } from './runtime.js';
 import type { WorkerContext } from './import.js';
 
 const config = loadConfig();
@@ -44,6 +44,30 @@ process.on('unhandledRejection', (reason) => {
   logger.error({ err: reason }, 'unhandled promise rejection');
 });
 
+/**
+ * The readiness contract for whoever launched this process (the E2E suite, the SIGTERM test,
+ * `deploy/`): written only once the queues are registered **and** the shutdown path is armed.
+ * Anything watching this line may signal the process at any time and get an orderly drain.
+ */
+const READY_LOG = 'BerryDisco worker listening';
+
+// Signal handlers are installed before anything starts consuming. `registerQueues()` claims jobs
+// as soon as it runs — `import_jobs.status` becomes `running` inside a handler, so a launcher that
+// waits for that row and then sends SIGTERM used to hit the window in which `process.on('SIGTERM')`
+// did not exist yet; the default disposition killed the process with no drain and `exitCode` null.
+// A signal that arrives during boot is buffered here and honoured as soon as `shutdown` is armed.
+let shutdownNow: ((signal: string) => Promise<void>) | null = null;
+let bootSignal: string | null = null;
+const onSignal = (signal: string): void => {
+  if (shutdownNow) {
+    void shutdownNow(signal);
+    return;
+  }
+  bootSignal ??= signal;
+};
+process.on('SIGTERM', () => onSignal('SIGTERM'));
+process.on('SIGINT', () => onSignal('SIGINT'));
+
 await mkdir(ctx.libraryRoot, { recursive: true });
 await mkdir(ctx.inboxRoot, { recursive: true });
 await mkdir(`${ctx.derivedRoot}/cover`, { recursive: true });
@@ -53,24 +77,15 @@ try {
   const boss = await startBoss(config.DATABASE_URL, logger);
   const queues = await registerQueues(boss, ctx, config.WORKER_CONCURRENCY);
 
-  logger.info(
-    {
-      requestedConcurrency: queues.requestedConcurrency,
-      importConcurrency: queues.importConcurrency,
-      maxParallelImports: MAX_PARALLEL_IMPORTS,
-      queues: Object.values(QUEUES),
-    },
-    queues.importConcurrency < queues.requestedConcurrency
-      ? 'BerryDisco worker listening (import concurrency clamped to the memory ceiling)'
-      : 'BerryDisco worker listening',
-  );
-
   const runGcNow = () =>
     boss.send(QUEUES.libraryGc, {}, { retryLimit: 1 }).catch((error: unknown) => {
       logger.warn({ err: error }, 'could not enqueue library.gc');
     });
-  await runGcNow();
   const gcTimer = setInterval(() => void runGcNow(), 6 * 60 * 60 * 1000);
+  // ADR-0015 §4 bounds a lost `tags.write` to ten minutes; the six-hourly library GC alone left a
+  // failed enqueue pollable as `pending` for hours. This timer is that bound and nothing else: the
+  // GC sweep keeps its own schedule.
+  const reaper: TagWriteReaper = startTagWriteReaper(boss, ctx);
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -80,6 +95,7 @@ try {
     const remaining = () => Math.max(0, deadlineAt - Date.now());
     logger.info({ signal, graceMs: SHUTDOWN_GRACE_MS }, 'shutting down');
     clearInterval(gcTimer);
+    reaper.stop();
     // Stop fetching first: `offWork` lets the batch already claimed run to completion while no new
     // job is taken, then `stop()` closes the pool. The whole sequence shares one budget so a stuck
     // handler cannot hold the container open past its stop grace period.
@@ -106,8 +122,27 @@ try {
     await sql.end({ timeout: 5 }).catch(() => undefined);
     process.exit(0);
   };
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
-  process.on('SIGINT', () => void shutdown('SIGINT'));
+  // Armed: from here on a signal takes the drain path instead of the default action.
+  shutdownNow = shutdown;
+
+  logger.info(
+    {
+      requestedConcurrency: queues.requestedConcurrency,
+      importConcurrency: queues.importConcurrency,
+      maxParallelImports: MAX_PARALLEL_IMPORTS,
+      queues: Object.values(QUEUES),
+    },
+    queues.importConcurrency < queues.requestedConcurrency
+      ? `${READY_LOG} (import concurrency clamped to the memory ceiling)`
+      : READY_LOG,
+  );
+
+  if (bootSignal) {
+    logger.info({ signal: bootSignal }, 'stop signal received during boot; shutting down');
+    void shutdown(bootSignal);
+  } else {
+    await runGcNow();
+  }
 } catch (error) {
   logger.error({ err: error }, 'worker failed to start');
   await sql.end({ timeout: 5 }).catch(() => undefined);
