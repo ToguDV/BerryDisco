@@ -31,6 +31,7 @@
     "test:e2e:desktop": "pnpm --filter @berrydisco/desktop package:dir && playwright test --config apps/desktop/e2e/playwright.config.ts",
     "build": "node scripts/build.mjs",
     "bench:browse": "tsx scripts/bench-browse.ts",
+    "bench:upload": "tsx scripts/bench-upload.ts",
     "lint:docs": "node scripts/check-docs.mjs",
     "format:mobile": "bash scripts/check-mobile-format.sh",
     "format:mobile:fix": "bash scripts/check-mobile-format.sh --write"
