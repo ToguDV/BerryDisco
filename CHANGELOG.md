@@ -10,6 +10,187 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Mobile client wired into CI, and its formatting debt paid.** `apps/mobile` had 120 passing
+  tests, a clean `flutter analyze --fatal-infos` and a working debug APK, but nothing ran them on a
+  pull request, and 96 of its 117 hand-written Dart files were not `dart format` clean.
+  - `.github/workflows/ci.yml` gains a `mobile` job (JDK 21, Flutter 3.50.2 pinned with the pub
+    cache enabled, Gradle cache): `flutter pub get`, the format gate,
+    `flutter analyze --fatal-infos`, `flutter test`,
+    `dart run swagger_parser --check -f swagger_parser.yaml`, and `flutter build apk --debug` with
+    the APK uploaded. A `changes` job (`dorny/paths-filter`) gates it and is the required check,
+    following the guard-job pattern in `docs/ops/CI_CD.md` §6. The build inherits
+    `android/gradle.properties` (1.5 GB, two workers, no parallel projects) and a step fails the
+    job if that cap drifts.
+  - `apk-release` builds the release APK after `mobile`, which is the only step that runs R8 and
+    resource shrinking. It is advisory (`continue-on-error`): `android/app/build.gradle.kts` signs
+    release with the debug keystore, so it is not the shipping artefact — the signed AAB stays in
+    the `release` job (`CI_CD.md` §9).
+  - `scripts/check-mobile-format.sh` is the gate: `dart format --output=none
+    --set-exit-if-changed` over `git ls-files` for `apps/mobile`, minus `lib/api/**` and
+    `**/*.g.dart`. Generated code is excluded because 71 of the 92 generated files are not
+    format-clean by design and rewriting them would turn every regeneration into a diff
+    (AGENTS.md §2.9); they are proven by regeneration instead. Exposed as `pnpm format:mobile` and
+    `pnpm format:mobile:fix`.
+  - The `verify` job now diffs `apps/mobile/lib/design/tokens.g.dart` alongside
+    `packages/design-tokens/dist`, so a hand-edited token file is a red build.
+  - 96 files reformatted, and the 13 `curly_braces_in_flow_control_structures` infos the formatter
+    exposed fixed by adding braces (no behaviour change). A second `dart format` run is a no-op
+    and the 120 tests still pass.
+
+- **Worker: parallel import batches with per-job settlement.** `WORKER_CONCURRENCY` used to set the
+  pg-boss batch size while the handler walked the batch with a `for` loop, so the queue claimed N
+  jobs and processed them one at a time; a single throw also settled the whole batch, so one
+  unreadable file retried its healthy siblings (HANDOFF §6 item 6).
+  - `apps/worker/src/batch.ts`: bounded runner (never more than `batchSize` handlers, never rejects)
+    and a pg-boss `perJobResults: true` handler, so completion, retry and failure are decided per
+    job. `apps/worker/src/runtime.ts` holds the queue wiring so tests and the benchmark can drive it.
+  - `WORKER_CONCURRENCY` now means "concurrent import handlers per worker process" and is clamped to
+    `MAX_PARALLEL_IMPORTS = 4` (one in-flight import can hold a 16 MiB cover decoded by sharp, ~70 MB
+    worst case; 4 × 70 MB fits the 1 GB worker limit, 16 does not). `import.scan`, `tags.write` and
+    `library.gc` stay at one job in flight; see [ARCHITECTURE §5.4](docs/ARCHITECTURE.md) and
+    [DEPLOYMENT §7](docs/ops/DEPLOYMENT.md).
+  - Shutdown stops fetching first (`offWork`), gives the batch in flight 8 s, then fails what is left
+    so it is retried on the next start; an unhandled rejection is logged instead of exiting.
+  - Measured with `scripts/bench-import.ts` (24 imports over `test/fixtures`, real pg-boss, real
+    worker, dev host): 39.9 jobs/s at concurrency 1, 61.2 at 2 (1.53×), 87.9 at 4 (2.20×); per-job
+    p95 40 ms / 44 ms / 39 ms. Pool ceiling 4–6 SQL connections + 5 pg-boss, 0 lock waits.
+  - Tests: 8 new cases in `apps/worker/test/integration/concurrency.test.ts` — sibling isolation,
+    the concurrency ceiling, a rejected job not escaping the batch, the clamp, one and two poisoned
+    jobs in a real batch, shutdown mid-batch (in-process and through the real entrypoint under
+    `SIGTERM`) leaving no `active` job row, no `running` import, no orphan `tracks` row, no
+    referenced-but-missing file and no leftover staging directory. 84 tests total.
+
+- **M2 Android client, phase 1 ([`apps/mobile`](apps/mobile), [ADR-0016](docs/adr/0016-dart-client-generation.md)):**
+  Flutter client scaffolded, with auth and library browsing end to end. No emulator on the
+  development host, so the evidence is `flutter analyze`, `flutter test` and a debug APK.
+  - Structure: `lib/features/<name>/{data,domain,presentation}` for `auth`, `library` and
+    `settings`, plus `lib/core/{http,storage,config,errors,json}`, `lib/design/` and the generated
+    `lib/api/`. ARCHITECTURE §8.2 updated with the two folders the original list did not name.
+  - Token pipeline: `packages/design-tokens/scripts/generate-tokens.mjs` now also emits
+    `apps/mobile/lib/design/tokens.g.dart` — one constant class per token group plus a
+    `BerryTokens` `ThemeExtension`. `tokens.css` and `tokens.json` are byte-identical to before;
+    `pnpm tokens` is idempotent.
+  - Generated Dart client: all 42 operations from `docs/api/openapi.yaml` via `swagger_parser`
+    (`dart run`, no Java, no `build_runner`). `GET /tracks/{id}/stream` returns
+    `Stream<List<int>>` with `Range` and `If-None-Match`, so phase 2 seeking needs no regeneration.
+  - Auth: connect (health probe) → login → session restore by refresh-token rotation, single-flight
+    refresh on a 401 `token_expired` with exactly one retry, logout including `allDevices`, tokens
+    in `flutter_secure_storage` only, `deviceId` persisted and sent per the contract.
+  - Library: tracks, albums, artists and genres with cursor pagination, dedupe by server id,
+    detail screens, and the empty/loading/error states from `design/DESIGN.md`. Riverpod holds the
+    query cache for the session (the TanStack analogue) and drops it when the session ends.
+  - Errors: one mapping from the contract's stable `code` values (`lib/core/errors`), so no screen
+    writes an error string and no server message is displayed.
+
+- **M2 Android client, phase 2a: uploads, play telemetry and the error surfaces
+  ([`apps/mobile`](apps/mobile)):** the client acquires music and reports plays, both outside the
+  UI. The player, playlists and the upload sheet are phase 2b.
+  - Upload pipeline: `POST /uploads` → `PUT` only the missing chunk indexes →
+    `POST /uploads/{id}/complete` → poll `GET /imports/{id}`, driven by
+    `features/upload/domain/upload_engine.dart`, which no screen owns. Two files in flight; a chunk
+    retried only when a retry can fix it; `alreadyExists` and `409 duplicate_track` become a
+    `duplicate` row that keeps the existing track id; `limits.maxUploadBytes` is refused before the
+    first byte (AC-10).
+  - Persisted queue: `data/sqflite_upload_queue.dart` (new dependencies `sqflite`, `path_provider`),
+    one row per file with the server `uploadId`, the chunk size it dictated, the acknowledged
+    indexes and the import id. One UPDATE per acknowledged chunk, so the index and the byte count
+    move together. Nothing about a queued upload lives in memory.
+  - Screen-off survival: `data/foreground_upload_keep_alive.dart` starts
+    `flutter_foreground_task`'s service with **no** task handler, so the transfer stays in the app
+    isolate and keeps the one single-flight refresh path (ADR-0004) instead of owning a second
+    refresh token in a second isolate. Manifest gains `INTERNET` (the release manifest had none),
+    `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` and `WAKE_LOCK`.
+  - Resume: the row is a hint and `GET /uploads/{id}` is the truth, so a restart sends only the
+    indexes the server does not hold; a session the server forgot is re-created exactly once; a kill
+    between `complete`'s 202 and the local commit is recovered from the `409` carrying the
+    `importId`.
+  - Play telemetry: `features/telemetry` batches `POST /playback/events` at ten events or thirty
+    seconds (flushed on `AppLifecycleState.paused`), reuses the ids created at record time so a
+    retry is a server-side no-op, keeps a retryable failure and drops a deterministic one, and caps
+    the buffer at 200 events / seven days (ADR-0007). Zero UI.
+  - Cover art: `lib/core/media` fetches `/tracks/{id}/cover` through the bearer-authenticated client
+    and caches it on disk; an album's artwork is reached through a track that reports `hasCover`,
+    because the contract has one cover route. `404 no_cover` is memoised and never retried; offline,
+    a stale image is served and the monogram stays when there is nothing cached. Artists keep the
+    monogram: v1 has no artist artwork.
+  - Errors: `lib/core/errors/failure_copy.dart` holds one line per contract `code` (plus the five
+    `details.reason` values that change the action, plus the two client-side upload codes), and
+    `FailureSurface` + `BerryFailureBanner` is the single mechanism that shows a failure no screen
+    owns. `SessionKeys` and the device identity moved to `lib/core/storage` so telemetry and the
+    queue use the same install id as login.
+  - Tests: 48 new cases (89 total) — upload state machine, duplicates and per-code failures, the
+    SQLite queue's persistence and resume-after-kill through `sqflite_common_ffi` (enqueue, stop
+    mid-chunks, reopen the database, assert only the missing index is sent), telemetry batching on a
+    fake clock, the code→copy table, and the authenticated cover cache.
+
+- **M2 Android client, phase 2b: player, playlists and collections, upload sheet
+  ([`apps/mobile`](apps/mobile)):** the phone can now play, curate and ingest from the UI.
+  - Player: `just_audio` 0.10.6 + `audio_service` 0.18.19, with the queue state machine in
+    `features/player/domain/player_machine.dart` (no widgets, no plugin) and one instance per
+    process, so navigation and rebuilds cannot restart a track. Previous restarts after three
+    seconds, a queue plays in order and stops at the end (no shuffle/repeat: M3), and the seek bar
+    is bounded by the server's `durationMs` rather than the container's.
+  - Authenticated streaming: `features/player/data/stream_proxy.dart` serves
+    `GET /tracks/{id}/stream` from `127.0.0.1` under a random path segment, fetching upstream through
+    the app's own `Dio`. The engine never holds a token, `Range` is forwarded and `206`/`Content-Range`
+    relayed, and a `401` mid-track takes the ordinary single-flight refresh (`API.md` §14.3) instead
+    of killing playback. The same proxy serves the notification's artwork. `AuthInterceptor` now
+    reads the error envelope from a streamed 401 as well as a decoded one, so one policy covers both
+    response modes.
+  - Media session: `data/berry_audio_handler.dart` publishes the machine's snapshot as
+    `playbackState`/`mediaItem` and forwards notification, lock-screen and headset commands back.
+    Manifest gains `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the `AudioService` service and the
+    `MediaButtonReceiver`, `MainActivity` inherits `AudioServiceActivity`, and cleartext is allowed
+    for loopback only (`res/xml/network_security_config.xml`) because that is where the proxy lives.
+    The media notification is `mediaPlayback`-typed and survives a pause; it is not swipe-dismissed
+    while paused, by design.
+  - Playlists and collections: list, create (manual and smart), rename, delete, add/remove tracks,
+    and drag reorder over `PATCH /playlists/{id}/items` as a **full permutation**, applied
+    optimistically and rolled back on failure with one line (AC-26, AC-28). Smart collections are
+    listed read-only with the server's evaluated count; the rules form uses only the contract's
+    closed `field`/`op` vocabulary and refuses an invalid pair client-side before any request
+    (AC-27). v1 has no dry-run route (`API.md` §13), so the count shown is the server's last
+    evaluation, never a client-side guess.
+  - Upload UI: `file_picker` 13.4.1 filtered to the eight accepted extensions, feeding the existing
+    `UploadService` unchanged; the sheet renders `UploadSnapshot` per file (stage, acknowledged-chunk
+    progress, `duplicate` as "Already in library", the shared failure copy, cancel and retry) and
+    never owns a transfer.
+  - Navigation: the Playlists tab, playlist detail, collection detail, the rules form, Now playing
+    and the mini player replace the three-tab placeholder; `design/DESIGN.md` §3.2 and the screen
+    inventory (§4 row 23) now describe what exists. The share target and the deep link remain
+    unimplemented and are marked as such.
+  - Tests: 30 new cases (120 total) — the queue state machine on a fake `AudioEngine` (server
+    duration, linear end-of-queue, previous threshold, seek clamping, buffering, failed load and
+    retry, one telemetry record per listen, one machine per process), the loopback proxy over a real
+    `HttpClient` (no token in the URL, `Range`/`Authorization` forwarded, `401` refreshed once,
+    unrefreshable `401` answered), playlist reorder rollback and the permutation, the closed rule
+    vocabulary and AC-27's client-side refusal, and the upload sheet's five states.
+
+- **Tag write-back ([ADR-0015](docs/adr/0015-tag-writeback.md), Proposed):** `PATCH /tracks/{id}`
+  now writes the edited tags into the file instead of only into the index, so a rescan keeps the
+  edit (PRODUCT_SPEC P1).
+  - `apps/worker/src/tags/`: hand-written writers for MP3 (ID3v2.3/2.4, unknown frames preserved),
+    FLAC (Vorbis comments, all other metadata blocks preserved) and non-fragmented M4A/MP4
+    (`moov.udta.meta.ilst`, `stco`/`co64` shifted when `moov` grows). No new runtime dependency;
+    the image is unchanged.
+  - Atomic write: temporary file in the same directory, `fsync`, read-back verification with
+    `music-metadata`, `rename()`. Mode and ownership preserved, path and filename untouched, mtime
+    is the write time so file-sync tools see the change.
+  - New queue `tags.write` with the existing retry policy; terminal failures (`read_only`,
+    `disk_full`, `file_missing`, `verify_failed`) stop retries, transient ones back off. A
+    `library.gc` sweep re-enqueues lost jobs and resolves the crash window between `rename()` and
+    the digest update.
+  - Migration 0005: `tracks.tag_write_{status,error,revision,sha256,at,claimed_at}` and
+    `track_content_hashes` (superseded digests, so re-importing a pre-edit copy is still
+    recognised as the same track). Duplicate detection now consults both
+    (`findTrackIdByContentHash()`).
+  - Additive v1 contract: `Track.tagWriteStatus`, `Track.tagWriteError`, capability
+    `library.patch.tag-writeback`. No new route and no new status code.
+  - Tests: 9 writer cases (fixtures, audio-payload preservation, idempotence, faststart offset
+    shifting, refusal, temp cleanup) and 11 integration cases (pending state, write-through, four
+    dedupe cases, `unsupported`, `read_only`, index rebuild, crash-window adoption, capability).
+  - Fixture: `test/fixtures/06-aac-faststart.m4a` (AAC, `moov` before `mdat`).
+
 - **M2 desktop client (core MVP flows):**
   - `apps/desktop`: Electron main/preload/renderer with React 19, Vite, TanStack Query,
     Zustand and React Router. Main owns token custody (`safeStorage` with a memory-only

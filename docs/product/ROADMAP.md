@@ -79,8 +79,12 @@ schema applied to a real database.
 - Playlists: CRUD for manual and smart playlists, item append/insert/remove, full-permutation
   reorder (`PATCH /playlists/{id}/items`), and JSONB rule evaluation compiled to a `tracks` query
   with a closed field/operator enum ([ADR-0006](../adr/0006-metadata-and-classification.md)).
-- `apps/worker`: `import.upload`, `import.scan`, `tags.write`, `media.derivative`, `library.gc`
-  consumers with retries and a dead-letter table.
+- `apps/worker`: `import.upload`, `import.scan`, `tags.write` and `library.gc` consumers with
+  retries and a dead-letter table. `media.derivative` is **not** an M1 deliverable: the queue name
+  exists in `packages/db/src/queue.ts` and pg-boss creates it, but nothing enqueues or consumes it.
+  The transcode cache it was meant for is M4 work ([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) scope table,
+  “M4 — Analysis and recommendations”) and stays deferred until at least one container needs a
+  derivative.
 - Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Proposed): `PATCH /tracks/{id}` rewrites
   MP3/FLAC/M4A tags so the edit survives a rescan; other containers report `unsupported` instead of
   pretending the file changed.

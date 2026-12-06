@@ -1,6 +1,6 @@
 # 0014 — Contract source: the OpenAPI document, with generated types
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-05)
 - **Date:** 2026-12-05
 - **Supersedes:** [0008](0008-contract-first-api.md) (direction only; the contract-first rule stands)
 - **Affects:** `packages/contracts`, `apps/api`, `apps/desktop`, `apps/mobile`, CI
@@ -53,7 +53,8 @@ human can review without reading TypeScript and that produces the same Dart/TS c
   Schemathesis/Prism fuzzing remains a CI follow-up.
 
 **Follow-up work**
-- Generate a Dart client from the document into `apps/mobile/lib/core/api/generated`.
+- Generate a Dart client from the document into `apps/mobile/lib/api` (landed in M2 under
+  [ADR-0016](0016-dart-client-generation.md); the earlier path in this section was a placeholder).
 - Add a breaking-change diff (`oasdiff`) on pull requests that touch the document.
 - Add Schemathesis fuzzing once the server has a stable fixture database.
 

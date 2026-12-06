@@ -225,6 +225,44 @@ ML dependency:
    feeding mood categories and the recommendation model. Feature table + pgvector are designed
    for now, populated later. ([ADR-0006](adr/0006-metadata-and-classification.md))
 
+### 5.4 Worker job execution
+
+The worker is a second entrypoint on the same image (`node dist/worker.js`). One queue runs jobs
+in parallel, the others deliberately do not:
+
+| Queue | `batchSize` | Jobs in flight | Why |
+| --- | --- | --- | --- |
+| `import.upload` | `WORKER_CONCURRENCY` | up to `WORKER_CONCURRENCY`, max 4 | I/O bound: SHA-256, tag parse, cover resize, one insert transaction per file |
+| `import.scan` | 1 | 1 | walks one tree; two scans would race over the same paths |
+| `tags.write` | 1 | 1 | rewrites one file per job; parallelism only adds write contention |
+| `library.gc` | 1 | 1 | one sweep, plus re-enqueue of lost `tags.write` jobs |
+
+`import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
+`JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
+throws is the only one retried, with the queue's backoff; a terminal failure (`unsupported_codec`,
+`checksum_mismatch`, `track_too_long`, `library_path_collision`, or retries exhausted) is written
+into `import_jobs` and the job is completed, because nothing is left to retry. The batch loop keeps
+at most `batchSize` handlers running and never rejects, so one unhandled rejection cannot retry the
+batch or kill the process.
+
+`WORKER_CONCURRENCY` therefore means **concurrent import handlers per worker process** (the pg-boss
+batch size), not "rows the worker walks sequentially". It is clamped to `MAX_PARALLEL_IMPORTS = 4`
+whatever the env value says: one in-flight import can hold a 16 MiB embedded cover decoded by sharp
+(~60 MB as RGB) plus a few MB of parsed tags, so 4 × ~70 MB fits the 1 GB worker limit in
+`deploy/docker-compose.yml` and 16 × 70 MB does not. The worker's SQL pool is
+`max(min(WORKER_CONCURRENCY, 4) + 2, 4)` connections: four for one import plus the GC sweep, one more
+per extra in-flight index transaction.
+
+Shutdown: `SIGTERM` stops fetching first (`offWork`), waits up to 8 s for the batch in flight, then
+stops pg-boss and the pool. A job still active when the grace expires is failed by pg-boss and
+retried on the next start. The "no orphan `tracks` row, no referenced-but-missing file" invariant
+holds either way: the file move precedes the insert and the insert is a single transaction
+([`ROADMAP.md`](product/ROADMAP.md) M1 exit criterion 6).
+
+Throughput is measured, not assumed: `scripts/bench-import.ts` seeds upload sessions from
+`test/fixtures`, enqueues N `import.upload` jobs and reports wall clock, jobs/s and per-job p95 at
+a given concurrency (`docs/qa/TESTING.md` §3.6).
+
 ---
 
 ## 6. Data model
@@ -401,17 +439,49 @@ renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-a
 
 ### 8.2 Flutter (`apps/mobile`)
 
-Layered by feature (`lib/features/{library,player,upload,auth,stats}`), each with
-`data / domain / presentation`. Riverpod for DI and state, `go_router` for navigation,
-`dio` client generated from OpenAPI, `just_audio` (ExoPlayer) for playback with
-`audio_service` for the notification/lock-screen controls, `drift` SQLite for the offline
-cache, `flutter_secure_storage` for tokens.
+Layered by feature (`lib/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
+with `data / domain / presentation`. Riverpod for DI and state, `go_router` for navigation,
+`dio` client generated from OpenAPI, `just_audio` (ExoPlayer) for playback with `audio_service`
+for the notification and lock-screen controls, `sqflite` for the upload queue,
+`flutter_secure_storage` for tokens.
 
-Offline model (M3 — see the deferral register in [`docs/product/PRODUCT_SPEC.md`](product/PRODUCT_SPEC.md) §6.1): **downloaded tracks are explicit** (user taps "keep offline"), and the metadata
-cache is a read-through copy of the server's index — the client is never a source of truth and
-never invents a library entry the server does not have. This is what makes reconciliation
-trivial: cache entries are keyed by server `track.id` and dropped when a `GET /tracks/{id}`
-returns 404.
+Where the built structure deviates from the original sentence, the deviation is listed here: the
+upload queue is `sqflite`, not `drift`, because it needs one table and no code generation; there is
+no `stats` folder yet (playback telemetry lives in `features/telemetry` and renders nothing); the
+cover pipeline is `lib/core/media`, because both the library feature and the player need it; and
+playlists and collections share one folder (`features/playlists`) because they are one screen and
+one rule vocabulary.
+
+| Folder | Owns |
+| --- | --- |
+| `lib/api/**` | Generated Dart client (ADR-0016). Committed, never edited. |
+| `lib/core/{http,storage,config,errors,json}` | Dio + the single-flight refresh interceptor, the keystore and the per-install device identity, non-visual config, the error taxonomy mapped from the contract's `code` values plus the single `FailureSurface` that shows them, contract-adjacent hand-written codecs. |
+| `lib/core/media` | Cover art: the bearer-authenticated fetch, the album→track resolution the one cover route forces, and the disk cache. |
+| `lib/design/` | `tokens.g.dart` (generated from `design/tokens.json`) and the theme and shared widgets built from it. |
+| `lib/features/player` | `domain/player_machine.dart` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/player_state.dart`, `data/just_audio_engine.dart` (the only file that imports `just_audio`), `data/stream_proxy.dart` (the loopback proxy that keeps the bearer token out of the player), `data/berry_audio_handler.dart` (the media session), `presentation/` (mini player, now playing, `PlayerController`). |
+| `lib/features/playlists` | Playlist and collection entities, `domain/smart_rules.dart` (the contract's closed field/operator vocabulary and the client-side check that runs before a request), the API repository, `PlaylistEntriesController` (optimistic reorder with rollback), `SmartRulesEditor` (validate then send), and the screens for both. |
+| `lib/features/upload` | The resumable pipeline (`domain/upload_engine.dart`, `data/sqflite_upload_queue.dart`, `data/upload_api_gateway.dart`, `data/foreground_upload_keep_alive.dart`), `presentation/upload_providers.dart` (`UploadService`), the device picker behind `domain/audio_picker.dart` and `presentation/upload_sheet.dart`. |
+| `lib/features/telemetry` | Batched `POST /playback/events`: a bounded buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on the ids created at record time, and no UI at all. |
+| `lib/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
+
+**Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header, and an audio
+plugin can only be given headers once, at load time — a token is not refreshable from inside
+ExoPlayer. So `data/stream_proxy.dart` binds `127.0.0.1` and serves the track under a random path
+segment, fetching upstream through the app's own `Dio`. The engine's `Range` header is forwarded and
+the server's `200`/`206`/`416` is relayed unchanged, so seeking stays the server's range logic
+(`API.md` §8). A `401` reaches the ordinary interceptor, which refreshes once and retries once
+(`API.md` §14.3); a `401` that survives that is relayed to the engine and becomes the player's
+failure line. The notification's artwork uses the same proxy, because the plugin fetches
+`MediaItem.artUri` itself. Android permits cleartext for loopback only
+(`android/app/src/main/res/xml/network_security_config.xml`); Dart's own sockets, which carry every
+other request, are not governed by that policy.
+
+**Queue and session.** `PlayerMachine` owns the queue and the transport and is created once per
+process (`playerMachineProvider`), so navigation and rebuilds cannot restart a track. The media
+session (`BerryAudioHandler`) is a bridge in both directions: notification and lock-screen commands
+call the machine, the machine's snapshot is published as `playbackState`. Every listen produces
+exactly one `PlayTelemetry.record` — on pause, on track change, on completion and on stop — and
+nothing else in the client records a play.
 
 ### 8.3 Shared UI contract
 
@@ -454,7 +524,7 @@ event per device; no synchronisation protocol needed.
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
 | **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
-| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `media.derivative`, `library.gc`. Retries: 3 with exponential backoff, dead-letter table for inspection. `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `media.derivative`, `library.gc`. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind an env flag. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
@@ -491,7 +561,7 @@ event per device; no synchronisation protocol needed.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (pnpm + Turborepo, Flutter outside pnpm) | Accepted |
+| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (pnpm workspaces; Flutter outside pnpm; no task runner) | Accepted |
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
@@ -504,7 +574,8 @@ event per device; no synchronisation protocol needed.
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
 | [0013](adr/0013-license.md) | License choice | Open |
-| [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Proposed |
+| [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
+| [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Proposed |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

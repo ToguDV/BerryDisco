@@ -25,7 +25,7 @@
     "contract:types": "tsx scripts/generate-contract-types.ts",
     "contract:check": "tsx scripts/check-contract.ts",
     "docs:check": "node scripts/check-docs.mjs",
-    "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test",
+    "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test && pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts && pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist",
     "test:db": "bash scripts/test-db.sh",
     "test:e2e": "pnpm test:e2e:desktop",
     "test:e2e:desktop": "pnpm --filter @berrydisco/desktop package:dir && playwright test --config apps/desktop/e2e/playwright.config.ts",

@@ -23,9 +23,15 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 2. **The server is authoritative.** Clients never invent library entities; the local cache is
    keyed by server ids and drops entries the server no longer returns
    ([ADR-0007](docs/adr/0007-client-state-and-offline.md)).
-3. **The API is the contract.** Every route is declared with a Zod schema; `openapi.yaml` is
-   generated and committed, never hand-edited ([ADR-0008](docs/adr/0008-contract-first-api.md)).
-   Adding a route without a schema fails CI.
+3. **The API is the contract, and the document is the source.** `docs/api/openapi.yaml` is
+   hand-maintained: a route, field or status-code change starts there, not in TypeScript.
+   `packages/contracts/src/generated/openapi.d.ts` is generated from it (`pnpm contract:types`) and
+   committed; request bodies are validated by hand-written Zod schemas in
+   `packages/contracts/src/index.ts`; `pnpm contract:check` proves the document resolves and that
+   the committed types are current, and `apps/api/test/integration/contract.test.ts` proves the
+   route table matches the document in both directions
+   ([ADR-0014](docs/adr/0014-contract-source.md), which supersedes the Zod → OpenAPI direction of
+   [ADR-0008](docs/adr/0008-contract-first-api.md)). Adding one half without the other fails CI.
 4. **No raw visual values.** Colours, spacing, radii, durations come from tokens
    ([ADR-0009](docs/adr/0009-design-token-pipeline.md)). `tokens.json` is the only place a hex
    code lives.
@@ -40,15 +46,17 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
    ([ADR-0003](docs/adr/0003-postgres-only-state.md)). Proposing one requires a new ADR.
 8. **Secrets never enter the repo or the logs.** No real credentials in fixtures, docs, or tests.
    `JWT_SECRET` must be ≥32 bytes and the server refuses to boot with the example value.
-9. **Generated files are not edited.** `dist/`, `openapi.yaml` (generated half),
-   `**/generated/**`, `*.g.dart`, `tokens.css`. Change the source and regenerate.
+9. **Generated files are not edited.** `dist/`, `**/generated/**` (including
+   `packages/contracts/src/generated/openapi.d.ts`), `apps/mobile/lib/api/**`, `*.g.dart`,
+   `tokens.css`. Change the source and regenerate. `docs/api/openapi.yaml` is not generated — do
+   not "regenerate" it or replace it with codegen output (§2.3).
 
 ## 3. When you change X, update Y
 
 | You change | You must also update |
 | --- | --- |
 | A table or column | `packages/db` schema, a migration, `docs/ARCHITECTURE.md` §6, and the affected OpenAPI schemas |
-| A route, field, status code | Zod schema → regenerate `openapi.yaml` + clients, `docs/api/API.md`, `CHANGELOG.md` |
+| A route, field, status code | `docs/api/openapi.yaml` first, then the Zod request schema in `packages/contracts/src/index.ts`; `pnpm contract:types` to regenerate `openapi.d.ts`; `dart run swagger_parser` in `apps/mobile` for `lib/api/**`; `docs/api/API.md`; `CHANGELOG.md` |
 | Auth, tokens, rate limits | `docs/adr/0004`, `docs/SECURITY.md`, the security test list in `docs/qa/TESTING.md` |
 | A colour, type size, spacing, component state | `design/tokens.json`, regenerate CSS/Dart, `design/DESIGN_SYSTEM.md` |
 | A screen, flow, or empty/error state | `design/DESIGN.md`, the screen inventory table, and `design/mockup.html` if it is a signature screen |
@@ -64,7 +72,8 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
    get a nod, then implement. Small reversible choices do not need one.
 3. Implement the smallest vertical slice that is demonstrable end to end.
 4. Add the test that would have caught the bug (or the feature's acceptance test).
-5. Regenerate artefacts (contracts, tokens) and commit them with the source change.
+5. Edit `docs/api/openapi.yaml` first for any contract change, then regenerate the artefacts
+   (`pnpm contract:types`, the Dart client, `pnpm tokens`) and commit them with the source change.
 6. Run `pnpm verify` (see CONTRIBUTING.md). Fix. Do not disable a gate.
 7. Update the documents from §3 in the same commit.
 ```
@@ -101,13 +110,32 @@ Commits: Conventional Commits (`feat(api): resumable upload sessions`). One conc
 ## 7. Verification commands
 
 ```bash
-pnpm verify            # lint + typecheck + unit + integration + contract + artefact diff
-pnpm test:e2e          # desktop + android smoke (needs Docker / emulator)
-node scripts/check-docs.mjs   # broken relative links + missing ADR references
+pnpm verify            # docs:check → contract:check → typecheck → lint → test → contract:types + git diff → tokens + git diff
+pnpm test:e2e          # alias for test:e2e:desktop: builds the desktop app, runs the six Playwright journeys
+pnpm docs:check        # broken relative links, missing anchors, ADR index, status lines
 ```
 
-Documentation-only changes still run `pnpm lint:docs` (markdown links, mermaid syntax, OpenAPI
-lint). A broken link is a failing test.
+What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain CI runs in its
+`verify` job):
+
+| Step | Command | Covers |
+| --- | --- | --- |
+| 1 | `pnpm docs:check` | Links, anchors, ADR index, status lines |
+| 2 | `pnpm contract:check` | The OpenAPI document resolves, every operation has an id and a row in `API.md`, committed types are current |
+| 3 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
+| 4 | `pnpm lint` | `eslint .` (no prettier in this repo) |
+| 5 | `pnpm test` | `vitest run`: unit, integration and security (12 files, 84 cases on 2026-12-05, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts` is current |
+| 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/lib/design/tokens.g.dart` and `packages/design-tokens/dist` are current |
+
+Not covered by `verify`, and therefore run by hand when you touch that area: `flutter analyze`,
+`flutter test`, `dart run swagger_parser --check` and `bash scripts/check-mobile-format.sh` in
+`apps/mobile` ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the
+desktop journeys (§7.3 there); and `pnpm test:db`, which starts the local Postgres container.
+
+Documentation-only changes still run `pnpm docs:check` (links and anchors). A broken link is a
+failing test. Mermaid rendering, `redocly lint` and the rest of the planned docs job are **not**
+implemented — see [`docs/ops/CI_CD.md`](docs/ops/CI_CD.md) §4.
 
 ## 8. Do not
 

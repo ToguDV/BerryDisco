@@ -1,11 +1,14 @@
 # CI/CD
 
-> Status: documentation-first. Workflows are M1 deliverables; this file is their specification and
-> the human checklist that wraps them. Test strategy and the gate rationale:
-> [ADR-0010](../adr/0010-testing-and-ci-gates.md). Toolchain: [ADR-0001](../adr/0001-monorepo-and-toolchain.md).
+> Status: **partly implemented (2026-12-05).** `.github/workflows/ci.yml` exists and is the truth
+> for §4, §5 and §6 below; everything not in that file is marked **Planned** with the reason.
+> Test strategy and the gate rationale: [ADR-0010](../adr/0010-testing-and-ci-gates.md).
+> Toolchain: [ADR-0001](../adr/0001-monorepo-and-toolchain.md).
 >
-> Everything runs on GitHub Actions. There is no other CI, no self-hosted runner, and no
-> deployment target beyond GHCR + GitHub Releases + Google Play.
+> Everything runs on GitHub Actions. There is no other CI and no self-hosted runner. Images are
+> built, not pushed; GHCR, GitHub Releases and Google Play are the *intended* targets (§7–§9) and
+> are reached by hand today.
+> Where this file and [TESTING](../qa/TESTING.md) disagree, TESTING wins and this file is the bug.
 
 ---
 
@@ -14,24 +17,25 @@
 ```text
 main ──●──────●─────────●──────────●────────●───────
         \    /          \          \        \
-         PR (feat/x)     PR         PR       tag v1.1.0 ──► release job
-                                                 ├─► GHCR image (multi-arch)
-                                                 ├─► GitHub Release (Electron)
-                                                 └─► Play internal track (Android)
+         PR (feat/x)     PR         PR       tag v1.1.0 ──► (manual) release
+                                                 ├─► GHCR image (by hand, §7)
+                                                 ├─► GitHub Release (Electron, by hand, §8)
+                                                 └─► Play internal track (by hand, §9)
 ```
 
-- **`main` is always releasable.** Every push to `main` builds and pushes an image tagged
-  `sha-<short>`; nothing else is deployed automatically.
+- **`main` is always releasable.** Every push and PR runs the six jobs in §4. Nothing is built into
+  a registry and nothing is deployed automatically.
 - **Branches**: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`. Short-lived, squash
   merged, deleted. No `develop`, no release branches; a hotfix is a patch tag off `main`.
-- **Commits**: Conventional Commits, enforced by a `commitlint` pre-commit hook and by the PR
-  title check. Types: `feat, fix, perf, refactor, docs, test, build, ci, chore, revert`. Scopes:
-  `api, worker, desktop, mobile, contracts, db, tokens, deploy, docs`.
+- **Commits**: Conventional Commits **by convention, not by tooling** — there is no `commitlint`, no
+  husky hook and no PR-title check in this repository (§10, Planned). Types: `feat, fix, perf,
+  refactor, docs, test, build, ci, chore, revert`. Scopes: `api, worker, desktop, mobile, contracts,
+  db, tokens, deploy, docs`. A reviewer is the enforcement.
 - **PRs**: one concern each. Docs and the code they describe move together (see `AGENTS.md`). A PR
-  that changes `packages/contracts` must include the regenerated Dart and TypeScript clients in the
-  same commit — CI verifies this, it does not fix it.
-- **Releases**: annotated tag `vX.Y.Z` on `main`; the release job does the rest. Tagging is a
-  human action, never a scheduled one.
+  that changes `docs/api/openapi.yaml` must include the regenerated `openapi.d.ts` and `lib/api/**`
+  in the same commit — `verify` and `mobile` check it, they do not fix it.
+- **Releases**: annotated tag `vX.Y.Z` on `main`. Tagging is a human action, never a scheduled one,
+  and the steps after it are the checklist in §11 — there is no `release` workflow.
 
 ## 2. Versioning
 
@@ -60,97 +64,96 @@ Images published from an `rc` tag get the `v1.1.0-rc.1` tag and no `latest`.
 `Added / Changed / Deprecated / Removed / Fixed / Security`, newest first, with a permanent
 `## [Unreleased]` section.
 
-The release job drafts the entries from the commit range (`git log --no-merges --pretty='%s'
-v1.0.0..HEAD`) into a `CHANGELOG.draft.md` artifact. The maintainer rewrites it in the release PR
-in user language — "import no longer stalls on files with no album tag", not "fix worker".
-Commit titles are a changelog *input*, not the changelog. Entries never say "various fixes".
+The draft is produced by hand: `git log --no-merges --pretty='%s' <last-tag>..HEAD` on the
+maintainer's machine, then rewritten in user language — "import no longer stalls on files with no
+album tag", not "fix worker". There is no job that generates it (a `CHANGELOG.draft.md` artefact
+was planned, not built). Commit titles are a changelog *input*, not the changelog. Entries never
+say "various fixes".
 
 ## 4. Pipeline
 
-| Job | Trigger | What it runs | Cache | Gate |
-| --- | --- | --- | --- | --- |
-| `docs` | every PR, push to `main` | `lychee --offline` for internal links, `mmdc` render of every mermaid block, `redocly lint docs/api/openapi.yaml` | pnpm store | Blocking |
-| `lint` | PR, `main` | `pnpm turbo run lint --filter=...[origin/main]` (eslint + `prettier --check`) | `.turbo`, pnpm store | Blocking |
-| `typecheck` | PR, `main` | `pnpm turbo run typecheck --filter=...[origin/main]` (`tsc --noEmit`, strict) | `.turbo` | Blocking |
-| `unit` | PR, `main` | `pnpm turbo run test --filter=...[origin/main]` (vitest, coverage floor on `packages/*`) | `.turbo`, vitest | Blocking |
-| `integration` | PR, `main` | `pnpm turbo run test:integration --filter=@berrydisco/api --filter=@berrydisco/worker`, `services: postgres:16` with a healthcheck, migrations applied from `packages/db/migrations` | pnpm store, `.turbo` | Blocking |
-| `contract` | PR touching `packages/contracts/**`, `docs/api/**`, `apps/desktop/**`, `apps/mobile/**` | `redocly lint`, `oasdiff breaking` against the last released spec, regenerate TS + Dart clients and `git diff --exit-code` | `.turbo` | Blocking |
-| `build-api-image` | push to `main`, tag `v*` | `docker/build-push-action` with buildx, `linux/amd64,linux/arm64`, `--sbom=true --provenance=mode=max`, Trivy | buildx `type=gha` | Blocking; pushes only on tag |
-| `flutter` | PR touching `apps/mobile/**`, tag | `flutter analyze`, `flutter test`, golden tests on a pinned Flutter version | `~/.pub-cache`, Gradle | Blocking |
-| `electron` | PR, `main`, tag (step inside `verify`) | `pnpm --filter @berrydisco/desktop build` (electron-vite); packaging with `electron-builder --dir` happens in `desktop-e2e`, AppImage/NSIS in `release` | pnpm store, Electron binary | Blocking |
-| `desktop-e2e` | PR, `main`, tag (not path-filtered: a skipped required check never resolves, §6) | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and `postgres:16` service (the suite creates `berrydisco_e2e` itself); Playwright report, traces and API/worker logs uploaded on failure | pnpm store, Electron binary | Blocking |
-| `e2e` | nightly cron, manual dispatch | `docker compose up` with the `sha-` image, seed 20 fixture tracks, curl matrix: health, ready, login, upload→import→stream, `Range` and `416` cases; `restic` backup+restore smoke | Docker layer cache | Advisory — failure opens an issue |
-| `release` | tag `v*` | image publish + cosign, `electron-builder --publish always`, `flutter build appbundle` → Play internal | inherits | Blocking |
+Six jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
+does not run:
 
-Integration tests use the GitHub-provided `postgres` service container, not testcontainers: the
-service is available at `localhost:5432` before the job runs, and there is no Docker-in-Docker
-layer to debug. Tests connect via `DATABASE_URL=postgres://postgres:postgres@localhost:5432/berrydisco_test`
-and each file gets its own schema, created and dropped in `beforeAll`. The desktop E2E job reuses
-the same service and points the suite at `berrydisco_e2e` (`E2E_DATABASE_URL`), which it drops and
-recreates per run; it sets `E2E_ELECTRON_NO_SANDBOX=1` because the hosted runner cannot install
-Chromium's setuid sandbox helper.
+| Job | Trigger | What it runs | Gate |
+| --- | --- | --- | --- |
+| `changes` | every PR and push to `main` | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, `scripts/check-mobile-format.sh`, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
+| `verify` | every PR and push to `main`, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
+| `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A build smoke only: single arch, no registry, no SBOM, no scan |
+| `desktop-e2e` | after `verify`, every PR and push, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
+| `mobile` | gated by `changes` | JDK 21 + Flutter 3.50.2 pinned: `flutter pub get`, `scripts/check-mobile-format.sh` (117 hand-written files; `lib/api/**` and `*.g.dart` are generated), `flutter analyze --fatal-infos`, `flutter test` (120 tests), `dart run swagger_parser --check -f swagger_parser.yaml`, a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, `flutter build apk --debug` → artifact `berrydisco-debug-apk` | Blocking when it runs |
+| `apk-release` | after `mobile` | `flutter build apk --release` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory (`continue-on-error`): signed with the debug keystore, not the shipping build |
 
-## 5. Turborepo caching and filters
+`verify` runs one Postgres service for the integration half; there is no testcontainers layer and
+no Docker-in-Docker. The workflow sets
+`TEST_DATABASE_URL=postgres://berrydisco:test@127.0.0.1:55432/berrydisco_test`, and the tests open
+that database, run migrations once (`openTestDatabase`) and truncate between files
+([TESTING](../qa/TESTING.md) §3.1). The desktop E2E job points the suite at `berrydisco_e2e`
+(`E2E_DATABASE_URL`) and exports `E2E_ELECTRON_NO_SANDBOX=1`, because the hosted runner cannot
+install Chromium's setuid sandbox helper.
 
-```bash
-# everything that changed since main, plus every package that depends on it
-pnpm turbo run lint --filter=...[origin/main]
+The two artefact drift checks live in `verify`, next to each other: `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts` and `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`. Both are also steps of `pnpm verify` itself, so a developer cannot pass locally while CI fails on drift. Both generated trees are committed on purpose and neither is `dart format` clean; regeneration is the check, style is not, and `mobile` never rewrites them.
 
-# one package and its workspace dependencies
-pnpm turbo run typecheck --filter=@berrydisco/api
+### 4.1 Planned jobs
 
-# a package's dependents only (what a contract change invalidates)
-pnpm turbo run test --filter='...@berrydisco/contracts'
+Target state, not current state. Each row says what is missing:
 
-# whole repo, as the pre-push hook does
-pnpm turbo run lint typecheck test --filter='...[HEAD^]'
-```
+| Planned job | Missing piece |
+| --- | --- |
+| `docs` (`lychee`, `mmdc`, `redocly lint`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency; mermaid rendering and OpenAPI lint need `mmdc`/`redocly` and a `redocly.yaml`, neither of which exists |
+| `lint`, `typecheck`, `unit`, `integration` as separate jobs | They run inside `verify`; splitting them buys parallelism and a second Postgres service, and that trade has not been made |
+| `contract` (`oasdiff` + Dart client diff) | `oasdiff` is not installed; the contract checks that exist run in `verify` and in `mobile` |
+| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The real job is single-arch `docker build`; nothing is pushed, so there is no image for Trivy or cosign to look at |
+| `e2e` (nightly compose smoke) | No cron entry, no seeded compose stack, no `sha-` images to pull |
+| `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
+| `schemathesis` (nightly) | Not installed; no fixture database |
+| `audit` (weekly) | `pnpm audit` is not wired anywhere and there is no `audit-exceptions.json` |
+| `release` (image publish + cosign, Electron publish, AAB → Play) | No `v*` workflow; §7–§9 are run by hand and §11 is the checklist |
 
-`...[origin/main]` is the CI default: without it every PR pays for the full graph. It requires
-`actions/checkout` with `fetch-depth: 0`, otherwise `origin/main` does not exist in the clone and
-the filter silently falls back to "everything". Locally, `git fetch origin main` first. Turborepo
-caches on content hashes of inputs, so a docs-only change to a package's `README.md` does not
-invalidate its `test` task.
+## 5. No task runner: how the workspace is driven
 
-Cache layers: `.turbo` restored via `actions/cache` keyed on `hashFiles('pnpm-lock.yaml')` and the
-task name. Remote caching (`TURBO_TOKEN`/`TURBO_TEAM`) is **not enabled** — [ADR-0001](../adr/0001-monorepo-and-toolchain.md)
-sets "enable remote cache only if CI exceeds ~10 minutes" as the trigger. Set
-`TURBO_TELEMETRY_DISABLED=1` and `DO_NOT_TRACK=1` in every job: the CI logs are not a telemetry
-channel.
+**Turborepo is not a dependency of this repository** — there is no `turbo.json`, no `.turbo`
+directory and no `--filter=...[origin/main]` anywhere in `package.json` or the workflow. ADR-0001
+records the decision and its amendment. What replaced it:
 
-## 6. Required checks and the docs-only path
+| Need | What does it today |
+| --- | --- |
+| "Run everything" | `pnpm verify`, which is a literal `&&` chain in root `package.json` (§4, TESTING §9) |
+| Per-package tasks | Root scripts that shell out (`pnpm --filter @berrydisco/desktop build`) or run `tsc`/`eslint`/`vitest` over the whole workspace at once |
+| Change detection | `dorny/paths-filter` for the one expensive job (`mobile`). `lint`, `typecheck` and `test` are not incremental and not filtered: a one-line change pays the full ~20 s Vitest run |
+| Caching | `actions/setup-node` with `cache: pnpm`; an `actions/cache` entry for `~/.cache/electron`; `gradle/actions/setup-gradle` and `subosito/flutter-action` with `cache: true` for the client |
 
-Branch protection on `main` requires: `docs`, `lint`, `typecheck`, `unit`, `integration`,
-`contract`. Direct pushes are disabled, including for the maintainer; the point is that the
-`release` job only ever tags a commit that passed.
+`apps/api` and `apps/worker` have no `scripts` block of their own: their entrypoints are root
+scripts (`pnpm dev:api`, `pnpm start:worker`, …) that run `tsx` against `apps/*/src`. A per-package
+task runner would add a config file to express a graph that has four edges.
 
-`flutter` and `electron` are required through a **guard job**, not by path filter, because a
-workflow skipped by `paths-ignore` leaves its check "expected" forever. The pattern:
+## 6. Required checks and the mobile guard
 
-```yaml
-jobs:
-  changes:
-    runs-on: ubuntu-latest
-    outputs: { mobile: "${{ steps.f.outputs.mobile }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: f
-        with:
-          filters: |
-            mobile: ['apps/mobile/**', 'packages/contracts/**', 'packages/design-tokens/**']
-  flutter:
-    needs: changes
-    if: needs.changes.outputs.mobile == 'true'
-    # ...
-```
+Branch protection lives in repository settings, not in this repository, so treat this section as
+the instruction for whoever configures it: **only require check names the workflow actually
+produces.** With `ci.yml` as committed those are `changes`, `verify`, `image`, `desktop-e2e`,
+`mobile` and `apk-release`. Requiring `docs`, `lint`, `typecheck`, `unit`, `integration` or
+`contract` would block every merge, because no job by those names exists.
 
-A job skipped by `if:` reports "skipped", which satisfies a required check. A workflow not
-triggered at all does not. So heavy workflows run on every PR, and their expensive jobs are gated
-by `if:`. The docs-only fast path is the same mechanism: a PR touching only `docs/**` or `*.md`
-runs `docs` (blocking) and every other job resolves to skipped in under a minute.
+- `verify` and `desktop-e2e` run on every PR and every push to `main`, so they always report.
+  `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never resolves.
+- `mobile` is guarded by `changes` with `if: needs.changes.outputs.mobile == 'true'`. A job skipped
+  by `if:` still reports a conclusion ("skipped"), which satisfies a required check; a workflow
+  skipped by `paths-ignore` reports nothing and leaves the PR waiting. That asymmetry is the whole
+  reason the guard job exists.
+- `apk-release` is deliberately not required: it runs after `mobile`, is `continue-on-error`, and
+  produces an artefact signed with the debug keystore.
+- **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
+  step is the docs check) and `desktop-e2e` (packaging plus six journeys). Making a docs PR cheap
+  needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
 
 ## 7. Image publishing
+
+> **Not implemented.** The `image` job builds `deploy/Dockerfile` on one architecture and runs
+> `node --version` inside it. It does not log in to a registry, push, produce an SBOM, scan or sign.
+> The YAML below is the target state for the first tagged release; until it lands, publishing is a
+> human running these commands on a workstation ([`DEPLOYMENT.md`](DEPLOYMENT.md) has the local
+> build). The tags, `latest` rule and signing order are the policy; the pipeline is the gap.
 
 One image, two entrypoints ([ADR-0003](../adr/0003-postgres-only-state.md)). Published to
 `ghcr.io/berrydisco/berrydisco`.
@@ -203,26 +206,33 @@ blocking on it means shipping nothing for weeks; it goes in the release notes in
 
 ## 8. Electron
 
+> **Manually run.** No job publishes Electron artefacts; `desktop-e2e` packages with
+> `electron-builder --dir` and stops there. The `electron-builder` configuration is the `build`
+> block of `apps/desktop/package.json` (there is no `electron-builder.yml`), and it configures the
+> Linux and Windows targets named below.
+
 ```bash
 cd apps/desktop
-pnpm exec electron-builder --publish always   # GH_TOKEN in env; targets from electron-builder.yml
+pnpm exec electron-builder --publish always   # GH_TOKEN in env; targets from package.json "build"
 ```
 
-Artifacts: Windows NSIS x64, macOS universal DMG + zip, Linux AppImage x64. The publish target is
-`provider: github`, release type `draft` — electron-builder uploads assets and `latest.yml` /
-`latest-mac.yml`, and the maintainer publishes the draft after reading the diff. `electron-updater`
-reads those YAML files from the release; renaming an asset breaks the feed silently (clients just
-never see the update), so asset names are treated as API.
+Configured artifacts (`apps/desktop/package.json` → `build`; there is no `electron-builder.yml`):
+Linux `AppImage` and Windows `nsis`. **macOS has no target configured**, and no publish provider is
+set either: `provider: github` with release type `draft` is the plan below, not the config, so
+`--publish always` currently has nothing to publish with. `electron-updater` is **not** a
+dependency of the desktop app, which is why auto-update is described as M3 behaviour.
 
-Auto-update: `autoDownload: true`, `autoInstallOnAppQuit: true`, checks on launch and every 6 h,
-`allowPrerelease` true only for builds tagged `-rc.`. The first public release is gated on the
-rollback story below being true, not on the updater working.
+Auto-update (target, none of it implemented): `autoDownload: true`, `autoInstallOnAppQuit: true`,
+checks on launch and every 6 h, `allowPrerelease` true only for builds tagged `-rc.`. When it
+ships, `electron-updater` reads `latest.yml` / `latest-mac.yml` from the release and renaming an
+asset breaks the feed silently, so asset names become API. The first public release is gated on
+the rollback story below being true, not on the updater working.
 
 **Timing (authoritative: [`../product/ROADMAP.md`](../product/ROADMAP.md)).** Auto-update ships in
-**M3**, not at `1.0.0`: M2 produces the release feed and exercises it in CI, but the desktop build
-sets `BERRY_AUTOUPDATE=0` and offers a manual "check for updates" link to the release page. A
-silent self-replacing client is not acceptable before the rollback story below has been executed
-once on a real install.
+**M3**, not at `1.0.0`: M2 must produce the release feed and exercise it, and today neither the
+feed nor the client half exists (no publish provider, no `electron-updater`). A silent
+self-replacing client is not acceptable before the rollback story below has been executed once on
+a real install.
 
 Code signing status:
 
@@ -235,8 +245,10 @@ Code signing status:
 macOS signing is deferred until a Developer ID exists (no date); the deferral is recorded in
 [`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1.
 
-Because unsigned macOS arm64 binaries do not start, **M2 ships Linux and Windows first**; the macOS
-artifact is published but labelled "requires manual approval" in the release notes. Signing and
+Because unsigned macOS arm64 binaries do not start, **M2 ships Linux and Windows first**; no macOS
+target is configured in `apps/desktop/package.json` at all, so nothing is built for it yet. If one is
+added before a Developer ID exists, it must be published labelled "requires manual approval" in the
+release notes. Signing and
 notarisation wait for a Developer ID to exist, which is a procurement problem, not an engineering
 one. The mitigation humans see is an explicit dialog, not a silent install experience: on first
 launch of an unsigned build the main process shows a modal naming the build as unsigned, states the
@@ -259,6 +271,10 @@ and reinstall the previous version — write the exact path in the notes (`%APPD
 `~/Library/Application Support/BerryDisco`, `~/.config/BerryDisco`).
 
 ## 9. Android
+
+> **Manually run.** `mobile` builds a debug APK and `apk-release` an unsigned (debug-keystore)
+> release APK; nothing is signed with the upload key and nothing is uploaded to Play. The steps
+> below are the release procedure, performed by hand.
 
 Keystore: generated once, stored in the password manager and as GitHub secrets. Never in the repo,
 never in an artifact.
@@ -312,14 +328,18 @@ submitted AAB; the audit trail is the only defence in an appeal.
 
 | Secret | Used by | Rotation |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | every workflow (GHCR push, release assets) | Automatic, per run |
-| `ANDROID_KEYSTORE_BASE64` | `release` (Android) | Not rotatable. Losing it means a new app listing; Play *may* grant a key upgrade, do not rely on it |
-| `ANDROID_KEYSTORE_PASSWORD` | `release` | Change only with a keystore re-export; old AABs must stay installable |
-| `ANDROID_KEY_PASSWORD` | `release` | Same |
-| `PLAY_SERVICE_ACCOUNT_JSON` | `release` | GCP IAM key: rotate every 90 days, revoke then create, never overlap two live keys |
-| `TURBO_TOKEN` / `TURBO_TEAM` | all JS jobs, only once remote cache is enabled | Rotate in the Vercel dashboard; both must change together |
-| `COSIGN_*` | `release` | Keyless: nothing to rotate. A pinned key would need an offline ceremony — not planned |
+| `GITHUB_TOKEN` | `verify`, `image` (nothing is pushed today; the token is what a future push would use) | Automatic, per run |
+| `ANDROID_KEYSTORE_BASE64` | Planned `release` (Android); no workflow uses it yet | Not rotatable. Losing it means a new app listing; Play *may* grant a key upgrade, do not rely on it |
+| `ANDROID_KEYSTORE_PASSWORD` | Planned `release` | Change only with a keystore re-export; old AABs must stay installable |
+| `ANDROID_KEY_PASSWORD` | Planned `release` | Same |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Planned `release` | GCP IAM key: rotate every 90 days, revoke then create, never overlap two live keys |
+| `COSIGN_*` | Planned `release` | Keyless: nothing to rotate. A pinned key would need an offline ceremony — not planned |
 | `RESTIC_PASSWORD` | operator only, never CI | `restic key add` then `restic key remove`; a lost password means an unreadable backup |
+
+The `ci.yml` file itself needs no repository secret: it installs from the lockfile, runs the suite
+against a service container and builds an image it never pushes. Any secret added to a workflow
+(the Android keystore, the Play service account, `GH_TOKEN` for `electron-builder`) belongs here in
+the same commit.
 
 `POSTGRES_PASSWORD`, `JWT_SECRET` and `ADMIN_PASSWORD` are runtime secrets, not CI secrets: they
 live in `deploy/.env` on the host (mode `0600`) and are rotated per [`RUNBOOK.md`](RUNBOOK.md).
@@ -327,12 +347,16 @@ They must never appear in a workflow file, a log, or an issue.
 
 ## 11. Release checklist
 
-- [ ] `main` is green and every required check passed on the exact commit being tagged
+Run by hand: there is no `release` workflow, so every box below is a human step.
+
+- [ ] `main` is green: `verify`, `image`, `desktop-e2e` passed on the exact commit being tagged
 - [ ] `CHANGELOG.md` Unreleased section rewritten in user language and dated
 - [ ] Version bumped in `package.json` (root), `apps/desktop/package.json`, `apps/mobile/pubspec.yaml`
 - [ ] `flutter build appbundle` `versionCode` matches `major*10000+minor*100+patch`
-- [ ] Contract diff reviewed: `oasdiff` reports no breaking change, or the major bump is intentional
-- [ ] Generated clients committed (CI drift check passes locally: `pnpm turbo run generate && git diff --exit-code`)
+- [ ] Contract diff reviewed by eye: `/api/v1` is frozen, so any breaking change is a new ADR
+      (`oasdiff` is the planned check and is not installed)
+- [ ] Generated artefacts current: `pnpm contract:types` and `pnpm tokens` produce no diff
+      (`pnpm verify` already proves this)
 - [ ] Migration present and tested against a dump of a real library (`pg_restore` then boot)
 - [ ] Release notes include: upgrade order (`api` before `worker`), backup step, known issues
 - [ ] Unsigned-build warning text is accurate for this version (Electron)

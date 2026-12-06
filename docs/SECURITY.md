@@ -172,52 +172,96 @@ The renderer is treated as **potentially XSS-compromised**; main is the security
 can steal a 15-minute access token and cannot steal a 30-day refresh token.
 
 ```ts
+// apps/desktop/src/main/index.ts
 new BrowserWindow({ webPreferences: {
+  preload: join(__dirname, '../preload/index.js'),
   contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false,
   nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webSecurity: true,
   allowRunningInsecureContent: false, experimentalFeatures: false, spellcheck: false,
-  preload: path.join(__dirname, 'preload.js'),
+  devTools: !app.isPackaged,          // E14: no inspector in a packaged client
 }})
 ```
 
 | # | Control | Where |
 | --- | --- | --- |
-| E1 | `setWindowOpenHandler(() => ({ action: 'deny' }))` on every `web-contents-created` | `main/security.ts` |
-| E2 | `will-navigate` and `will-frame-navigate` blocked unless the target equals the app origin | `main/security.ts` |
-| E3 | `will-attach-webview` → `preventDefault()` (defence in depth if `webviewTag` is re-enabled) | `main/security.ts` |
-| E4 | `setPermissionRequestHandler` and `setPermissionCheckHandler` return `false` | `main/security.ts` |
-| E5 | Renderer served from privileged scheme `app://berrydisco` (`standard`, `secure`, `supportFetchAPI`), not `file://`: real `Origin`, working CSP, no `Origin: null` | `main/protocol.ts` |
-| E6 | Renderer CSP: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://<server>; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` — no `unsafe-inline`, no `unsafe-eval` | `index.html` + header |
-| E7 | `shell.openExternal` only for allow-listed `https:` URLs from a user gesture, never an arbitrary renderer string | `main/links.ts` |
-| E8 | IPC: one `contextBridge` surface, explicit channels, Zod validation on both sides, `senderFrame.url` checked | `preload/index.ts`, `main/ipc/*` |
-| E9 | Refresh token sealed with `safeStorage.encryptString`, written to `app.getPath('userData')/auth.bin` mode `0600` | `main/auth-store.ts` |
-| E10 | If `safeStorage.isEncryptionAvailable()` is `false`, **do not persist**: session-only login plus a banner (see below) | `main/auth-store.ts` |
-| E11 | Access token in a module variable; never `localStorage`, `sessionStorage`, `IndexedDB`, or a URL | `renderer/lib/auth.ts` |
-| E12 | Streaming: no token in a query string. `<audio>` gets its header from a main-process `webRequest.onBeforeSendHeaders` filter pinned to `https://<server>/api/v1/tracks/*/stream`, or a `berrystream://` handler in main | `main/stream-protocol.ts` |
-| E13 | Auto-update: `allowDowngrade: false`, feed baked in at build, installer signature verified against a pinned public key in addition to `electron-updater`'s sha512 | `main/updater.ts` |
-| E14 | `app.enableSandbox()`; devtools only in dev builds | `main/index.ts` |
-| E15 | `dangerouslySetInnerHTML`, `eval`, `new Function` banned by ESLint in `src/renderer` | `packages/config/eslint` |
+| E1 | Popups denied: `setWindowOpenHandler(() => ({ action: 'deny' }))`. Installed for **every** web contents, not just the first window, from `app.on('web-contents-created')` | `main/security.ts` (`installWebContentsGuards`), wired in `main/index.ts` |
+| E2 | `will-navigate` **and** `will-frame-navigate` cancelled unless the target is an app origin (`app://berrydisco`, or the Vite dev origin). The window's document never changes | `main/security.ts`, `src/shared/external-links.ts` (`isAppUrl`) |
+| E3 | `will-attach-webview` → `preventDefault()`, with `webviewTag: false` in front of it. A guest would otherwise get its own preload and bypass E1–E2 | `main/security.ts` |
+| E4 | `setPermissionRequestHandler` and `setPermissionCheckHandler` both answer `false`; no camera, microphone, notification, clipboard or location after an XSS | `main/security.ts` (`installSessionGuards`), on `session.defaultSession` |
+| E5 | Renderer served from the privileged scheme `app://berrydisco` (`standard`, `secure`, `supportFetchAPI`, `stream`), registered before `app.whenReady()`, with the bundle root as the only readable directory | `main/protocol.ts`, `src/shared/app-scheme.ts` |
+| E6 | CSP, verbatim: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: http://127.0.0.1:*; media-src http://127.0.0.1:*; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` — no `unsafe-inline`, no `unsafe-eval`, no `blob:`. Injected into `index.html` at build **and** sent as a `Content-Security-Policy` response header on every `app://` response | `src/shared/csp.ts`, `electron.vite.config.ts`, `main/protocol.ts` |
+| E7 | `shell.openExternal` reached only through one IPC channel, raised by a trusted left click with an active user activation in the preload, and opened only for the configured server origin; every other URL is refused and never reaches the shell | `preload/links.ts` (gesture) → `main/links.ts` (allow-list) → `src/shared/external-links.ts` (policy, unit-tested) |
+| E8 | IPC: one `contextBridge` surface, explicit channels, Zod validation on both sides, and the sender frame must be an app origin — `file://` is no longer trusted by prefix | `preload/index.ts`, `main/ipc.ts` |
+| E9 | Refresh token sealed with `safeStorage.encryptStringAsync`, written to `app.getPath('userData')/refresh.bin` with mode `0600` in a `0700` directory, re-encrypted when the OS asks for it | `main/token-store.ts` |
+| E10 | When no real keyring is available the token is **not persisted at all**: session-only login, and Settings reports `Memory only` instead of `Encrypted` (see below) | `main/token-store.ts`, `renderer/src/pages/SettingsPage.tsx` |
+| E11 | No token in renderer storage or a URL: the access token is a main-process variable and the refresh token is the sealed file above; the renderer's `localStorage`/`sessionStorage` stay empty, which `rendererStorage()` asserts in the E2E suite | `main/token-store.ts`, `main/api-client.ts`, `e2e/support/app.ts` |
+| E12 | Streaming: no token in a query string. Main runs a loopback-only media proxy with a per-session secret path segment and attaches `Authorization` upstream, so `<audio>` and the cover `<img>` fetch `http://127.0.0.1:<port>/<secret>/…` | `main/stream-proxy.ts` |
+| E13 | Auto-update: **deferred to M3** (see the note below). There is no updater, no feed and no `electron-updater` dependency in v1 | — |
+| E14 | `app.enableSandbox()` before ready, so every renderer is sandboxed regardless of any future preference; devtools only when `!app.isPackaged`. CI's `--no-sandbox` (GH runners cannot install Chromium's setuid helper) is the only opt-out | `main/index.ts` |
+| E15 | `dangerouslySetInnerHTML`, `eval` and `new Function` are ESLint errors in the renderer | `eslint.config.js` (`apps/desktop/src/renderer/**`) |
 
-**`safeStorage` on Linux.** Electron picks `kwallet`/`gnome-libsecret` when available and
+**Why `app://` and not `file://` (E5).** `loadFile()` gives the renderer the opaque origin `null`:
+`'self'` then matches nothing, every CORS-enabled endpoint sees `Origin: null`, and any two local
+documents share one origin. A registered `standard` + `secure` scheme costs one handler and makes
+E6, E7 and E8 mean what they say. The handler resolves every request inside `out/renderer` and
+answers `404` for anything that escapes it.
+
+**The two loopback origins in E6 are deliberate.** They are the media proxy (E12), not a hole:
+`media-src` and `img-src` cannot be served through IPC, the proxy binds `127.0.0.1` on a random
+port, and the path carries 24 random bytes per session, so another process on the machine cannot
+enumerate the library by guessing ports. `connect-src 'self'` is the rest of the story: the
+renderer opens no sockets of its own — every API call is an IPC message answered in main.
+
+**`style-src 'self'` without `'unsafe-inline'`.** The only inline style in the renderer is the
+upload progress bar, which React writes through the CSSOM (`element.style.width`); CSP does not
+govern CSSOM writes, so the bar renders while a `style` attribute in markup — the thing an injected
+string would need — is blocked. Removing `'unsafe-inline'` was safe because the last `style={{…}}`
+prop was already CSSOM-only; the E2E suite renders every screen with the policy in force.
+
+**Auto-update is a deferred control, not a missing one (E13).** Shipping an updater is a separate
+decision with its own risks (feed compromise, downgrade, installer signature); the roadmap places
+it in M3. Until then the client is updated by installing the next release, and there is nothing to
+verify because nothing updates itself. A row here is better than silence: an absent control is a
+risk someone accepted, an unmentioned one is an audit gap.
+
+**`safeStorage` on Linux (E9/E10).** Electron picks `kwallet`/`gnome-libsecret` when available and
 `basic_text` otherwise, and `basic_text` is obfuscation, not encryption (key derived from a
-hard-coded password). `isEncryptionAvailable()` distinguishes them; a token in a world-readable
-userData directory is worse than a re-login, hence E10. macOS (Keychain) and Windows (DPAPI) bind
-the value to the OS user, which is the protection we claim.
+hard-coded password). `TokenStore.init()` therefore asks two questions — is async encryption
+available, and, on Linux, is the selected backend something other than `basic_text` — and a `no`
+to either means "memory only": no file is written, not even an empty one. A token in a
+world-readable userData directory is worse than a re-login. macOS (Keychain) and Windows (DPAPI)
+bind the value to the OS user, which is the protection the table claims. Nothing here reads a
+token back into a log, a crash report or a URL.
+
+**E2E coverage.** `e2e/specs/hardening.spec.ts` asserts, on the packaged binary: the document is
+`app://berrydisco/index.html`; the meta tag and the response header carry the same policy and it
+contains no `'unsafe-inline'`; `window.open` creates no window; `location.href` to a foreign
+`https:` origin is cancelled and the page keeps rendering; and a click on a foreign `https:` link
+produces no `shell.openExternal` call (the call is intercepted for the length of the test), while a
+synthetic click is ignored before the IPC message. The allow-list itself — scheme, credentials,
+look-alike hosts, empty configuration — is unit-tested in `src/shared/external-links.test.ts`.
 
 ### 4.2 Android (`apps/mobile`)
 
+The controls below are split between two places by necessity: what the platform reads from XML
+(`android/app/src/main/AndroidManifest.xml`, `res/xml/network_security_config.xml`,
+`res/xml/data_extraction_rules.xml`) and what only Kotlin or Dart can do
+(`MainActivity.kt`, `lib/core/platform/secure_window.dart`). The XML half is asserted by
+`apps/mobile/test/android/manifest_test.dart`, which parses the shipped files — not a copy — so a
+manifest edit that silently drops a control fails `flutter test`.
+
 | # | Control | Detail |
 | --- | --- | --- |
-| M1 | No cleartext | `android:usesCleartextTraffic="false"` **and** `network_security_config.xml` with `<base-config cleartextTrafficPermitted="false">`; both, asserted by a manifest test |
-| M2 | Debug exceptions scoped | `debug-overrides` may trust user CAs in debug only; release trusts `system` only and declares no `debug-overrides` |
-| M3 | Export audit | Only `MainActivity` exported; `audio_service`'s `MediaBrowserService`, receivers and providers `exported="false"`; asserted on the merged manifest |
+| M1 | No cleartext | Two declarations that must not disagree: `android:usesCleartextTraffic="false"` in the manifest and `<base-config cleartextTrafficPermitted="false">` in `res/xml/network_security_config.xml`. One exception, and only one: a `<domain-config cleartextTrafficPermitted="true">` for `127.0.0.1` and `localhost` (no subdomains), because the app is its own media proxy (`lib/features/player/data/stream_proxy.dart`): the engine reads the authenticated stream from loopback so the bearer token never has to be handed to `just_audio`. That server binds `InternetAddress.loopbackIPv4` and puts 24 random bytes in the path, so another app on the device cannot enumerate the library. Asserted by the manifest test |
+| M2 | Debug exceptions scoped | There are none to scope: `network_security_config.xml` is the only network policy and every build type uses it — no `debug-overrides`, no `trust-anchors`, no `src/debug` override. A debug build trusts exactly what a release build trusts, which is the property that makes "it worked in debug" mean something. (A user-CA exception would not help anyway: the app's HTTP is Dart's own socket stack, which reads the platform store rather than this file — the untrusted-certificate path in M11 is how a private CA is accepted.) Asserted by the manifest test, which also fails if a variant manifest adds its own policy |
+| M3 | Export audit | Three components are exported in the app's manifest, and Android requires all three: `MainActivity` (the launcher), `com.ryanheise.audioservice.AudioService` (the media browser, found by `android.media.browse.MediaBrowserService`) and `com.ryanheise.audioservice.MediaButtonReceiver` (`android.intent.action.MEDIA_BUTTON`, delivered by the system). Everything else the app declares — `flutter_foreground_task`'s service, `RestartReceiver` — is `exported="false"`, and the plugin's `RebootReceiver` plus `RECEIVE_BOOT_COMPLETED` are removed from the merged manifest by name, because the app runs with `autoRunOnBoot: false`. The merged manifest still carries one third-party export: `androidx.profileinstaller.ProfileInstallReceiver`, guarded by `android.permission.DUMP` (signature level), so only `adb shell` and system components can invoke it. **What an external app can actually do:** bind the media browser and drive the current session (`MediaController`: transport actions, the now-playing metadata `audio_service` publishes) and deliver a media-button event. It cannot reach the library, the token, the upload queue or IPC — there is no exported provider of ours, no `grantUriPermissions`, no deep link (`VIEW`) filter and no AIDL surface. Asserted by the manifest test, which reads the shipped XML and fails on any new `exported="true"` |
 | M4 | Intent validation | No deep links at MVP. If added: `autoVerify`, host allow-list, every extra parsed before use. Never `startActivity(intent.getParcelableExtra("next"))` — that is intent redirection |
 | M5 | `PendingIntent` | Always `FLAG_IMMUTABLE`; base intent built internally, never from extras |
-| M6 | Token storage | `flutter_secure_storage` with `AndroidOptions(encryptedSharedPreferences: true)`; Keystore-wrapped, hardware-backed only where a TEE/StrongBox exists |
-| M7 | Backups | `allowBackup="false"` **and** `dataExtractionRules` excluding `shared_prefs/FlutterSecureStorage.xml`. Auto-backup would ship the wrapped blob and its key material into a cloud account we cannot revoke per device, and the device list already provides recovery |
-| M8 | `FLAG_SECURE` | **Login: on. Player: off** — it would break legitimate screenshots and casting and nothing secret is on screen. Compensating: `setRecentsScreenshotEnabled(false)` (API 33+) hides the queue from the recents thumbnail |
-| M9 | Tapjacking | `setFilterTouchesWhenObscured(true)` on the login submit and every destructive action |
-| M10 | No WebView | None at MVP. If added: JS off unless required, `allowFileAccess=false`, `allowContentAccess=false`, navigation allow-list, plus an ADR |
+| M6 | Token storage | `flutter_secure_storage` 11.2.0 with **no `AndroidOptions`**: the pinned version's default is the AES-GCM path (`secret_store.dart`), where the value is sealed under a key that lives in the Android Keystore and never leaves it. The old `encryptedSharedPreferences: true` option no longer exists in 11.x, so the control is the default, not a flag; hardware backing (TEE/StrongBox) is used when the device has one and is not required |
+| M7 | Backups | `android:allowBackup="false"` **and** `android:dataExtractionRules="@xml/data_extraction_rules"` excluding `shared_prefs/FlutterSecureStorage.xml` and the upload-queue database from both `cloud-backup` and `device-transfer`. Auto-backup would ship the wrapped blob into a cloud account we cannot revoke per device; the device list is the recovery path. Asserted by the manifest test |
+| M8 | `FLAG_SECURE` | **Login: on. Player: off** — it would break legitimate screenshots and casting and nothing secret is on screen. Set by `MainActivity.kt` on request from `SecureWindow` (`lib/core/platform/secure_window.dart`), which the credentials screen enables in `initState` and disables in `dispose`. Compensating: `setRecentsScreenshotEnabled(false)` (API 33+) keeps the queue out of the recents thumbnail |
+| M9 | Tapjacking | `setFilterTouchesWhenObscured(true)` on the window's decor view in `MainActivity.onCreate`, so it covers the login submit **and** every destructive action rather than a list of buttons someone can forget to update. A touch that arrives while another window overlaps is dropped before Flutter sees it |
+| M10 | No WebView | None at MVP. If added: JS off unless required, `allowFileAccess=false`, `allowContentAccess=false`, navigation allow-list, plus an ADR. The manifest test asserts no `webview` element and no `VIEW` intent filter |
 | M11 | No certificate pinning | Deliberate; see below and §13 R3/R4 |
 | M12 | No ad ID, no analytics | `com.google.android.gms.permission.AD_ID` removed; no Firebase/Crashlytics dependency at MVP |
 
@@ -733,8 +777,8 @@ Items 1–7 are mandatory before the first public exposure.
 | R6 | No per-device revocation UI or device list at MVP | The contract exposes `POST /auth/logout {allDevices: true}` but no device inventory, and [API §13](api/API.md) lists "device list and remote management" as M3 | Sign out every device from any client, or `revoke-sessions --all` from the CLI (§5.4); per-device management is a contract change at M3 |
 | R7 | Deletes are immediate; no trash or undo | Preserving the user's files is a product decision, and a hidden trash directory creates its own GC risk | Restore from the restic snapshot; every delete is logged with `sha256` and path |
 | R8 | HS256 plus a shared secret means replicas must share `JWT_SECRET` | One container by design ([ADR-0004](adr/0004-single-user-auth.md)) | Documented constraint; RS256/EdDSA if horizontal scaling ever arrives |
-| R9 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when `isEncryptionAvailable()` is false |
-| R10 | Player screen allows screenshots | Screenshots and casting are legitimate and nothing secret is shown | `setRecentsScreenshotEnabled(false)`; `FLAG_SECURE` reserved for login and session screens |
+| R9 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when no real keyring backend is available (`TokenStore.init`, §4.1 E10) |
+| R10 | Player screen allows screenshots | Screenshots and casting are legitimate and nothing secret is shown | `setRecentsScreenshotEnabled(false)` keeps the queue out of the recents thumbnail; `FLAG_SECURE` is set on the credentials screen and cleared when it is left (`SecureWindow`) |
 | R11 | `ffmpeg`, `music-metadata`, `sharp` have a CVE history | No pure-TypeScript stack decodes these formats correctly | Worker-only parsing, pins, timeouts, memory caps, non-root, read-only rootfs, monthly rebuilds |
 | R12 | Enrichment discloses taste to MusicBrainz when enabled | The only way to get accurate metadata for untagged files | Off by default, per-import opt-in, explicit disclosure, host allow-list |
 | R13 | No WAF: a malformed flood can degrade the server | Another service to operate, and a WAF is bypassable | Edge rate limiting, CrowdSec, small surface, cheap-to-reject parsing |

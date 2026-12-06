@@ -1014,7 +1014,7 @@ export interface components {
              * @enum {string}
              */
             tagWriteStatus?: "none" | "pending" | "running" | "written" | "failed" | "unsupported";
-            /** @description Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. Null otherwise. */
+            /** @description Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. `null` for `none`, `running` and `written`; a `pending` write may still carry the last transient code from a previous attempt, which the client shows as "saving", not as a failure. */
             tagWriteError?: string | null;
         };
         /**

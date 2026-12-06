@@ -286,7 +286,10 @@ curl -sS "$BASE/imports/$IMPORT_ID" -H "Authorization: Bearer $TOKEN"
 ```
 
 `POST /imports` is a single-request multipart convenience for scripts only: no resume, no
-chunking, capped by the same limits; neither client may use it.
+chunking, capped by the same limits; neither client may use it. A body that is not
+`multipart/form-data` is 400 `invalid_request` (`details.reason: multipart_required`), and a file
+larger than `limits.maxUploadBytes` is 413 `payload_too_large` with no session, no bytes and no
+import job left behind.
 ## 8. Streaming and caching
 
 `GET` and `HEAD /tracks/{trackId}/stream` serve the stored original.

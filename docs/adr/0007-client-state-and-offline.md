@@ -1,8 +1,28 @@
 # 0007 — Client state, IPC custody, and offline rules
 
-- **Status:** Accepted
+- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment)
 - **Date:** 2026-12-05
 - **Affects:** `apps/desktop`, `apps/mobile`
+
+## Amendment (2026-12-05): what the clients actually ship
+
+This ADR is normative ([`AGENTS.md`](../../AGENTS.md) §1), so the gap between the decision above
+and the shipped clients is recorded here rather than discovered in review. The rules that hold
+are unchanged: the server is the only source of truth, clients never invent library state, and
+writes are online-only. What does *not* exist yet:
+
+| Decision above | Shipped today |
+| --- | --- |
+| `drift` for the metadata cache and an explicit offline download list | No `drift` dependency, no metadata cache and no download list in `apps/mobile/pubspec.yaml`. Reads live in memory per session (Riverpod providers over Dio); only cover art is cached on disk. Library metadata fetched earlier is **not** served while offline. |
+| `downloaded_tracks` table with `queued\|downloading\|ready\|failed`; downloads from M3 | Not implemented: audio is streamed and there is no download state machine. `GET /tracks/{id}/download` exists server-side ([API](../api/API.md) §8); the client does not use it. |
+| Persisted, replay-safe playlist-edit queue (M3) | Not implemented; playlist writes are online-only. |
+| Playlist queue needs SQLite anyway | `sqflite` is a dependency for **one** table: `upload_tasks` in [`sqflite_upload_queue.dart`](../../apps/mobile/lib/features/upload/data/sqflite_upload_queue.dart), one row per file, one `UPDATE` per acknowledged chunk, plus the `(stage, created_at)` index. That is the upload resume path only (`ROADMAP.md` M2 exit criterion 4) — it holds no library metadata. |
+| Contract tests for the IPC surface (`ipc.test.ts` in each side shares the same Zod schema) | Not written. The IPC surface exists (`apps/desktop/src/preload/index.ts` over `packages/contracts`, channels from `ipc.ts`), and the desktop has exactly **one** test file, `apps/desktop/src/renderer/src/components/RuleEditor.test.ts`, which does not touch IPC. A channel added on one side only is therefore caught by `pnpm typecheck`, not by a test. |
+| Automatic cache eviction (30 days) and a "clear cache" action | Nothing is cached to evict; both are unimplemented. |
+
+The rows above are the authoritative status until a later ADR replaces them; do not read the
+decision table further down as a description of current behaviour.
+
 
 ## Context
 
@@ -74,7 +94,8 @@ Offline semantics, stated once so both clients implement the same thing:
   it is the difference between a secure shell and a `nodeIntegration: true` shortcut.
 
 **Follow-up**
-- Contract tests for the IPC surface (`ipc.test.ts` in each side shares the same Zod schema).
+- Contract tests for the IPC surface (`ipc.test.ts` in each side shares the same Zod schema) —
+  not written; see the amendment.
 - `deviceId` generated once per install and stored alongside tokens; used for telemetry dedupe
   and the device list in settings.
 - Explicit "clear cache" action in both clients, plus an automatic eviction job.
