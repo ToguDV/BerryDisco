@@ -132,13 +132,27 @@ list wins.
 **Limits and refusals.** The engine pre-checks `limits.maxUploadBytes` from `GET /server/info` and
 fails the file with `payload_too_large` before the first request (AC-10). A file whose size changed
 since it was queued fails with a local `file_changed` code instead of uploading the wrong bytes.
+A `429 rate_limited` is not a failure: the row keeps its session and its acknowledged bytes and goes
+back to the queue, because the server is asking the client to wait, not rejecting the file
+(`API.md` §11).
+
+**Stopping the whole batch.** `engine.cancelAll()` is the service-level "Stop all": it aborts the
+request in flight through the gateway's cancel token (`AbortableUploadGateway`, implemented by
+`UploadApiGateway` with a Dio `CancelToken`), deletes the persisted rows so a restart cannot resume
+them, sends the documented `DELETE /uploads/{id}` for each open session, and stops the foreground
+service. It returns how many rows it stopped. Rows already `importing` are left alone — the bytes
+are on the server and the import is queued, so that track arrives either way. The sheet's footer
+button is the presentation layer's: **Stop 12 uploads** (`snapshot.stoppable` rows) calls
+`UploadService.cancelAll()`, which forwards to the engine and turns the returned count into the one
+`Stopped 12 uploads` line — no dialog, no per-file report.
 
 **The surface.** `presentation/upload_sheet.dart` renders `UploadSnapshot` and calls the service's
-own `cancel`/`retry`; it owns no transfer, so closing it changes nothing. The device picker lives
+own `cancel`/`retry`/`cancelAll`; it owns no transfer, so closing it changes nothing. The device
+picker lives
 behind `domain/audio_picker.dart` (implemented by `data/file_picker_audio_picker.dart` with
 `file_picker`, filtered to the eight extensions the server accepts), which is also what makes the
 sheet's states testable without a device. Not implemented, and named in `design/DESIGN.md` §5.4:
-the `ACTION_SEND` share target, a batch-level cancel and the "Wi-Fi only" gate.
+the `ACTION_SEND` share target and the "Wi-Fi only" gate.
 
 ## Playback telemetry
 

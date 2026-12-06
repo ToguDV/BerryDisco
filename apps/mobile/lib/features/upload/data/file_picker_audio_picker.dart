@@ -6,12 +6,20 @@ import '../domain/upload_task.dart';
 
 /// [AudioPicker] over `file_picker` (the Storage Access Framework on Android).
 ///
-/// Multi-select, filtered by the extensions the server accepts. Android's picker
-/// reports a `content://` document; the plugin copies it into the app's cache by
-/// default and that copy is the path handed to the queue, so the owner's file is
-/// read but never moved (ADR-0005).
+/// Multi-select, filtered by [allowedExtensions], which the caller reads from
+/// `GET /server/info` → `limits.allowedCodecs` (`core/media/codec_allow_list.dart`). The
+/// platform filter is advisory — the SAF document picker does not honour every extension
+/// list — so everything it returns is handed back unfiltered and the caller splits it. Reading
+/// container headers here would be a second decoder; the server decides (`ADR-0005`).
+///
+/// Android's picker reports a `content://` document; the plugin copies it into the app's cache
+/// by default and that copy is the path handed to the queue, so the owner's file is read but
+/// never moved (ADR-0005).
 final class FilePickerAudioPicker implements AudioPicker {
-  const FilePickerAudioPicker();
+  const FilePickerAudioPicker({required this.allowedExtensions});
+
+  /// The extension list the dialog is filtered by, from the server's allow-list.
+  final List<String> Function() allowedExtensions;
 
   @override
   Future<List<NewUpload>> pickAudioFiles() async {
@@ -19,7 +27,7 @@ final class FilePickerAudioPicker implements AudioPicker {
     try {
       picked = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: AudioPicker.extensions,
+        allowedExtensions: allowedExtensions(),
       );
     } on Object {
       // A dismissed or failed dialog is not a failure of the upload: nothing was

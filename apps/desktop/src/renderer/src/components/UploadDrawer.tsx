@@ -15,6 +15,7 @@ import type { UploadRow, UploadStatus } from '@berrydisco/contracts';
 import { useUploads } from '../hooks/useUploads';
 import { formatBytes, formatPercent } from '../lib/format';
 import { errorMessage } from '../lib/errors';
+import { uploadFooter } from '../lib/upload-copy';
 import { useUi } from '../store/ui';
 import { EmptyState, IconButton, cx } from './ui';
 
@@ -74,7 +75,8 @@ export function UploadDrawer(): ReactNode {
   const panel = useUi((state) => state.panel);
   const close = useUi((state) => state.closePanel);
   const openTrack = useUi((state) => state.openTrack);
-  const { rows, chooseFiles, chooseFolder, retry, cancel, remove, clearSettled } = useUploads();
+  const { rows, chooseFiles, chooseFolder, retry, cancel, cancelAll, remove, clearSettled, stoppedCount } =
+    useUploads();
 
   if (panel !== 'upload') return null;
 
@@ -94,6 +96,7 @@ export function UploadDrawer(): ReactNode {
   const retryableFailed = rows.filter(
     (row) => row.status === 'failed' && row.errorCode !== null && RETRYABLE.has(row.errorCode),
   );
+  const footer = uploadFooter(rows, stoppedCount);
 
   const retryAll = (): void => {
     for (const row of retryableFailed) void retry(row.id);
@@ -154,7 +157,7 @@ export function UploadDrawer(): ReactNode {
                       <span className="upload-meta t-numeric-md">
                         {row.status === 'done' && row.trackTitle ? row.trackTitle : metaLine(row)}
                       </span>
-                      {failed && row.errorCode ? (
+                      {failed && row.errorCode && row.errorCode !== 'rate_limited' ? (
                         <span className="upload-error">{errorMessage(row.errorCode)}</span>
                       ) : null}
                       <div className="upload-bar" aria-hidden>
@@ -205,14 +208,27 @@ export function UploadDrawer(): ReactNode {
         </div>
 
         <footer className="drawer-foot upload-foot">
-          <span className="t-numeric-md">
-            {formatPercent(aggregate)} · {counts.done} imported · {counts.active} uploading · {counts.failed} failed
-          </span>
-          {retryableFailed.length > 0 ? (
-            <button type="button" className="btn btn-secondary" onClick={retryAll}>
-              Retry failed ({retryableFailed.length})
-            </button>
-          ) : null}
+          {footer.waiting ? (
+            <span className="upload-paused t-numeric-md">{footer.waiting}</span>
+          ) : footer.settled ? (
+            <span className="upload-settled t-numeric-md">{footer.settled}</span>
+          ) : (
+            <span className="t-numeric-md">
+              {formatPercent(aggregate)} · {counts.done} imported · {counts.active} uploading · {counts.failed} failed
+            </span>
+          )}
+          <div className="upload-foot-actions">
+            {retryableFailed.length > 0 ? (
+              <button type="button" className="btn btn-secondary" onClick={retryAll}>
+                Retry failed ({retryableFailed.length})
+              </button>
+            ) : null}
+            {footer.stopVisible ? (
+              <button type="button" className="btn btn-destructive" onClick={() => void cancelAll()}>
+                {footer.stopLabel}
+              </button>
+            ) : null}
+          </div>
         </footer>
       </section>
     </>

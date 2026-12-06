@@ -358,8 +358,11 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    order. The list is virtualised above 200 rows; rows never reorder after creation.
 3. Each row enters **queued**, then **hashing** (`sha256` is required by `POST /uploads`), shown
    as `Hashing 34%` plus a violet determinate bar. Files whose extension is not in the allow-list
-   (`flac, mp3, m4a, aac, ogg, opus, wav, aiff`) fail *immediately*, before hashing, with
-   "This file type isn't supported yet" and the M4 note (5.8 step 3).
+   are never queued: the allow-list is the server's (`limits.allowedCodecs` on `GET /server/info`),
+   not a constant in the client, so the dialog and the server cannot drift. The selection is
+   filtered before the drawer opens and the whole selection produces one line, `3 files skipped`
+   (a toast, §7). Cover art and `.cue`/`.log` sidecars are ignored, not counted. A file whose
+   *bytes* disagree with its extension is still refused, by the server, after hashing (5.8 step 3).
 4. `POST /uploads {filename, size, sha256, albumHint?}`. If the response has
    `alreadyExists: true`, the row becomes **duplicate**: neutral badge "Already in library",
    a link to the existing track, and no bytes are sent.
@@ -379,11 +382,13 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
 
 ### 5.4 Upload — Android share or browse
 
-**Status (phase 2b, as built).** Implemented: the in-app picker (item 2, filtered to the eight
-extensions the server accepts), per-row stage and acknowledged-chunk progress, `duplicate` as
-"Already in library", failures with the shared copy, and cancel/retry per row (item 6's geometry).
-Not implemented: the `ACTION_SEND` share target (item 1), the batch-level Cancel and the
-"Wi-Fi only" gate with its "Use mobile data" escape (items 3 and 5). Item 4's warning still holds:
+**Status (phase 2b, as built).** Implemented: the in-app picker (item 2, filtered to the server's
+own allow-list, `limits.allowedCodecs`), one `3 files skipped` line when a pick contained audio
+the server refuses, per-row stage and acknowledged-chunk progress, `duplicate` as "Already in
+library", failures with the shared copy, cancel/retry per row (item 6's geometry), and the
+batch-level `Stop 12 uploads` control with its single `Stopped 12 uploads` line.
+Not implemented: the `ACTION_SEND` share target (item 1) and the "Wi-Fi only" gate with its "Use
+mobile data" escape (items 3 and 5). Item 4's warning still holds:
 the queue survives a restart because it is persisted, and the sheet never claims an interrupted
 batch continues by itself.
 
@@ -391,8 +396,10 @@ batch continues by itself.
    Upload sheet with the files already staged, before any navigation. If the app was cold
    started, the sheet appears over the Library tab so Back has somewhere to go.
 2. **In-app.** Library → overflow → **Upload** (there is no FAB; the primary action of the tab is
-   browsing, not uploading). **Choose files** opens SAF multi-select; the sheet shows name and
-   size per pick, with total size in `numeric-md`.
+   browsing, not uploading). **Choose files** opens SAF multi-select, filtered by the extensions
+   derived from the server's allow-list. The platform filter is advisory, so the sheet splits what
+   came back: supported files are queued, the rest becomes one count line. The sheet shows name
+   and size per pick, with total size in `numeric-md`.
 3. The pipeline is the desktop pipeline (hash → `POST /uploads` → chunks → complete → poll
    `GET /imports/{id}`). It runs in a foreground service so that backgrounding the app does not
    stop it; the notification shows "Uploading 2 of 4 · 44%" and a Cancel that cancels the batch.
@@ -481,10 +488,11 @@ copy or icons. In an MVP build, no row may show a download affordance.
 2. **Network interruption.** The row pauses with "Connection lost. Retrying in 8 s" and retries
    three times with exponential backoff. Resume continues from the last acknowledged chunk; it
    never restarts from byte 0.
-3. **Unsupported container** (ALAC, APE, WMA, DSD). Rejected at selection time, before hashing,
-   with: "This file type isn't supported yet. ALAC, APE, WMA and DSD arrive in M4." Actions:
-   **Remove** only — no Retry, because retrying cannot succeed. The same sentence appears in the
-   import results list, so the rejection is not only a transient drawer row.
+3. **Mis-labelled container** (ALAC bytes named `.mp3`, APE, WMA, DSD). The extension is only a
+   pre-filter (§5.3 step 3), so the server is what refuses this file: the row carries "This file
+   type isn't supported yet. ALAC, APE, WMA and DSD arrive in M4." Actions: **Remove** only — no
+   Retry, because retrying cannot succeed. The same sentence appears in the import results list,
+   so the rejection is not only a transient drawer row.
 4. **Size or duration limits** (> 2 GB, > 4 h per ADR-0005). Failed with the limit named, plus
    the file's actual size in `numeric-md` so the user can see why.
 5. **Server restarted mid-upload.** A chunk `PUT` returning 404 orphans the `uploadId`. The

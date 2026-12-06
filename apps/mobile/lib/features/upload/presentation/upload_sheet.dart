@@ -2,9 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/errors/api_failure.dart';
+import '../../../core/media/codec_allow_list.dart';
+import '../../../core/media/codec_providers.dart';
 import '../../../design/tokens.g.dart';
 import '../../../design/widgets/berry_empty_state.dart';
 import '../../library/domain/format.dart';
+import '../domain/upload_queue.dart';
 import '../domain/upload_task.dart';
 import 'upload_providers.dart';
 
@@ -65,7 +68,7 @@ class _SheetFrame extends StatelessWidget {
 /// The upload surface: one row per file the queue knows about.
 ///
 /// It reads `UploadSnapshot` from `upload_providers.dart` and calls the service's
-/// own `cancel`/`retry`; it does not touch the engine, open a session or hold any
+/// own `cancel`/`retry`/`cancelAll`; it does not touch the engine, open a session or hold any
 /// transfer state. Everything it shows is the queue's persisted state, so closing
 /// the sheet changes nothing about the upload.
 class UploadSheet extends ConsumerStatefulWidget {
@@ -78,10 +81,19 @@ class UploadSheet extends ConsumerStatefulWidget {
 class _UploadSheetState extends ConsumerState<UploadSheet> {
   bool _picking = false;
 
+  /// Files the last pick refused because the server would not import them. One count line, not
+  /// one failed row each; cleared when the dialog opens again.
+  int _skipped = 0;
+
+  /// How many rows the last stop removed, for one settled line. It is shown only while nothing
+  /// is stoppable again, so a queue that resumes elsewhere cannot sit under a stale receipt.
+  int _stopped = 0;
+
   @override
   Widget build(BuildContext context) {
     final snapshot = ref.watch(uploadServiceProvider);
     final service = ref.read(uploadServiceProvider.notifier);
+    final stoppable = snapshot.stoppable;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -105,6 +117,21 @@ class _UploadSheetState extends ConsumerState<UploadSheet> {
             ],
           ),
         ),
+        if (_skipped > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              BerryLayout.mobileScreenGutter,
+              0,
+              BerryLayout.mobileScreenGutter,
+              BerrySpace.s2,
+            ),
+            child: Text(
+              _skippedLine(_skipped),
+              style: BerryTypography.bodySm.copyWith(
+                color: BerryColor.textTertiary,
+              ),
+            ),
+          ),
         if (snapshot.working)
           Padding(
             padding: const EdgeInsets.symmetric(
@@ -150,20 +177,112 @@ class _UploadSheetState extends ConsumerState<UploadSheet> {
                   },
                 ),
         ),
+        if (stoppable > 0 || _stopped > 0)
+          _StopBar(stoppable: stoppable, stopped: _stopped, onStop: _stop),
       ],
     );
   }
 
+  /// "Stop all": one tap, no confirmation prose. The count in the label is what the user is
+  /// agreeing to (`design/DESIGN.md` §1.1 R1, §7).
+  Future<void> _stop() async {
+    final stopped = await ref.read(uploadServiceProvider.notifier).cancelAll();
+    if (mounted) setState(() => _stopped = stopped);
+  }
+
   Future<void> _pick() async {
-    setState(() => _picking = true);
+    setState(() {
+      _picking = true;
+      _skipped = 0;
+      _stopped = 0;
+    });
     try {
       final files = await ref.read(audioPickerProvider).pickAudioFiles();
-      if (files.isEmpty || !mounted) return;
-      await ref.read(uploadServiceProvider.notifier).enqueue(files);
+      if (!mounted) return;
+      // The dialog filter is advisory, so the split happens here: only what the server allows is
+      // queued, and the rest becomes one count (`design/DESIGN.md` §7).
+      final allowed = ref.read(codecAllowListProvider).extensionSet;
+      final split = splitAudioFiles<NewUpload>(
+        files,
+        (file) => file.filename,
+        allowed,
+      );
+      if (split.skipped > 0) setState(() => _skipped = split.skipped);
+      if (split.supported.isEmpty) return;
+      await ref.read(uploadServiceProvider.notifier).enqueue(split.supported);
     } finally {
       if (mounted) setState(() => _picking = false);
     }
   }
+
+  /// A count and a noun: no sentence, no explanation (`design/DESIGN.md` §1.1 R1, §7).
+  static String _skippedLine(int skipped) =>
+      '${formatCount(skipped)} ${skipped == 1 ? 'file' : 'files'} skipped';
+}
+
+/// The footer the phone was missing: "Stop all" while something is stoppable, and one settled
+/// line afterwards (`design/DESIGN.md` §5.4, §1.1 R1).
+///
+/// The two never render together: a count that is stoppable replaces the receipt, so a queue
+/// that grew again never hides behind a stale "Stopped".
+class _StopBar extends StatelessWidget {
+  const _StopBar({
+    required this.stoppable,
+    required this.stopped,
+    required this.onStop,
+  });
+
+  final int stoppable;
+  final int stopped;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        BerryLayout.mobileScreenGutter,
+        BerrySpace.s2,
+        BerryLayout.mobileScreenGutter,
+        BerrySpace.s3,
+      ),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: stoppable > 0
+            ? FilledButton(
+                onPressed: onStop,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(
+                    BerrySize.controlXl,
+                    BerrySize.controlLg,
+                  ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.buttonPrimaryPaddingX,
+                  ),
+                  // Destructive is always a filled danger under an inverse label
+                  // (`design/DESIGN_SYSTEM.md` §2.2, §7.1).
+                  backgroundColor: tokens.buttonDestructiveBg,
+                  foregroundColor: tokens.buttonDestructiveText,
+                ),
+                child: Text(_stopCopy(stoppable)),
+              )
+            : Text(
+                _stoppedCopy(stopped),
+                style: BerryTypography.numericMd.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+      ),
+    );
+  }
+
+  /// Verb, count, object: the label is the whole confirmation (`DESIGN.md` §7).
+  static String _stopCopy(int count) =>
+      'Stop ${formatCount(count)} ${count == 1 ? 'upload' : 'uploads'}';
+
+  /// The same count, past tense, and nothing else.
+  static String _stoppedCopy(int count) =>
+      'Stopped ${formatCount(count)} ${count == 1 ? 'upload' : 'uploads'}';
 }
 
 class _TaskRow extends StatelessWidget {

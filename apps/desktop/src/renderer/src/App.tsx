@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useFileDrop, UploadsProvider } from './hooks/useUploads';
+import { useUploadSkips } from './hooks/useUploadSkips';
 import { useSessionState } from './lib/session';
 import { usePlayer } from './store/player';
 import { useUi } from './store/ui';
@@ -38,6 +39,8 @@ function isTextTarget(target: EventTarget | null): boolean {
 
 function Shell(): ReactNode {
   const drag = useFileDrop();
+  // Files the picker refused: one line per selection, never a failed row each.
+  useUploadSkips();
   const toggle = usePlayer((state) => state.toggle);
   const toggleUpload = useUi((state) => state.toggleUpload);
   const openQueue = useUi((state) => state.openQueue);

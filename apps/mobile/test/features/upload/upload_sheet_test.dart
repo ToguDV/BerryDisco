@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:berrydisco/core/media/codec_allow_list.dart';
+import 'package:berrydisco/core/media/codec_providers.dart';
 import 'package:berrydisco/design/berry_theme.dart';
 import 'package:berrydisco/features/upload/domain/audio_picker.dart';
 import 'package:berrydisco/features/upload/domain/upload_queue.dart';
@@ -51,6 +53,10 @@ void main() {
       overrides: [
         uploadServiceProvider.overrideWith(() => service),
         audioPickerProvider.overrideWithValue(picker),
+        // The real provider reads `GET /server/info`; here the server's answer is a literal.
+        codecAllowListProvider.overrideWithValue(
+          CodecAllowList(fallbackAllowedCodecs),
+        ),
       ],
       retry: (retryCount, error) => null,
     );
@@ -99,6 +105,81 @@ void main() {
     expect(find.text('Added'), findsOneWidget);
     expect(find.text('Importing'), findsOneWidget);
     expect(find.text('28.6 MB'), findsNWidgets(4));
+  });
+
+  testWidgets('a queue with nothing stoppable offers no stop control', (
+    tester,
+  ) async {
+    service = FakeUploadService(
+      UploadSnapshot(
+        tasks: <UploadTask>[
+          // Importing is left alone by `cancelAll`, so it is not offered as stoppable.
+          task(id: 1, stage: UploadStage.importing),
+          task(id: 2, stage: UploadStage.done, filename: 'Ptolemy.flac'),
+        ],
+      ),
+    );
+    await tester.pumpWidget(host(const UploadSheet()));
+    await tester.pump();
+
+    expect(find.textContaining('Stop'), findsNothing);
+  });
+
+  testWidgets('one tap stops the queue by count and leaves a single line', (
+    tester,
+  ) async {
+    service = FakeUploadService(
+      UploadSnapshot(
+        working: true,
+        tasks: <UploadTask>[
+          task(id: 1, stage: UploadStage.queued),
+          task(id: 2, stage: UploadStage.hashing, filename: 'Ageispolis.flac'),
+          task(id: 3, stage: UploadStage.uploading, filename: 'Ptolemy.flac'),
+          task(
+            id: 4,
+            stage: UploadStage.importing,
+            filename: 'Heliosphan.flac',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(host(const UploadSheet()));
+    await tester.pump();
+
+    // Three rows are stoppable; the importing one is not, and the label says so.
+    expect(find.text('Stop 3 uploads'), findsOneWidget);
+
+    await tester.tap(find.text('Stop 3 uploads'));
+    await tester.pump();
+
+    expect(service.cancelAlls, 1);
+    expect(find.text('Stop 3 uploads'), findsNothing);
+    expect(find.text('Stopped 3 uploads'), findsOneWidget);
+    // One line, not a report: no per-file row and no second sentence survive the tap.
+    expect(find.byTooltip('Cancel'), findsNothing);
+    expect(find.text('Checking'), findsNothing);
+    // The queue is empty, so the sheet is back to its own empty state under the receipt.
+    expect(find.text('No uploads'), findsOneWidget);
+  });
+
+  testWidgets('a stopped single file is counted in the singular', (
+    tester,
+  ) async {
+    service = FakeUploadService(
+      UploadSnapshot(
+        working: true,
+        tasks: <UploadTask>[task(id: 1, stage: UploadStage.uploading)],
+      ),
+    );
+    await tester.pumpWidget(host(const UploadSheet()));
+    await tester.pump();
+
+    expect(find.text('Stop 1 upload'), findsOneWidget);
+
+    await tester.tap(find.text('Stop 1 upload'));
+    await tester.pump();
+
+    expect(find.text('Stopped 1 upload'), findsOneWidget);
   });
 
   testWidgets('a failed row uses the shared copy and offers retry', (
@@ -172,16 +253,69 @@ void main() {
     expect(service.enqueued.single, hasLength(2));
     expect(service.enqueued.single.first.filename, 'a.flac');
   });
+
+  testWidgets('a pick with refused files shows one count line, no row each', (
+    tester,
+  ) async {
+    picker.files = <NewUpload>[
+      const NewUpload(
+        filePath: '/tmp/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 10,
+      ),
+      const NewUpload(filePath: '/tmp/x.wma', filename: 'x.wma', sizeBytes: 10),
+      const NewUpload(filePath: '/tmp/y.ape', filename: 'y.ape', sizeBytes: 10),
+      const NewUpload(filePath: '/tmp/z.dsf', filename: 'z.dsf', sizeBytes: 10),
+      // Not audio: ignored, never counted and never announced.
+      const NewUpload(
+        filePath: '/tmp/cover.jpg',
+        filename: 'cover.jpg',
+        sizeBytes: 10,
+      ),
+    ];
+    await tester.pumpWidget(host(const UploadSheet()));
+    await tester.pump();
+
+    await tester.tap(find.text('Choose files').first);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('3 files skipped'), findsOneWidget);
+    expect(service.enqueued.single, hasLength(1));
+    expect(service.enqueued.single.single.filename, 'a.flac');
+  });
+
+  testWidgets('a pick with nothing supported queues nothing and says so once', (
+    tester,
+  ) async {
+    picker.files = <NewUpload>[
+      const NewUpload(filePath: '/tmp/x.wma', filename: 'x.wma', sizeBytes: 10),
+      const NewUpload(filePath: '/tmp/y.ape', filename: 'y.ape', sizeBytes: 10),
+    ];
+    await tester.pumpWidget(host(const UploadSheet()));
+    await tester.pump();
+
+    await tester.tap(find.text('Choose files').first);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('2 files skipped'), findsOneWidget);
+    // No session is opened for a file the server would refuse.
+    expect(service.enqueued, isEmpty);
+    expect(find.text('That codec cannot be imported.'), findsNothing);
+  });
 }
 
 /// A service that answers with a fixed snapshot.
 ///
 /// It overrides `build`, so no engine, no SQLite and no session is created: the
-/// sheet is a function of `UploadSnapshot` and the three commands it forwards.
+/// sheet is a function of `UploadSnapshot` and the commands it forwards.
 final class FakeUploadService extends UploadService {
   FakeUploadService(this.snapshot);
 
   final UploadSnapshot snapshot;
+
+  int cancelAlls = 0;
 
   final List<int> cancelled = <int>[];
   final List<int> retried = <int>[];
@@ -189,6 +323,16 @@ final class FakeUploadService extends UploadService {
 
   @override
   UploadSnapshot build() => snapshot;
+
+  /// The engine deletes the rows it stopped; the fake does the same, so the sheet can
+  /// be shown to fall back to one settled line instead of a report.
+  @override
+  Future<int> cancelAll() async {
+    cancelAlls++;
+    final stopped = snapshot.stoppable;
+    state = const UploadSnapshot();
+    return stopped;
+  }
 
   @override
   Future<void> cancel(int localId) async => cancelled.add(localId);

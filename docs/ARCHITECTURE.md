@@ -437,6 +437,14 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
 
+**Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes
+through `src/main/selection.ts`, which walks a folder with `lstat` (no symlinks, no dot-entries)
+and keeps only the extensions derived from `limits.allowedCodecs`
+(`src/shared/codecs.ts`, the one codec→extension table in the client). A refused file is never
+queued, so it never becomes a failed row and `POST /uploads` is never called for it; the count
+is sent once over `berry:upload:skipped`. Extensions stay a pre-filter — the server decides by
+magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
+
 ### 8.2 Flutter (`apps/mobile`)
 
 Layered by feature (`lib/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
@@ -456,7 +464,7 @@ one rule vocabulary.
 | --- | --- |
 | `lib/api/**` | Generated Dart client (ADR-0016). Committed, never edited. |
 | `lib/core/{http,storage,config,errors,json}` | Dio + the single-flight refresh interceptor, the keystore and the per-install device identity, non-visual config, the error taxonomy mapped from the contract's `code` values plus the single `FailureSurface` that shows them, contract-adjacent hand-written codecs. |
-| `lib/core/media` | Cover art: the bearer-authenticated fetch, the album→track resolution the one cover route forces, and the disk cache. |
+| `lib/core/media` | Cover art: the bearer-authenticated fetch, the album→track resolution the one cover route forces, and the disk cache. Also the codec→extension allow-list the pickers offer (`codec_allow_list.dart`, fed by `limits.allowedCodecs`), because both the upload sheet and its picker need it. |
 | `lib/design/` | `tokens.g.dart` (generated from `design/tokens.json`) and the theme and shared widgets built from it. |
 | `lib/features/player` | `domain/player_machine.dart` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/player_state.dart`, `data/just_audio_engine.dart` (the only file that imports `just_audio`), `data/stream_proxy.dart` (the loopback proxy that keeps the bearer token out of the player), `data/berry_audio_handler.dart` (the media session), `presentation/` (mini player, now playing, `PlayerController`). |
 | `lib/features/playlists` | Playlist and collection entities, `domain/smart_rules.dart` (the contract's closed field/operator vocabulary and the client-side check that runs before a request), the API repository, `PlaylistEntriesController` (optimistic reorder with rollback), `SmartRulesEditor` (validate then send), and the screens for both. |

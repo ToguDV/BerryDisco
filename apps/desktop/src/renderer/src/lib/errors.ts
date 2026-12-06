@@ -16,7 +16,9 @@ export function errorMessage(code: string | null | undefined): string {
     case 'invalid_credentials':
       return 'Email or password is wrong.';
     case 'rate_limited':
-      return 'Too many attempts. Wait a minute.';
+      // One line, no blame (`design/DESIGN.md` §7). The wait itself is a
+      // number: the drawer shows it once for the whole queue.
+      return 'Waiting for the server.';
     case 'network_unreachable':
     case 'health_unavailable':
       return 'No response from that address.';

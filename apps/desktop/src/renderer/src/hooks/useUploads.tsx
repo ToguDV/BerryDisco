@@ -21,8 +21,11 @@ interface UploadsContextValue {
   chooseFolder: () => Promise<void>;
   retry: (id: string) => Promise<void>;
   cancel: (id: string) => Promise<void>;
+  cancelAll: () => Promise<void>;
   remove: (id: string) => Promise<void>;
   clearSettled: () => Promise<void>;
+  /** How many uploads the last "Stop all" stopped; one line, then it is stale. */
+  stoppedCount: number;
 }
 
 const UploadsContext = createContext<UploadsContextValue | null>(null);
@@ -33,6 +36,7 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
   const openUpload = useUi((state) => state.openUpload);
   const doneRef = useRef<Set<string>>(new Set());
   const initialized = useRef(false);
+  const [stoppedCount, setStoppedCount] = useState(0);
 
   const query = useQuery({
     queryKey: ['uploads'],
@@ -72,6 +76,7 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
   const addPaths = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return;
+      setStoppedCount(0);
       const result = await window.berry.uploads.add({ paths });
       if (!result.ok) {
         showToast(errorMessage(result.error.code), { persistent: true });
@@ -89,7 +94,10 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
       showToast(errorMessage(result.error.code), { persistent: true });
       return;
     }
-    if (result.value.length > 0) openUpload();
+    if (result.value.length > 0) {
+      setStoppedCount(0);
+      openUpload();
+    }
   }, [openUpload, showToast]);
 
   const chooseFolder = useCallback(async () => {
@@ -98,13 +106,20 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
       showToast(errorMessage(result.error.code), { persistent: true });
       return;
     }
-    if (result.value.length > 0) openUpload();
+    if (result.value.length > 0) {
+      setStoppedCount(0);
+      openUpload();
+    }
   }, [openUpload, showToast]);
 
   const retry = useCallback(
     async (id: string) => {
       const result = await window.berry.uploads.retry({ id });
-      if (!result.ok) showToast(errorMessage(result.error.code), { persistent: true });
+      if (!result.ok) {
+        showToast(errorMessage(result.error.code), { persistent: true });
+        return;
+      }
+      setStoppedCount(0);
     },
     [showToast],
   );
@@ -116,6 +131,15 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
     },
     [showToast],
   );
+
+  const cancelAll = useCallback(async () => {
+    const result = await window.berry.uploads.cancelAll();
+    if (!result.ok) {
+      showToast(errorMessage(result.error.code), { persistent: true });
+      return;
+    }
+    setStoppedCount(result.value.cancelled);
+  }, [showToast]);
 
   const remove = useCallback(
     async (id: string) => {
@@ -138,8 +162,32 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
   ).length;
 
   const value = useMemo<UploadsContextValue>(
-    () => ({ rows, activeCount, addPaths, chooseFiles, chooseFolder, retry, cancel, remove, clearSettled }),
-    [rows, activeCount, addPaths, chooseFiles, chooseFolder, retry, cancel, remove, clearSettled],
+    () => ({
+      rows,
+      activeCount,
+      addPaths,
+      chooseFiles,
+      chooseFolder,
+      retry,
+      cancel,
+      cancelAll,
+      remove,
+      clearSettled,
+      stoppedCount,
+    }),
+    [
+      rows,
+      activeCount,
+      addPaths,
+      chooseFiles,
+      chooseFolder,
+      retry,
+      cancel,
+      cancelAll,
+      remove,
+      clearSettled,
+      stoppedCount,
+    ],
   );
 
   return <UploadsContext.Provider value={value}>{children}</UploadsContext.Provider>;

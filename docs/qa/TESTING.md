@@ -60,10 +60,10 @@ configured (§3.1).
 | Security | Vitest, `apps/api/test/security/**` | **In progress, not a gate yet.** Four suites exist (2026-12-05): `auth-tokens`, `refresh-sessions`, `login-lockout`, `uploads-security` plus `support.ts`. They reference 17 of the 27 IDs in §4 — SEC-01 … SEC-07, SEC-12 … SEC-18, SEC-25 … SEC-27. Missing: SEC-08 … SEC-11 (path traversal, symlink escape, `resolveLibraryPath` property test) and SEC-19 … SEC-24 (idempotency, `Range`/`416`, ETag, anonymous stream, cover bomb, CORS). `packages/fs/src/fs.test.ts` covers `resolveLibraryPath` rejection cases, but not the 2000-case property test §4 describes | Part of `pnpm test`; blocking once complete | No — 10 of 27 do not exist, so the suite cannot be called green | All 27 pass, and each case file is named in §4 |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
 | Contract doc lint and fuzzing | **not installed** | `redocly` (no `redocly.yaml`), `oasdiff`, `schemathesis`, `prism`, client-regeneration diff: none of these is a dependency or a CI job | — | No | Planned (§5) |
-| Desktop unit | Vitest | **One** file: `apps/desktop/src/renderer/src/components/RuleEditor.test.ts` (4 cases). No React Testing Library, no MSW, no store or IPC tests | Every PR, `pnpm test` | Yes (as far as it goes) | Stores and IPC ≥ 85% is a **target, unmeasured**; components are untested |
+| Desktop unit | Vitest | **Seven** files: `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `main/upload-engine.test.ts` (6), `main/selection.test.ts` (8: the folder walk and the one skip count), `shared/codecs.test.ts` (14: the codec→extension filter), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2). No React Testing Library, no MSW, no store tests | Every PR, `pnpm test` | Yes (as far as it goes) | Stores ≥ 85% is a **target, unmeasured**; components are untested |
 | Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 6 journeys (§7.3), 6 spec files in `apps/desktop/e2e/specs/` | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries |
 | Desktop visual | **not implemented** | No Playwright snapshot is committed and the config enables none | — | No | Planned (§7.3) |
-| Mobile unit/widget | `flutter test` | 17 spec files, 131 tests (`test/{core,domain,features,android}/**`), plus 4 `test/support/` fakes; `flutter analyze --fatal-infos` and the Dart client regeneration diff run in the same job | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | `domain/` ≥ 80% is a **target, unmeasured** (no `--coverage` invocation, no lcov threshold) |
+| Mobile unit/widget | `flutter test` | 19 spec files, 153 tests (`test/{core,domain,features,android}/**`), plus 4 `test/support/` fakes; `flutter analyze --fatal-infos` and the Dart client regeneration diff run in the same job | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | `domain/` ≥ 80% is a **target, unmeasured** (no `--coverage` invocation, no lcov threshold) |
 | Mobile format | `scripts/check-mobile-format.sh` (`dart format --output=none --set-exit-if-changed`) | The 119 hand-written Dart files; `lib/api/**` (91 generated files) and `**/*.g.dart` are excluded (§8.1) | Every PR touching the client | Yes | 0 files reformatted; the script is idempotent, so a second run is a no-op |
 | Mobile golden | `flutter test` (goldens) | Design-system components at textScale 1.0, 1.3, 2.0 | Not run — no goldens are committed yet (§8.1) | No, until the first deliberate rebaseline lands | 0 pixel diffs without a deliberate rebaseline |
 | Mobile integration | `integration_test` on emulator | 4 flows (§8) | Not run — no `integration_test/` and no emulator job exist (§8.1) | No; advisory once it exists | Green twice in a row |
@@ -298,11 +298,21 @@ code turns the row green without touching the assertion.
 | F3 | A credential supplied in the query string reaches the log: Fastify's default request serializer writes `req.url` verbatim, and no redaction covers the query string. Invariant 3 and §7.2 ("a `?token=` variant would push tokens into proxy logs") are violated for exactly the request SEC-25 describes. | `apps/api/src/app.ts:78` | SEC-25, `log-redaction.test.ts` |
 | F4 | `resolveLibraryPath()` throws `TypeError` instead of `PathRejected` for a number, `null`, `undefined` or a plain object: the SHA-256 of the input is computed before step 1's type check. §6.1 says the first failure throws a typed rejection. | `packages/fs/src/paths.ts:26` | SEC-11, `paths-property.test.ts` |
 
-Two limits in SECURITY §5.3 are not reachable over HTTP and are therefore asserted by mechanism
-rather than by count: the chunk `PUT` 1200/h per-session limit is always preceded by the shared
-600/min account bucket (the preHandler consumes it for every authenticated request), and the
-`POST /playback/events` 60/min per-device limit has the same shape as the account bucket already
-asserted in `rate-limits.test.ts`.
+### 4.2 Rate limits (§5.3)
+
+| Limit | Case | Covered by |
+| --- | --- | --- |
+| Authenticated JSON reads, 600/min per account | The 601st read is `429 rate_limited` with `Retry-After`; a second session of the same account is limited too; a restarted process starts empty | `rate-limits.test.ts`::«authenticated request window» (three cases), `integration/uploads-throughput.test.ts`::«ordinary reads keep their own window» |
+| `POST /uploads`, 3600/h per account | The bucket holds 3600 consumptions and rejects the 3601st (asserted on `RateLimiter`, the object the route uses: 3601 HTTP requests are not a test) | `rate-limits.test.ts`::«does not starve a several-hundred-file import of session slots», «rate-limits the hourly bucket only at its real limit» |
+| Open upload sessions, 64 at once | 120 files imported one after another never see a 429; the 65th concurrently open session answers `429` with `details.reason: too_many_open_sessions` and `Retry-After`; a slot freed by `DELETE /uploads/{id}` is reusable immediately | `rate-limits.test.ts`::«caps concurrently open sessions instead of the hourly rate» |
+| Chunk `PUT`, 1200/h per session, and `GET /imports/{id}`, 600/h per job | 700 chunk `PUT`s and 560 import polls inside a minute produce no 429 — the shared read window no longer meters transfers | `integration/uploads-throughput.test.ts`::«transfer traffic does not drain the read window» (two cases) |
+| `/health`, 60/min per IP | The 61st probe from one IP is limited | `rate-limits.test.ts`::«health probe window» |
+| `POST /auth/login`, 5 failed per 15 min | SEC-06 | `login-lockout.test.ts` |
+
+One limit is asserted by mechanism rather than by count: the `POST /playback/events` 60/min
+per-device limit has the same shape as the account bucket already asserted in `rate-limits.test.ts`.
+The chunk `PUT` and import-poll limits are now reachable over HTTP, because transfers no longer
+consume the shared read window.
 
 ## 5. Contract testing
 
@@ -548,7 +558,7 @@ workflow (`.github/workflows/ci.yml`):
 | `verify` | The whole chain below: `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the six §7.3 journeys against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
-| `mobile` | Gated by `changes`: `flutter pub get`, `bash scripts/check-mobile-format.sh`, `flutter analyze --fatal-infos`, `flutter test` (131 tests), the Dart client drift gate (`dart run swagger_parser -f swagger_parser.yaml` then `git diff --exit-code -- apps/mobile/lib/api` plus an untracked-file check), a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, and `flutter build apk --debug` uploaded as `berrydisco-debug-apk` | Yes, when it runs |
+| `mobile` | Gated by `changes`: `flutter pub get`, `bash scripts/check-mobile-format.sh`, `flutter analyze --fatal-infos`, `flutter test` (153 tests), the Dart client drift gate (`dart run swagger_parser -f swagger_parser.yaml` then `git diff --exit-code -- apps/mobile/lib/api` plus an untracked-file check), a grep that fails if `android/gradle.properties` loses its 1.5 GB / two-worker / no-parallel cap, and `flutter build apk --debug` uploaded as `berrydisco-debug-apk` | Yes, when it runs |
 | `apk-release` | `flutter build apk --release` after `mobile`: R8 and resource shrinking compile keep rules that analyze, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
 
 Before pushing, a developer runs one command:

@@ -1665,6 +1665,21 @@ img {
   justify-content: space-between;
 }
 
+.upload-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A retry state, not a scolding: one line for the whole queue, muted. */
+.upload-paused {
+  color: var(--color-text-secondary);
+}
+
+.upload-settled {
+  color: var(--color-text-tertiary);
+}
+
 .detail-panel {
   width: calc(var(--layout-desktop-queue-panel-width) + var(--space-4));
 }
