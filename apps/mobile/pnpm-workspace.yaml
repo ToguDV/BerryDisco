@@ -1,0 +1,19 @@
+# apps/mobile is installed on its own, not as part of the repository workspace.
+#
+# Metro resolves packages by walking node_modules. A hoisted, per-app install is the layout
+# Expo supports without a custom resolver, so the app owns its dependencies and its lockfile
+# the same way it owned pubspec.lock when it was a Flutter project.
+#
+# This file makes `apps/mobile` its own workspace root: pnpm stops walking upwards when it
+# finds one, so `cd apps/mobile && pnpm install` cannot mutate the repository's lockfile.
+packages:
+  - "."
+
+allowBuilds:
+  '@parcel/watcher': false
+
+minimumReleaseAgeExclude:
+  - '@tanstack/query-core@5.108.5'
+  - '@tanstack/react-query@5.108.5'
+
+nodeLinker: hoisted

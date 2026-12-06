@@ -2,7 +2,8 @@ packages:
   - "apps/api"
   - "apps/desktop"
   - "apps/worker"
-  # apps/mobile is a Flutter project, not a pnpm package; keep it out of the workspace.
+  # apps/mobile is its own pnpm workspace (hoisted install for Metro, ADR-0018); keep it out of
+  # this one so the two lockfiles cannot interfere.
   - "packages/*"
 
 allowBuilds:

@@ -25,7 +25,7 @@
     "contract:types": "tsx scripts/generate-contract-types.ts",
     "contract:check": "tsx scripts/check-contract.ts",
     "docs:check": "node scripts/check-docs.mjs",
-    "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test && pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts && pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist",
+    "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test && pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts && pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist",
     "test:db": "bash scripts/test-db.sh",
     "test:e2e": "pnpm test:e2e:desktop",
     "test:e2e:desktop": "pnpm --filter @berrydisco/desktop package:dir && playwright test --config apps/desktop/e2e/playwright.config.ts",
@@ -33,8 +33,10 @@
     "bench:browse": "tsx scripts/bench-browse.ts",
     "bench:upload": "tsx scripts/bench-upload.ts",
     "lint:docs": "node scripts/check-docs.mjs",
-    "format:mobile": "bash scripts/check-mobile-format.sh",
-    "format:mobile:fix": "bash scripts/check-mobile-format.sh --write"
+    "mobile:typecheck": "pnpm --dir apps/mobile typecheck",
+    "mobile:test": "pnpm --dir apps/mobile test",
+    "mobile:install": "pnpm --dir apps/mobile install",
+    "test:e2e:design": "pnpm --dir apps/mobile test:e2e:design"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",

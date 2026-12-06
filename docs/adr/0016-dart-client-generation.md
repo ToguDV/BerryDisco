@@ -1,8 +1,11 @@
 # 0016 — Dart client generation: swagger_parser with plain DTOs and Dio
 
-- **Status:** Proposed
+- **Status:** Superseded by 0018
 - **Date:** 2026-12-05
 - **Affects:** `apps/mobile`, `packages/design-tokens`, CI
+- **Superseded by:** [0018](0018-react-native-client.md) (2026-12-06). The Android client is
+  React Native, so there is no Dart client to generate. The document is kept as the record of why
+  the Dart option was chosen while the client was Flutter.
 
 ## Context
 

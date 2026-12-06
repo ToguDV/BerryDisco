@@ -10,6 +10,26 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **The Android client is React Native (Expo), replacing the Flutter app
+  ([ADR-0018](docs/adr/0018-react-native-client.md)).** Same screens, same copy, same tokens; one
+  language for all three clients. expo-router gives every screen a URL, which is what the new
+  design gate needs: `expo export --platform web` renders the shipping components through
+  `react-native-web`, and Playwright screenshots 17 screens at 390 × 844 next to the four Android
+  reference frames from `design/mockup.html` — no emulator and no device. The 131 Dart tests became
+  437 Jest cases (the state machines were ported rule for rule, including one telemetry record per
+  listen and the upload engine's resume/replay edges), and the two generated artefacts now live in
+  the app's own tree: `src/api/schema.g.ts` from `pnpm contract:types` and
+  `src/design/tokens.g.ts` from `pnpm tokens`, both committed and diffed by `pnpm verify`.
+  Security controls moved with it and are asserted twice: the Expo config test (cleartext denied,
+  backups off, exact permission set, no deep-link scheme) and a generated-manifest check after
+  `expo prebuild` (one exported component, no smuggled permission, a typed mediaPlayback service).
+  Two deliberate changes: the loopback stream proxy is gone because `expo-audio` accepts per-source
+  headers, so cleartext is denied everywhere including loopback; and the login screen keeps
+  `FLAG_SECURE` through `expo-screen-capture`. Two guarantees are **not** verified on a
+  development host and are documented as such: the upload foreground service and the media
+  notification. Tapjacking protection (`setFilterTouchesWhenObscured`) has no React Native
+  equivalent and is tracked as a device follow-up.
+
 - **The tracks table is virtualised ([ADR-0017](docs/adr/0017-virtualised-upload-list.md)), and a
   finished upload leaves the drawer after five seconds.** Both are the same complaint: the two
   lists that grow with a library were drawn in full. The table keeps its real `<table>`, its

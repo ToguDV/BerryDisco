@@ -1,0 +1,205 @@
+import { expect, test, type Page } from '@playwright/test';
+import { join } from 'node:path';
+
+import { DEMO_ORIGIN, installMockApi, seedSession, type MockOptions } from './mockApi';
+
+/**
+ * The design gate. Each test renders one screen at the Android viewport with a deterministic
+ * server and writes a PNG to `e2e/screens/`; a human compares it with the reference frames in
+ * `design/mockup.html` (captured by `reference.spec.ts`).
+ *
+ * Assertions are deliberately structural — no pixel baselines are committed, because the
+ * reference is the mockup, not a previous run of the app. What is automated: the page renders
+ * (no crash), nothing overflows 390 dp horizontally, and the background is the canvas token.
+ */
+
+const CANVAS = 'rgb(11, 10, 14)'; // color.surface.canvas #0B0A0E
+
+const json = (value: unknown) => JSON.stringify(value);
+
+async function ready(page: Page, text: string | RegExp): Promise<void> {
+  await expect(page.getByText(text).filter({ visible: true }).first()).toBeVisible();
+}
+
+async function assertNoOverflow(page: Page): Promise<void> {
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width, 'the screen must not scroll horizontally at 390 dp').toBeLessThanOrEqual(391);
+}
+
+async function shoot(page: Page, name: string): Promise<void> {
+  await assertNoOverflow(page);
+  await page.screenshot({ path: join(__dirname, 'screens', `${name}.png`), fullPage: false });
+}
+
+async function open(page: Page, path: string, options: MockOptions = {}): Promise<void> {
+  await installMockApi(page, options);
+  await page.goto(path);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('01 connect — first run, no server', async ({ page }) => {
+  await seedSession(page, { origin: false, refreshToken: false });
+  await open(page, '/connect');
+  await ready(page, 'BerryDisco');
+  await expect(page.getByLabel('Server')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect' })).toBeVisible();
+  // The route paints the canvas itself (the exported SPA's body is transparent, and `+html.tsx`
+  // only applies to static rendering). Assert that a canvas-coloured surface covers the viewport.
+  const canvasCovers = await page.evaluate((canvas) => {
+    const rgb = canvas;
+    return [...document.querySelectorAll('div')].some((element) => {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      return (
+        style.backgroundColor === rgb &&
+        box.width >= window.innerWidth - 1 &&
+        box.height >= window.innerHeight - 1
+      );
+    });
+  }, CANVAS);
+  expect(canvasCovers).toBe(true);
+  await shoot(page, '01-connect');
+});
+
+test('02 login — server known, signed out', async ({ page }) => {
+  await seedSession(page, { origin: true, refreshToken: false });
+  await open(page, '/login');
+  await ready(page, 'Sign in');
+  await page.getByLabel('Email').fill('owner@pi5.lan');
+  await page.getByLabel('Password').fill('correct-horse-battery-staple');
+  await shoot(page, '02-login');
+});
+
+test('03 library — tracks', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library');
+  await ready(page, 'Nightshift Assembly');
+  await expect(page.getByText('Tracks').first()).toBeVisible();
+  await shoot(page, '03-library-tracks');
+});
+
+test('04 library — albums', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library');
+  await ready(page, 'Nightshift Assembly');
+  await page.getByText('Albums', { exact: true }).filter({ visible: true }).first().click();
+  await ready(page, 'Vermilion Hours');
+  await shoot(page, '04-library-albums');
+});
+
+test('05 album detail', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library/album/0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e0011');
+  await ready(page, 'Nightshift Assembly');
+  await shoot(page, '05-album-detail');
+});
+
+test('06 now playing — a queue is playing', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library');
+  await ready(page, 'Nightshift Assembly');
+  // The row's play affordance starts the queue; the mini player is the way into the player.
+  await page.getByRole('button', { name: 'Play' }).filter({ visible: true }).first().click();
+  const mini = page.getByTestId('mini-player');
+  await expect(mini).toBeVisible();
+  await mini.click();
+  await ready(page, 'Queue');
+  await shoot(page, '06-now-playing');
+});
+
+test('07 upload sheet', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library');
+  await ready(page, 'Nightshift Assembly');
+  await page.getByRole('button', { name: 'Upload' }).filter({ visible: true }).first().click();
+  await ready(page, 'Uploads');
+  await shoot(page, '07-upload');
+});
+
+test('08 playlists', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/playlists');
+  await ready(page, 'Late night');
+  await shoot(page, '08-playlists');
+});
+
+test('09 playlist detail — manual', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/playlists/0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e0031');
+  await ready(page, 'Nightshift Assembly');
+  await shoot(page, '09-playlist-detail');
+});
+
+test('10 smart rules', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/playlists/0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e0032/rules');
+  await ready(page, /Bitrate|Rules/);
+  await shoot(page, '10-smart-rules');
+});
+
+test('11 settings', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/settings');
+  // The nav label says Settings too; wait for the screen's own section header.
+  await ready(page, 'SERVER');
+  await shoot(page, '11-settings');
+});
+
+test('12 search — the M3 placeholder', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/search');
+  await ready(page, 'Arrives in M3');
+  await shoot(page, '12-search');
+});
+
+test('13 empty library', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library', { empty: true });
+  await ready(page, 'Library empty');
+  await shoot(page, '13-library-empty');
+});
+
+test('14 loading — skeletons, not a spinner', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library', { delayMs: 4_000 });
+  await page.waitForTimeout(700);
+  await shoot(page, '14-library-loading');
+});
+
+test('15 error — one banner with Retry', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library', { failing: true });
+  await ready(page, 'Server unavailable. Retry.');
+  await expect(page.getByRole('button', { name: 'Retry' }).filter({ visible: true }).first()).toBeVisible();
+  await shoot(page, '15-library-error');
+});
+
+test('16 upload empty + skip line', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/upload');
+  await ready(page, 'No uploads');
+  await shoot(page, '16-upload-empty');
+});
+
+test('17 session expired — signed back out', async ({ page }) => {
+  await seedSession(page, { origin: true, refreshToken: true });
+  // Registered *after* the mock: Playwright matches the most recent route first, so this
+  // handler is the one that answers the refresh.
+  await installMockApi(page);
+  await page.route('**/api/v1/auth/refresh', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: json({
+        error: { code: 'invalid_grant', message: 'Invalid refresh token', requestId: 'req_demo', details: {} },
+      }),
+    }),
+  );
+  await page.goto('/library');
+  // A rejected refresh ends the session; the app must land on Login with the origin kept.
+  await ready(page, 'Sign in');
+  await expect(page.getByLabel('Email')).toBeVisible();
+  await shoot(page, '17-session-expired');
+  expect(DEMO_ORIGIN).toBe('http://127.0.0.1:4173');
+});

@@ -4,7 +4,12 @@ import tseslint from 'typescript-eslint';
 export default tseslint.config(
   {
     ignores: [
-      'node_modules/**',
+      '**/node_modules/**',
+      'apps/mobile/dist-web/**',
+      'apps/mobile/.expo/**',
+      'apps/mobile/src/api/schema.g.ts',
+      'apps/mobile/*.config.js',
+      'apps/mobile/*.cjs',
       '**/dist/**',
       'apps/desktop/out/**',
       'apps/desktop/release/**',

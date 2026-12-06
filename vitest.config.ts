@@ -15,7 +15,7 @@ export default defineConfig({
   },
   test: {
     include: ['apps/**/*.test.{ts,tsx}', 'packages/**/*.test.{ts,tsx}'],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', 'apps/mobile/**'],
     environment: 'node',
     // Integration suites share one Postgres database and truncate between files.
     fileParallelism: false,
