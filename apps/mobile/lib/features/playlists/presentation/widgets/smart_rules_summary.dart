@@ -35,14 +35,20 @@ class SmartRulesSummary extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          BerryTypography.labelXsUppercase ? group.match.label.toUpperCase() : group.match.label,
-          style: BerryTypography.labelXs.copyWith(color: BerryColor.textTertiary),
+          BerryTypography.labelXsUppercase
+              ? group.match.label.toUpperCase()
+              : group.match.label,
+          style: BerryTypography.labelXs.copyWith(
+            color: BerryColor.textTertiary,
+          ),
         ),
         const SizedBox(height: BerrySpace.s2),
         if (group.isEmpty)
           Text(
             'No rules',
-            style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+            style: BerryTypography.bodySm.copyWith(
+              color: BerryColor.textTertiary,
+            ),
           )
         else
           for (final rule in group.rules)
@@ -53,7 +59,9 @@ class SmartRulesSummary extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '${specFor(rule.field).label} ${symbolFor(rule.op)}',
-                      style: BerryTypography.bodySm.copyWith(color: BerryColor.textSecondary),
+                      style: BerryTypography.bodySm.copyWith(
+                        color: BerryColor.textSecondary,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -61,7 +69,9 @@ class SmartRulesSummary extends StatelessWidget {
                   const SizedBox(width: BerrySpace.s2),
                   Text(
                     _operand(rule.value),
-                    style: BerryTypography.numericMd.copyWith(color: BerryColor.textPrimary),
+                    style: BerryTypography.numericMd.copyWith(
+                      color: BerryColor.textPrimary,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

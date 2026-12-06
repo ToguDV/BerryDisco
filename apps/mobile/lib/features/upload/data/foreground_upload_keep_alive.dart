@@ -63,7 +63,10 @@ final class ForegroundUploadKeepAlive implements UploadKeepAlive {
     try {
       if (await FlutterForegroundTask.isRunningService) {
         _running = true;
-        await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
+        await FlutterForegroundTask.updateService(
+          notificationTitle: title,
+          notificationText: text,
+        );
         return;
       }
       await FlutterForegroundTask.startService(
@@ -86,7 +89,10 @@ final class ForegroundUploadKeepAlive implements UploadKeepAlive {
   Future<void> update(String text) async {
     if (!_running) return;
     try {
-      await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
+      await FlutterForegroundTask.updateService(
+        notificationTitle: title,
+        notificationText: text,
+      );
     } on Object {
       // The service was stopped underneath us (user, or the system); the queue is
       // unaffected and the next `begin` restarts it.
@@ -109,7 +115,8 @@ final class ForegroundUploadKeepAlive implements UploadKeepAlive {
   /// service still runs, the notification is simply not shown.
   Future<void> _requestNotificationPermission() async {
     try {
-      final permission = await FlutterForegroundTask.checkNotificationPermission();
+      final permission =
+          await FlutterForegroundTask.checkNotificationPermission();
       if (permission != NotificationPermission.granted) {
         await FlutterForegroundTask.requestNotificationPermission();
       }

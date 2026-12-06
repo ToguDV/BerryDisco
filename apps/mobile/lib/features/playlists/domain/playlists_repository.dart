@@ -21,7 +21,10 @@ abstract interface class PlaylistsRepository {
   Future<PlaylistSummary> createManual(String name);
 
   /// Creates a smart playlist. Rules are required by the contract for `isSmart`.
-  Future<PlaylistSummary> createSmart({required String name, required RuleGroup rules});
+  Future<PlaylistSummary> createSmart({
+    required String name,
+    required RuleGroup rules,
+  });
 
   Future<PlaylistSummary> rename(String id, String name);
 

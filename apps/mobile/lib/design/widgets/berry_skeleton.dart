@@ -7,7 +7,12 @@ import '../tokens.g.dart';
 /// Skeletons mirror the layout and never shimmer or pulse (DESIGN.md R3,
 /// anti-pattern 22); motion here would compete with the content.
 class BerrySkeleton extends StatelessWidget {
-  const BerrySkeleton({required this.width, required this.height, this.radius = BerryRadius.xs, super.key});
+  const BerrySkeleton({
+    required this.width,
+    required this.height,
+    this.radius = BerryRadius.xs,
+    super.key,
+  });
 
   final double width;
   final double height;
@@ -29,7 +34,11 @@ class BerrySkeleton extends StatelessWidget {
 /// A column of row-shaped skeletons, for a list that is still loading its first
 /// page. `count` mirrors what the list is expected to show, not what it has.
 class BerrySkeletonRows extends StatelessWidget {
-  const BerrySkeletonRows({this.count = 12, this.height = BerryLayout.mobileRowHeight, super.key});
+  const BerrySkeletonRows({
+    this.count = 12,
+    this.height = BerryLayout.mobileRowHeight,
+    super.key,
+  });
 
   final int count;
   final double height;

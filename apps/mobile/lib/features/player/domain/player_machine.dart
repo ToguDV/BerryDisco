@@ -48,7 +48,9 @@ final class PlayerMachine {
   /// Injected so a session's `msPlayed` is arithmetic, not wall-clock waiting.
   final DateTime Function() now;
 
-  final ValueNotifier<PlayerState> state = ValueNotifier<PlayerState>(const PlayerState());
+  final ValueNotifier<PlayerState> state = ValueNotifier<PlayerState>(
+    const PlayerState(),
+  );
 
   late final List<StreamSubscription<void>> _subscriptions;
   _PlaySession? _session;
@@ -99,7 +101,10 @@ final class PlayerMachine {
     }
     await engine.play();
     _openSession();
-    state.value = state.value.copyWith(phase: PlayerPhase.playing, clearFailure: true);
+    state.value = state.value.copyWith(
+      phase: PlayerPhase.playing,
+      clearFailure: true,
+    );
   }
 
   Future<void> pause() async {
@@ -219,7 +224,9 @@ final class PlayerMachine {
       if (_disposed) return;
       final serverDuration = track.durationMs;
       state.value = state.value.copyWith(
-        durationMs: serverDuration > 0 ? serverDuration : (duration?.inMilliseconds ?? 0),
+        durationMs: serverDuration > 0
+            ? serverDuration
+            : (duration?.inMilliseconds ?? 0),
         phase: PlayerPhase.paused,
       );
       await engine.play();
@@ -262,7 +269,8 @@ final class PlayerMachine {
       return;
     }
     _closeSession();
-    if (current.phase == PlayerPhase.playing || current.phase == PlayerPhase.buffering) {
+    if (current.phase == PlayerPhase.playing ||
+        current.phase == PlayerPhase.buffering) {
       state.value = current.copyWith(phase: PlayerPhase.paused);
     }
   }
@@ -288,7 +296,8 @@ final class PlayerMachine {
       case AudioProcessing.idle:
         if (current.current == null) return;
         final phase = engine.playing ? PlayerPhase.playing : PlayerPhase.paused;
-        if (current.phase == PlayerPhase.loading || current.phase == PlayerPhase.buffering) {
+        if (current.phase == PlayerPhase.loading ||
+            current.phase == PlayerPhase.buffering) {
           state.value = current.copyWith(phase: phase);
         }
     }
@@ -303,7 +312,8 @@ final class PlayerMachine {
       return;
     }
     _closeSession();
-    final fresh = _PlaySession(trackId: track.id, startedAt: now())..start(now());
+    final fresh = _PlaySession(trackId: track.id, startedAt: now())
+      ..start(now());
     _session = fresh;
   }
 

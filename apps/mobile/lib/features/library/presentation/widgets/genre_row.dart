@@ -35,10 +35,16 @@ class GenreRow extends StatelessWidget {
               ),
               Text(
                 '${formatCount(genre.trackCount)} tracks',
-                style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                style: BerryTypography.numericMd.copyWith(
+                  color: BerryColor.textTertiary,
+                ),
               ),
               const SizedBox(width: BerrySpace.s2),
-              const Icon(Icons.chevron_right, size: BerrySize.iconMd, color: BerryColor.textTertiary),
+              const Icon(
+                Icons.chevron_right,
+                size: BerrySize.iconMd,
+                color: BerryColor.textTertiary,
+              ),
             ],
           ),
         ),

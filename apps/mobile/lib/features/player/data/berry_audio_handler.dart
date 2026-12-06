@@ -18,7 +18,8 @@ import 'stream_proxy.dart';
 /// The artwork is the loopback cover URL, because the notification's bitmap is
 /// fetched by the plugin and cannot carry the bearer header
 /// (`data/stream_proxy.dart`).
-final class BerryAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
+final class BerryAudioHandler extends BaseAudioHandler
+    with QueueHandler, SeekHandler {
   PlayerMachine? _machine;
   LocalStreamProxy? _proxy;
 
@@ -35,7 +36,10 @@ final class BerryAudioHandler extends BaseAudioHandler with QueueHandler, SeekHa
   Uri? _artUri;
 
   /// Connects the session to the player. Called once, from the player provider.
-  void attach({required PlayerMachine machine, required LocalStreamProxy proxy}) {
+  void attach({
+    required PlayerMachine machine,
+    required LocalStreamProxy proxy,
+  }) {
     if (identical(_machine, machine)) return;
     _machine?.state.removeListener(_onStateChanged);
     _machine = machine;
@@ -63,7 +67,8 @@ final class BerryAudioHandler extends BaseAudioHandler with QueueHandler, SeekHa
 
   /// A headset button: the contract's play/pause.
   @override
-  Future<void> click([MediaButton button = MediaButton.media]) async => _machine?.toggle();
+  Future<void> click([MediaButton button = MediaButton.media]) async =>
+      _machine?.toggle();
 
   @override
   Future<void> stop() async {
@@ -76,10 +81,13 @@ final class BerryAudioHandler extends BaseAudioHandler with QueueHandler, SeekHa
     if (machine == null) return;
     final state = machine.state.value;
     final track = state.current;
-    final key = '${track?.id}|${state.phase.name}|${state.queue.length}|${state.index}';
+    final key =
+        '${track?.id}|${state.phase.name}|${state.queue.length}|${state.index}';
     final positionOnly = key == _publishedKey;
     final now = DateTime.now();
-    if (positionOnly && now.difference(_publishedAt) < _positionThrottle) return;
+    if (positionOnly && now.difference(_publishedAt) < _positionThrottle) {
+      return;
+    }
     _publishedKey = key;
     _publishedAt = now;
 

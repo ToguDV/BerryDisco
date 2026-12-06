@@ -26,12 +26,19 @@ class BerryErrorBanner extends StatelessWidget {
       decoration: const BoxDecoration(
         color: BerryColor.surfaceRaised,
         border: Border(
-          bottom: BorderSide(color: BerryColor.borderSubtle, width: BerryBorderWidth.hairline),
+          bottom: BorderSide(
+            color: BerryColor.borderSubtle,
+            width: BerryBorderWidth.hairline,
+          ),
         ),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: BerrySize.iconMd, color: BerryColor.semanticDanger),
+          const Icon(
+            Icons.error_outline,
+            size: BerrySize.iconMd,
+            color: BerryColor.semanticDanger,
+          ),
           const SizedBox(width: BerrySpace.s3),
           Expanded(
             child: Text(message, style: BerryTypography.bodyMd, maxLines: 2),

@@ -10,7 +10,10 @@ import '../playlists_providers.dart';
 
 /// The two ways to start a playlist, offered as a sheet (`DESIGN.md` R2: create
 /// actions may carry a label).
-Future<void> showCreatePlaylistSheet(BuildContext context, WidgetRef ref) async {
+Future<void> showCreatePlaylistSheet(
+  BuildContext context,
+  WidgetRef ref,
+) async {
   final kind = await showModalBottomSheet<_NewPlaylistKind>(
     context: context,
     backgroundColor: BerryColor.surfaceRaised,
@@ -37,7 +40,9 @@ Future<void> showCreatePlaylistSheet(BuildContext context, WidgetRef ref) async 
     case _NewPlaylistKind.manual:
       final name = await promptPlaylistName(context, title: 'New playlist');
       if (name == null || name.isEmpty || !context.mounted) return;
-      final created = await ref.read(playlistCommandsProvider).createManual(name);
+      final created = await ref
+          .read(playlistCommandsProvider)
+          .createManual(name);
       if (created == null || !context.mounted) return;
       unawaited(context.push(Routes.playlist(created.id)));
     case _NewPlaylistKind.smart:
@@ -65,7 +70,8 @@ Future<String?> promptPlaylistName(
         textCapitalization: TextCapitalization.sentences,
         decoration: const InputDecoration(labelText: 'Name'),
         onSubmitted: (value) =>
-            Navigator.of(context).pop(value.trim().isEmpty ? null : value.trim()),
+            Navigator.of(context)
+                .pop(value.trim().isEmpty ? null : value.trim()),
       ),
       actions: [
         TextButton(

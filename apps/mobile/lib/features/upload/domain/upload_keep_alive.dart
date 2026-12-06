@@ -46,7 +46,8 @@ String uploadNotificationLabel(List<UploadTask> tasks) {
     // A finished file counts as fully transferred; a failed one only for the
     // bytes the server acknowledged, so the number never claims progress that
     // was rejected.
-    acknowledged += task.stage == UploadStage.done || task.stage == UploadStage.duplicate
+    acknowledged +=
+        task.stage == UploadStage.done || task.stage == UploadStage.duplicate
         ? task.sizeBytes
         : task.bytesAcknowledged;
   }

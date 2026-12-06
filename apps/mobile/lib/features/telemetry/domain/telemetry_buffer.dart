@@ -37,7 +37,8 @@ final class TelemetryBuffer {
   bool get isEmpty => _events.isEmpty;
 
   /// The oldest buffered event's age, used by the tests and by the flush rule.
-  DateTime? get oldestRecordedAt => _events.isEmpty ? null : _events.first.recordedAt;
+  DateTime? get oldestRecordedAt =>
+      _events.isEmpty ? null : _events.first.recordedAt;
 
   /// Adds an event, dropping the oldest when the cap is reached.
   void add(BufferedPlayEvent event) {

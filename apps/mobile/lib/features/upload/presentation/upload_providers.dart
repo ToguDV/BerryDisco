@@ -43,7 +43,9 @@ final uploadFileSourceProvider = Provider<UploadFileSource>(
 
 /// The device picker. Overridden in tests, so the sheet's states are provable
 /// without a platform dialog.
-final audioPickerProvider = Provider<AudioPicker>((ref) => const FilePickerAudioPicker());
+final audioPickerProvider = Provider<AudioPicker>(
+  (ref) => const FilePickerAudioPicker(),
+);
 
 /// A foreground service on Android, nothing elsewhere. Overridden in tests.
 final uploadKeepAliveProvider = Provider<UploadKeepAlive>(
@@ -70,7 +72,10 @@ final uploadEngineProvider = Provider<UploadEngine>((ref) {
 /// What the app knows about the queue: the rows themselves, plus whether a pass
 /// is running.
 final class UploadSnapshot {
-  const UploadSnapshot({this.tasks = const <UploadTask>[], this.working = false});
+  const UploadSnapshot({
+    this.tasks = const <UploadTask>[],
+    this.working = false,
+  });
 
   final List<UploadTask> tasks;
   final bool working;
@@ -79,9 +84,11 @@ final class UploadSnapshot {
 
   int get done => tasks.where((task) => task.stage == UploadStage.done).length;
 
-  int get duplicates => tasks.where((task) => task.stage == UploadStage.duplicate).length;
+  int get duplicates =>
+      tasks.where((task) => task.stage == UploadStage.duplicate).length;
 
-  int get failed => tasks.where((task) => task.stage == UploadStage.failed).length;
+  int get failed =>
+      tasks.where((task) => task.stage == UploadStage.failed).length;
 
   /// Aggregate acknowledged bytes over expected bytes (AC-08: ±2% of the truth).
   double get progress {
@@ -112,7 +119,8 @@ class UploadService extends Notifier<UploadSnapshot> {
   UploadSnapshot build() {
     final engine = ref.watch(uploadEngineProvider);
 
-    void onTasks() => state = UploadSnapshot(tasks: engine.tasks.value, working: _pumping);
+    void onTasks() =>
+        state = UploadSnapshot(tasks: engine.tasks.value, working: _pumping);
 
     engine.tasks.addListener(onTasks);
     ref.onDispose(() => engine.tasks.removeListener(onTasks));
@@ -161,4 +169,6 @@ class UploadService extends Notifier<UploadSnapshot> {
   }
 }
 
-final uploadServiceProvider = NotifierProvider<UploadService, UploadSnapshot>(UploadService.new);
+final uploadServiceProvider = NotifierProvider<UploadService, UploadSnapshot>(
+  UploadService.new,
+);

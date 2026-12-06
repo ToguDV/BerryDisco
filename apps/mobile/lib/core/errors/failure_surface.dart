@@ -36,4 +36,6 @@ final class FailureSurface extends Notifier<ApiFailure?> {
   }
 }
 
-final failureSurfaceProvider = NotifierProvider<FailureSurface, ApiFailure?>(FailureSurface.new);
+final failureSurfaceProvider = NotifierProvider<FailureSurface, ApiFailure?>(
+  FailureSurface.new,
+);

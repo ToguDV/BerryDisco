@@ -52,12 +52,13 @@ void main() {
     );
   }
 
-  PlayEventDraft draft({String trackId = 'track-1', int msPlayed = 30000}) => PlayEventDraft(
-    trackId: trackId,
-    startedAt: clock().subtract(Duration(milliseconds: msPlayed)),
-    msPlayed: msPlayed,
-    completed: false,
-  );
+  PlayEventDraft draft({String trackId = 'track-1', int msPlayed = 30000}) =>
+      PlayEventDraft(
+        trackId: trackId,
+        startedAt: clock().subtract(Duration(milliseconds: msPlayed)),
+        msPlayed: msPlayed,
+        completed: false,
+      );
 
   setUp(() {
     clock = FakeClock(DateTime.utc(2026, 12, 5, 10));
@@ -88,7 +89,11 @@ void main() {
 
       clock.advance(const Duration(seconds: 29));
       await telemetry.tick();
-      expect(sender.batches, isEmpty, reason: 'under the interval and under the batch size');
+      expect(
+        sender.batches,
+        isEmpty,
+        reason: 'under the interval and under the batch size',
+      );
 
       clock.advance(const Duration(seconds: 1));
       await telemetry.tick();
@@ -96,18 +101,21 @@ void main() {
       expect(sender.batches.single, hasLength(3));
     });
 
-    test('going to the background flushes a single event immediately', () async {
-      final telemetry = build();
-      telemetry.record(draft());
+    test(
+      'going to the background flushes a single event immediately',
+      () async {
+        final telemetry = build();
+        telemetry.record(draft());
 
-      // A tick would not flush yet; the lifecycle callback must.
-      await telemetry.tick();
-      expect(sender.batches, isEmpty);
+        // A tick would not flush yet; the lifecycle callback must.
+        await telemetry.tick();
+        expect(sender.batches, isEmpty);
 
-      await telemetry.onBackground();
-      expect(sender.batches.single, hasLength(1));
-      expect(telemetry.buffered, 0);
-    });
+        await telemetry.onBackground();
+        expect(sender.batches.single, hasLength(1));
+        expect(telemetry.buffered, 0);
+      },
+    );
 
     test('an empty buffer sends nothing', () async {
       final telemetry = build();
@@ -116,20 +124,23 @@ void main() {
       expect(sender.devices, 0);
     });
 
-    test('a batch carries the contract fields, in the order they were played', () async {
-      final telemetry = build();
-      telemetry.record(draft(trackId: 'track-a'));
-      telemetry.record(draft(trackId: 'track-b', msPlayed: 60000));
-      clock.advance(const Duration(seconds: 30));
-      await telemetry.tick();
+    test(
+      'a batch carries the contract fields, in the order they were played',
+      () async {
+        final telemetry = build();
+        telemetry.record(draft(trackId: 'track-a'));
+        telemetry.record(draft(trackId: 'track-b', msPlayed: 60000));
+        clock.advance(const Duration(seconds: 30));
+        await telemetry.tick();
 
-      final batch = sender.batches.single;
-      expect(batch.map((event) => event.trackId), ['track-a', 'track-b']);
-      expect(batch.first.eventId, 'event-0');
-      expect(batch.first.deviceId, '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05');
-      expect(batch.last.msPlayed, 60000);
-      expect(batch.last.startedAt.isUtc, isTrue);
-    });
+        final batch = sender.batches.single;
+        expect(batch.map((event) => event.trackId), ['track-a', 'track-b']);
+        expect(batch.first.eventId, 'event-0');
+        expect(batch.first.deviceId, '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05');
+        expect(batch.last.msPlayed, 60000);
+        expect(batch.last.startedAt.isUtc, isTrue);
+      },
+    );
 
     test('a retryable failure keeps the events with their ids', () async {
       final telemetry = build();
@@ -241,8 +252,14 @@ void main() {
           ),
         );
       }
-      expect(buffer.shouldFlushAt(start.add(const Duration(seconds: 29))), isFalse);
-      expect(buffer.shouldFlushAt(start.add(const Duration(seconds: 30))), isTrue);
+      expect(
+        buffer.shouldFlushAt(start.add(const Duration(seconds: 29))),
+        isFalse,
+      );
+      expect(
+        buffer.shouldFlushAt(start.add(const Duration(seconds: 30))),
+        isTrue,
+      );
 
       buffer.add(
         BufferedPlayEvent(
@@ -256,7 +273,10 @@ void main() {
           recordedAt: start.add(const Duration(seconds: 5)),
         ),
       );
-      expect(buffer.shouldFlushAt(start.add(const Duration(seconds: 5))), isTrue);
+      expect(
+        buffer.shouldFlushAt(start.add(const Duration(seconds: 5))),
+        isTrue,
+      );
       expect(buffer.batch(), hasLength(10));
     });
   });

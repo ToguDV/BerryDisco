@@ -23,7 +23,11 @@ final class CachedCover {
 abstract interface class CoverCache {
   Future<CachedCover?> read(CoverReference reference);
 
-  Future<void> write(CoverReference reference, Uint8List bytes, {required DateTime now});
+  Future<void> write(
+    CoverReference reference,
+    Uint8List bytes, {
+    required DateTime now,
+  });
 
   Future<void> remove(CoverReference reference);
 
@@ -61,7 +65,11 @@ final class FileCoverCache implements CoverCache {
   }
 
   @override
-  Future<void> write(CoverReference reference, Uint8List bytes, {required DateTime now}) async {
+  Future<void> write(
+    CoverReference reference,
+    Uint8List bytes, {
+    required DateTime now,
+  }) async {
     try {
       final file = _file(await _dir(), reference);
       // Write beside the target and rename: a half-written image is a broken

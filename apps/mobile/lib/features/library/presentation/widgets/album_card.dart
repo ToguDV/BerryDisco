@@ -43,7 +43,9 @@ class AlbumCard extends StatelessWidget {
             album.year == null
                 ? album.albumArtistName
                 : '${album.albumArtistName} · ${album.year}',
-            style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+            style: BerryTypography.bodySm.copyWith(
+              color: BerryColor.textTertiary,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

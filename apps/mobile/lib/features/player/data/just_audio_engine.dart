@@ -29,7 +29,8 @@ final class JustAudioEngine implements AudioEngine {
   Stream<bool> get playingStream => _player.playingStream;
 
   @override
-  Stream<AudioProcessing> get processingStream => _player.processingStateStream.map(_map);
+  Stream<AudioProcessing> get processingStream =>
+      _player.processingStateStream.map(_map);
 
   @override
   Future<Duration?> load(String url) => _player.setUrl(url);

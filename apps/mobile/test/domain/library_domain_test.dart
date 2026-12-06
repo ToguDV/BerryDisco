@@ -69,11 +69,17 @@ void main() {
   group('Paged.append', () {
     test('keeps server order and drops an id already present', () {
       final first = Paged<Track>(
-        items: [track(id: 'a'), track(id: 'b')],
+        items: [
+          track(id: 'a'),
+          track(id: 'b'),
+        ],
         nextCursor: 'cursor-1',
       );
       final second = Paged<Track>(
-        items: [track(id: 'b'), track(id: 'c')],
+        items: [
+          track(id: 'b'),
+          track(id: 'c'),
+        ],
         nextCursor: null,
       );
 
@@ -85,9 +91,15 @@ void main() {
     });
 
     test('carries the total through when the next page omits it', () {
-      final first = Paged<Track>(items: [track(id: 'a')], nextCursor: 'c1', total: 42);
-      final merged = first.append(const Paged<Track>(items: [], nextCursor: null),
-          idOf: (item) => item.id);
+      final first = Paged<Track>(
+        items: [track(id: 'a')],
+        nextCursor: 'c1',
+        total: 42,
+      );
+      final merged = first.append(
+        const Paged<Track>(items: [], nextCursor: null),
+        idOf: (item) => item.id,
+      );
       expect(merged.total, 42);
     });
   });

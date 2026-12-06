@@ -46,9 +46,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+            padding: const EdgeInsets.symmetric(
+              horizontal: BerryLayout.mobileScreenGutter,
+            ),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: BerryLayout.desktopContentMaxWidth / 3),
+              constraints: BoxConstraints(
+                maxWidth: BerryLayout.desktopContentMaxWidth / 3,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -65,21 +69,28 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                     keyboardType: TextInputType.url,
                     textInputAction: TextInputAction.done,
                     autocorrect: false,
-                    decoration: const InputDecoration(labelText: 'Server', hintText: 'https://'),
+                    decoration: const InputDecoration(
+                      labelText: 'Server',
+                      hintText: 'https://',
+                    ),
                     onSubmitted: (_) => _connect(),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: BerrySpace.s2),
                     Text(
                       error,
-                      style: BerryTypography.bodySm.copyWith(color: BerryColor.semanticDanger),
+                      style: BerryTypography.bodySm.copyWith(
+                        color: BerryColor.semanticDanger,
+                      ),
                       maxLines: 2,
                     ),
                   ],
                   const SizedBox(height: BerrySpace.s4),
                   FilledButton(
                     onPressed: auth.busy ? null : _connect,
-                    child: auth.busy ? const BusyLabel('Connect') : const Text('Connect'),
+                    child: auth.busy
+                        ? const BusyLabel('Connect')
+                        : const Text('Connect'),
                   ),
                 ],
               ),

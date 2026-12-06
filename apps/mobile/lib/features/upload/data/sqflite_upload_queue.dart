@@ -80,7 +80,9 @@ final class SqfliteUploadQueue implements UploadQueueStore {
       where: 'file_path = ? AND stage NOT IN (?, ?, ?)',
       whereArgs: [
         upload.filePath,
-        ...UploadStage.values.where((stage) => stage.isTerminal).map((stage) => stage.name),
+        ...UploadStage.values
+            .where((stage) => stage.isTerminal)
+            .map((stage) => stage.name),
       ],
       orderBy: 'created_at ASC',
       limit: 1,
@@ -94,7 +96,8 @@ final class SqfliteUploadQueue implements UploadQueueStore {
       sizeBytes: upload.sizeBytes,
       openKey: openKey,
       stage: UploadStage.queued,
-      contentType: upload.contentType ?? contentTypeForFilename(upload.filename),
+      contentType:
+          upload.contentType ?? contentTypeForFilename(upload.filename),
       createdAt: now,
       updatedAt: now,
     );
@@ -115,7 +118,10 @@ final class SqfliteUploadQueue implements UploadQueueStore {
     final rows = await db.query(
       table,
       where: 'stage NOT IN (?, ?, ?)',
-      whereArgs: UploadStage.values.where((s) => s.isTerminal).map((s) => s.name).toList(),
+      whereArgs: UploadStage.values
+          .where((s) => s.isTerminal)
+          .map((s) => s.name)
+          .toList(),
       orderBy: 'created_at ASC, id ASC',
     );
     return rows.map(_fromRow).toList(growable: false);
@@ -125,7 +131,12 @@ final class SqfliteUploadQueue implements UploadQueueStore {
   Future<UploadTask> save(UploadTask task, {required DateTime now}) async {
     final db = await _db;
     final updated = task.copyWith(updatedAt: now);
-    await db.update(table, _toRow(updated), where: 'id = ?', whereArgs: [task.localId]);
+    await db.update(
+      table,
+      _toRow(updated),
+      where: 'id = ?',
+      whereArgs: [task.localId],
+    );
     return updated;
   }
 
@@ -170,7 +181,12 @@ final class SqfliteUploadQueue implements UploadQueueStore {
       clearTrack: true,
       updatedAt: now,
     );
-    await db.update(table, _toRow(updated), where: 'id = ?', whereArgs: [task.localId]);
+    await db.update(
+      table,
+      _toRow(updated),
+      where: 'id = ?',
+      whereArgs: [task.localId],
+    );
     return updated;
   }
 
@@ -218,8 +234,14 @@ final class SqfliteUploadQueue implements UploadQueueStore {
       sizeBytes: row['size_bytes']! as int,
       openKey: row['open_key']! as String,
       stage: uploadStageFromStorage(row['stage']! as String),
-      createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at']! as int, isUtc: true),
-      updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at']! as int, isUtc: true),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        row['created_at']! as int,
+        isUtc: true,
+      ),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(
+        row['updated_at']! as int,
+        isUtc: true,
+      ),
       sha256: row['sha256'] as String?,
       contentType: row['content_type'] as String?,
       uploadId: row['upload_id'] as String?,

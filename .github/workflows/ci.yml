@@ -10,6 +10,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Guard job for the Flutter client (docs/ops/CI_CD.md §6). A required check that is *skipped*
+  # by `if:` still reports a conclusion, so branch protection is satisfied; a workflow that never
+  # runs because of `paths-ignore` reports nothing and the PR waits forever. So the cheap job
+  # always runs and decides whether the nine-minute one is needed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      mobile: ${{ steps.filter.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            mobile:
+              - 'apps/mobile/**'
+              - 'packages/contracts/**'
+              - 'packages/design-tokens/**'
+              - 'docs/api/openapi.yaml'
+              - 'design/tokens.json'
+              - 'scripts/check-mobile-format.sh'
+              - '.github/workflows/ci.yml'
+
   verify:
     runs-on: ubuntu-latest
     services:
@@ -37,7 +60,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
       - run: pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts
-      - run: pnpm tokens && git diff --exit-code packages/design-tokens/dist
+      # Both client artefacts come from repo sources and are committed on purpose: the desktop CSS
+      # and apps/mobile/lib/design/tokens.g.dart the Dart client uses (ADR-0009). Source and
+      # generated output land in the same commit or the build is red.
+      - run: pnpm tokens && git diff --exit-code apps/mobile/lib/design/tokens.g.dart packages/design-tokens/dist
       - run: pnpm --filter @berrydisco/desktop build
       - run: pnpm build
 
@@ -106,4 +132,110 @@ jobs:
             apps/desktop/e2e/playwright-report
             apps/desktop/test-results
             .e2e/logs
+          retention-days: 7
+
+  # The Flutter client (apps/mobile). Deliberately separate from `verify`: it is not a pnpm
+  # workspace package (pnpm-workspace.yaml lists apps/api, apps/desktop, apps/worker and
+  # packages/*), so `pnpm install` never sees it and no step here needs node_modules — and
+  # conversely the pnpm jobs never need a JVM or the Android SDK. The Dart client under lib/api
+  # is generated from docs/api/openapi.yaml (ADR-0016) and lib/design/tokens.g.dart from
+  # design/tokens.json; both are committed and both are proven by regeneration, not by style.
+  #
+  # The Gradle memory cap is not overridden here: android/gradle.properties carries 1.5 GB of
+  # heap, two workers and no parallel projects, and the step below fails the job if it drifts.
+  mobile:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: JDK 21 (Android Gradle Plugin and Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Flutter 3.50.2 (pinned; pub cache enabled)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.2
+          channel: stable
+          cache: true
+      - name: Resolve packages
+        working-directory: apps/mobile
+        run: flutter pub get
+      # Hand-written Dart only: lib/api/** and **/*.g.dart are generated and are not dart-format
+      # clean by design (scripts/check-mobile-format.sh lists the file set and why).
+      - name: dart format (hand-written Dart)
+        run: bash scripts/check-mobile-format.sh
+      - name: Analyze
+        working-directory: apps/mobile
+        run: flutter analyze --fatal-infos
+      - name: Unit and widget tests
+        working-directory: apps/mobile
+        run: flutter test
+      - name: Generated client matches the contract (ADR-0016)
+        working-directory: apps/mobile
+        run: dart run swagger_parser --check -f swagger_parser.yaml
+      - name: Fail if the Gradle memory cap drifted
+        working-directory: apps/mobile
+        run: |
+          grep -q 'org.gradle.jvmargs=-Xmx1536m' android/gradle.properties
+          grep -q 'org.gradle.workers.max=2' android/gradle.properties
+          grep -q 'org.gradle.parallel=false' android/gradle.properties
+      - name: Android SDK licences (the runner image already has them; belt and braces)
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Debug APK
+        working-directory: apps/mobile
+        run: flutter build apk --debug
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: berrydisco-debug-apk
+          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
+
+  # The release compile is the only step that runs R8/resource shrinking, so it catches a
+  # keep-rule or proguard mistake that analyze, tests and the debug APK cannot. It stays advisory
+  # (continue-on-error) because it is not the shipping artefact: `android/app/build.gradle.kts`
+  # signs release with the debug keystore, and the signed AAB plus the Play upload belong to the
+  # `release` job (docs/ops/CI_CD.md §9). Blocking the PR on an unsigned build buys nothing.
+  # Depends on `mobile`, so it is skipped, not failed, when the client is unchanged.
+  apk-release:
+    runs-on: ubuntu-latest
+    needs: mobile
+    continue-on-error: true
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: JDK 21 (Android Gradle Plugin and Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Flutter 3.50.2 (pinned; pub cache enabled)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.2
+          channel: stable
+          cache: true
+      - name: Resolve packages
+        working-directory: apps/mobile
+        run: flutter pub get
+      - name: Release APK (R8, unsigned beyond the debug keystore)
+        working-directory: apps/mobile
+        run: flutter build apk --release
+      - name: Upload the release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: berrydisco-release-apk-unsigned
+          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7

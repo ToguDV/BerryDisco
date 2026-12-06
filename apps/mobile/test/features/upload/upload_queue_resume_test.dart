@@ -36,7 +36,10 @@ void main() {
     path: () async => '${temporary.path}/queue.db',
   );
 
-  UploadEngine buildEngine(SqfliteUploadQueue queue, FakeUploadGateway gateway) => UploadEngine(
+  UploadEngine buildEngine(
+    SqfliteUploadQueue queue,
+    FakeUploadGateway gateway,
+  ) => UploadEngine(
     gateway: gateway,
     queue: queue,
     files: FakeFileSource(sizeBytes: 20),
@@ -56,11 +59,17 @@ void main() {
     // claims chunks 0 and 1 and 16 acknowledged bytes.
     engine.tasks.addListener(() {
       final rows = engine.tasks.value;
-      if (rows.isNotEmpty && rows.first.receivedChunks.length == 2) engine.stop();
+      if (rows.isNotEmpty && rows.first.receivedChunks.length == 2) {
+        engine.stop();
+      }
     });
 
     await engine.enqueue(
-      const NewUpload(filePath: '/music/a.flac', filename: 'a.flac', sizeBytes: 20),
+      const NewUpload(
+        filePath: '/music/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 20,
+      ),
     );
     await engine.pump();
 
@@ -69,7 +78,10 @@ void main() {
     expect(persisted.uploadId, 'session-1');
     expect(persisted.receivedChunks, {0, 1});
     expect(persisted.bytesAcknowledged, 16);
-    expect(first.sentChunks, [0, 1], reason: 'the kill stopped the third chunk');
+    expect(first.sentChunks, [
+      0,
+      1,
+    ], reason: 'the kill stopped the third chunk');
     expect(first.callsNamed('complete'), isEmpty);
     await queue.close();
 
@@ -85,7 +97,8 @@ void main() {
       'session-1',
       reason: 'the session id is the persisted one, not a fresh POST /uploads',
     );
-    final secondRunIndexes = second.callsNamed('putChunk')
+    final secondRunIndexes = second
+        .callsNamed('putChunk')
         .map((call) => call.arguments['index'])
         .toList();
     expect(secondRunIndexes, [2], reason: 'byte 0 is never re-sent (AC-09)');
@@ -116,7 +129,11 @@ void main() {
     first.after['putChunk:1'] = engine.stop;
 
     await engine.enqueue(
-      const NewUpload(filePath: '/music/a.flac', filename: 'a.flac', sizeBytes: 20),
+      const NewUpload(
+        filePath: '/music/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 20,
+      ),
     );
     await engine.pump();
 
@@ -131,7 +148,10 @@ void main() {
     await buildEngine(reopened, second).pump();
 
     expect(
-      second.callsNamed('putChunk').map((call) => call.arguments['index']).toList(),
+      second
+          .callsNamed('putChunk')
+          .map((call) => call.arguments['index'])
+          .toList(),
       [2],
       reason: 'resume reconciles from GET /uploads/{id}, not from the row (ADR-0007)',
     );
@@ -143,8 +163,13 @@ void main() {
 
   test('a kill before the first chunk keeps the idempotency key', () async {
     final queue = openQueue();
-    final enqueued = await buildEngine(queue, FakeUploadGateway())
-        .enqueue(const NewUpload(filePath: '/music/a.flac', filename: 'a.flac', sizeBytes: 20));
+    final enqueued = await buildEngine(queue, FakeUploadGateway()).enqueue(
+      const NewUpload(
+        filePath: '/music/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 20,
+      ),
+    );
     await queue.close();
 
     final reopened = openQueue();
@@ -154,45 +179,68 @@ void main() {
     expect(
       second.callsNamed('open').single.arguments['idempotencyKey'],
       enqueued.openKey,
-      reason: 'a replayed POST /uploads with the same key returns the same session',
+      reason:
+          'a replayed POST /uploads with the same key returns the same session',
     );
     expect(second.callsNamed('open').single.arguments['sha256'], 'a' * 64);
     await reopened.close();
   });
 
-  test('enqueueing the same path twice while it is open reuses the row', () async {
-    final queue = openQueue();
-    final engine = buildEngine(queue, FakeUploadGateway());
-    const upload = NewUpload(filePath: '/music/a.flac', filename: 'a.flac', sizeBytes: 20);
-    final first = await engine.enqueue(upload);
-    final second = await engine.enqueue(upload);
+  test(
+    'enqueueing the same path twice while it is open reuses the row',
+    () async {
+      final queue = openQueue();
+      final engine = buildEngine(queue, FakeUploadGateway());
+      const upload = NewUpload(
+        filePath: '/music/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 20,
+      );
+      final first = await engine.enqueue(upload);
+      final second = await engine.enqueue(upload);
 
-    expect(second.localId, first.localId);
-    expect(await queue.all(), hasLength(1));
-    await queue.close();
-  });
+      expect(second.localId, first.localId);
+      expect(await queue.all(), hasLength(1));
+      await queue.close();
+    },
+  );
 
   test('a finished row is not worked again', () async {
     final queue = openQueue();
     final first = FakeUploadGateway(chunkSizeBytes: 8, chunkCount: 3);
     final engine = buildEngine(queue, first);
     await engine.enqueue(
-      const NewUpload(filePath: '/music/a.flac', filename: 'a.flac', sizeBytes: 20),
+      const NewUpload(
+        filePath: '/music/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 20,
+      ),
     );
     await engine.pump();
     expect((await queue.all()).single.stage, UploadStage.done);
 
     final callsAfterFirstRun = first.calls.length;
     await engine.pump();
-    expect(first.calls.length, callsAfterFirstRun, reason: 'terminal rows are skipped');
+    expect(
+      first.calls.length,
+      callsAfterFirstRun,
+      reason: 'terminal rows are skipped',
+    );
     await queue.close();
   });
 
   test('the persisted chunk list and byte count survive a reopen', () async {
     final queue = openQueue();
-    final engine = buildEngine(queue, FakeUploadGateway(chunkSizeBytes: 8, chunkCount: 3));
+    final engine = buildEngine(
+      queue,
+      FakeUploadGateway(chunkSizeBytes: 8, chunkCount: 3),
+    );
     final task = await engine.enqueue(
-      const NewUpload(filePath: '/music/a.flac', filename: 'a.flac', sizeBytes: 20),
+      const NewUpload(
+        filePath: '/music/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 20,
+      ),
     );
     await queue.saveChunk(
       task: task,

@@ -44,7 +44,11 @@ final class FakeHttpAdapter implements HttpClientAdapter {
 }
 
 /// JSON response body.
-ResponseBody jsonBody(Object? body, {int status = 200, Map<String, String>? headers}) {
+ResponseBody jsonBody(
+  Object? body, {
+  int status = 200,
+  Map<String, String>? headers,
+}) {
   return ResponseBody.fromString(
     jsonEncode(body),
     status,
@@ -59,7 +63,10 @@ ResponseBody jsonBody(Object? body, {int status = 200, Map<String, String>? head
 }
 
 /// The contract's error envelope.
-Map<String, Object?> errorEnvelope(String code, {Map<String, Object?> details = const {}}) => {
+Map<String, Object?> errorEnvelope(
+  String code, {
+  Map<String, Object?> details = const {},
+}) => {
   'error': {
     'code': code,
     'message': 'Contract message, never shown by the client.',
@@ -74,9 +81,7 @@ Map<String, Object?> trackPage({
   String? nextCursor,
   String albumId = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21',
 }) => {
-  'items': [
-    for (final id in ids) trackJson(id: id, albumId: albumId),
-  ],
+  'items': [for (final id in ids) trackJson(id: id, albumId: albumId)],
   'nextCursor': nextCursor,
 };
 
@@ -145,7 +150,10 @@ const String testOrigin = 'http://127.0.0.1:8080';
 final ServerOrigin testServerOrigin = ServerOrigin.tryParse(testOrigin)!;
 
 /// A container wired to [adapter] and an in-memory keystore.
-ProviderContainer testContainer(FakeHttpAdapter adapter, {Map<String, String>? secrets}) {
+ProviderContainer testContainer(
+  FakeHttpAdapter adapter, {
+  Map<String, String>? secrets,
+}) {
   final container = ProviderContainer(
     overrides: [
       httpClientAdapterProvider.overrideWithValue(adapter),
@@ -169,4 +177,5 @@ Map<String, String> storedSession({String refreshToken = 'refresh-1'}) => {
 };
 
 /// Matches a request to a path suffix, ignoring the `/api/v1` prefix and query.
-bool isRequest(RequestOptions request, String path) => request.uri.path.endsWith(path);
+bool isRequest(RequestOptions request, String path) =>
+    request.uri.path.endsWith(path);

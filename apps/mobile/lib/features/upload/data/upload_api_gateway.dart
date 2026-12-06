@@ -47,7 +47,9 @@ final class UploadApiGateway implements UploadGateway {
 
   @override
   Future<UploadSession> inspect(String uploadId) async {
-    final session = await _guard(() => _api.uploads.getUpload(uploadId: uploadId));
+    final session = await _guard(
+      () => _api.uploads.getUpload(uploadId: uploadId),
+    );
     return _session(session);
   }
 
@@ -98,7 +100,10 @@ final class UploadApiGateway implements UploadGateway {
     // once (`API.md` §7.1, `DESIGN.md` §5.8).
     if (session.status == UploadSessionStatus.cancelled ||
         session.status == UploadSessionStatus.expired) {
-      throw const ServerFailure(statusCode: 404, code: Error2ErrorCode.notFound);
+      throw const ServerFailure(
+        statusCode: 404,
+        code: Error2ErrorCode.notFound,
+      );
     }
     return UploadSession(
       uploadId: session.uploadId,

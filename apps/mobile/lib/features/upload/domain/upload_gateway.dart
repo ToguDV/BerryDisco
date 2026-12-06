@@ -30,7 +30,11 @@ abstract interface class UploadGateway {
   });
 
   /// `POST /uploads/{id}/complete`.
-  Future<ImportState> complete(String uploadId, {required String idempotencyKey, String? sha256});
+  Future<ImportState> complete(
+    String uploadId, {
+    required String idempotencyKey,
+    String? sha256,
+  });
 
   /// `GET /imports/{id}`.
   Future<ImportState> importState(String importId);
@@ -86,7 +90,8 @@ final class ImportState {
   /// `ImportError.code` of a `failed` job, as the wire value.
   final String? errorCode;
 
-  bool get isTerminal => status == 'succeeded' || status == 'failed' || status == 'partial';
+  bool get isTerminal =>
+      status == 'succeeded' || status == 'failed' || status == 'partial';
 
   bool get isFailure => status == 'failed';
 }

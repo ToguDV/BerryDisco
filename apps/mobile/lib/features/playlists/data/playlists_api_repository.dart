@@ -68,7 +68,9 @@ final class PlaylistsApiRepository implements PlaylistsRepository {
 
   @override
   Future<PlaylistSummary> playlist(String id) async {
-    final playlist = await _guard(() => _api.playlists.getPlaylist(playlistId: id));
+    final playlist = await _guard(
+      () => _api.playlists.getPlaylist(playlistId: id),
+    );
     return _summary(playlist);
   }
 
@@ -91,7 +93,11 @@ final class PlaylistsApiRepository implements PlaylistsRepository {
     final playlist = await _guard(
       () => _api.playlists.createPlaylist(
         idempotencyKey: _newId(),
-        body: PlaylistCreate(name: name, isSmart: true, rules: toWireRules(rules)),
+        body: PlaylistCreate(
+          name: name,
+          isSmart: true,
+          rules: toWireRules(rules),
+        ),
       ),
     );
     return _summary(playlist);
@@ -143,7 +149,11 @@ final class PlaylistsApiRepository implements PlaylistsRepository {
   }
 
   @override
-  Future<void> addTracks(String id, List<String> trackIds, {int? position}) async {
+  Future<void> addTracks(
+    String id,
+    List<String> trackIds, {
+    int? position,
+  }) async {
     await _guard(
       () => _api.playlists.addPlaylistItems(
         playlistId: id,
@@ -233,14 +243,15 @@ final class PlaylistsApiRepository implements PlaylistsRepository {
     );
   }
 
-  CollectionSummary _collection(wire.Collection collection) => CollectionSummary(
-    id: collection.id,
-    slug: collection.slug,
-    name: collection.name,
-    trackCount: collection.trackCount,
-    isBuiltIn: collection.isBuiltIn,
-    rules: groupFromWire(collection.rules),
-  );
+  CollectionSummary _collection(wire.Collection collection) =>
+      CollectionSummary(
+        id: collection.id,
+        slug: collection.slug,
+        name: collection.name,
+        trackCount: collection.trackCount,
+        isBuiltIn: collection.isBuiltIn,
+        rules: groupFromWire(collection.rules),
+      );
 }
 
 /// Encodes a rule group as the contract's `oneOf`.
@@ -248,7 +259,9 @@ final class PlaylistsApiRepository implements PlaylistsRepository {
 /// Exactly one of `all`/`any` is emitted, which the schema requires; the empty
 /// group is a client-side error the form catches before this runs.
 SmartRules toWireRules(RuleGroup group) {
-  final list = SmartRuleList(group.rules.cast<SmartRule>().toList(growable: false));
+  final list = SmartRuleList(
+    group.rules.cast<SmartRule>().toList(growable: false),
+  );
   return group.match == RuleMatch.all
       ? SmartRulesObject(all: list)
       : SmartRulesObject2(any: list);
@@ -256,8 +269,14 @@ SmartRules toWireRules(RuleGroup group) {
 
 /// Decodes either variant of the contract's `oneOf`.
 RuleGroup groupFromWire(SmartRules rules) => switch (rules) {
-  SmartRulesObject(:final all) => RuleGroup(match: RuleMatch.all, rules: all.value),
-  SmartRulesObject2(:final any) => RuleGroup(match: RuleMatch.any, rules: any.value),
+  SmartRulesObject(:final all) => RuleGroup(
+    match: RuleMatch.all,
+    rules: all.value,
+  ),
+  SmartRulesObject2(:final any) => RuleGroup(
+    match: RuleMatch.any,
+    rules: any.value,
+  ),
 };
 
 /// The playlists data layer. Overridden in tests with a fake repository.

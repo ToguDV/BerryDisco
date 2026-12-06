@@ -24,7 +24,10 @@ final dioProvider = Provider<Dio>((ref) {
       connectTimeout: ApiConfig.connectTimeout,
       receiveTimeout: ApiConfig.receiveTimeout,
       sendTimeout: ApiConfig.sendTimeout,
-      headers: {'User-Agent': ApiConfig.userAgent, 'Accept': 'application/json'},
+      headers: {
+        'User-Agent': ApiConfig.userAgent,
+        'Accept': 'application/json',
+      },
       // The contract's error envelope is read by the interceptor and the error
       // mapper, never by a widget.
       responseType: ResponseType.json,
@@ -32,10 +35,14 @@ final dioProvider = Provider<Dio>((ref) {
   );
   final adapter = ref.watch(httpClientAdapterProvider);
   if (adapter != null) dio.httpClientAdapter = adapter;
-  dio.interceptors.add(AuthInterceptor(dio: dio, tokens: ref.watch(tokenGateProvider)));
+  dio.interceptors.add(
+    AuthInterceptor(dio: dio, tokens: ref.watch(tokenGateProvider)),
+  );
   ref.onDispose(dio.close);
   return dio;
 });
 
 /// Generated client over the contract (ADR-0016). Never edited by hand.
-final apiProvider = Provider<BerryDiscoApi>((ref) => BerryDiscoApi(ref.watch(dioProvider)));
+final apiProvider = Provider<BerryDiscoApi>(
+  (ref) => BerryDiscoApi(ref.watch(dioProvider)),
+);

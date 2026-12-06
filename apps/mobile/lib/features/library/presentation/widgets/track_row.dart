@@ -56,7 +56,10 @@ class TrackRow extends StatelessWidget {
                     size: BerrySize.artworkRow,
                   )
                 else
-                  ArtworkMonogram(label: track.albumTitle, size: BerrySize.artworkRow),
+                  ArtworkMonogram(
+                    label: track.albumTitle,
+                    size: BerrySize.artworkRow,
+                  ),
                 const SizedBox(width: BerrySpace.s3),
               ],
               Expanded(

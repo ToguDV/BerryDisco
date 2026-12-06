@@ -35,90 +35,92 @@ class NowPlayingScreen extends ConsumerWidget {
       body: track == null
           ? const SizedBox.shrink()
           : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (state.hasFailed)
-                    BerryErrorBanner(
-                      message: state.failureMessage ?? 'Could not play this file.',
-                      onRetry: () => controller.retry(),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.hasFailed)
+                  BerryErrorBanner(
+                    message:
+                        state.failureMessage ?? 'Could not play this file.',
+                    onRetry: () => controller.retry(),
+                  ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: BerrySpace.s6,
+                      vertical: BerrySpace.s4,
                     ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: BerrySpace.s6,
-                        vertical: BerrySpace.s4,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // The artwork is the drag surface: a vertical drag on a
-                          // scrollable body would be claimed by the scroll view, and
-                          // a gesture that only sometimes collapses is worse than one
-                          // that is where the design says it is (`DESIGN.md` §6.2).
-                          Center(
-                            child: GestureDetector(
-                              onVerticalDragEnd: (details) {
-                                if ((details.primaryVelocity ?? 0) > 0) {
-                                  Navigator.of(context).maybePop();
-                                }
-                              },
-                              child: _Artwork(track: track),
-                            ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // The artwork is the drag surface: a vertical drag on a
+                        // scrollable body would be claimed by the scroll view, and
+                        // a gesture that only sometimes collapses is worse than one
+                        // that is where the design says it is (`DESIGN.md` §6.2).
+                        Center(
+                          child: GestureDetector(
+                            onVerticalDragEnd: (details) {
+                              if ((details.primaryVelocity ?? 0) > 0) {
+                                Navigator.of(context).maybePop();
+                              }
+                            },
+                            child: _Artwork(track: track),
                           ),
-                          const SizedBox(height: BerrySpace.s6),
-                          Text(
-                            track.title,
-                            style: BerryTypography.titleLg,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: BerrySpace.s6),
+                        Text(
+                          track.title,
+                          style: BerryTypography.titleLg,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: BerrySpace.s1),
+                        Text(
+                          '${track.artistLine} · ${track.albumTitle}',
+                          style: BerryTypography.bodySm.copyWith(
+                            color: BerryColor.textTertiary,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (state.context != null) ...[
                           const SizedBox(height: BerrySpace.s1),
                           Text(
-                            '${track.artistLine} · ${track.albumTitle}',
+                            'Playing from ${state.context}',
                             style: BerryTypography.bodySm.copyWith(
                               color: BerryColor.textTertiary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (state.context != null) ...[
-                            const SizedBox(height: BerrySpace.s1),
-                            Text(
-                              'Playing from ${state.context}',
-                              style: BerryTypography.bodySm.copyWith(
-                                color: BerryColor.textTertiary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                          const SizedBox(height: BerrySpace.s6),
-                          _Seek(
-                            state: state,
-                            onSeek: (position) => controller.seek(position),
-                          ),
-                          if (state.isLoading)
-                            const Padding(
-                              padding: EdgeInsets.only(top: BerrySpace.s2),
-                              child: LinearProgressIndicator(
-                                minHeight: BerryBorderWidth.focus,
-                                color: BerryComponent.playerProgressFill,
-                                backgroundColor: BerryComponent.playerProgressTrack,
-                              ),
-                            ),
-                          const SizedBox(height: BerrySpace.s4),
-                          _Transport(
-                            state: state,
-                            onPrevious: () => controller.previous(),
-                            onPlayPause: () => controller.toggle(),
-                            onNext: () => controller.next(),
-                          ),
                         ],
-                      ),
+                        const SizedBox(height: BerrySpace.s6),
+                        _Seek(
+                          state: state,
+                          onSeek: (position) => controller.seek(position),
+                        ),
+                        if (state.isLoading)
+                          const Padding(
+                            padding: EdgeInsets.only(top: BerrySpace.s2),
+                            child: LinearProgressIndicator(
+                              minHeight: BerryBorderWidth.focus,
+                              color: BerryComponent.playerProgressFill,
+                              backgroundColor:
+                                  BerryComponent.playerProgressTrack,
+                            ),
+                          ),
+                        const SizedBox(height: BerrySpace.s4),
+                        _Transport(
+                          state: state,
+                          onPrevious: () => controller.previous(),
+                          onPlayPause: () => controller.toggle(),
+                          onNext: () => controller.next(),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -180,15 +182,21 @@ class _SeekState extends State<_Seek> {
             inactiveTrackColor: BerryComponent.playerProgressTrack,
             thumbColor: BerryColor.accentBerry400,
             overlayColor: BerryColor.accentBerry500,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: BerrySpace.s2),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: BerrySpace.s4),
+            thumbShape: const RoundSliderThumbShape(
+              enabledThumbRadius: BerrySpace.s2,
+            ),
+            overlayShape: const RoundSliderOverlayShape(
+              overlayRadius: BerrySpace.s4,
+            ),
           ),
           child: Slider(
             value: value,
             max: max,
             semanticFormatterCallback: (value) =>
                 formatDurationMs(value.round()),
-            onChanged: duration <= 0 ? null : (next) => setState(() => _dragging = next),
+            onChanged: duration <= 0
+                ? null
+                : (next) => setState(() => _dragging = next),
             onChangeEnd: duration <= 0
                 ? null
                 : (next) {
@@ -204,11 +212,15 @@ class _SeekState extends State<_Seek> {
             children: [
               Text(
                 formatDurationMs(value.round()),
-                style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                style: BerryTypography.numericMd.copyWith(
+                  color: BerryColor.textTertiary,
+                ),
               ),
               Text(
                 formatDurationMs(duration),
-                style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                style: BerryTypography.numericMd.copyWith(
+                  color: BerryColor.textTertiary,
+                ),
               ),
             ],
           ),

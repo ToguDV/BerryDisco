@@ -48,7 +48,8 @@ class _SmartRulesScreenState extends ConsumerState<SmartRulesScreen> {
     _drafts = existing?.rules?.rules.isEmpty ?? true
         ? <SmartRuleDraft>[SmartRuleDraft.initial()]
         : <SmartRuleDraft>[
-            for (final rule in existing!.rules!.rules) SmartRuleDraft.fromRule(rule),
+            for (final rule in existing!.rules!.rules)
+              SmartRuleDraft.fromRule(rule),
           ];
     _nameController = TextEditingController(text: existing?.name ?? '');
     _evaluatedCount = existing?.itemCount;
@@ -115,13 +116,16 @@ class _SmartRulesScreenState extends ConsumerState<SmartRulesScreen> {
               key: ValueKey<int>(index),
               draft: _drafts[index],
               onChanged: (next) => setState(() => _drafts[index] = next),
-              onRemove: _drafts.length == 1 ? null : () => setState(() => _drafts.removeAt(index)),
+              onRemove: _drafts.length == 1
+                  ? null
+                  : () => setState(() => _drafts.removeAt(index)),
             ),
           const SizedBox(height: BerrySpace.s2),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
-              onPressed: () => setState(() => _drafts.add(SmartRuleDraft.initial())),
+              onPressed: () =>
+                  setState(() => _drafts.add(SmartRuleDraft.initial())),
               icon: const Icon(Icons.add, size: BerrySize.iconMd),
               label: const Text('Add rule'),
             ),
@@ -130,7 +134,9 @@ class _SmartRulesScreenState extends ConsumerState<SmartRulesScreen> {
             const SizedBox(height: BerrySpace.s2),
             Text(
               _formError!,
-              style: BerryTypography.bodySm.copyWith(color: BerryColor.semanticDanger),
+              style: BerryTypography.bodySm.copyWith(
+                color: BerryColor.semanticDanger,
+              ),
             ),
           ],
           if (_evaluatedCount != null) ...[
@@ -202,7 +208,10 @@ class _RuleRow extends StatelessWidget {
                   decoration: const InputDecoration(labelText: 'Field'),
                   items: [
                     for (final field in ruleFields)
-                      DropdownMenuItem(value: field.field, child: Text(field.label)),
+                      DropdownMenuItem(
+                        value: field.field,
+                        child: Text(field.label),
+                      ),
                   ],
                   onChanged: (field) {
                     if (field == null) return;
@@ -216,7 +225,9 @@ class _RuleRow extends StatelessWidget {
                 child: DropdownButtonFormField<SmartRuleOp>(
                   // A field change can drop the chosen operator; a fresh element
                   // with a fresh `initialValue` is what keeps the two in sync.
-                  key: ValueKey<String>('op-${draft.field.wire}-${draft.op.wire}'),
+                  key: ValueKey<String>(
+                    'op-${draft.field.wire}-${draft.op.wire}',
+                  ),
                   initialValue: draft.op,
                   isExpanded: true,
                   dropdownColor: BerryColor.surfaceOverlay,
@@ -251,7 +262,9 @@ class _RuleRow extends StatelessWidget {
             const SizedBox(height: BerrySpace.s1),
             Text(
               error,
-              style: BerryTypography.bodySm.copyWith(color: BerryColor.semanticDanger),
+              style: BerryTypography.bodySm.copyWith(
+                color: BerryColor.semanticDanger,
+              ),
             ),
           ],
         ],
@@ -319,7 +332,9 @@ class SectionLabel extends StatelessWidget {
       children: [
         Text(
           BerryTypography.labelXsUppercase ? label.toUpperCase() : label,
-          style: BerryTypography.labelXs.copyWith(color: BerryColor.textTertiary),
+          style: BerryTypography.labelXs.copyWith(
+            color: BerryColor.textTertiary,
+          ),
         ),
         const SizedBox(width: BerrySpace.s2),
         Text(value, style: BerryTypography.numericMd),

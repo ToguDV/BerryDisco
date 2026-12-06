@@ -67,8 +67,12 @@ sealed class SmartRuleOperand {
     bool() => SmartRuleBool(json),
     num() => SmartRuleNumber(json),
     String() => SmartRuleText(json),
-    List<Object?>() => SmartRuleSelection(json.cast<Object>().toList(growable: false)),
-    _ => throw FormatException('Unsupported smart-rule operand: ${json.runtimeType}'),
+    List<Object?>() => SmartRuleSelection(
+      json.cast<Object>().toList(growable: false),
+    ),
+    _ => throw FormatException(
+      'Unsupported smart-rule operand: ${json.runtimeType}',
+    ),
   };
 
   /// Encodes the operand back to its wire form.
@@ -148,7 +152,8 @@ final class SmartRule {
 }
 
 /// Codec entry point referenced by `generation.type_mappings`.
-SmartRule smartRuleFromJson(Map<String, Object?> json) => SmartRule.fromJson(json);
+SmartRule smartRuleFromJson(Map<String, Object?> json) =>
+    SmartRule.fromJson(json);
 
 /// Codec entry point referenced by `generation.type_mappings`.
 Map<String, Object?> smartRuleToJson(SmartRule rule) => rule.toJson();

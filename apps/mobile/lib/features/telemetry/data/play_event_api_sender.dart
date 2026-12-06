@@ -37,7 +37,10 @@ final class PlayEventApiSender implements PlayEventSender {
           ],
         ),
       );
-      return PlayEventBatchResult(accepted: result.accepted, duplicates: result.duplicates);
+      return PlayEventBatchResult(
+        accepted: result.accepted,
+        duplicates: result.duplicates,
+      );
     } on DioException catch (error) {
       throw mapDioException(error);
     }

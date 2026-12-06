@@ -18,7 +18,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/json/smart_rule.dart';
 import 'playlist_entities.dart';
 
-
 /// Shape of a rule's operand, which decides the input and the parse.
 enum RuleOperandKind { text, integer, instant, choice }
 
@@ -153,11 +152,7 @@ const List<RuleFieldSpec> ruleFields = <RuleFieldSpec>[
     field: SmartRuleField.codec,
     label: 'Codec',
     kind: RuleOperandKind.text,
-    ops: <SmartRuleOp>{
-      SmartRuleOp.eq,
-      SmartRuleOp.neq,
-      SmartRuleOp.inList,
-    },
+    ops: <SmartRuleOp>{SmartRuleOp.eq, SmartRuleOp.neq, SmartRuleOp.inList},
   ),
   RuleFieldSpec(
     field: SmartRuleField.bitrateMode,
@@ -250,7 +245,11 @@ final class SmartRuleDraft {
   /// The rule, or null when [error] is not null.
   SmartRule? get rule => parseRule(field: field, op: op, rawValue: value);
 
-  SmartRuleDraft copyWith({SmartRuleField? field, SmartRuleOp? op, String? value}) {
+  SmartRuleDraft copyWith({
+    SmartRuleField? field,
+    SmartRuleOp? op,
+    String? value,
+  }) {
     final nextField = field ?? this.field;
     final ops = opsFor(nextField);
     // Changing the field can invalidate the operator; keep the operator when it
@@ -265,7 +264,10 @@ final class SmartRuleDraft {
 
   @override
   bool operator ==(Object other) =>
-      other is SmartRuleDraft && other.field == field && other.op == op && other.value == value;
+      other is SmartRuleDraft &&
+      other.field == field &&
+      other.op == op &&
+      other.value == value;
 
   @override
   int get hashCode => Object.hash(field, op, value);
@@ -301,7 +303,9 @@ String? validateRule({
   }
   if (op == SmartRuleOp.contains) {
     // `contains` compares text; anything else is the wrong operand type.
-    return spec.kind == RuleOperandKind.text ? null : 'That operator does not fit this field.';
+    return spec.kind == RuleOperandKind.text
+        ? null
+        : 'That operator does not fit this field.';
   }
   return _validateScalar(field, op, raw);
 }
@@ -312,7 +316,9 @@ SmartRule? parseRule({
   required SmartRuleOp op,
   required String rawValue,
 }) {
-  if (validateRule(field: field, op: op, rawValue: rawValue) != null) return null;
+  if (validateRule(field: field, op: op, rawValue: rawValue) != null) {
+    return null;
+  }
   final raw = rawValue.trim();
   if (op == SmartRuleOp.inList) {
     // `in` takes an array of raw strings/numbers, not an array of operands.
@@ -324,11 +330,7 @@ SmartRule? parseRule({
       ]),
     );
   }
-  return SmartRule(
-    field: field,
-    op: op,
-    value: _operand(field, op, raw),
-  );
+  return SmartRule(field: field, op: op, value: _operand(field, op, raw));
 }
 
 /// Validates a whole group: at least one rule, and every rule valid.
@@ -393,7 +395,9 @@ SmartRuleOperand _operand(SmartRuleField field, SmartRuleOp op, String raw) {
   final rules = <SmartRule>[];
   for (final draft in drafts) {
     final rule = draft.rule;
-    if (rule == null) return (group: null, error: draft.error ?? 'That rule is not valid.');
+    if (rule == null) {
+      return (group: null, error: draft.error ?? 'That rule is not valid.');
+    }
     rules.add(rule);
   }
   return (

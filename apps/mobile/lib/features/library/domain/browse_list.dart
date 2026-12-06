@@ -12,7 +12,11 @@ import 'paged.dart';
 /// revalidation, so a cached page is served without a request.
 @immutable
 final class BrowseList<T> {
-  const BrowseList({required this.page, this.loadingMore = false, this.loadMoreFailure});
+  const BrowseList({
+    required this.page,
+    this.loadingMore = false,
+    this.loadMoreFailure,
+  });
 
   final Paged<T> page;
 

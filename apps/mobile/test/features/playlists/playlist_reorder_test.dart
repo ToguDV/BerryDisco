@@ -53,7 +53,9 @@ void main() {
 
     // ReorderableListView's onReorderItem already adjusted the target index: the
     // row at 2 lands on 0.
-    await container.read(playlistEntriesProvider(playlistId).notifier).reorder(2, 0);
+    await container
+        .read(playlistEntriesProvider(playlistId).notifier)
+        .reorder(2, 0);
 
     final order = (await loaded()).map((entry) => entry.itemId).toList();
     expect(order, <String>['item-c', 'item-a', 'item-b', 'item-d']);
@@ -65,10 +67,12 @@ void main() {
     );
     expect(repository.reorderCalls.single, hasLength(4));
     // Positions stay contiguous from zero, which is what the server writes back.
-    expect(
-      (await loaded()).map((entry) => entry.position).toList(),
-      <int>[0, 1, 2, 3],
-    );
+    expect((await loaded()).map((entry) => entry.position).toList(), <int>[
+      0,
+      1,
+      2,
+      3,
+    ]);
     expect(container.read(failureSurfaceProvider), isNull);
   });
 
@@ -76,37 +80,51 @@ void main() {
     await loaded();
     repository.reorderFailure = const NetworkFailure(host: '127.0.0.1');
 
-    await container.read(playlistEntriesProvider(playlistId).notifier).reorder(3, 0);
+    await container
+        .read(playlistEntriesProvider(playlistId).notifier)
+        .reorder(3, 0);
 
     final order = (await loaded()).map((entry) => entry.itemId).toList();
-    expect(
-      order,
-      <String>['item-a', 'item-b', 'item-c', 'item-d'],
-      reason: 'the optimistic order is discarded, not left half-applied',
-    );
+    expect(order, <String>[
+      'item-a',
+      'item-b',
+      'item-c',
+      'item-d',
+    ], reason: 'the optimistic order is discarded, not left half-applied');
     // The failure went to the one surface, with the shared copy, and no screen
     // invented a sentence of its own.
-    expect(container.read(failureSurfaceProvider)?.message, 'Server unreachable. Retry.');
+    expect(
+      container.read(failureSurfaceProvider)?.message,
+      'Server unreachable. Retry.',
+    );
     expect(repository.reorderCalls.single, hasLength(4));
   });
 
-  test('a removal is optimistic, and a rejected removal puts the row back', () async {
-    await loaded();
-    final controller = container.read(playlistEntriesProvider(playlistId).notifier);
+  test(
+    'a removal is optimistic, and a rejected removal puts the row back',
+    () async {
+      await loaded();
+      final controller = container.read(
+        playlistEntriesProvider(playlistId).notifier,
+      );
 
-    await controller.remove('item-b');
-    expect((await loaded()).map((entry) => entry.itemId), <String>[
-      'item-a',
-      'item-c',
-      'item-d',
-    ]);
+      await controller.remove('item-b');
+      expect((await loaded()).map((entry) => entry.itemId), <String>[
+        'item-a',
+        'item-c',
+        'item-d',
+      ]);
 
-    repository.removeFailure = const ServerFailure(statusCode: 404, code: null);
-    await controller.remove('item-c');
-    expect(
-      (await loaded()).map((entry) => entry.itemId),
-      <String>['item-a', 'item-c', 'item-d'],
-      reason: 'the row came back with the others in their order',
-    );
-  });
+      repository.removeFailure = const ServerFailure(
+        statusCode: 404,
+        code: null,
+      );
+      await controller.remove('item-c');
+      expect((await loaded()).map((entry) => entry.itemId), <String>[
+        'item-a',
+        'item-c',
+        'item-d',
+      ], reason: 'the row came back with the others in their order');
+    },
+  );
 }

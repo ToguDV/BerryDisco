@@ -47,7 +47,9 @@ class ArtistDetailScreen extends ConsumerWidget {
                   Text(
                     '${formatCount(artist.albumCount)} albums · '
                     '${formatCount(artist.trackCount)} tracks',
-                    style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                    style: BerryTypography.numericMd.copyWith(
+                      color: BerryColor.textTertiary,
+                    ),
                   ),
                 ],
               ),
@@ -82,16 +84,22 @@ class _ArtistAlbums extends ConsumerWidget {
         if (data.isEmpty) {
           return const Padding(
             padding: EdgeInsets.all(BerryLayout.mobileScreenGutter),
-            child: BerryEmptyState(icon: Icons.album_outlined, label: 'No albums under this artist'),
+            child: BerryEmptyState(
+              icon: Icons.album_outlined,
+              label: 'No albums under this artist',
+            ),
           );
         }
         return SizedBox(
           height: AlbumCard.extent,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+            padding: const EdgeInsets.symmetric(
+              horizontal: BerryLayout.mobileScreenGutter,
+            ),
             itemCount: data.items.length,
-            separatorBuilder: (context, index) => const SizedBox(width: BerrySpace.s3),
+            separatorBuilder: (context, index) =>
+                const SizedBox(width: BerrySpace.s3),
             itemBuilder: (context, index) {
               final album = data.items[index];
               return SizedBox(
@@ -128,7 +136,10 @@ class _ArtistTracks extends ConsumerWidget {
         if (data.isEmpty) {
           return const Padding(
             padding: EdgeInsets.all(BerryLayout.mobileScreenGutter),
-            child: BerryEmptyState(icon: Icons.library_music_outlined, label: 'No tracks'),
+            child: BerryEmptyState(
+              icon: Icons.library_music_outlined,
+              label: 'No tracks',
+            ),
           );
         }
         return Column(
@@ -137,7 +148,9 @@ class _ArtistTracks extends ConsumerWidget {
               TrackRow(
                 track: track,
                 onTap: () => context.push('/library/tracks/${track.id}'),
-                onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                onPlay: () => ref
+                    .read(playerControllerProvider.notifier)
+                    .playQueue(
                       List<Track>.of(data.items),
                       startIndex: data.items.indexOf(track),
                       context: track.artistLine,

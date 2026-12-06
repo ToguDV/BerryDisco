@@ -8,14 +8,20 @@ import 'package:berrydisco/core/errors/api_failure.dart';
 void main() {
   group('ServerOrigin.tryParse', () {
     test('keeps scheme, host and port', () {
-      expect(ServerOrigin.tryParse('https://music.example.tld')?.origin,
-          'https://music.example.tld');
-      expect(ServerOrigin.tryParse('http://192.168.1.10:8080')?.origin,
-          'http://192.168.1.10:8080');
+      expect(
+        ServerOrigin.tryParse('https://music.example.tld')?.origin,
+        'https://music.example.tld',
+      );
+      expect(
+        ServerOrigin.tryParse('http://192.168.1.10:8080')?.origin,
+        'http://192.168.1.10:8080',
+      );
     });
 
     test('drops a pasted API path, query and fragment', () {
-      final origin = ServerOrigin.tryParse('https://music.example.tld/api/v1/tracks?limit=5#x');
+      final origin = ServerOrigin.tryParse(
+        'https://music.example.tld/api/v1/tracks?limit=5#x',
+      );
       expect(origin?.origin, 'https://music.example.tld');
       expect(origin?.apiBaseUrl, 'https://music.example.tld/api/v1');
     });
@@ -29,12 +35,16 @@ void main() {
     });
 
     test('is equal by origin', () {
-      expect(ServerOrigin.tryParse('https://a.tld'), ServerOrigin.tryParse('https://a.tld/'));
+      expect(
+        ServerOrigin.tryParse('https://a.tld'),
+        ServerOrigin.tryParse('https://a.tld/'),
+      );
     });
   });
 
   group('mapDioException', () {
-    RequestOptions request() => RequestOptions(path: '/tracks', baseUrl: 'https://a.tld/api/v1');
+    RequestOptions request() =>
+        RequestOptions(path: '/tracks', baseUrl: 'https://a.tld/api/v1');
 
     test('reads the contract code and request id from the envelope', () {
       final failure = mapDioException(
@@ -71,7 +81,11 @@ void main() {
             requestOptions: request(),
             statusCode: 401,
             data: {
-              'error': {'code': 'invalid_credentials', 'message': 'Whatever.', 'details': {}},
+              'error': {
+                'code': 'invalid_credentials',
+                'message': 'Whatever.',
+                'details': {},
+              },
             },
           ),
         ),
@@ -80,36 +94,46 @@ void main() {
       expect(failure.message, isNot(contains('Whatever')));
     });
 
-    test('treats an unknown code as an unreadable answer, not a crash (AC-03)', () {
-      final failure = mapDioException(
-        DioException(
-          requestOptions: request(),
-          response: Response<dynamic>(
+    test(
+      'treats an unknown code as an unreadable answer, not a crash (AC-03)',
+      () {
+        final failure = mapDioException(
+          DioException(
             requestOptions: request(),
-            statusCode: 418,
-            data: {
-              'error': {'code': 'a_future_code', 'message': 'x', 'details': {}},
-            },
+            response: Response<dynamic>(
+              requestOptions: request(),
+              statusCode: 418,
+              data: {
+                'error': {
+                  'code': 'a_future_code',
+                  'message': 'x',
+                  'details': {},
+                },
+              },
+            ),
           ),
-        ),
-      );
-      expect(failure.code, isNull);
-      expect(failure.message, 'The server returned an unreadable answer.');
-    });
+        );
+        expect(failure.code, isNull);
+        expect(failure.message, 'The server returned an unreadable answer.');
+      },
+    );
 
-    test('maps a transport failure to a retryable network failure naming the host', () {
-      final failure = mapDioException(
-        DioException(
-          requestOptions: request(),
-          type: DioExceptionType.connectionError,
-          message: 'refused',
-        ),
-      );
-      expect(failure, isA<NetworkFailure>());
-      expect((failure as NetworkFailure).host, 'a.tld');
-      expect(failure.retryable, isTrue);
-      expect(failure.message, 'Server unreachable. Retry.');
-    });
+    test(
+      'maps a transport failure to a retryable network failure naming the host',
+      () {
+        final failure = mapDioException(
+          DioException(
+            requestOptions: request(),
+            type: DioExceptionType.connectionError,
+            message: 'refused',
+          ),
+        );
+        expect(failure, isA<NetworkFailure>());
+        expect((failure as NetworkFailure).host, 'a.tld');
+        expect(failure.retryable, isTrue);
+        expect(failure.message, 'Server unreachable. Retry.');
+      },
+    );
 
     test('offers a retry only for failures a retry can fix', () {
       ServerFailure failureFor(Error2ErrorCode code) =>

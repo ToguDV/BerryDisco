@@ -71,7 +71,10 @@ class ListFooter extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: BerrySpace.s2),
       child: Center(
-        child: TextButton(onPressed: onLoadMore, child: const Text('Load more')),
+        child: TextButton(
+          onPressed: onLoadMore,
+          child: const Text('Load more'),
+        ),
       ),
     );
   }

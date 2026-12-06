@@ -57,7 +57,9 @@ void main() {
     addTearDown(container.dispose);
   });
 
-  testWidgets('an empty queue offers the picker and says nothing else', (tester) async {
+  testWidgets('an empty queue offers the picker and says nothing else', (
+    tester,
+  ) async {
     await tester.pumpWidget(host(const UploadSheet()));
     await tester.pump();
 
@@ -65,15 +67,25 @@ void main() {
     expect(find.text('Choose files'), findsNWidgets(2));
   });
 
-  testWidgets('a per-file row shows the stage the queue persisted', (tester) async {
+  testWidgets('a per-file row shows the stage the queue persisted', (
+    tester,
+  ) async {
     service = FakeUploadService(
       UploadSnapshot(
         working: true,
         tasks: <UploadTask>[
           task(id: 1, stage: UploadStage.uploading, acknowledged: 12582912),
-          task(id: 2, stage: UploadStage.duplicate, filename: 'Ageispolis.flac'),
+          task(
+            id: 2,
+            stage: UploadStage.duplicate,
+            filename: 'Ageispolis.flac',
+          ),
           task(id: 3, stage: UploadStage.done, filename: 'Ptolemy.flac'),
-          task(id: 4, stage: UploadStage.importing, filename: 'Heliosphan.flac'),
+          task(
+            id: 4,
+            stage: UploadStage.importing,
+            filename: 'Heliosphan.flac',
+          ),
         ],
       ),
     );
@@ -89,11 +101,17 @@ void main() {
     expect(find.text('28.6 MB'), findsNWidgets(4));
   });
 
-  testWidgets('a failed row uses the shared copy and offers retry', (tester) async {
+  testWidgets('a failed row uses the shared copy and offers retry', (
+    tester,
+  ) async {
     service = FakeUploadService(
       UploadSnapshot(
         tasks: <UploadTask>[
-          task(id: 9, stage: UploadStage.failed, errorCode: 'unsupported_codec'),
+          task(
+            id: 9,
+            stage: UploadStage.failed,
+            errorCode: 'unsupported_codec',
+          ),
           task(id: 10, stage: UploadStage.failed, errorCode: 'file_changed'),
         ],
       ),
@@ -109,7 +127,9 @@ void main() {
     expect(service.retried, <int>[9]);
   });
 
-  testWidgets('an open row can be cancelled, a finished one cannot', (tester) async {
+  testWidgets('an open row can be cancelled, a finished one cannot', (
+    tester,
+  ) async {
     service = FakeUploadService(
       UploadSnapshot(
         working: true,
@@ -130,9 +150,15 @@ void main() {
     expect(service.cancelled, <int>[1]);
   });
 
-  testWidgets('choosing files hands them to the service, not to the engine', (tester) async {
+  testWidgets('choosing files hands them to the service, not to the engine', (
+    tester,
+  ) async {
     picker.files = <NewUpload>[
-      const NewUpload(filePath: '/tmp/a.flac', filename: 'a.flac', sizeBytes: 10),
+      const NewUpload(
+        filePath: '/tmp/a.flac',
+        filename: 'a.flac',
+        sizeBytes: 10,
+      ),
       const NewUpload(filePath: '/tmp/b.mp3', filename: 'b.mp3', sizeBytes: 20),
     ];
     await tester.pumpWidget(host(const UploadSheet()));

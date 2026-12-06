@@ -24,14 +24,23 @@ void main() {
         lessThanOrEqualTo(12),
         reason: '$code copy is over twelve words',
       );
-      expect(message.endsWith('.'), isTrue, reason: 'one sentence, one full stop');
+      expect(
+        message.endsWith('.'),
+        isTrue,
+        reason: 'one sentence, one full stop',
+      );
     }
   });
 
   test('each code has its own sentence, so the copy says what happened', () {
     final byMessage = <String, List<Error2ErrorCode>>{};
     for (final code in codes) {
-      byMessage.putIfAbsent(ServerFailure(statusCode: 400, code: code).message, () => []).add(code);
+      byMessage
+          .putIfAbsent(
+            ServerFailure(statusCode: 400, code: code).message,
+            () => [],
+          )
+          .add(code);
     }
     // Two families may legitimately share a line: the three 401s of "the session
     // is over" (the contract makes them indistinguishable to the client, ADR-0004)
@@ -45,28 +54,41 @@ void main() {
       },
       {Error2ErrorCode.invalidRequest, Error2ErrorCode.validationFailed},
     ];
-    for (final entry in byMessage.entries.where((entry) => entry.value.length > 1)) {
+    for (final entry in byMessage.entries.where(
+      (entry) => entry.value.length > 1,
+    )) {
       final group = entry.value.toSet();
       expect(
         families.any((family) => group.difference(family).isEmpty),
         isTrue,
-        reason: '${entry.key} is shared by codes that are not the same situation',
+        reason:
+            '${entry.key} is shared by codes that are not the same situation',
       );
     }
   });
 
-  test('an unknown code falls back to one generic line, never to a crash (AC-03)', () {
-    expect(
-      const ServerFailure(statusCode: 418, code: null).message,
-      'The server returned an unreadable answer.',
-    );
-    expect(errorCodeFromWire('a_future_code'), isNull);
-    expect(errorCodeFromWire('payload_too_large'), Error2ErrorCode.payloadTooLarge);
-  });
+  test(
+    'an unknown code falls back to one generic line, never to a crash (AC-03)',
+    () {
+      expect(
+        const ServerFailure(statusCode: 418, code: null).message,
+        'The server returned an unreadable answer.',
+      );
+      expect(errorCodeFromWire('a_future_code'), isNull);
+      expect(
+        errorCodeFromWire('payload_too_large'),
+        Error2ErrorCode.payloadTooLarge,
+      );
+    },
+  );
 
   test('every import error code maps to a line', () {
     for (final code in ImportErrorCode.values) {
-      expect(ApiFailureCopy.ofImport(code), isNotEmpty, reason: '$code has no copy');
+      expect(
+        ApiFailureCopy.ofImport(code),
+        isNotEmpty,
+        reason: '$code has no copy',
+      );
       expect(
         ApiFailureCopy.ofImport(code).split(RegExp(r'\s+')).length,
         lessThanOrEqualTo(12),
@@ -78,37 +100,59 @@ void main() {
       ApiFailureCopy.ofImport(ImportErrorCode.unsupportedCodec),
       'That codec cannot be imported.',
     );
-    expect(ApiFailureCopy.ofImport(ImportErrorCode.duplicateTrack), 'Already in your library.');
-    expect(ApiFailureCopy.ofImport(ImportErrorCode.importFailed), 'Import failed.');
+    expect(
+      ApiFailureCopy.ofImport(ImportErrorCode.duplicateTrack),
+      'Already in your library.',
+    );
+    expect(
+      ApiFailureCopy.ofImport(ImportErrorCode.importFailed),
+      'Import failed.',
+    );
   });
 
   test('a reason that changes the action beats the code copy', () {
-    ServerFailure withReason(String reason, {Error2ErrorCode? code}) => ServerFailure(
-      statusCode: 409,
-      code: code ?? Error2ErrorCode.conflict,
-      details: {'reason': reason},
-    );
+    ServerFailure withReason(String reason, {Error2ErrorCode? code}) =>
+        ServerFailure(
+          statusCode: 409,
+          code: code ?? Error2ErrorCode.conflict,
+          details: {'reason': reason},
+        );
 
     expect(
       withReason('chunk_already_stored').message,
       'That upload was corrupted. Upload it again.',
     );
-    expect(withReason('upload_already_completed').message, 'That upload already finished.');
+    expect(
+      withReason('upload_already_completed').message,
+      'That upload already finished.',
+    );
     expect(
       withReason('idempotency_key_payload_mismatch').message,
       'That upload clashes with an earlier one.',
     );
-    expect(withReason('cursor_query_mismatch').message, 'The list changed. Reload it.');
+    expect(
+      withReason('cursor_query_mismatch').message,
+      'The list changed. Reload it.',
+    );
     // An unknown reason is not a special case: the code's copy still applies.
     expect(
       withReason('a_future_reason').message,
-      const ServerFailure(statusCode: 409, code: Error2ErrorCode.conflict).message,
+      const ServerFailure(
+        statusCode: 409,
+        code: Error2ErrorCode.conflict,
+      ).message,
     );
   });
 
   test('the two client-side upload failures have their own lines', () {
-    expect(UploadCopy.forLocalCode(UploadCopy.fileChangedCode), 'That file changed. Add it again.');
-    expect(UploadCopy.forLocalCode(UploadCopy.fileUnreadableCode), 'That file cannot be read.');
+    expect(
+      UploadCopy.forLocalCode(UploadCopy.fileChangedCode),
+      'That file changed. Add it again.',
+    );
+    expect(
+      UploadCopy.forLocalCode(UploadCopy.fileUnreadableCode),
+      'That file cannot be read.',
+    );
     expect(UploadCopy.forLocalCode('a_future_local_code'), isNull);
   });
 
@@ -120,7 +164,10 @@ void main() {
       expect(container.read(failureSurfaceProvider), isNull);
 
       surface.show(const NetworkFailure(host: 'a.tld'));
-      expect(container.read(failureSurfaceProvider)?.message, 'Server unreachable. Retry.');
+      expect(
+        container.read(failureSurfaceProvider)?.message,
+        'Server unreachable. Retry.',
+      );
 
       // The same failure again is not re-announced: an upload retrying every
       // second would otherwise repaint the banner every second.
@@ -134,13 +181,22 @@ void main() {
     });
 
     test('a retry is offered only for the failures a retry can fix', () {
-      expect(serverFailure(Error2ErrorCode.serviceUnavailable).retryable, isTrue);
+      expect(
+        serverFailure(Error2ErrorCode.serviceUnavailable).retryable,
+        isTrue,
+      );
       expect(serverFailure(Error2ErrorCode.rateLimited).retryable, isTrue);
       expect(serverFailure(Error2ErrorCode.internalError).retryable, isTrue);
       expect(const NetworkFailure().retryable, isTrue);
-      expect(serverFailure(Error2ErrorCode.unsupportedCodec).retryable, isFalse);
+      expect(
+        serverFailure(Error2ErrorCode.unsupportedCodec).retryable,
+        isFalse,
+      );
       expect(serverFailure(Error2ErrorCode.payloadTooLarge).retryable, isFalse);
-      expect(serverFailure(Error2ErrorCode.validationFailed).retryable, isFalse);
+      expect(
+        serverFailure(Error2ErrorCode.validationFailed).retryable,
+        isFalse,
+      );
     });
   });
 }

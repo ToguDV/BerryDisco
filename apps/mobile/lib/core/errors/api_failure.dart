@@ -145,6 +145,6 @@ Error2ErrorCode? _tryParseCode(String wire) => errorCodeFromWire(wire);
 
 /// Narrows any thrown object to a renderable failure. A non-[ApiFailure] leaking
 /// out of `data/` is a bug, and it still must not crash a screen.
-ApiFailure failureOf(Object error) =>
-    error is ApiFailure ? error : const ServerFailure(statusCode: 0, code: null);
-
+ApiFailure failureOf(Object error) => error is ApiFailure
+    ? error
+    : const ServerFailure(statusCode: 0, code: null);

@@ -22,7 +22,8 @@ final class FakeClock {
 
 /// A file whose bytes the test dictates, with no disk access.
 final class FakeFileSource implements UploadFileSource {
-  FakeFileSource({int sizeBytes = 20, this.chunkHashes = true}) : bytes = _pattern(sizeBytes);
+  FakeFileSource({int sizeBytes = 20, this.chunkHashes = true})
+    : bytes = _pattern(sizeBytes);
 
   final List<int> bytes;
 
@@ -32,13 +33,18 @@ final class FakeFileSource implements UploadFileSource {
   int reads = 0;
   int hashes = 0;
 
-  static List<int> _pattern(int size) => List<int>.generate(size, (index) => index % 251);
+  static List<int> _pattern(int size) =>
+      List<int>.generate(size, (index) => index % 251);
 
   @override
   Future<int?> length(String path) async => bytes.length;
 
   @override
-  Future<List<int>> read(String path, {required int offset, required int length}) async {
+  Future<List<int>> read(
+    String path, {
+    required int offset,
+    required int length,
+  }) async {
     reads++;
     if (offset + length > bytes.length) {
       throw const UploadSourceFailure('short read', code: 'file_changed');
@@ -49,7 +55,9 @@ final class FakeFileSource implements UploadFileSource {
   @override
   Future<String> sha256(String path) async {
     hashes++;
-    if (!chunkHashes) throw const UploadSourceFailure('unreadable', code: 'file_unreadable');
+    if (!chunkHashes) {
+      throw const UploadSourceFailure('unreadable', code: 'file_unreadable');
+    }
     return 'a' * 64;
   }
 }
@@ -176,7 +184,11 @@ final class FakeUploadGateway implements UploadGateway {
     required List<int> bytes,
   }) async {
     calls.add(
-      GatewayCall('putChunk', {'index': index, 'contentRange': contentRange, 'length': bytes.length}),
+      GatewayCall('putChunk', {
+        'index': index,
+        'contentRange': contentRange,
+        'length': bytes.length,
+      }),
     );
     _maybeFail('putChunk');
     _maybeFail('putChunk:$index');
@@ -192,7 +204,12 @@ final class FakeUploadGateway implements UploadGateway {
     required String idempotencyKey,
     String? sha256,
   }) async {
-    calls.add(GatewayCall('complete', {'uploadId': uploadId, 'idempotencyKey': idempotencyKey}));
+    calls.add(
+      GatewayCall('complete', {
+        'uploadId': uploadId,
+        'idempotencyKey': idempotencyKey,
+      }),
+    );
     _maybeFail('complete');
     imports++;
     after['complete']?.call();
@@ -281,7 +298,8 @@ final class InMemoryUploadQueue implements UploadQueueStore {
 
   @override
   Future<List<UploadTask>> all() async =>
-      rows.values.toList(growable: false)..sort((a, b) => a.localId.compareTo(b.localId));
+      rows.values.toList(growable: false)
+        ..sort((a, b) => a.localId.compareTo(b.localId));
 
   @override
   Future<List<UploadTask>> pending() async =>
@@ -330,8 +348,10 @@ final class InMemoryUploadQueue implements UploadQueueStore {
 }
 
 /// Convenience: an envelope-shaped failure for a scripted gateway.
-ServerFailure serverFailure(Error2ErrorCode code, {Map<String, Object?> details = const {}}) =>
-    ServerFailure(statusCode: 500, code: code, details: details);
+ServerFailure serverFailure(
+  Error2ErrorCode code, {
+  Map<String, Object?> details = const {},
+}) => ServerFailure(statusCode: 500, code: code, details: details);
 
 /// Bytes for the fake adapter's cover answers.
 Uint8List imageBytes([int size = 8]) =>

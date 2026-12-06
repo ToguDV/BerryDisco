@@ -21,7 +21,9 @@ class PlaylistRow extends StatelessWidget {
       child: SizedBox(
         height: BerryLayout.mobileRowHeight,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+          padding: const EdgeInsets.symmetric(
+            horizontal: BerryLayout.mobileScreenGutter,
+          ),
           child: Row(
             children: [
               Icon(
@@ -74,7 +76,11 @@ class PlaylistRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, size: BerrySize.iconMd, color: BerryColor.textTertiary),
+              const Icon(
+                Icons.chevron_right,
+                size: BerrySize.iconMd,
+                color: BerryColor.textTertiary,
+              ),
             ],
           ),
         ),

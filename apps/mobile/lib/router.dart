@@ -86,21 +86,40 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
     },
     routes: [
-      GoRoute(path: Routes.restoring, builder: (context, state) => const RestoringScreen()),
-      GoRoute(path: Routes.connect, builder: (context, state) => const ConnectScreen()),
-      GoRoute(path: Routes.login, builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: Routes.restoring,
+        builder: (context, state) => const RestoringScreen(),
+      ),
+      GoRoute(
+        path: Routes.connect,
+        builder: (context, state) => const ConnectScreen(),
+      ),
+      GoRoute(
+        path: Routes.login,
+        builder: (context, state) => const LoginScreen(),
+      ),
       // Declared before the shell so both bars are gone: the transport is the
       // whole screen (`DESIGN.md` §3.2, screen 14).
-      GoRoute(path: Routes.nowPlaying, builder: (context, state) => const NowPlayingScreen()),
+      GoRoute(
+        path: Routes.nowPlaying,
+        builder: (context, state) => const NowPlayingScreen(),
+      ),
       ShellRoute(
-        builder: (context, state, child) => _TabScaffold(location: state.matchedLocation, child: child),
+        builder: (context, state, child) =>
+            _TabScaffold(location: state.matchedLocation, child: child),
         routes: [
-          GoRoute(path: Routes.library, builder: (context, state) => const LibraryScreen()),
+          GoRoute(
+            path: Routes.library,
+            builder: (context, state) => const LibraryScreen(),
+          ),
           GoRoute(
             path: Routes.search,
             builder: (context, state) => const SearchPlaceholderScreen(),
           ),
-          GoRoute(path: Routes.playlists, builder: (context, state) => const PlaylistsScreen()),
+          GoRoute(
+            path: Routes.playlists,
+            builder: (context, state) => const PlaylistsScreen(),
+          ),
           GoRoute(
             path: Routes.settings,
             builder: (context, state) => const SettingsScreen(),
@@ -112,23 +131,27 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/playlists/:playlistId',
-            builder: (context, state) =>
-                PlaylistDetailScreen(playlistId: state.pathParameters['playlistId']!),
+            builder: (context, state) => PlaylistDetailScreen(
+              playlistId: state.pathParameters['playlistId']!,
+            ),
           ),
           GoRoute(
             path: '/playlists/:playlistId/add',
-            builder: (context, state) =>
-                AddTracksScreen(playlistId: state.pathParameters['playlistId']!),
+            builder: (context, state) => AddTracksScreen(
+              playlistId: state.pathParameters['playlistId']!,
+            ),
           ),
           GoRoute(
             path: '/playlists/:playlistId/rules',
-            builder: (context, state) =>
-                SmartRulesScreen(playlistId: state.pathParameters['playlistId']),
+            builder: (context, state) => SmartRulesScreen(
+              playlistId: state.pathParameters['playlistId'],
+            ),
           ),
           GoRoute(
             path: '/collections/:collectionId',
-            builder: (context, state) =>
-                CollectionDetailScreen(collectionId: state.pathParameters['collectionId']!),
+            builder: (context, state) => CollectionDetailScreen(
+              collectionId: state.pathParameters['collectionId']!,
+            ),
           ),
           GoRoute(
             path: '/library/tracks/:trackId',
@@ -161,14 +184,11 @@ final routerProvider = Provider<GoRouter>((ref) {
 /// Bridges the auth state to `GoRouter.refreshListenable`.
 final class _AuthRefresh extends ChangeNotifier {
   _AuthRefresh(Ref ref) {
-    _subscription = ref.listen(
-      authControllerProvider,
-      (previous, next) {
-        if (previous?.phase != next.phase || previous?.server != next.server) {
-          notifyListeners();
-        }
-      },
-    );
+    _subscription = ref.listen(authControllerProvider, (previous, next) {
+      if (previous?.phase != next.phase || previous?.server != next.server) {
+        notifyListeners();
+      }
+    });
   }
 
   late final ProviderSubscription<AuthState> _subscription;
@@ -190,7 +210,10 @@ class _TabScaffold extends ConsumerWidget {
 
   int get _index {
     if (location.startsWith(Routes.search)) return 1;
-    if (location.startsWith(Routes.playlists) || location.startsWith('/collections')) return 2;
+    if (location.startsWith(Routes.playlists) ||
+        location.startsWith('/collections')) {
+      return 2;
+    }
     if (location.startsWith(Routes.settings)) return 3;
     return 0;
   }
@@ -214,14 +237,12 @@ class _TabScaffold extends ConsumerWidget {
         height: BerryLayout.mobileBottomNavHeight,
         child: BottomNavigationBar(
           currentIndex: _index,
-          onTap: (index) => context.go(
-            switch (index) {
-              1 => Routes.search,
-              2 => Routes.playlists,
-              3 => Routes.settings,
-              _ => Routes.library,
-            },
-          ),
+          onTap: (index) => context.go(switch (index) {
+            1 => Routes.search,
+            2 => Routes.playlists,
+            3 => Routes.settings,
+            _ => Routes.library,
+          }),
           items: const [
             BottomNavigationBarItem(
               icon: Icon(Icons.library_music_outlined),

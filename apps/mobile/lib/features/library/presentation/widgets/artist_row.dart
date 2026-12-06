@@ -55,7 +55,11 @@ class ArtistRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, size: BerrySize.iconMd, color: BerryColor.textTertiary),
+              const Icon(
+                Icons.chevron_right,
+                size: BerrySize.iconMd,
+                color: BerryColor.textTertiary,
+              ),
             ],
           ),
         ),

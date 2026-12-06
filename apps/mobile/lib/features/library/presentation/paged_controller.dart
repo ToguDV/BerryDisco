@@ -16,7 +16,8 @@ import '../domain/paged.dart';
 ///   retryable banner (DESIGN.md P3).
 abstract class PagedController<T> extends AsyncNotifier<BrowseList<T>> {
   @override
-  Future<BrowseList<T>> build() async => BrowseList<T>(page: await fetchFirst());
+  Future<BrowseList<T>> build() async =>
+      BrowseList<T>(page: await fetchFirst());
 
   /// First page for this controller's query.
   Future<Paged<T>> fetchFirst();

@@ -42,7 +42,10 @@ class _AddTracksScreenState extends ConsumerState<AddTracksScreen> {
         ),
         data: (data) {
           if (data.isEmpty) {
-            return const BerryEmptyState(icon: Icons.library_music_outlined, label: 'Library empty');
+            return const BerryEmptyState(
+              icon: Icons.library_music_outlined,
+              label: 'Library empty',
+            );
           }
           return ListView.builder(
             itemCount: data.items.length,
@@ -52,17 +55,16 @@ class _AddTracksScreenState extends ConsumerState<AddTracksScreen> {
               return Row(
                 children: [
                   Expanded(
-                    child: TrackRow(
-                      track: track,
-                      onTap: () => _add(track.id),
-                    ),
+                    child: TrackRow(track: track, onTap: () => _add(track.id)),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(right: BerrySpace.s2),
                     child: Icon(
                       added ? Icons.check : Icons.add,
                       size: BerrySize.iconMd,
-                      color: added ? BerryColor.semanticSuccess : BerryColor.textSecondary,
+                      color: added
+                          ? BerryColor.semanticSuccess
+                          : BerryColor.textSecondary,
                     ),
                   ),
                 ],
@@ -77,7 +79,9 @@ class _AddTracksScreenState extends ConsumerState<AddTracksScreen> {
   Future<void> _add(String trackId) async {
     if (_added.contains(trackId)) return;
     setState(() => _added.add(trackId));
-    await ref.read(playlistEntriesProvider(widget.playlistId).notifier).addTracks(<String>[trackId]);
+    await ref
+        .read(playlistEntriesProvider(widget.playlistId).notifier)
+        .addTracks(<String>[trackId]);
     if (!mounted) return;
     // The server refused (for example a smart playlist): drop the check mark so
     // the row does not claim an item that does not exist.

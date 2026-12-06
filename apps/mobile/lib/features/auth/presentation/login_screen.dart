@@ -50,16 +50,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             icon: const Icon(Icons.dns_outlined),
             onPressed: auth.busy
                 ? null
-                : () => ref.read(authControllerProvider.notifier).changeServer(),
+                : () =>
+                      ref.read(authControllerProvider.notifier).changeServer(),
           ),
         ],
       ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+            padding: const EdgeInsets.symmetric(
+              horizontal: BerryLayout.mobileScreenGutter,
+            ),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: BerryLayout.desktopContentMaxWidth / 3),
+              constraints: BoxConstraints(
+                maxWidth: BerryLayout.desktopContentMaxWidth / 3,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -67,7 +72,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   if (auth.server != null)
                     Text(
                       auth.server!.origin,
-                      style: BerryTypography.numericMd.copyWith(color: BerryColor.textSecondary),
+                      style: BerryTypography.numericMd.copyWith(
+                        color: BerryColor.textSecondary,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   const SizedBox(height: BerrySpace.s6),
@@ -94,14 +101,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     const SizedBox(height: BerrySpace.s2),
                     Text(
                       error,
-                      style: BerryTypography.bodySm.copyWith(color: BerryColor.semanticDanger),
+                      style: BerryTypography.bodySm.copyWith(
+                        color: BerryColor.semanticDanger,
+                      ),
                       maxLines: 2,
                     ),
                   ],
                   const SizedBox(height: BerrySpace.s4),
                   FilledButton(
                     onPressed: auth.busy ? null : _signIn,
-                    child: auth.busy ? const BusyLabel('Sign in') : const Text('Sign in'),
+                    child: auth.busy
+                        ? const BusyLabel('Sign in')
+                        : const Text('Sign in'),
                   ),
                 ],
               ),

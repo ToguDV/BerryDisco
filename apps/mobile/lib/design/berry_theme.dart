@@ -70,7 +70,10 @@ ThemeData buildBerryTheme() {
       selectedLabelStyle: BerryTypography.labelXs,
       unselectedLabelStyle: BerryTypography.labelXs,
     ),
-    iconTheme: const IconThemeData(color: BerryColor.textSecondary, size: BerrySize.iconLg),
+    iconTheme: const IconThemeData(
+      color: BerryColor.textSecondary,
+      size: BerrySize.iconLg,
+    ),
     listTileTheme: const ListTileThemeData(
       iconColor: BerryColor.textSecondary,
       textColor: BerryColor.textPrimary,
@@ -79,9 +82,15 @@ ThemeData buildBerryTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: BerryColor.surfaceDefault,
-      hintStyle: BerryTypography.bodyMd.copyWith(color: BerryComponent.inputPlaceholder),
-      labelStyle: BerryTypography.bodyMd.copyWith(color: BerryColor.textSecondary),
-      floatingLabelStyle: BerryTypography.labelMd.copyWith(color: BerryColor.textSecondary),
+      hintStyle: BerryTypography.bodyMd.copyWith(
+        color: BerryComponent.inputPlaceholder,
+      ),
+      labelStyle: BerryTypography.bodyMd.copyWith(
+        color: BerryColor.textSecondary,
+      ),
+      floatingLabelStyle: BerryTypography.labelMd.copyWith(
+        color: BerryColor.textSecondary,
+      ),
       contentPadding: const EdgeInsets.symmetric(
         horizontal: BerrySpace.s4,
         vertical: BerrySpace.s3,
@@ -101,7 +110,9 @@ ThemeData buildBerryTheme() {
           width: BerryBorderWidth.focus,
         ),
       ),
-      errorStyle: BerryTypography.bodySm.copyWith(color: BerryColor.semanticDanger),
+      errorStyle: BerryTypography.bodySm.copyWith(
+        color: BerryColor.semanticDanger,
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -112,7 +123,9 @@ ThemeData buildBerryTheme() {
         disabledForegroundColor: BerryColor.textDisabled,
         textStyle: BerryTypography.labelMd,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(BerryComponent.buttonPrimaryRadius)),
+          borderRadius: BorderRadius.all(
+            Radius.circular(BerryComponent.buttonPrimaryRadius),
+          ),
         ),
       ),
     ),
@@ -120,7 +133,10 @@ ThemeData buildBerryTheme() {
       style: TextButton.styleFrom(
         foregroundColor: BerryColor.accentBerry400,
         textStyle: BerryTypography.labelMd,
-        minimumSize: const Size(BerrySize.touchTargetMin, BerrySize.touchTargetMin),
+        minimumSize: const Size(
+          BerrySize.touchTargetMin,
+          BerrySize.touchTargetMin,
+        ),
       ),
     ),
     snackBarTheme: const SnackBarThemeData(

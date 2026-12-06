@@ -63,16 +63,19 @@ final class PlayerController extends Notifier<PlayerState> {
     ref.onDispose(() => machine.state.removeListener(onChanged));
 
     // One wire to the media session: commands flow in, snapshots flow out.
-    ref.watch(audioHandlerProvider)?.attach(
-      machine: machine,
-      proxy: ref.watch(localStreamProxyProvider),
-    );
+    ref
+        .watch(audioHandlerProvider)
+        ?.attach(machine: machine, proxy: ref.watch(localStreamProxyProvider));
     return machine.state.value;
   }
 
   /// Plays [queue] from [startIndex]. [context] names what the queue came from
   /// ("Playing from X", DESIGN.md §5.6.3).
-  Future<void> playQueue(List<Track> queue, {int startIndex = 0, String? context}) async {
+  Future<void> playQueue(
+    List<Track> queue, {
+    int startIndex = 0,
+    String? context,
+  }) async {
     await _machine.playQueue(queue, startIndex: startIndex, context: context);
   }
 
@@ -97,6 +100,5 @@ final class PlayerController extends Notifier<PlayerState> {
   }
 }
 
-final playerControllerProvider = NotifierProvider<PlayerController, PlayerState>(
-  PlayerController.new,
-);
+final playerControllerProvider =
+    NotifierProvider<PlayerController, PlayerState>(PlayerController.new);

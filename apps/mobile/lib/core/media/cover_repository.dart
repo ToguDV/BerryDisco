@@ -93,7 +93,9 @@ final class CoverRepository {
       case CoverKind.track:
         return reference.id;
       case CoverKind.album:
-        if (_albumTracks.containsKey(reference.id)) return _albumTracks[reference.id];
+        if (_albumTracks.containsKey(reference.id)) {
+          return _albumTracks[reference.id];
+        }
         final trackId = await gateway.coverTrackOfAlbum(reference.id);
         _albumTracks[reference.id] = trackId;
         return trackId;

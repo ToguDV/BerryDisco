@@ -32,7 +32,10 @@ final class UploadEngine {
     this.maxConcurrent = 2,
     this.attempts = 3,
     this.retryDelay = const Duration(milliseconds: 500),
-    this.pollDelays = const <Duration>[Duration(seconds: 1), Duration(seconds: 5)],
+    this.pollDelays = const <Duration>[
+      Duration(seconds: 1),
+      Duration(seconds: 5),
+    ],
     this.maxPolls = 120,
     this.sleep = _delayed,
   });
@@ -65,7 +68,9 @@ final class UploadEngine {
   final Future<void> Function(Duration) sleep;
 
   /// The queue as of the last persisted change; what a screen renders.
-  final ValueNotifier<List<UploadTask>> tasks = ValueNotifier<List<UploadTask>>(const []);
+  final ValueNotifier<List<UploadTask>> tasks = ValueNotifier<List<UploadTask>>(
+    const [],
+  );
 
   bool _pumping = false;
   bool _stopped = false;
@@ -150,7 +155,10 @@ final class UploadEngine {
       for (var index = 0; index < pending.length; index += maxConcurrent) {
         if (_stopped) return;
         final end = index + maxConcurrent;
-        final batch = pending.sublist(index, end > pending.length ? pending.length : end);
+        final batch = pending.sublist(
+          index,
+          end > pending.length ? pending.length : end,
+        );
         await Future.wait(batch.map(_runOne));
         await _emit();
       }
@@ -191,7 +199,11 @@ final class UploadEngine {
         return;
       }
       if (length != task.sizeBytes) {
-        await _fail(task, UploadCopy.fileChangedCode, const InputFailure(UploadCopy.fileChanged));
+        await _fail(
+          task,
+          UploadCopy.fileChangedCode,
+          const InputFailure(UploadCopy.fileChanged),
+        );
         return;
       }
 
@@ -291,7 +303,10 @@ final class UploadEngine {
     final uploadId = task.uploadId;
     final chunkSize = task.chunkSizeBytes;
     if (uploadId == null || chunkSize == null || chunkSize <= 0) {
-      throw const ServerFailure(statusCode: 0, code: Error2ErrorCode.internalError);
+      throw const ServerFailure(
+        statusCode: 0,
+        code: Error2ErrorCode.internalError,
+      );
     }
     var current = task;
     for (final index in current.missingChunks) {
@@ -300,8 +315,13 @@ final class UploadEngine {
       final remaining = current.sizeBytes - offset;
       if (remaining <= 0) break;
       final length = remaining < chunkSize ? remaining : chunkSize;
-      final bytes = await files.read(current.filePath, offset: offset, length: length);
-      final contentRange = 'bytes $offset-${offset + bytes.length - 1}/${current.sizeBytes}';
+      final bytes = await files.read(
+        current.filePath,
+        offset: offset,
+        length: length,
+      );
+      final contentRange =
+          'bytes $offset-${offset + bytes.length - 1}/${current.sizeBytes}';
       await _retry(
         () => gateway.putChunk(
           uploadId: uploadId,
@@ -355,10 +375,14 @@ final class UploadEngine {
     if (_stopped) return;
 
     for (var poll = 0; poll < maxPolls && !state.isTerminal; poll++) {
-      await sleep(pollDelays[poll < pollDelays.length ? poll : pollDelays.length - 1]);
+      await sleep(
+        pollDelays[poll < pollDelays.length ? poll : pollDelays.length - 1],
+      );
       if (_stopped) return;
       state = await _retry(() => gateway.importState(current.importId!));
-      current = await _save(current.copyWith(trackId: state.trackId, errorCode: state.errorCode));
+      current = await _save(
+        current.copyWith(trackId: state.trackId, errorCode: state.errorCode),
+      );
       await _emit();
     }
 
@@ -369,24 +393,35 @@ final class UploadEngine {
       return;
     }
     if (state.isFailure) {
-      await _fail(current, state.errorCode ?? Error2ErrorCode.importFailed.value);
+      await _fail(
+        current,
+        state.errorCode ?? Error2ErrorCode.importFailed.value,
+      );
       return;
     }
-    await _save(current.copyWith(stage: UploadStage.done, trackId: state.trackId));
+    await _save(
+      current.copyWith(stage: UploadStage.done, trackId: state.trackId),
+    );
   }
 
   /// `POST /uploads/{id}/complete`, tolerating the replay of an accepted one.
   Future<ImportState> _complete(UploadTask task, String uploadId) async {
     try {
       return await _retry(
-        () => gateway.complete(uploadId, idempotencyKey: task.openKey, sha256: task.sha256),
+        () => gateway.complete(
+          uploadId,
+          idempotencyKey: task.openKey,
+          sha256: task.sha256,
+        ),
       );
     } on ServerFailure catch (failure) {
       // A kill between `complete`'s 202 and the local commit leaves a session the
       // server already considers completed; the replay answers 409 with the
       // import id, which is all we need to keep polling (`API.md` §7.1).
       final existing = failure.details['importId'];
-      if (failure.code != Error2ErrorCode.conflict || existing is! String) rethrow;
+      if (failure.code != Error2ErrorCode.conflict || existing is! String) {
+        rethrow;
+      }
       return ImportState(importId: existing, status: 'running', progress: 0);
     }
   }
@@ -409,7 +444,11 @@ final class UploadEngine {
           // restart from byte 0, which is honest: the staged bytes are gone.
           _reopened.add(task.localId);
           final reopened = await _save(
-            task.copyWith(stage: UploadStage.queued, clearRemote: true, clearError: true),
+            task.copyWith(
+              stage: UploadStage.queued,
+              clearRemote: true,
+              clearError: true,
+            ),
           );
           await _runOne(reopened);
           return;
@@ -420,9 +459,15 @@ final class UploadEngine {
     await _fail(task, failure.code?.value ?? _sourceCodeOf(failure), failure);
   }
 
-  Future<void> _fail(UploadTask task, String code, [ApiFailure? failure]) async {
+  Future<void> _fail(
+    UploadTask task,
+    String code, [
+    ApiFailure? failure,
+  ]) async {
     await _save(task.copyWith(stage: UploadStage.failed, errorCode: code));
-    onFailure?.call(failure ?? ServerFailure(statusCode: 0, code: errorCodeFromWire(code)));
+    onFailure?.call(
+      failure ?? ServerFailure(statusCode: 0, code: errorCodeFromWire(code)),
+    );
   }
 
   Future<void> _markDuplicate(UploadTask task, String? trackId) async {
@@ -436,7 +481,9 @@ final class UploadEngine {
   }
 
   static String _sourceCodeOf(ApiFailure failure) => failure is InputFailure
-      ? (failure.message == UploadCopy.fileChanged ? UploadCopy.fileChangedCode : 'file_unreadable')
+      ? (failure.message == UploadCopy.fileChanged
+            ? UploadCopy.fileChangedCode
+            : 'file_unreadable')
       : 'internal_error';
 
   // ---------------------------------------------------------------------------
@@ -478,7 +525,9 @@ final class UploadEngine {
       final offset = index * session.chunkSizeBytes;
       final remaining = sizeBytes - offset;
       if (remaining <= 0) continue;
-      total += remaining < session.chunkSizeBytes ? remaining : session.chunkSizeBytes;
+      total += remaining < session.chunkSizeBytes
+          ? remaining
+          : session.chunkSizeBytes;
     }
     return total;
   }
@@ -490,10 +539,13 @@ final class UploadEngine {
     final all = await queue.all();
     if (_disposed) return;
     tasks.value = all;
-    final pending = all.where((task) => !task.isTerminal).toList(growable: false);
+    final pending = all
+        .where((task) => !task.isTerminal)
+        .toList(growable: false);
     if (pending.isEmpty) return;
     await keepAlive.update(uploadNotificationLabel(pending));
   }
 
-  static Future<void> _delayed(Duration duration) => Future<void>.delayed(duration);
+  static Future<void> _delayed(Duration duration) =>
+      Future<void>.delayed(duration);
 }

@@ -20,7 +20,10 @@ enum RuleMatch {
 /// A rule tree: one match mode plus an ordered, non-empty list of rules.
 @immutable
 final class RuleGroup {
-  const RuleGroup({this.match = RuleMatch.all, this.rules = const <SmartRule>[]});
+  const RuleGroup({
+    this.match = RuleMatch.all,
+    this.rules = const <SmartRule>[],
+  });
 
   final RuleMatch match;
   final List<SmartRule> rules;
@@ -115,7 +118,8 @@ final class PlaylistEntry {
   );
 
   @override
-  bool operator ==(Object other) => other is PlaylistEntry && other.itemId == itemId;
+  bool operator ==(Object other) =>
+      other is PlaylistEntry && other.itemId == itemId;
 
   @override
   int get hashCode => itemId.hashCode;
@@ -145,7 +149,8 @@ final class CollectionSummary {
   final RuleGroup rules;
 
   @override
-  bool operator ==(Object other) => other is CollectionSummary && other.id == id;
+  bool operator ==(Object other) =>
+      other is CollectionSummary && other.id == id;
 
   @override
   int get hashCode => id.hashCode;

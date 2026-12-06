@@ -22,7 +22,8 @@ final class TrackListController extends PagedController<Track> {
   Future<Paged<Track>> fetchFirst() => _repository.tracks(query);
 
   @override
-  Future<Paged<Track>> fetchNext(String cursor) => _repository.tracks(query, cursor: cursor);
+  Future<Paged<Track>> fetchNext(String cursor) =>
+      _repository.tracks(query, cursor: cursor);
 
   @override
   Object idOf(Track item) => item.id;
@@ -31,11 +32,12 @@ final class TrackListController extends PagedController<Track> {
 /// Non-autoDispose on purpose: this is the query cache. It lives for the session
 /// and is invalidated when the session changes, which is the TanStack `gcTime`
 /// analogue in Riverpod.
-final trackListProvider = AsyncNotifierProvider.family<
-  TrackListController,
-  BrowseList<Track>,
-  TrackQuery
->(TrackListController.new);
+final trackListProvider =
+    AsyncNotifierProvider.family<
+      TrackListController,
+      BrowseList<Track>,
+      TrackQuery
+    >(TrackListController.new);
 
 /// Album grid.
 final class AlbumListController extends PagedController<Album> {
@@ -45,15 +47,17 @@ final class AlbumListController extends PagedController<Album> {
   Future<Paged<Album>> fetchFirst() => _repository.albums();
 
   @override
-  Future<Paged<Album>> fetchNext(String cursor) => _repository.albums(cursor: cursor);
+  Future<Paged<Album>> fetchNext(String cursor) =>
+      _repository.albums(cursor: cursor);
 
   @override
   Object idOf(Album item) => item.id;
 }
 
-final albumListProvider = AsyncNotifierProvider<AlbumListController, BrowseList<Album>>(
-  AlbumListController.new,
-);
+final albumListProvider =
+    AsyncNotifierProvider<AlbumListController, BrowseList<Album>>(
+      AlbumListController.new,
+    );
 
 /// Artist list.
 final class ArtistListController extends PagedController<Artist> {
@@ -63,15 +67,17 @@ final class ArtistListController extends PagedController<Artist> {
   Future<Paged<Artist>> fetchFirst() => _repository.artists();
 
   @override
-  Future<Paged<Artist>> fetchNext(String cursor) => _repository.artists(cursor: cursor);
+  Future<Paged<Artist>> fetchNext(String cursor) =>
+      _repository.artists(cursor: cursor);
 
   @override
   Object idOf(Artist item) => item.id;
 }
 
-final artistListProvider = AsyncNotifierProvider<ArtistListController, BrowseList<Artist>>(
-  ArtistListController.new,
-);
+final artistListProvider =
+    AsyncNotifierProvider<ArtistListController, BrowseList<Artist>>(
+      ArtistListController.new,
+    );
 
 /// Genre list. The contract has no total for genres, so this one never shows one.
 final class GenreListController extends PagedController<Genre> {
@@ -81,15 +87,17 @@ final class GenreListController extends PagedController<Genre> {
   Future<Paged<Genre>> fetchFirst() => _repository.genres();
 
   @override
-  Future<Paged<Genre>> fetchNext(String cursor) => _repository.genres(cursor: cursor);
+  Future<Paged<Genre>> fetchNext(String cursor) =>
+      _repository.genres(cursor: cursor);
 
   @override
   Object idOf(Genre item) => item.id;
 }
 
-final genreListProvider = AsyncNotifierProvider<GenreListController, BrowseList<Genre>>(
-  GenreListController.new,
-);
+final genreListProvider =
+    AsyncNotifierProvider<GenreListController, BrowseList<Genre>>(
+      GenreListController.new,
+    );
 
 /// Albums credited to one artist (`GET /albums?artistId=`).
 final class ArtistAlbumsController extends PagedController<Album> {
@@ -110,11 +118,12 @@ final class ArtistAlbumsController extends PagedController<Album> {
   Object idOf(Album item) => item.id;
 }
 
-final artistAlbumsProvider = AsyncNotifierProvider.family<
-  ArtistAlbumsController,
-  BrowseList<Album>,
-  String
->(ArtistAlbumsController.new);
+final artistAlbumsProvider =
+    AsyncNotifierProvider.family<
+      ArtistAlbumsController,
+      BrowseList<Album>,
+      String
+    >(ArtistAlbumsController.new);
 
 /// Single-entity reads. Cached for the session like the lists.
 final trackDetailProvider = FutureProvider.family<Track, String>(

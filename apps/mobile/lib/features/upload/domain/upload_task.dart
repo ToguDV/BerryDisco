@@ -31,10 +31,13 @@ enum UploadStage {
 
   /// No further work is scheduled for this stage.
   bool get isTerminal =>
-      this == UploadStage.done || this == UploadStage.duplicate || this == UploadStage.failed;
+      this == UploadStage.done ||
+      this == UploadStage.duplicate ||
+      this == UploadStage.failed;
 
   /// Has an upload session or an import job on the server.
-  bool get hasRemoteState => this == UploadStage.uploading || this == UploadStage.importing;
+  bool get hasRemoteState =>
+      this == UploadStage.uploading || this == UploadStage.importing;
 }
 
 /// Reads a persisted stage, tolerating a value written by a newer build.
@@ -172,10 +175,16 @@ final class UploadTask {
     sha256: sha256 ?? this.sha256,
     contentType: contentType ?? this.contentType,
     uploadId: clearRemote ? null : (uploadId ?? this.uploadId),
-    chunkSizeBytes: clearRemote ? null : (chunkSizeBytes ?? this.chunkSizeBytes),
+    chunkSizeBytes: clearRemote
+        ? null
+        : (chunkSizeBytes ?? this.chunkSizeBytes),
     chunkCount: clearRemote ? null : (chunkCount ?? this.chunkCount),
-    receivedChunks: clearRemote ? const <int>{} : (receivedChunks ?? this.receivedChunks),
-    bytesAcknowledged: clearRemote ? 0 : (bytesAcknowledged ?? this.bytesAcknowledged),
+    receivedChunks: clearRemote
+        ? const <int>{}
+        : (receivedChunks ?? this.receivedChunks),
+    bytesAcknowledged: clearRemote
+        ? 0
+        : (bytesAcknowledged ?? this.bytesAcknowledged),
     importId: clearRemote ? null : (importId ?? this.importId),
     trackId: clearTrack ? null : (trackId ?? this.trackId),
     errorCode: clearError ? null : (errorCode ?? this.errorCode),

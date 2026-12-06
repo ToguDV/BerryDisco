@@ -18,7 +18,11 @@ final class ServerOrigin {
     if (parsed.scheme != 'http' && parsed.scheme != 'https') return null;
     if (parsed.host.isEmpty) return null;
     return ServerOrigin(
-      Uri(scheme: parsed.scheme, host: parsed.host, port: parsed.hasPort ? parsed.port : null),
+      Uri(
+        scheme: parsed.scheme,
+        host: parsed.host,
+        port: parsed.hasPort ? parsed.port : null,
+      ),
     );
   }
 
@@ -32,7 +36,8 @@ final class ServerOrigin {
   String get apiBaseUrl => '${uri.origin}/api/v1';
 
   @override
-  bool operator ==(Object other) => other is ServerOrigin && other.origin == origin;
+  bool operator ==(Object other) =>
+      other is ServerOrigin && other.origin == origin;
 
   @override
   int get hashCode => origin.hashCode;

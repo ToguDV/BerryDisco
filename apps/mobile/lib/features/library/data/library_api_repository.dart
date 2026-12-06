@@ -1,7 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../api/berry_disco_api.dart' hide Album, Artist, ArtistRef, Genre, Track;
+import '../../../api/berry_disco_api.dart'
+    hide Album, Artist, ArtistRef, Genre, Track;
 import '../../../api/library/models/track_bitrate_mode.dart' as wire;
 import '../../../api/library/models/list_tracks_codec.dart' as wire;
 import '../../../api/browse/models/album.dart' as wire;
@@ -48,7 +49,9 @@ final class LibraryApiRepository implements LibraryRepository {
 
   @override
   Future<Track> track(String id) async {
-    final wire.Track track = await _guard(() => _api.library2.getTrack(trackId: id));
+    final wire.Track track = await _guard(
+      () => _api.library2.getTrack(trackId: id),
+    );
     return _track(track);
   }
 
@@ -85,7 +88,9 @@ final class LibraryApiRepository implements LibraryRepository {
 
   @override
   Future<Album> album(String id) async {
-    final wire.Album album = await _guard(() => _api.browse.getAlbum(albumId: id));
+    final wire.Album album = await _guard(
+      () => _api.browse.getAlbum(albumId: id),
+    );
     return _album(album);
   }
 
@@ -106,7 +111,9 @@ final class LibraryApiRepository implements LibraryRepository {
 
   @override
   Future<Artist> artist(String id) async {
-    final wire.Artist artist = await _guard(() => _api.browse.getArtist(artistId: id));
+    final wire.Artist artist = await _guard(
+      () => _api.browse.getArtist(artistId: id),
+    );
     return _artist(artist);
   }
 

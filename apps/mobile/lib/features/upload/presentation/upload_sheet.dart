@@ -13,7 +13,9 @@ import 'upload_providers.dart';
 /// size instead of `double.infinity`.
 final ButtonStyle _inlineButton = FilledButton.styleFrom(
   minimumSize: const Size(BerrySize.controlXl, BerrySize.controlLg),
-  padding: const EdgeInsets.symmetric(horizontal: BerryComponent.buttonPrimaryPaddingX),
+  padding: const EdgeInsets.symmetric(
+    horizontal: BerryComponent.buttonPrimaryPaddingX,
+  ),
 );
 
 /// Opens the upload sheet at 90 % height (`design/DESIGN.md` §5.4).
@@ -35,7 +37,9 @@ class _SheetFrame extends StatelessWidget {
       heightFactor: 0.9,
       child: Material(
         color: BerryColor.surfaceRaised,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(BerryRadius.lg)),
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(BerryRadius.lg),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -103,7 +107,9 @@ class _UploadSheetState extends ConsumerState<UploadSheet> {
         ),
         if (snapshot.working)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+            padding: const EdgeInsets.symmetric(
+              horizontal: BerryLayout.mobileScreenGutter,
+            ),
             child: LinearProgressIndicator(
               value: snapshot.progress,
               minHeight: BerryBorderWidth.focus,
@@ -134,7 +140,9 @@ class _UploadSheetState extends ConsumerState<UploadSheet> {
                     final task = snapshot.tasks[index];
                     return _TaskRow(
                       task: task,
-                      onCancel: task.isTerminal ? null : () => service.cancel(task.localId),
+                      onCancel: task.isTerminal
+                          ? null
+                          : () => service.cancel(task.localId),
                       onRetry: task.stage == UploadStage.failed
                           ? () => service.retry(task.localId)
                           : null,
@@ -202,7 +210,9 @@ class _TaskRow extends StatelessWidget {
                     ),
                     Text(
                       ' · ',
-                      style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+                      style: BerryTypography.bodySm.copyWith(
+                        color: BerryColor.textTertiary,
+                      ),
                     ),
                     Text(
                       formatBytes(task.sizeBytes),
@@ -265,7 +275,10 @@ class _TaskRow extends StatelessWidget {
     final local = UploadCopy.forLocalCode(code);
     if (local != null) return local;
     return ApiFailureCopy.of(
-      ServerFailure(statusCode: 0, code: code == null ? null : errorCodeFromWire(code)),
+      ServerFailure(
+        statusCode: 0,
+        code: code == null ? null : errorCodeFromWire(code),
+      ),
     );
   }
 }

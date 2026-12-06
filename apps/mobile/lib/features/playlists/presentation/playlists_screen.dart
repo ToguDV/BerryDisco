@@ -27,9 +27,10 @@ final class PlaylistsSectionController extends Notifier<PlaylistsSection> {
   void select(PlaylistsSection section) => state = section;
 }
 
-final playlistsSectionProvider = NotifierProvider<PlaylistsSectionController, PlaylistsSection>(
-  PlaylistsSectionController.new,
-);
+final playlistsSectionProvider =
+    NotifierProvider<PlaylistsSectionController, PlaylistsSection>(
+      PlaylistsSectionController.new,
+    );
 
 /// Playlists tab: the owner's playlists and the server's smart collections
 /// (`DESIGN.md` §3.2).
@@ -83,20 +84,23 @@ class _SectionChips extends ConsumerWidget {
         children: [
           for (final section in PlaylistsSection.values)
             Padding(
-              padding: const EdgeInsets.only(left: BerryLayout.mobileScreenGutter),
+              padding: const EdgeInsets.only(
+                left: BerryLayout.mobileScreenGutter,
+              ),
               child: ChoiceChip(
-                label: Text(
-                  switch (section) {
-                    PlaylistsSection.playlists => 'Playlists',
-                    PlaylistsSection.collections => 'Collections',
-                  },
-                ),
+                label: Text(switch (section) {
+                  PlaylistsSection.playlists => 'Playlists',
+                  PlaylistsSection.collections => 'Collections',
+                }),
                 selected: section == selected,
-                onSelected: (_) => ref.read(playlistsSectionProvider.notifier).select(section),
+                onSelected: (_) =>
+                    ref.read(playlistsSectionProvider.notifier).select(section),
                 backgroundColor: BerryColor.surfaceDefault,
                 selectedColor: BerryColor.surfaceSelected,
                 labelStyle: BerryTypography.labelMd.copyWith(
-                  color: section == selected ? BerryColor.textPrimary : BerryColor.textSecondary,
+                  color: section == selected
+                      ? BerryColor.textPrimary
+                      : BerryColor.textSecondary,
                 ),
                 side: const BorderSide(color: BerryColor.borderSubtle),
                 shape: const StadiumBorder(),
@@ -166,7 +170,10 @@ class _CollectionsView extends ConsumerWidget {
       ),
       data: (items) {
         if (items.isEmpty) {
-          return const BerryEmptyState(icon: Icons.rule, label: 'No collections');
+          return const BerryEmptyState(
+            icon: Icons.rule,
+            label: 'No collections',
+          );
         }
         return RefreshIndicator(
           onRefresh: () async => ref.invalidate(collectionsProvider),
@@ -201,10 +208,16 @@ class _CollectionRow extends StatelessWidget {
       child: SizedBox(
         height: BerryLayout.mobileRowHeight,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+          padding: const EdgeInsets.symmetric(
+            horizontal: BerryLayout.mobileScreenGutter,
+          ),
           child: Row(
             children: [
-              const Icon(Icons.rule, size: BerrySize.iconMd, color: BerryColor.textTertiary),
+              const Icon(
+                Icons.rule,
+                size: BerrySize.iconMd,
+                color: BerryColor.textTertiary,
+              ),
               const SizedBox(width: BerrySpace.s3),
               Expanded(
                 child: Column(
@@ -238,7 +251,11 @@ class _CollectionRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, size: BerrySize.iconMd, color: BerryColor.textTertiary),
+              const Icon(
+                Icons.chevron_right,
+                size: BerrySize.iconMd,
+                color: BerryColor.textTertiary,
+              ),
             ],
           ),
         ),
@@ -297,7 +314,10 @@ class _CollectionTracks extends ConsumerWidget {
       ),
       data: (data) {
         if (data.isEmpty) {
-          return const BerryEmptyState(icon: Icons.rule, label: 'Nothing matches');
+          return const BerryEmptyState(
+            icon: Icons.rule,
+            label: 'Nothing matches',
+          );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -305,7 +325,9 @@ class _CollectionTracks extends ConsumerWidget {
             for (final track in data.items)
               TrackRow(
                 track: track,
-                onTap: () => ref.read(playerControllerProvider.notifier).playQueue(
+                onTap: () => ref
+                    .read(playerControllerProvider.notifier)
+                    .playQueue(
                       List<Track>.of(data.items),
                       startIndex: data.items.indexOf(track),
                       context: label,

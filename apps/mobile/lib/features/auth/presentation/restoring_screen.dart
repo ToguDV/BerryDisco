@@ -15,7 +15,9 @@ class RestoringScreen extends StatelessWidget {
       body: Center(
         child: Text(
           'BerryDisco',
-          style: BerryTypography.titleLg.copyWith(color: BerryColor.textSecondary),
+          style: BerryTypography.titleLg.copyWith(
+            color: BerryColor.textSecondary,
+          ),
         ),
       ),
     );

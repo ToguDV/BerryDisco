@@ -58,7 +58,9 @@ final class SmartRulesEditor {
     final built = groupFromDrafts(match: match, drafts: drafts);
     final group = built.group;
     if (group == null) {
-      return SmartRulesSaveResult(error: built.error ?? 'That rule is not valid.');
+      return SmartRulesSaveResult(
+        error: built.error ?? 'That rule is not valid.',
+      );
     }
     try {
       final playlist = playlistId == null
@@ -76,7 +78,8 @@ final class SmartRulesEditor {
 final smartRulesEditorProvider = Provider<SmartRulesEditor>(
   (ref) => SmartRulesEditor(
     repository: ref.watch(playlistsRepositoryProvider),
-    onFailure: (failure) => ref.read(failureSurfaceProvider.notifier).show(failure),
+    onFailure: (failure) =>
+        ref.read(failureSurfaceProvider.notifier).show(failure),
     onChanged: (id) {
       ref.invalidate(playlistsProvider);
       ref.invalidate(playlistDetailProvider(id));

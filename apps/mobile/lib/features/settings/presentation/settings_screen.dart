@@ -30,11 +30,16 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.dns_outlined),
             title: Text(auth.server?.origin ?? 'Not connected'),
             subtitle: server.when(
-              loading: () => const BerrySkeleton(width: BerrySpace.s20, height: BerrySpace.s3),
+              loading: () => const BerrySkeleton(
+                width: BerrySpace.s20,
+                height: BerrySpace.s3,
+              ),
               error: (error, _) => const SizedBox.shrink(),
               data: (description) => Text(
                 '${description.name} · ${description.version} · api ${description.apiVersion}',
-                style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                style: BerryTypography.numericMd.copyWith(
+                  color: BerryColor.textTertiary,
+                ),
               ),
             ),
           ),
@@ -44,7 +49,9 @@ class SettingsScreen extends ConsumerWidget {
               title: Text('Capabilities'),
               trailing: Text(
                 '${server.value!.capabilities.length}',
-                style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                style: BerryTypography.numericMd.copyWith(
+                  color: BerryColor.textTertiary,
+                ),
               ),
             ),
           const SectionHeader('Account'),
@@ -55,7 +62,9 @@ class SettingsScreen extends ConsumerWidget {
                 ? null
                 : Text(
                     account.email,
-                    style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+                    style: BerryTypography.bodySm.copyWith(
+                      color: BerryColor.textTertiary,
+                    ),
                   ),
           ),
           const SectionHeader('Session'),
@@ -69,8 +78,9 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.logout),
             title: const Text('Sign out all devices'),
             enabled: !auth.busy && account != null,
-            onTap: () =>
-                ref.read(authControllerProvider.notifier).signOut(allDevices: true),
+            onTap: () => ref
+                .read(authControllerProvider.notifier)
+                .signOut(allDevices: true),
           ),
         ],
       ),
@@ -91,7 +101,9 @@ class SearchPlaceholderScreen extends StatelessWidget {
       body: Center(
         child: Text(
           'Arrives in M3',
-          style: BerryTypography.titleMd.copyWith(color: BerryColor.textSecondary),
+          style: BerryTypography.titleMd.copyWith(
+            color: BerryColor.textSecondary,
+          ),
         ),
       ),
     );

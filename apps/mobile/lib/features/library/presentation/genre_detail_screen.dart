@@ -62,7 +62,9 @@ class GenreDetailScreen extends ConsumerWidget {
                 return TrackRow(
                   track: track,
                   onTap: () => context.push('/library/tracks/${track.id}'),
-                  onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                  onPlay: () => ref
+                      .read(playerControllerProvider.notifier)
+                      .playQueue(
                         List<Track>.of(data.items),
                         startIndex: data.items.indexOf(track),
                         context: genreName,
@@ -109,7 +111,9 @@ class TrackDetailScreen extends ConsumerWidget {
                   const SizedBox(height: BerrySpace.px),
                   Text(
                     '${track.artistLine} · ${formatDurationMs(track.durationMs)}',
-                    style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                    style: BerryTypography.numericMd.copyWith(
+                      color: BerryColor.textTertiary,
+                    ),
                   ),
                 ],
               ),
@@ -117,20 +121,30 @@ class TrackDetailScreen extends ConsumerWidget {
             const SizedBox(height: BerrySpace.s4),
             _FactRow(label: 'Album', value: track.albumTitle),
             _FactRow(label: 'Album artist', value: track.albumArtistName),
-            if (track.genreName != null) _FactRow(label: 'Genre', value: track.genreName!),
-            if (track.year != null) _FactRow(label: 'Year', value: '${track.year}'),
+            if (track.genreName != null)
+              _FactRow(label: 'Genre', value: track.genreName!),
+            if (track.year != null)
+              _FactRow(label: 'Year', value: '${track.year}'),
             _FactRow(label: 'Codec', value: track.codec),
             _FactRow(label: 'Container', value: track.container),
             _FactRow(
               label: 'Bitrate',
-              value: track.lossless ? 'Lossless' : formatBitrate(track.bitrateKbps),
+              value: track.lossless
+                  ? 'Lossless'
+                  : formatBitrate(track.bitrateKbps),
             ),
-            _FactRow(label: 'Sample rate', value: formatSampleRate(track.sampleRateHz)),
+            _FactRow(
+              label: 'Sample rate',
+              value: formatSampleRate(track.sampleRateHz),
+            ),
             _FactRow(label: 'Channels', value: '${track.channels}'),
             _FactRow(label: 'Size', value: formatBytes(track.fileSizeBytes)),
             _FactRow(label: 'Plays', value: formatCount(track.playCount)),
             if (track.lastPlayedAt != null)
-              _FactRow(label: 'Last played', value: formatDate(track.lastPlayedAt!)),
+              _FactRow(
+                label: 'Last played',
+                value: formatDate(track.lastPlayedAt!),
+              ),
             _FactRow(label: 'Added', value: formatDate(track.addedAt)),
           ],
         ),
@@ -159,12 +173,12 @@ class _FactRow extends StatelessWidget {
             width: BerrySpace.s20,
             child: Text(
               label,
-              style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+              style: BerryTypography.bodySm.copyWith(
+                color: BerryColor.textTertiary,
+              ),
             ),
           ),
-          Expanded(
-            child: Text(value, style: BerryTypography.numericMd),
-          ),
+          Expanded(child: Text(value, style: BerryTypography.numericMd)),
         ],
       ),
     );

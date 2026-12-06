@@ -29,7 +29,8 @@ abstract final class ApiFailureCopy {
     // staged file cannot be trusted, so the only useful action is a re-upload.
     'chunk_already_stored' => 'That upload was corrupted. Upload it again.',
     'upload_already_completed' => 'That upload already finished.',
-    'idempotency_key_payload_mismatch' => 'That upload clashes with an earlier one.',
+    'idempotency_key_payload_mismatch' =>
+      'That upload clashes with an earlier one.',
     'cursor_query_mismatch' => 'The list changed. Reload it.',
     // `no_cover` is not an error surface: the row keeps its placeholder
     // (`docs/api/API.md` §8) and no request is retried.
@@ -46,7 +47,8 @@ abstract final class ApiFailureCopy {
     Error2ErrorCode.notFound => 'That item is no longer in your library.',
     Error2ErrorCode.conflict => 'That change conflicts with the server.',
     Error2ErrorCode.duplicateTrack => 'Already in your library.',
-    Error2ErrorCode.payloadTooLarge => 'That file is larger than the server allows.',
+    Error2ErrorCode.payloadTooLarge =>
+      'That file is larger than the server allows.',
     Error2ErrorCode.unsupportedCodec => 'That codec cannot be imported.',
     Error2ErrorCode.rateLimited => 'Too many attempts. Try again later.',
     Error2ErrorCode.serviceUnavailable => 'Server unavailable. Retry.',

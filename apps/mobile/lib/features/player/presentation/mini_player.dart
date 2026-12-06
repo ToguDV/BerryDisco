@@ -31,7 +31,10 @@ class MiniPlayer extends ConsumerWidget {
       decoration: const BoxDecoration(
         color: BerryColor.surfaceRaised,
         border: Border(
-          top: BorderSide(color: BerryColor.borderSubtle, width: BerryBorderWidth.hairline),
+          top: BorderSide(
+            color: BerryColor.borderSubtle,
+            width: BerryBorderWidth.hairline,
+          ),
         ),
       ),
       child: Row(
@@ -45,7 +48,9 @@ class MiniPlayer extends ConsumerWidget {
                   children: [
                     _MiniArtwork(track: track),
                     const SizedBox(width: BerrySpace.s3),
-                    Expanded(child: _MiniLabels(track: track, state: state)),
+                    Expanded(
+                      child: _MiniLabels(track: track, state: state),
+                    ),
                   ],
                 ),
               ),
@@ -54,7 +59,9 @@ class MiniPlayer extends ConsumerWidget {
           _TransportButton(
             icon: state.isPlaying ? Icons.pause : Icons.play_arrow,
             label: state.isPlaying ? 'Pause' : 'Play',
-            onPressed: state.hasFailed ? () => controller.retry() : () => controller.toggle(),
+            onPressed: state.hasFailed
+                ? () => controller.retry()
+                : () => controller.toggle(),
           ),
           const SizedBox(width: BerrySpace.s2),
         ],
@@ -71,7 +78,10 @@ class _MiniArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!track.hasCover) {
-      return const SizedBox(width: BerrySize.artworkThumb, height: BerrySize.artworkThumb);
+      return const SizedBox(
+        width: BerrySize.artworkThumb,
+        height: BerrySize.artworkThumb,
+      );
     }
     return BerryCover(
       reference: CoverReference.track(track.id),
@@ -103,7 +113,9 @@ class _MiniLabels extends StatelessWidget {
         Text(
           state.hasFailed ? (state.failureMessage ?? '') : track.artistLine,
           style: BerryTypography.bodySm.copyWith(
-            color: state.hasFailed ? BerryColor.semanticDanger : BerryColor.textTertiary,
+            color: state.hasFailed
+                ? BerryColor.semanticDanger
+                : BerryColor.textTertiary,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -115,7 +127,11 @@ class _MiniLabels extends StatelessWidget {
 
 /// 48 dp target, icon only, with an accessible name (`DESIGN.md` R2).
 class _TransportButton extends StatelessWidget {
-  const _TransportButton({required this.icon, required this.label, required this.onPressed});
+  const _TransportButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
 
   final IconData icon;
   final String label;

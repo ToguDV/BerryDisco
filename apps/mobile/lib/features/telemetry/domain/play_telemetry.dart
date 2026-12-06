@@ -58,7 +58,11 @@ final class PlayTelemetry {
   /// Records a play. Synchronous, because it is called from a player callback.
   void record(PlayEventDraft draft) {
     _buffer.add(
-      BufferedPlayEvent(eventId: _newEventId(), draft: draft, recordedAt: now()),
+      BufferedPlayEvent(
+        eventId: _newEventId(),
+        draft: draft,
+        recordedAt: now(),
+      ),
     );
   }
 

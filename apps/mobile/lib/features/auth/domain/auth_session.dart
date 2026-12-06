@@ -7,7 +7,11 @@ import '../../../core/errors/api_failure.dart';
 /// and no organisation (`docs/product/PRODUCT_SPEC.md` §2).
 @immutable
 final class Account {
-  const Account({required this.id, required this.email, required this.displayName});
+  const Account({
+    required this.id,
+    required this.email,
+    required this.displayName,
+  });
 
   final String id;
   final String email;
@@ -41,7 +45,9 @@ final class AuthSession {
 
   @override
   bool operator ==(Object other) =>
-      other is AuthSession && other.account == account && other.accessExpiresAt == accessExpiresAt;
+      other is AuthSession &&
+      other.account == account &&
+      other.accessExpiresAt == accessExpiresAt;
 
   @override
   int get hashCode => Object.hash(account, accessExpiresAt);

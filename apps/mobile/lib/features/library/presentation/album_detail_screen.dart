@@ -31,9 +31,7 @@ class AlbumDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final album = ref.watch(albumDetailProvider(albumId));
     return Scaffold(
-      appBar: AppBar(
-        title: Text(album.value?.title ?? 'Album'),
-      ),
+      appBar: AppBar(title: Text(album.value?.title ?? 'Album')),
       body: album.when(
         loading: () => const BerrySkeletonRows(),
         error: (error, _) => FailureView(
@@ -91,7 +89,9 @@ class _AlbumHeader extends StatelessWidget {
               '${formatCount(album.trackCount)} tracks',
               formatDurationMs(album.durationMs),
             ].join(' · '),
-            style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+            style: BerryTypography.numericMd.copyWith(
+              color: BerryColor.textTertiary,
+            ),
             textAlign: TextAlign.center,
           ),
         ],
@@ -117,7 +117,10 @@ class _AlbumTracks extends ConsumerWidget {
       ),
       data: (data) {
         if (data.isEmpty) {
-          return const BerryEmptyState(icon: Icons.album_outlined, label: 'No tracks');
+          return const BerryEmptyState(
+            icon: Icons.album_outlined,
+            label: 'No tracks',
+          );
         }
         final tracks = orderAlbumTracks(data.items);
         return Column(
@@ -127,7 +130,9 @@ class _AlbumTracks extends ConsumerWidget {
                 track: track,
                 showArtwork: false,
                 onTap: () => context.push('/library/tracks/${track.id}'),
-                onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                onPlay: () => ref
+                    .read(playerControllerProvider.notifier)
+                    .playQueue(
                       List<Track>.of(tracks),
                       startIndex: tracks.indexOf(track),
                       context: track.albumTitle,

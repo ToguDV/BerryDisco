@@ -21,10 +21,17 @@ final class IoUploadFileSource implements UploadFileSource {
   }
 
   @override
-  Future<List<int>> read(String path, {required int offset, required int length}) async {
+  Future<List<int>> read(
+    String path, {
+    required int offset,
+    required int length,
+  }) async {
     final file = File(path);
     if (!await file.exists()) {
-      throw const UploadSourceFailure('The file is gone.', code: 'file_unreadable');
+      throw const UploadSourceFailure(
+        'The file is gone.',
+        code: 'file_unreadable',
+      );
     }
     final handle = await file.open();
     try {
@@ -33,7 +40,10 @@ final class IoUploadFileSource implements UploadFileSource {
       if (bytes.length != length) {
         // The file was truncated while it was being uploaded. Sending a short
         // chunk would store a corrupt window under a correct index.
-        throw const UploadSourceFailure('The file shrank.', code: 'file_changed');
+        throw const UploadSourceFailure(
+          'The file shrank.',
+          code: 'file_changed',
+        );
       }
       return bytes;
     } finally {
@@ -44,7 +54,10 @@ final class IoUploadFileSource implements UploadFileSource {
   @override
   Future<String> sha256(String path) async {
     if (!await File(path).exists()) {
-      throw const UploadSourceFailure('The file is gone.', code: 'file_unreadable');
+      throw const UploadSourceFailure(
+        'The file is gone.',
+        code: 'file_unreadable',
+      );
     }
     // Off the UI isolate: hashing 500 MB is seconds of CPU, and the queue must not
     // freeze a scroll while it runs.

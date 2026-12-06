@@ -13,60 +13,108 @@ import '../../support/fake_playlists.dart';
 /// is refused **before** any request is made — never sent, never silently empty.
 void main() {
   group('the closed vocabulary', () {
-    test('every contract field appears exactly once, with its own operators', () {
-      expect(
-        ruleFields.map((spec) => spec.field).toSet(),
-        SmartRuleField.values.toSet(),
-        reason: 'a missing field would hide a supported rule from the form',
-      );
-      for (final spec in ruleFields) {
-        expect(spec.ops, isNotEmpty);
-        for (final op in spec.ops) {
-          expect(SmartRuleOp.values.contains(op), isTrue);
+    test(
+      'every contract field appears exactly once, with its own operators',
+      () {
+        expect(
+          ruleFields.map((spec) => spec.field).toSet(),
+          SmartRuleField.values.toSet(),
+          reason: 'a missing field would hide a supported rule from the form',
+        );
+        for (final spec in ruleFields) {
+          expect(spec.ops, isNotEmpty);
+          for (final op in spec.ops) {
+            expect(SmartRuleOp.values.contains(op), isTrue);
+          }
         }
-      }
-    });
+      },
+    );
 
     test('an operator outside the field\'s type is rejected', () {
       // `withinDays` is a day count on a date, not a genre comparison.
       expect(
-        validateRule(field: SmartRuleField.genre, op: SmartRuleOp.withinDays, rawValue: '30'),
+        validateRule(
+          field: SmartRuleField.genre,
+          op: SmartRuleOp.withinDays,
+          rawValue: '30',
+        ),
         'That operator does not fit this field.',
       );
       // `contains` is substring matching on text, not on a number.
       expect(
-        validateRule(field: SmartRuleField.year, op: SmartRuleOp.contains, rawValue: '199'),
+        validateRule(
+          field: SmartRuleField.year,
+          op: SmartRuleOp.contains,
+          rawValue: '199',
+        ),
         'That operator does not fit this field.',
       );
       // The form does not even offer these pairs.
-      expect(opsFor(SmartRuleField.year), isNot(contains(SmartRuleOp.contains)));
-      expect(opsFor(SmartRuleField.genre), isNot(contains(SmartRuleOp.withinDays)));
+      expect(
+        opsFor(SmartRuleField.year),
+        isNot(contains(SmartRuleOp.contains)),
+      );
+      expect(
+        opsFor(SmartRuleField.genre),
+        isNot(contains(SmartRuleOp.withinDays)),
+      );
     });
 
     test('operands are typed by the contract', () {
       expect(
-        validateRule(field: SmartRuleField.year, op: SmartRuleOp.gte, rawValue: 'nineteen'),
+        validateRule(
+          field: SmartRuleField.year,
+          op: SmartRuleOp.gte,
+          rawValue: 'nineteen',
+        ),
         'Enter a whole number.',
       );
       expect(
-        validateRule(field: SmartRuleField.addedAt, op: SmartRuleOp.withinDays, rawValue: '0'),
+        validateRule(
+          field: SmartRuleField.addedAt,
+          op: SmartRuleOp.withinDays,
+          rawValue: '0',
+        ),
         'Enter a number of days.',
       );
       expect(
-        validateRule(field: SmartRuleField.addedAt, op: SmartRuleOp.gt, rawValue: 'last year'),
+        validateRule(
+          field: SmartRuleField.addedAt,
+          op: SmartRuleOp.gt,
+          rawValue: 'last year',
+        ),
         'Enter a date as 2026-01-31.',
       );
       expect(
-        validateRule(field: SmartRuleField.bitrateMode, op: SmartRuleOp.eq, rawValue: 'flac'),
+        validateRule(
+          field: SmartRuleField.bitrateMode,
+          op: SmartRuleOp.eq,
+          rawValue: 'flac',
+        ),
         'Choose lossless or lossy.',
       );
       expect(
-        validateRule(field: SmartRuleField.genre, op: SmartRuleOp.eq, rawValue: '  '),
+        validateRule(
+          field: SmartRuleField.genre,
+          op: SmartRuleOp.eq,
+          rawValue: '  ',
+        ),
         'Enter a value.',
       );
-      expect(validateRule(field: SmartRuleField.genre, op: SmartRuleOp.eq, rawValue: 'techno'), isNull);
       expect(
-        validateRule(field: SmartRuleField.year, op: SmartRuleOp.gte, rawValue: '2010'),
+        validateRule(
+          field: SmartRuleField.genre,
+          op: SmartRuleOp.eq,
+          rawValue: 'techno',
+        ),
+        isNull,
+      );
+      expect(
+        validateRule(
+          field: SmartRuleField.year,
+          op: SmartRuleOp.gte,
+          rawValue: '2010',
+        ),
         isNull,
       );
     });
@@ -83,7 +131,11 @@ void main() {
         'value': 30,
       });
 
-      final genre = parseRule(field: SmartRuleField.genre, op: SmartRuleOp.eq, rawValue: 'techno');
+      final genre = parseRule(
+        field: SmartRuleField.genre,
+        op: SmartRuleOp.eq,
+        rawValue: 'techno',
+      );
       expect(genre?.toJson()['field'], 'genre');
       expect(genre?.toJson()['value'], 'techno');
 
@@ -149,7 +201,11 @@ void main() {
         drafts: const <SmartRuleDraft>[
           // The contract's closed enums do not allow `withinDays` on a genre, and
           // nothing here asks the server to find out the hard way.
-          SmartRuleDraft(field: SmartRuleField.genre, op: SmartRuleOp.withinDays, value: '30'),
+          SmartRuleDraft(
+            field: SmartRuleField.genre,
+            op: SmartRuleOp.withinDays,
+            value: '30',
+          ),
         ],
       );
 
@@ -157,7 +213,11 @@ void main() {
       expect(result.error, 'That operator does not fit this field.');
       expect(repository.createdSmart, isEmpty);
       expect(repository.updatedRules, isEmpty);
-      expect(failures, isEmpty, reason: 'this is a form error, not a server failure');
+      expect(
+        failures,
+        isEmpty,
+        reason: 'this is a form error, not a server failure',
+      );
     });
 
     test('an empty rule list is refused locally', () async {
@@ -185,8 +245,16 @@ void main() {
         name: '90s techno',
         match: RuleMatch.all,
         drafts: const <SmartRuleDraft>[
-          SmartRuleDraft(field: SmartRuleField.year, op: SmartRuleOp.gte, value: '2010'),
-          SmartRuleDraft(field: SmartRuleField.genre, op: SmartRuleOp.eq, value: 'techno'),
+          SmartRuleDraft(
+            field: SmartRuleField.year,
+            op: SmartRuleOp.gte,
+            value: '2010',
+          ),
+          SmartRuleDraft(
+            field: SmartRuleField.genre,
+            op: SmartRuleOp.eq,
+            value: 'techno',
+          ),
         ],
       );
 
@@ -200,23 +268,26 @@ void main() {
       expect(result.playlist?.itemCount, 7);
     });
 
-    test('editing existing rules PATCHes the playlist instead of creating one', () async {
-      final result = await editor.save(
-        playlistId: 'p1',
-        match: RuleMatch.any,
-        drafts: <SmartRuleDraft>[
-          const SmartRuleDraft(
-            field: SmartRuleField.playCount,
-            op: SmartRuleOp.eq,
-            value: '0',
-          ),
-        ],
-      );
+    test(
+      'editing existing rules PATCHes the playlist instead of creating one',
+      () async {
+        final result = await editor.save(
+          playlistId: 'p1',
+          match: RuleMatch.any,
+          drafts: <SmartRuleDraft>[
+            const SmartRuleDraft(
+              field: SmartRuleField.playCount,
+              op: SmartRuleOp.eq,
+              value: '0',
+            ),
+          ],
+        );
 
-      expect(result.saved, isTrue);
-      expect(repository.updatedRules, hasLength(1));
-      expect(repository.createdSmart, isEmpty);
-      expect(repository.updatedRules.single.match, RuleMatch.any);
-    });
+        expect(result.saved, isTrue);
+        expect(repository.updatedRules, hasLength(1));
+        expect(repository.createdSmart, isEmpty);
+        expect(repository.updatedRules.single.match, RuleMatch.any);
+      },
+    );
   });
 }

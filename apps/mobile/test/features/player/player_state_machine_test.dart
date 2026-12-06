@@ -28,7 +28,8 @@ void main() {
       sender: sender,
       deviceId: () async => 'device-1',
       now: () => clock,
-      newEventId: () => 'event-${sender.sent.length}-${clock.microsecondsSinceEpoch}',
+      newEventId: () =>
+          'event-${sender.sent.length}-${clock.microsecondsSinceEpoch}',
     );
     machine = PlayerMachine(
       engine: engine,
@@ -45,65 +46,78 @@ void main() {
   /// Lets the machine's stream listeners run before the assertions.
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-  test('playing a queue loads the row, plays it and trusts the server duration', () async {
-    await machine.playQueue(
-      <Track>[trackFixture(id: 't1', durationMs: 293000), trackFixture(id: 't2')],
-      startIndex: 0,
-      context: 'Selected Ambient Works 85-92',
-    );
-    await settle();
+  test(
+    'playing a queue loads the row, plays it and trusts the server duration',
+    () async {
+      await machine.playQueue(
+        <Track>[
+          trackFixture(id: 't1', durationMs: 293000),
+          trackFixture(id: 't2'),
+        ],
+        startIndex: 0,
+        context: 'Selected Ambient Works 85-92',
+      );
+      await settle();
 
-    expect(engine.loadedUrls, hasLength(1));
-    expect(engine.loadedUrls.single, endsWith('/t1'));
-    expect(machine.state.value.phase, PlayerPhase.playing);
-    expect(machine.state.value.current?.id, 't1');
-    expect(machine.state.value.context, 'Selected Ambient Works 85-92');
-    // The engine reported four minutes; the server said 293 000 ms.
-    expect(machine.state.value.durationMs, 293000);
-  });
+      expect(engine.loadedUrls, hasLength(1));
+      expect(engine.loadedUrls.single, endsWith('/t1'));
+      expect(machine.state.value.phase, PlayerPhase.playing);
+      expect(machine.state.value.current?.id, 't1');
+      expect(machine.state.value.context, 'Selected Ambient Works 85-92');
+      // The engine reported four minutes; the server said 293 000 ms.
+      expect(machine.state.value.durationMs, 293000);
+    },
+  );
 
-  test('a listen is recorded once, with the milliseconds actually played', () async {
-    await machine.playQueue(<Track>[trackFixture(id: 't1')]);
-    await settle();
+  test(
+    'a listen is recorded once, with the milliseconds actually played',
+    () async {
+      await machine.playQueue(<Track>[trackFixture(id: 't1')]);
+      await settle();
 
-    clock = clock.add(const Duration(seconds: 42));
-    await machine.pause();
-    await telemetry.flush(force: true);
+      clock = clock.add(const Duration(seconds: 42));
+      await machine.pause();
+      await telemetry.flush(force: true);
 
-    expect(sender.sent, hasLength(1));
-    expect(sender.sent.single.trackId, 't1');
-    expect(sender.sent.single.msPlayed, 42000);
-    expect(sender.sent.single.completed, isFalse);
+      expect(sender.sent, hasLength(1));
+      expect(sender.sent.single.trackId, 't1');
+      expect(sender.sent.single.msPlayed, 42000);
+      expect(sender.sent.single.completed, isFalse);
 
-    // Pausing twice does not record a second, empty play.
-    await machine.pause();
-    await telemetry.flush(force: true);
-    expect(sender.sent, hasLength(1));
-  });
+      // Pausing twice does not record a second, empty play.
+      await machine.pause();
+      await telemetry.flush(force: true);
+      expect(sender.sent, hasLength(1));
+    },
+  );
 
-  test('reaching the end of a track advances and records a completed play', () async {
-    await machine.playQueue(
-      <Track>[trackFixture(id: 't1'), trackFixture(id: 't2')],
-    );
-    await settle();
+  test(
+    'reaching the end of a track advances and records a completed play',
+    () async {
+      await machine.playQueue(<Track>[
+        trackFixture(id: 't1'),
+        trackFixture(id: 't2'),
+      ]);
+      await settle();
 
-    clock = clock.add(const Duration(minutes: 4));
-    engine.emitCompleted();
-    await settle();
-    await settle();
-    await telemetry.flush(force: true);
+      clock = clock.add(const Duration(minutes: 4));
+      engine.emitCompleted();
+      await settle();
+      await settle();
+      await telemetry.flush(force: true);
 
-    expect(sender.sent.single.completed, isTrue);
-    expect(sender.sent.single.msPlayed, 240000);
-    expect(machine.state.value.current?.id, 't2');
-    expect(engine.loadedUrls.last, endsWith('/t2'));
-  });
+      expect(sender.sent.single.completed, isTrue);
+      expect(sender.sent.single.msPlayed, 240000);
+      expect(machine.state.value.current?.id, 't2');
+      expect(engine.loadedUrls.last, endsWith('/t2'));
+    },
+  );
 
   test('the queue is linear: next on the last item stops at its end', () async {
-    await machine.playQueue(
-      <Track>[trackFixture(id: 't1'), trackFixture(id: 't2', durationMs: 1000)],
-      startIndex: 1,
-    );
+    await machine.playQueue(<Track>[
+      trackFixture(id: 't1'),
+      trackFixture(id: 't2', durationMs: 1000),
+    ], startIndex: 1);
     await settle();
 
     await machine.next();
@@ -112,31 +126,38 @@ void main() {
     expect(machine.state.value.current?.id, 't2');
     expect(machine.state.value.phase, PlayerPhase.paused);
     expect(machine.state.value.positionMs, machine.state.value.durationMs);
-    expect(engine.loadedUrls, hasLength(1), reason: 'no wrap-around in the MVP');
-  });
-
-  test('previous restarts after three seconds and steps back before it', () async {
-    await machine.playQueue(
-      <Track>[trackFixture(id: 't1'), trackFixture(id: 't2')],
-      startIndex: 1,
+    expect(
+      engine.loadedUrls,
+      hasLength(1),
+      reason: 'no wrap-around in the MVP',
     );
-    await settle();
-
-    // Under the threshold: go back one item.
-    engine.emitPosition(const Duration(seconds: 2));
-    await settle();
-    await machine.previous();
-    await settle();
-    expect(machine.state.value.current?.id, 't1');
-
-    // Over the threshold: restart the same item instead.
-    engine.emitPosition(const Duration(seconds: 9));
-    await settle();
-    await machine.previous();
-    await settle();
-    expect(machine.state.value.current?.id, 't1');
-    expect(machine.state.value.positionMs, 0);
   });
+
+  test(
+    'previous restarts after three seconds and steps back before it',
+    () async {
+      await machine.playQueue(<Track>[
+        trackFixture(id: 't1'),
+        trackFixture(id: 't2'),
+      ], startIndex: 1);
+      await settle();
+
+      // Under the threshold: go back one item.
+      engine.emitPosition(const Duration(seconds: 2));
+      await settle();
+      await machine.previous();
+      await settle();
+      expect(machine.state.value.current?.id, 't1');
+
+      // Over the threshold: restart the same item instead.
+      engine.emitPosition(const Duration(seconds: 9));
+      await settle();
+      await machine.previous();
+      await settle();
+      expect(machine.state.value.current?.id, 't1');
+      expect(machine.state.value.positionMs, 0);
+    },
+  );
 
   test('seeking is clamped to the track', () async {
     await machine.playQueue(<Track>[trackFixture(id: 't1', durationMs: 10000)]);
@@ -149,21 +170,24 @@ void main() {
     expect(machine.state.value.positionMs, 0);
   });
 
-  test('buffering is its own phase, and a failed load offers a retry', () async {
-    engine.loadError = const NetworkFailure(host: '127.0.0.1');
-    await machine.playQueue(<Track>[trackFixture(id: 't1')]);
-    await settle();
+  test(
+    'buffering is its own phase, and a failed load offers a retry',
+    () async {
+      engine.loadError = const NetworkFailure(host: '127.0.0.1');
+      await machine.playQueue(<Track>[trackFixture(id: 't1')]);
+      await settle();
 
-    expect(machine.state.value.phase, PlayerPhase.failed);
-    expect(machine.state.value.failureMessage, 'Server unreachable. Retry.');
+      expect(machine.state.value.phase, PlayerPhase.failed);
+      expect(machine.state.value.failureMessage, 'Server unreachable. Retry.');
 
-    engine.loadError = null;
-    await machine.retry();
-    await settle();
+      engine.loadError = null;
+      await machine.retry();
+      await settle();
 
-    expect(machine.state.value.phase, PlayerPhase.playing);
-    expect(machine.state.value.failureMessage, isNull);
-  });
+      expect(machine.state.value.phase, PlayerPhase.playing);
+      expect(machine.state.value.failureMessage, isNull);
+    },
+  );
 
   test('the player is one object per process: a rebuild does not restart it', () async {
     final localEngine = FakeAudioEngine();

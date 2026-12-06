@@ -46,8 +46,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
               icon: const Icon(Icons.tune),
               tooltip: 'Edit rules',
             ),
-          if (playlist != null)
-            _PlaylistMenu(playlist: playlist),
+          if (playlist != null) _PlaylistMenu(playlist: playlist),
         ],
       ),
       body: switch ((detail.hasError, playlist)) {
@@ -85,7 +84,9 @@ class _PlaylistMenu extends ConsumerWidget {
           case _PlaylistAction.delete:
             final confirmed = await _confirmDelete(context, playlist);
             if (confirmed != true || !context.mounted) return;
-            final done = await ref.read(playlistCommandsProvider).delete(playlist.id);
+            final done = await ref
+                .read(playlistCommandsProvider)
+                .delete(playlist.id);
             if (done && context.mounted) context.pop();
         }
       },
@@ -115,7 +116,9 @@ class _PlaylistMenu extends ConsumerWidget {
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
               'Delete',
-              style: BerryTypography.labelMd.copyWith(color: BerryColor.semanticDanger),
+              style: BerryTypography.labelMd.copyWith(
+                color: BerryColor.semanticDanger,
+              ),
             ),
           ),
         ],
@@ -165,20 +168,28 @@ class _PlaylistBody extends ConsumerWidget {
               children: [
                 Text(
                   formatCount(playlist.itemCount),
-                  style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                  style: BerryTypography.numericMd.copyWith(
+                    color: BerryColor.textTertiary,
+                  ),
                 ),
                 const SizedBox(width: BerrySpace.s1),
                 Text(
                   playlist.itemCount == 1 ? 'track' : 'tracks',
-                  style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+                  style: BerryTypography.bodySm.copyWith(
+                    color: BerryColor.textTertiary,
+                  ),
                 ),
                 Text(
                   ' · ',
-                  style: BerryTypography.bodySm.copyWith(color: BerryColor.textTertiary),
+                  style: BerryTypography.bodySm.copyWith(
+                    color: BerryColor.textTertiary,
+                  ),
                 ),
                 Text(
                   formatDurationMs(playlist.durationMs),
-                  style: BerryTypography.numericMd.copyWith(color: BerryColor.textTertiary),
+                  style: BerryTypography.numericMd.copyWith(
+                    color: BerryColor.textTertiary,
+                  ),
                 ),
               ],
             ),
@@ -191,7 +202,8 @@ class _PlaylistBody extends ConsumerWidget {
                     action: playlist.isSmart
                         ? null
                         : FilledButton(
-                            onPressed: () => context.push(Routes.playlistAdd(playlist.id)),
+                            onPressed: () =>
+                                context.push(Routes.playlistAdd(playlist.id)),
                             child: const Text('Add tracks'),
                           ),
                   )
@@ -232,7 +244,11 @@ class _PlaylistBody extends ConsumerWidget {
   /// the playlist cannot start the queue on the wrong row.
   static int _queueIndex(List<PlaylistEntry> entries, int entryIndex) {
     var index = 0;
-    for (var position = 0; position < entryIndex && position < entries.length; position++) {
+    for (
+      var position = 0;
+      position < entryIndex && position < entries.length;
+      position++
+    ) {
       if (entries[position].track != null) index++;
     }
     return index;
@@ -327,7 +343,9 @@ class _EntryRow extends StatelessWidget {
       child: SizedBox(
         height: BerryLayout.mobileRowHeight,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+          padding: const EdgeInsets.symmetric(
+            horizontal: BerryLayout.mobileScreenGutter,
+          ),
           child: Row(
             children: [
               if (track != null && track.hasCover)

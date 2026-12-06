@@ -9,7 +9,8 @@ import 'package:berrydisco/features/telemetry/domain/play_event.dart';
 /// `just_audio` needs a device; `PlayerMachine` needs an [AudioEngine]. This is
 /// that seam (`docs/qa/TESTING.md` §8: no test opens a socket or a plugin).
 final class FakeAudioEngine implements AudioEngine {
-  final StreamController<Duration> _positions = StreamController<Duration>.broadcast();
+  final StreamController<Duration> _positions =
+      StreamController<Duration>.broadcast();
   final StreamController<bool> _playing = StreamController<bool>.broadcast();
   final StreamController<AudioProcessing> _processing =
       StreamController<AudioProcessing>.broadcast();

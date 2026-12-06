@@ -7,7 +7,12 @@ import '../tokens.g.dart';
 /// There is no explanatory paragraph: if the state needs a sentence, the state
 /// is wrong.
 class BerryEmptyState extends StatelessWidget {
-  const BerryEmptyState({required this.icon, required this.label, this.action, super.key});
+  const BerryEmptyState({
+    required this.icon,
+    required this.label,
+    this.action,
+    super.key,
+  });
 
   final IconData icon;
 
@@ -29,10 +34,15 @@ class BerryEmptyState extends StatelessWidget {
             const SizedBox(height: BerrySpace.s4),
             Text(
               label,
-              style: BerryTypography.titleMd.copyWith(color: BerryColor.textSecondary),
+              style: BerryTypography.titleMd.copyWith(
+                color: BerryColor.textSecondary,
+              ),
               textAlign: TextAlign.center,
             ),
-            if (action != null) ...[const SizedBox(height: BerrySpace.s4), action!],
+            if (action != null) ...[
+              const SizedBox(height: BerrySpace.s4),
+              action!,
+            ],
           ],
         ),
       ),

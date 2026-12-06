@@ -57,7 +57,10 @@ void main() {
     final now = DateTime.utc(2026, 12, 5, 12);
 
     test('is relative under seven days', () {
-      expect(formatDate(DateTime.utc(2026, 12, 5, 11, 30), now: now), 'Just now');
+      expect(
+        formatDate(DateTime.utc(2026, 12, 5, 11, 30), now: now),
+        'Just now',
+      );
       expect(formatDate(DateTime.utc(2026, 12, 5, 9), now: now), '3 hours ago');
       expect(formatDate(DateTime.utc(2026, 12, 4, 12), now: now), 'Yesterday');
       expect(formatDate(DateTime.utc(2026, 12, 2, 12), now: now), '3 days ago');

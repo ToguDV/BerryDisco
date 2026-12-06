@@ -30,7 +30,11 @@ final class NewUpload {
 abstract interface class UploadQueueStore {
   /// Enqueues a file, or returns the existing non-terminal row for the same path
   /// so a double tap cannot upload a file twice.
-  Future<UploadTask> enqueue(NewUpload upload, {required String openKey, required DateTime now});
+  Future<UploadTask> enqueue(
+    NewUpload upload, {
+    required String openKey,
+    required DateTime now,
+  });
 
   /// Every row, oldest first, terminal ones included (the future upload screen
   /// shows the batch's history).

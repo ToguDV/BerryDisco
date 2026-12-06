@@ -51,7 +51,10 @@ class _BerryDiscoAppState extends ConsumerState<BerryDiscoApp> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(authControllerProvider.select((state) => state.phase), (previous, next) {
+    ref.listen(authControllerProvider.select((state) => state.phase), (
+      previous,
+      next,
+    ) {
       if (previous == AuthPhase.signedIn && next != AuthPhase.signedIn) {
         ref.invalidate(trackListProvider);
         ref.invalidate(albumListProvider);

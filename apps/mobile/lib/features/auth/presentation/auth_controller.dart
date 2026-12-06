@@ -44,7 +44,11 @@ final class AuthController extends Notifier<AuthState> {
       if (!ref.mounted) return;
       state = session == null
           ? AuthState(phase: AuthPhase.signedOut, server: repository.origin)
-          : AuthState(phase: AuthPhase.signedIn, session: session, server: repository.origin);
+          : AuthState(
+              phase: AuthPhase.signedIn,
+              session: session,
+              server: repository.origin,
+            );
     } on ApiFailure catch (failure) {
       if (!ref.mounted) return;
       // AC-06: a rejected refresh lands on the login screen with the reason,
@@ -65,14 +69,21 @@ final class AuthController extends Notifier<AuthState> {
     final repository = ref.read(authRepositoryProvider);
     final origin = ServerOrigin.tryParse(address);
     if (origin == null) {
-      state = state.copyWith(failure: const InputFailure(AuthCopy.invalidServer), busy: false);
+      state = state.copyWith(
+        failure: const InputFailure(AuthCopy.invalidServer),
+        busy: false,
+      );
       return;
     }
     state = state.copyWith(busy: true, clearFailure: true);
     try {
       await repository.probe(origin);
       if (!ref.mounted) return;
-      state = AuthState(phase: AuthPhase.signedOut, server: origin, busy: false);
+      state = AuthState(
+        phase: AuthPhase.signedOut,
+        server: origin,
+        busy: false,
+      );
     } on ApiFailure catch (failure) {
       if (!ref.mounted) return;
       state = state.copyWith(busy: false, failure: failure);
@@ -84,11 +95,16 @@ final class AuthController extends Notifier<AuthState> {
     final repository = ref.read(authRepositoryProvider);
     final origin = state.server;
     if (origin == null) {
-      state = state.copyWith(failure: const InputFailure(AuthCopy.invalidServer));
+      state = state.copyWith(
+        failure: const InputFailure(AuthCopy.invalidServer),
+      );
       return;
     }
     if (email.trim().isEmpty || password.isEmpty) {
-      state = state.copyWith(failure: const InputFailure(AuthCopy.missingCredentials), busy: false);
+      state = state.copyWith(
+        failure: const InputFailure(AuthCopy.missingCredentials),
+        busy: false,
+      );
       return;
     }
     state = state.copyWith(busy: true, clearFailure: true);
@@ -140,9 +156,14 @@ final class AuthController extends Notifier<AuthState> {
     state = AuthState(
       phase: AuthPhase.signedOut,
       server: state.server,
-      failure: const ServerFailure(statusCode: 401, code: Error2ErrorCode.invalidGrant),
+      failure: const ServerFailure(
+        statusCode: 401,
+        code: Error2ErrorCode.invalidGrant,
+      ),
     );
   }
 }
 
-final authControllerProvider = NotifierProvider<AuthController, AuthState>(AuthController.new);
+final authControllerProvider = NotifierProvider<AuthController, AuthState>(
+  AuthController.new,
+);

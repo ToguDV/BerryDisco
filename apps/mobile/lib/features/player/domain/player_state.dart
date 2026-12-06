@@ -69,11 +69,13 @@ final class PlayerState {
   final String? failureMessage;
 
   /// The track under the cursor, or null when nothing is loaded.
-  Track? get current => index >= 0 && index < queue.length ? queue[index] : null;
+  Track? get current =>
+      index >= 0 && index < queue.length ? queue[index] : null;
 
   bool get isPlaying => phase == PlayerPhase.playing;
 
-  bool get isLoading => phase == PlayerPhase.loading || phase == PlayerPhase.buffering;
+  bool get isLoading =>
+      phase == PlayerPhase.loading || phase == PlayerPhase.buffering;
 
   bool get hasFailed => phase == PlayerPhase.failed;
 
@@ -106,7 +108,9 @@ final class PlayerState {
     positionMs: positionMs ?? this.positionMs,
     durationMs: durationMs ?? this.durationMs,
     context: clearContext ? null : (context ?? this.context),
-    failureMessage: clearFailure ? null : (failureMessage ?? this.failureMessage),
+    failureMessage: clearFailure
+        ? null
+        : (failureMessage ?? this.failureMessage),
   );
 
   @override

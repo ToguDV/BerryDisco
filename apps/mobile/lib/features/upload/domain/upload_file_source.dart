@@ -8,7 +8,11 @@ abstract interface class UploadFileSource {
 
   /// Reads [length] bytes starting at [offset]. A short read means the file
   /// changed underneath the upload, which is a failure, not a retry.
-  Future<List<int>> read(String path, {required int offset, required int length});
+  Future<List<int>> read(
+    String path, {
+    required int offset,
+    required int length,
+  });
 
   /// Lowercase hex SHA-256 of the whole file.
   Future<String> sha256(String path);

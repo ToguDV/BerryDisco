@@ -43,7 +43,10 @@ void main() {
     final dio = Dio(BaseOptions(baseUrl: '$testOrigin/api/v1'))
       ..httpClientAdapter = adapter;
     dio.interceptors.add(
-      AuthInterceptor(dio: dio, tokens: gate ?? (TokenGate()..setAccessToken('access-1'))),
+      AuthInterceptor(
+        dio: dio,
+        tokens: gate ?? (TokenGate()..setAccessToken('access-1')),
+      ),
     );
     return CoverRepository(
       gateway: ApiCoverGateway(BerryDiscoApi(dio)),
@@ -102,102 +105,145 @@ void main() {
     expect(adapter.requests.length, requestsAfterFirst);
   });
 
-  test('a stale entry is refetched, and a failed refetch still serves it', () async {
-    final adapter = FakeHttpAdapter((request) async => imageBody(image));
-    final repository = build(adapter, maxAge: Duration.zero);
-    await repository.cover(const CoverReference.track('track-1'));
-    expect(adapter.requests, hasLength(1));
+  test(
+    'a stale entry is refetched, and a failed refetch still serves it',
+    () async {
+      final adapter = FakeHttpAdapter((request) async => imageBody(image));
+      final repository = build(adapter, maxAge: Duration.zero);
+      await repository.cover(const CoverReference.track('track-1'));
+      expect(adapter.requests, hasLength(1));
 
-    // Stale: the next read revalidates. Offline, the old bytes are better than a
-    // monogram, so they come back from the catch block.
-    final offline = CoverRepository(
-      gateway: _FailingGateway(),
-      cache: FileCoverCache(directory: () async => temporary),
-      now: clock.call,
-      maxAge: Duration.zero,
-    );
-    final stale = await offline.cover(const CoverReference.track('track-1'));
-    expect(stale, image);
-  });
+      // Stale: the next read revalidates. Offline, the old bytes are better than a
+      // monogram, so they come back from the catch block.
+      final offline = CoverRepository(
+        gateway: _FailingGateway(),
+        cache: FileCoverCache(directory: () async => temporary),
+        now: clock.call,
+        maxAge: Duration.zero,
+      );
+      final stale = await offline.cover(const CoverReference.track('track-1'));
+      expect(stale, image);
+    },
+  );
 
-  test('no cover art is a placeholder, cached as an answer and never retried', () async {
-    final adapter = FakeHttpAdapter(
-      (request) async =>
-          jsonBody(errorEnvelope('not_found', details: {'reason': 'no_cover'}), status: 404),
-    );
-    final repository = build(adapter);
+  test(
+    'no cover art is a placeholder, cached as an answer and never retried',
+    () async {
+      final adapter = FakeHttpAdapter(
+        (request) async => jsonBody(
+          errorEnvelope('not_found', details: {'reason': 'no_cover'}),
+          status: 404,
+        ),
+      );
+      final repository = build(adapter);
 
-    expect(await repository.cover(const CoverReference.track('track-1')), isNull);
-    expect(await repository.cover(const CoverReference.track('track-1')), isNull);
-    expect(
-      adapter.requests,
-      hasLength(1),
-      reason: 'API.md §8: render a placeholder, never retry',
-    );
-  });
+      expect(
+        await repository.cover(const CoverReference.track('track-1')),
+        isNull,
+      );
+      expect(
+        await repository.cover(const CoverReference.track('track-1')),
+        isNull,
+      );
+      expect(
+        adapter.requests,
+        hasLength(1),
+        reason: 'API.md §8: render a placeholder, never retry',
+      );
+    },
+  );
 
-  test('an album cover is reached through a track that reports artwork', () async {
-    final adapter = FakeHttpAdapter((request) async {
-      if (isRequest(request, '/tracks')) {
-        // The first track of the album has no artwork of its own; the second one
-        // carries the album's. `hasCover` is what the client filters on.
-        final plain = trackJson(id: 'track-plain', albumId: 'album-1')
-          ..['hasCover'] = false;
-        return jsonBody({
-          'items': [plain, trackJson(id: 'track-1', albumId: 'album-1')],
-          'nextCursor': null,
-        });
-      }
-      if (isRequest(request, '/tracks/track-plain/cover')) {
-        return jsonBody(errorEnvelope('not_found', details: {'reason': 'no_cover'}), status: 404);
-      }
-      return imageBody(image);
-    });
-    final repository = build(adapter);
+  test(
+    'an album cover is reached through a track that reports artwork',
+    () async {
+      final adapter = FakeHttpAdapter((request) async {
+        if (isRequest(request, '/tracks')) {
+          // The first track of the album has no artwork of its own; the second one
+          // carries the album's. `hasCover` is what the client filters on.
+          final plain = trackJson(id: 'track-plain', albumId: 'album-1')
+            ..['hasCover'] = false;
+          return jsonBody({
+            'items': [plain, trackJson(id: 'track-1', albumId: 'album-1')],
+            'nextCursor': null,
+          });
+        }
+        if (isRequest(request, '/tracks/track-plain/cover')) {
+          return jsonBody(
+            errorEnvelope('not_found', details: {'reason': 'no_cover'}),
+            status: 404,
+          );
+        }
+        return imageBody(image);
+      });
+      final repository = build(adapter);
 
-    final bytes = await repository.cover(const CoverReference.album('album-1'));
+      final bytes = await repository.cover(
+        const CoverReference.album('album-1'),
+      );
 
-    expect(bytes, image);
-    final tracksRequest = adapter.requests.firstWhere(
-      (request) => isRequest(request, '/tracks'),
-    );
-    expect(tracksRequest.uri.queryParameters['albumId'], 'album-1');
-    final coverRequest = adapter.requests.last;
-    expect(
-      coverRequest.uri.path,
-      endsWith('/tracks/track-1/cover'),
-      reason: 'the track that has art',
-    );
+      expect(bytes, image);
+      final tracksRequest = adapter.requests.firstWhere(
+        (request) => isRequest(request, '/tracks'),
+      );
+      expect(tracksRequest.uri.queryParameters['albumId'], 'album-1');
+      final coverRequest = adapter.requests.last;
+      expect(
+        coverRequest.uri.path,
+        endsWith('/tracks/track-1/cover'),
+        reason: 'the track that has art',
+      );
 
-    // The album resolution is remembered for the session: a grid rebuild does not
-    // ask "which track holds this album's art" again.
-    final requestsAfterFirst = adapter.requests.length;
-    await repository.cover(const CoverReference.album('album-1'));
-    expect(adapter.requests.length, requestsAfterFirst);
-  });
+      // The album resolution is remembered for the session: a grid rebuild does not
+      // ask "which track holds this album's art" again.
+      final requestsAfterFirst = adapter.requests.length;
+      await repository.cover(const CoverReference.album('album-1'));
+      expect(adapter.requests.length, requestsAfterFirst);
+    },
+  );
 
-  test('an unreadable answer leaves the placeholder instead of throwing', () async {
-    final adapter = FakeHttpAdapter(
-      (request) async => jsonBody(errorEnvelope('internal_error'), status: 500),
-    );
-    final repository = build(adapter);
+  test(
+    'an unreadable answer leaves the placeholder instead of throwing',
+    () async {
+      final adapter = FakeHttpAdapter(
+        (request) async =>
+            jsonBody(errorEnvelope('internal_error'), status: 500),
+      );
+      final repository = build(adapter);
 
-    expect(await repository.cover(const CoverReference.track('track-1')), isNull);
-  });
+      expect(
+        await repository.cover(const CoverReference.track('track-1')),
+        isNull,
+      );
+    },
+  );
 
   test('the cache never hands out a half-written image', () async {
     final cache = FileCoverCache(directory: () async => temporary);
-    await cache.write(const CoverReference.track('track-1'), imageBytes(4), now: clock());
+    await cache.write(
+      const CoverReference.track('track-1'),
+      imageBytes(4),
+      now: clock(),
+    );
     final partially = File('${temporary.path}/track_track-1.img.tmp');
     await partially.writeAsBytes([1, 2]);
 
     final cached = await cache.read(const CoverReference.track('track-1'));
 
     expect(cached, isNotNull);
-    expect(cached!.bytes, hasLength(4), reason: 'only the renamed file is an entry');
-    expect(await partially.exists(), isTrue, reason: 'the temporary is not the entry');
     expect(
-      temporary.listSync().whereType<File>().map((file) => file.uri.pathSegments.last),
+      cached!.bytes,
+      hasLength(4),
+      reason: 'only the renamed file is an entry',
+    );
+    expect(
+      await partially.exists(),
+      isTrue,
+      reason: 'the temporary is not the entry',
+    );
+    expect(
+      temporary.listSync().whereType<File>().map(
+        (file) => file.uri.pathSegments.last,
+      ),
       contains('track_track-1.img'),
     );
   });

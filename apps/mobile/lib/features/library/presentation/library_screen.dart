@@ -29,9 +29,10 @@ final class LibrarySectionController extends Notifier<LibrarySection> {
   void select(LibrarySection section) => state = section;
 }
 
-final librarySectionProvider = NotifierProvider<LibrarySectionController, LibrarySection>(
-  LibrarySectionController.new,
-);
+final librarySectionProvider =
+    NotifierProvider<LibrarySectionController, LibrarySection>(
+      LibrarySectionController.new,
+    );
 
 /// Requests the next page when the user is close to the end of the loaded rows.
 bool onScrollNearEnd(ScrollNotification notification, VoidCallback loadMore) {
@@ -90,26 +91,29 @@ class _SectionChips extends ConsumerWidget {
       height: BerrySize.touchTargetMin,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: BerryLayout.mobileScreenGutter),
+        padding: const EdgeInsets.symmetric(
+          horizontal: BerryLayout.mobileScreenGutter,
+        ),
         children: [
           for (final section in LibrarySection.values)
             Padding(
               padding: const EdgeInsets.only(right: BerrySpace.s2),
               child: ChoiceChip(
-                label: Text(
-                  switch (section) {
-                    LibrarySection.tracks => 'Tracks',
-                    LibrarySection.albums => 'Albums',
-                    LibrarySection.artists => 'Artists',
-                    LibrarySection.genres => 'Genres',
-                  },
-                ),
+                label: Text(switch (section) {
+                  LibrarySection.tracks => 'Tracks',
+                  LibrarySection.albums => 'Albums',
+                  LibrarySection.artists => 'Artists',
+                  LibrarySection.genres => 'Genres',
+                }),
                 selected: section == selected,
-                onSelected: (_) => ref.read(librarySectionProvider.notifier).select(section),
+                onSelected: (_) =>
+                    ref.read(librarySectionProvider.notifier).select(section),
                 backgroundColor: BerryColor.surfaceDefault,
                 selectedColor: BerryColor.surfaceSelected,
                 labelStyle: BerryTypography.labelMd.copyWith(
-                  color: section == selected ? BerryColor.textPrimary : BerryColor.textSecondary,
+                  color: section == selected
+                      ? BerryColor.textPrimary
+                      : BerryColor.textSecondary,
                 ),
                 side: const BorderSide(color: BerryColor.borderSubtle),
                 shape: const StadiumBorder(),
@@ -154,8 +158,10 @@ class _TracksView extends ConsumerWidget {
           color: BerryColor.accentBerry500,
           backgroundColor: BerryColor.surfaceRaised,
           child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) =>
-                onScrollNearEnd(notification, () => ref.read(provider.notifier).loadMore()),
+            onNotification: (notification) => onScrollNearEnd(
+              notification,
+              () => ref.read(provider.notifier).loadMore(),
+            ),
             child: ListView.builder(
               itemCount: data.items.length + 1,
               itemBuilder: (context, index) {
@@ -171,7 +177,9 @@ class _TracksView extends ConsumerWidget {
                 return TrackRow(
                   track: track,
                   onTap: () => context.push('/library/tracks/${track.id}'),
-                  onPlay: () => ref.read(playerControllerProvider.notifier).playQueue(
+                  onPlay: () => ref
+                      .read(playerControllerProvider.notifier)
+                      .playQueue(
                         List<Track>.of(data.items),
                         startIndex: index,
                         context: 'your library',
@@ -200,7 +208,10 @@ class _AlbumsView extends ConsumerWidget {
       ),
       data: (data) {
         if (data.isEmpty) {
-          return const BerryEmptyState(icon: Icons.album_outlined, label: 'No albums yet');
+          return const BerryEmptyState(
+            icon: Icons.album_outlined,
+            label: 'No albums yet',
+          );
         }
         return RefreshIndicator(
           onRefresh: () => ref.read(albumListProvider.notifier).refresh(),
@@ -226,7 +237,8 @@ class _AlbumsView extends ConsumerWidget {
                     loadingMore: data.loadingMore,
                     hasMore: data.hasMore,
                     failure: data.loadMoreFailure,
-                    onLoadMore: () => ref.read(albumListProvider.notifier).loadMore(),
+                    onLoadMore: () =>
+                        ref.read(albumListProvider.notifier).loadMore(),
                   );
                 }
                 final album = data.items[index];
@@ -257,7 +269,10 @@ class _ArtistsView extends ConsumerWidget {
       ),
       data: (data) {
         if (data.isEmpty) {
-          return const BerryEmptyState(icon: Icons.person_outline, label: 'No artists yet');
+          return const BerryEmptyState(
+            icon: Icons.person_outline,
+            label: 'No artists yet',
+          );
         }
         return RefreshIndicator(
           onRefresh: () => ref.read(artistListProvider.notifier).refresh(),
@@ -276,7 +291,8 @@ class _ArtistsView extends ConsumerWidget {
                     loadingMore: data.loadingMore,
                     hasMore: data.hasMore,
                     failure: data.loadMoreFailure,
-                    onLoadMore: () => ref.read(artistListProvider.notifier).loadMore(),
+                    onLoadMore: () =>
+                        ref.read(artistListProvider.notifier).loadMore(),
                   );
                 }
                 final artist = data.items[index];
@@ -307,7 +323,10 @@ class _GenresView extends ConsumerWidget {
       ),
       data: (data) {
         if (data.isEmpty) {
-          return const BerryEmptyState(icon: Icons.category_outlined, label: 'No genres yet');
+          return const BerryEmptyState(
+            icon: Icons.category_outlined,
+            label: 'No genres yet',
+          );
         }
         return RefreshIndicator(
           onRefresh: () => ref.read(genreListProvider.notifier).refresh(),
@@ -326,7 +345,8 @@ class _GenresView extends ConsumerWidget {
                     loadingMore: data.loadingMore,
                     hasMore: data.hasMore,
                     failure: data.loadMoreFailure,
-                    onLoadMore: () => ref.read(genreListProvider.notifier).loadMore(),
+                    onLoadMore: () =>
+                        ref.read(genreListProvider.notifier).loadMore(),
                   );
                 }
                 final genre = data.items[index];

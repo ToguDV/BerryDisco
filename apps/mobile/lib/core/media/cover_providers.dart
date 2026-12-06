@@ -18,7 +18,8 @@ final coverCacheDirectoryProvider = Provider<Future<Directory>>((ref) async {
 });
 
 final coverCacheProvider = Provider<CoverCache>(
-  (ref) => FileCoverCache(directory: () => ref.watch(coverCacheDirectoryProvider)),
+  (ref) =>
+      FileCoverCache(directory: () => ref.watch(coverCacheDirectoryProvider)),
 );
 
 final coverGatewayProvider = Provider<CoverGateway>(
@@ -37,6 +38,7 @@ final coverRepositoryProvider = Provider<CoverRepository>(
 ///
 /// `autoDispose` because a scrolled-away cell should not hold an image; the disk
 /// cache is what makes coming back cheap.
-final coverProvider = FutureProvider.autoDispose.family<Uint8List?, CoverReference>(
-  (ref, reference) => ref.watch(coverRepositoryProvider).cover(reference),
-);
+final coverProvider = FutureProvider.autoDispose
+    .family<Uint8List?, CoverReference>(
+      (ref, reference) => ref.watch(coverRepositoryProvider).cover(reference),
+    );

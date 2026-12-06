@@ -35,7 +35,10 @@ final class AuthInterceptor extends Interceptor {
   }
 
   @override
-  Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
     final options = err.requestOptions;
     if (err.response?.statusCode != 401) return handler.next(err);
     if (options.extra[retriedKey] == true) return handler.next(err);

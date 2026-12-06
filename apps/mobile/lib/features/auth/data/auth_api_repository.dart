@@ -113,10 +113,16 @@ final class AuthApiRepository implements AuthRepository {
     // rejection means the session is gone (revoked, expired or reused).
     final token = await refreshAccessToken();
     if (token == null) {
-      throw const ServerFailure(statusCode: 401, code: Error2ErrorCode.invalidGrant);
+      throw const ServerFailure(
+        statusCode: 401,
+        code: Error2ErrorCode.invalidGrant,
+      );
     }
     final user = await _currentUser();
-    return AuthSession(account: _account(user), accessExpiresAt: _accessExpiry());
+    return AuthSession(
+      account: _account(user),
+      accessExpiresAt: _accessExpiry(),
+    );
   }
 
   @override
@@ -136,7 +142,8 @@ final class AuthApiRepository implements AuthRepository {
 
   @override
   Future<void> logout({bool allDevices = false}) async {
-    final refreshToken = _refreshToken ?? await _store.read(SessionKeys.refreshToken);
+    final refreshToken =
+        _refreshToken ?? await _store.read(SessionKeys.refreshToken);
     // Best effort: the token is deleted locally whichever way the call goes, so a
     // device that lost the network still stops being signed in here.
     try {
@@ -158,17 +165,20 @@ final class AuthApiRepository implements AuthRepository {
   }
 
   /// Single-flight rotation. Concurrent 401s join this future (AC-05).
-  Future<String?> refreshAccessToken() =>
-      _refreshInFlight ??= _rotate().whenComplete(() => _refreshInFlight = null);
+  Future<String?> refreshAccessToken() => _refreshInFlight ??= _rotate()
+      .whenComplete(() => _refreshInFlight = null);
 
   Future<String?> _rotate() async {
-    final refreshToken = _refreshToken ?? await _store.read(SessionKeys.refreshToken);
+    final refreshToken =
+        _refreshToken ?? await _store.read(SessionKeys.refreshToken);
     if (refreshToken == null) {
       _gate.clear();
       return null;
     }
     try {
-      final tokens = await _api.auth.refreshToken(body: RefreshRequest(refreshToken: refreshToken));
+      final tokens = await _api.auth.refreshToken(
+        body: RefreshRequest(refreshToken: refreshToken),
+      );
       await _persist(tokens);
       return tokens.accessToken;
     } on Object {
@@ -183,7 +193,10 @@ final class AuthApiRepository implements AuthRepository {
     _refreshToken = tokens.refreshToken;
     await _store.write(SessionKeys.refreshToken, tokens.refreshToken);
     _gate.setAccessToken(tokens.accessToken);
-    return AuthSession(account: _account(tokens.user), accessExpiresAt: _accessExpiry(tokens));
+    return AuthSession(
+      account: _account(tokens.user),
+      accessExpiresAt: _accessExpiry(tokens),
+    );
   }
 
   /// Wipes tokens, keeps the origin, and tells the UI the session is gone.

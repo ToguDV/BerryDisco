@@ -35,7 +35,8 @@ import 'package:dio/dio.dart';
 /// another app on the device cannot enumerate the library by guessing ports
 /// (`ARCHITECTURE.md` §8.2).
 final class LocalStreamProxy {
-  LocalStreamProxy({required this.dio, Random? random}) : _random = random ?? Random.secure();
+  LocalStreamProxy({required this.dio, Random? random})
+    : _random = random ?? Random.secure();
 
   /// The app's one transport. Never a second `Dio`: a second one would own a
   /// second token path, which is the mistake this class exists to avoid.
@@ -101,7 +102,9 @@ final class LocalStreamProxy {
   Future<HttpServer> _bind() {
     final pending = _binding;
     if (pending != null) return pending;
-    final binding = HttpServer.bind(InternetAddress.loopbackIPv4, 0).then((server) {
+    final binding = HttpServer.bind(InternetAddress.loopbackIPv4, 0).then((
+      server,
+    ) {
       _server = server;
       server.listen(
         (request) => unawaited(_handle(request)),
@@ -155,7 +158,8 @@ final class LocalStreamProxy {
           // A `401` must reach the interceptor as an error so the single refresh
           // path can run. Every other status is a legitimate answer (206, 304,
           // 416) and is relayed.
-          validateStatus: (status) => status != null && status != HttpStatus.unauthorized,
+          validateStatus: (status) =>
+              status != null && status != HttpStatus.unauthorized,
           // A paused player reads nothing for minutes; the JSON receive timeout
           // would kill a stream that is behaving.
           receiveTimeout: Duration.zero,
@@ -204,7 +208,11 @@ final class LocalStreamProxy {
 
 /// One loopback source: which track, which suffix, which contract route.
 final class _Route {
-  const _Route({required this.trackId, required this.path, required this.upstream});
+  const _Route({
+    required this.trackId,
+    required this.path,
+    required this.upstream,
+  });
 
   final String trackId;
 

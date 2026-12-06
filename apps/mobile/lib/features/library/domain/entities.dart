@@ -85,7 +85,8 @@ final class ArtistRef {
   final String name;
 
   @override
-  bool operator ==(Object other) => other is ArtistRef && other.id == id && other.name == name;
+  bool operator ==(Object other) =>
+      other is ArtistRef && other.id == id && other.name == name;
 
   @override
   int get hashCode => Object.hash(id, name);

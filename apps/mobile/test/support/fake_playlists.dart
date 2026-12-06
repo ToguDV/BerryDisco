@@ -76,8 +76,7 @@ final class FakePlaylistsRepository implements PlaylistsRepository {
   }
 
   @override
-  Future<PlaylistSummary> rename(String id, String name) async =>
-      playlist(id);
+  Future<PlaylistSummary> rename(String id, String name) async => playlist(id);
 
   @override
   Future<PlaylistSummary> updateRules(String id, RuleGroup rules) async {
@@ -103,7 +102,11 @@ final class FakePlaylistsRepository implements PlaylistsRepository {
   }
 
   @override
-  Future<void> addTracks(String id, List<String> trackIds, {int? position}) async {}
+  Future<void> addTracks(
+    String id,
+    List<String> trackIds, {
+    int? position,
+  }) async {}
 
   @override
   Future<void> removeEntry(String id, String itemId) async {
@@ -130,11 +133,15 @@ final class FakePlaylistsRepository implements PlaylistsRepository {
   }
 
   @override
-  Future<List<CollectionSummary>> collections() async => const <CollectionSummary>[];
+  Future<List<CollectionSummary>> collections() async =>
+      const <CollectionSummary>[];
 
   @override
   Future<Paged<Track>> collectionTracks(String id, {String? cursor}) async =>
-      Paged<Track>(items: <Track>[trackFixture(id: 'collection-1')], nextCursor: null);
+      Paged<Track>(
+        items: <Track>[trackFixture(id: 'collection-1')],
+        nextCursor: null,
+      );
 }
 
 /// An entry fixture: a playlist item pointing at a hydrated track.
@@ -142,5 +149,9 @@ PlaylistEntry entryFixture(String suffix, {int position = 0}) => PlaylistEntry(
   itemId: 'item-$suffix',
   trackId: 'track-$suffix',
   position: position,
-  track: trackFixture(id: 'track-$suffix', title: 'Track $suffix', durationMs: 60000),
+  track: trackFixture(
+    id: 'track-$suffix',
+    title: 'Track $suffix',
+    durationMs: 60000,
+  ),
 );

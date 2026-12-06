@@ -67,7 +67,10 @@ final class PlayEvent {
 /// What `POST /playback/events` answered.
 @immutable
 final class PlayEventBatchResult {
-  const PlayEventBatchResult({required this.accepted, required this.duplicates});
+  const PlayEventBatchResult({
+    required this.accepted,
+    required this.duplicates,
+  });
 
   final int accepted;
   final int duplicates;
@@ -75,5 +78,8 @@ final class PlayEventBatchResult {
 
 /// The one endpoint of the telemetry feature.
 abstract interface class PlayEventSender {
-  Future<PlayEventBatchResult> send({required String deviceId, required List<PlayEvent> events});
+  Future<PlayEventBatchResult> send({
+    required String deviceId,
+    required List<PlayEvent> events,
+  });
 }

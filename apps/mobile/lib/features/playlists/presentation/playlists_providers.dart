@@ -28,7 +28,8 @@ final playlistDetailProvider = FutureProvider.family<PlaylistSummary, String>(
 /// to this list first, one request carries the whole permutation
 /// (`PATCH /playlists/{id}/items`), and a failure puts the previous order back and
 /// hands the reason to the one failure surface. Nothing is left half-moved.
-final class PlaylistEntriesController extends AsyncNotifier<List<PlaylistEntry>> {
+final class PlaylistEntriesController
+    extends AsyncNotifier<List<PlaylistEntry>> {
   PlaylistEntriesController(this.playlistId);
 
   final String playlistId;
@@ -44,14 +45,17 @@ final class PlaylistEntriesController extends AsyncNotifier<List<PlaylistEntry>>
     final current = state.value;
     if (current == null) return;
     final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
-    if (target == oldIndex || oldIndex < 0 || oldIndex >= current.length) return;
+    if (target == oldIndex || oldIndex < 0 || oldIndex >= current.length) {
+      return;
+    }
     final next = List<PlaylistEntry>.of(current);
     final moved = next.removeAt(oldIndex);
     next.insert(target.clamp(0, next.length), moved);
     // Positions are the server's ordering field; renumber optimistically so a
     // rebuild during the request renders the order the user just made.
     final renumbered = <PlaylistEntry>[
-      for (var index = 0; index < next.length; index++) next[index].copyWith(position: index),
+      for (var index = 0; index < next.length; index++)
+        next[index].copyWith(position: index),
     ];
     state = AsyncValue<List<PlaylistEntry>>.data(renumbered);
     try {
@@ -109,11 +113,12 @@ final class PlaylistEntriesController extends AsyncNotifier<List<PlaylistEntry>>
   }
 }
 
-final playlistEntriesProvider = AsyncNotifierProvider.family<
-  PlaylistEntriesController,
-  List<PlaylistEntry>,
-  String
->(PlaylistEntriesController.new);
+final playlistEntriesProvider =
+    AsyncNotifierProvider.family<
+      PlaylistEntriesController,
+      List<PlaylistEntry>,
+      String
+    >(PlaylistEntriesController.new);
 
 /// Smart collections: server-seeded and user, read-only in v1.
 final collectionsProvider = FutureProvider<List<CollectionSummary>>(
@@ -129,7 +134,8 @@ final class CollectionTracksController extends PagedController<Track> {
   PlaylistsRepository get _repository => ref.read(playlistsRepositoryProvider);
 
   @override
-  Future<Paged<Track>> fetchFirst() => _repository.collectionTracks(collectionId);
+  Future<Paged<Track>> fetchFirst() =>
+      _repository.collectionTracks(collectionId);
 
   @override
   Future<Paged<Track>> fetchNext(String cursor) =>
@@ -139,11 +145,12 @@ final class CollectionTracksController extends PagedController<Track> {
   Object idOf(Track item) => item.id;
 }
 
-final collectionTracksProvider = AsyncNotifierProvider.family<
-  CollectionTracksController,
-  BrowseList<Track>,
-  String
->(CollectionTracksController.new);
+final collectionTracksProvider =
+    AsyncNotifierProvider.family<
+      CollectionTracksController,
+      BrowseList<Track>,
+      String
+    >(CollectionTracksController.new);
 
 /// Mutations that are not part of a list's own state machine: create, rename,
 /// delete, rules.
@@ -161,8 +168,10 @@ final class PlaylistCommands {
   Future<PlaylistSummary?> createManual(String name) =>
       _run(() => _repository.createManual(name.trim()));
 
-  Future<PlaylistSummary?> createSmart({required String name, required RuleGroup rules}) =>
-      _run(() => _repository.createSmart(name: name.trim(), rules: rules));
+  Future<PlaylistSummary?> createSmart({
+    required String name,
+    required RuleGroup rules,
+  }) => _run(() => _repository.createSmart(name: name.trim(), rules: rules));
 
   Future<PlaylistSummary?> rename(String id, String name) =>
       _run(() => _repository.rename(id, name.trim()));
@@ -199,7 +208,9 @@ final class PlaylistCommands {
   }
 }
 
-final playlistCommandsProvider = Provider<PlaylistCommands>(PlaylistCommands.new);
+final playlistCommandsProvider = Provider<PlaylistCommands>(
+  PlaylistCommands.new,
+);
 
 /// Refreshes everything a successful mutation of [id] can change.
 Future<void> refreshPlaylist(Ref ref, String id) async {
