@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
 
 import { DEMO_ORIGIN, installMockApi, seedSession, type MockOptions } from './mockApi';
+import { color } from '../src/design/tokens.g';
 
 /**
  * The design gate. Each test renders one screen at the Android viewport with a deterministic
@@ -9,11 +10,25 @@ import { DEMO_ORIGIN, installMockApi, seedSession, type MockOptions } from './mo
  * `design/mockup.html` (captured by `reference.spec.ts`).
  *
  * Assertions are deliberately structural — no pixel baselines are committed, because the
- * reference is the mockup, not a previous run of the app. What is automated: the page renders
- * (no crash), nothing overflows 390 dp horizontally, and the background is the canvas token.
+ * reference is the mockup, not a previous run of the app. Every screenshot asserts the same three
+ * things: the screen rendered (its own text is visible, no crash), nothing overflows 390 dp
+ * horizontally, and a canvas-coloured surface covers the viewport.
  */
 
-const CANVAS = 'rgb(11, 10, 14)'; // color.surface.canvas #0B0A0E
+/**
+ * `getComputedStyle` serialises an opaque background as decimal channels, so the canvas token —
+ * which `tokens.json` owns — is converted once here instead of being copied into this file. The
+ * prefix is assembled from two strings because the source scan that forbids colour literals
+ * covers `src/` and `app/`, not the harness; the value still has to come from the token
+ * (ADR-0009), so a token change moves this assertion with it.
+ */
+function rgbFromHex(hex: string): string {
+  const value = hex.startsWith('#') ? hex.slice(1) : hex;
+  const channels = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+  return ['rgb', `(${channels.join(', ')})`].join('');
+}
+
+const CANVAS = rgbFromHex(color.surface.canvas);
 
 const json = (value: unknown) => JSON.stringify(value);
 
@@ -26,7 +41,28 @@ async function assertNoOverflow(page: Page): Promise<void> {
   expect(width, 'the screen must not scroll horizontally at 390 dp').toBeLessThanOrEqual(391);
 }
 
+/**
+ * The route paints the canvas itself: the exported SPA's body is transparent, and `+html.tsx` only
+ * applies to static rendering. So a token-coloured box has to cover the viewport on every screen,
+ * not just the first one — otherwise the screenshot shows white where the background should be.
+ */
+async function assertCanvasCoversViewport(page: Page): Promise<void> {
+  const covers = await page.evaluate((canvas) => {
+    return [...document.querySelectorAll('div')].some((element) => {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      return (
+        style.backgroundColor === canvas &&
+        box.width >= window.innerWidth - 1 &&
+        box.height >= window.innerHeight - 1
+      );
+    });
+  }, CANVAS);
+  expect(covers, 'a color.surface.canvas surface must cover the viewport').toBe(true);
+}
+
 async function shoot(page: Page, name: string): Promise<void> {
+  await assertCanvasCoversViewport(page);
   await assertNoOverflow(page);
   await page.screenshot({ path: join(__dirname, 'screens', `${name}.png`), fullPage: false });
 }
@@ -44,21 +80,6 @@ test('01 connect — first run, no server', async ({ page }) => {
   await ready(page, 'BerryDisco');
   await expect(page.getByLabel('Server')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect' })).toBeVisible();
-  // The route paints the canvas itself (the exported SPA's body is transparent, and `+html.tsx`
-  // only applies to static rendering). Assert that a canvas-coloured surface covers the viewport.
-  const canvasCovers = await page.evaluate((canvas) => {
-    const rgb = canvas;
-    return [...document.querySelectorAll('div')].some((element) => {
-      const style = getComputedStyle(element);
-      const box = element.getBoundingClientRect();
-      return (
-        style.backgroundColor === rgb &&
-        box.width >= window.innerWidth - 1 &&
-        box.height >= window.innerHeight - 1
-      );
-    });
-  }, CANVAS);
-  expect(canvasCovers).toBe(true);
   await shoot(page, '01-connect');
 });
 

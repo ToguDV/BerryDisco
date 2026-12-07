@@ -36,7 +36,10 @@ const config = {
     package: 'dev.berrydisco.mobile',
     versionCode: 1,
     allowBackup: false,
-    usesCleartextTraffic: false,
+    // No `usesCleartextTraffic` key here: it is not an `ExpoConfig` field, so prebuild would
+    // ignore it and the assertion would be a tautology. `expo-build-properties` (below) is what
+    // writes `android:usesCleartextTraffic` into the generated manifest, and the merged-manifest
+    // check reads it back (`scripts/check-generated-manifest.mjs`).
     softwareKeyboardLayoutMode: 'resize',
     permissions: [
       'INTERNET',
@@ -85,7 +88,8 @@ const config = {
         android: {
           // Explicit even though targetSdk ≥ 28 already defaults to false: the property is a
           // security control, and Default is not a declaration. There is no loopback exception:
-          // the stream proxy that needed one is gone (ADR-0018).
+          // the stream proxy that needed one is gone (ADR-0018). This is the only place the
+          // option is set — `ExpoConfig.android` has no such field.
           usesCleartextTraffic: false,
         },
       },
