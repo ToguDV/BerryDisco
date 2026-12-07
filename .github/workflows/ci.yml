@@ -135,14 +135,14 @@ jobs:
             .e2e/logs
           retention-days: 7
 
-  # The Flutter client (apps/mobile). Deliberately separate from `verify`: it is not a pnpm
-  # workspace package (pnpm-workspace.yaml lists apps/api, apps/desktop, apps/worker and
-  # packages/*), so `pnpm install` never sees it and no step here needs node_modules — and
-  # The Android client (docs/qa/TESTING.md §8, ADR-0018). It is installed on its own
-  # (`apps/mobile` is a separate pnpm workspace with a hoisted node_modules), so this job needs
-  # Node and pnpm but no JVM; the native build is the separate `apk` job below. The two generated
-  # files the client owns — src/api/schema.g.ts and src/design/tokens.g.ts — are produced by the
-  # root commands and diffed by `verify`, not here.
+  # The Android client (docs/qa/TESTING.md §8, ADR-0018). It is installed on its own: `apps/mobile`
+  # is a separate pnpm workspace with a hoisted node_modules, so `pnpm install` at the repository
+  # root never touches it and every step here installs it explicitly. This job runs the app's
+  # `tsc`, its Jest suite (unit, screen and design invariants) and Playwright against an
+  # `expo export --platform web` build at 390 × 844; it needs Node and pnpm but no JVM. The native
+  # side is two other jobs: `manifest` (blocking, the merged-manifest gate) and `apk`
+  # (advisory, the only compile). The two generated files the client owns — src/api/schema.g.ts and
+  # src/design/tokens.g.ts — are produced by root commands and diffed by `verify`, not here.
   mobile:
     runs-on: ubuntu-latest
     needs: changes
@@ -187,10 +187,52 @@ jobs:
           path: apps/mobile/e2e/screens
           retention-days: 14
 
-  # The only step that compiles native code. `expo prebuild` generates `android/` from
-  # `app.config.js`; that generated manifest carries the cleartext/backup/permission controls the
-  # config test asserts, so a config that cannot prebuild is caught here rather than at release.
-  # Added with ADR-0018 and not yet observed on a GitHub runner from this host.
+  # The blocking Android manifest gate (SECURITY §4.2 M1–M4, M7, M10, M12; ADR-0018). The `mobile`
+  # job never touches Gradle, so this is the only job where the merged manifest exists: `expo
+  # prebuild` writes `android/app/src/main/AndroidManifest.xml` from `app.config.js` (the merger's
+  # input), `processDebugManifest` folds every library fragment — expo-audio's playback service,
+  # providers, a permission a dependency declares — into
+  # `android/app/build/intermediates/merged_manifests/`, and `pnpm check:manifest` asserts that
+  # output. Blocking on purpose: the controls it names are the ones the APK jobs cannot report,
+  # and an advisory gate on a security control is not a gate.
+  manifest:
+    runs-on: ubuntu-latest
+    needs: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mobile/pnpm-lock.yaml
+      - name: JDK 21 (Android Gradle Plugin and Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Install
+        working-directory: apps/mobile
+        run: pnpm install --frozen-lockfile
+      - name: Generate the native project from app.config.js
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Merge the library manifest fragments (processDebugManifest)
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:processDebugManifest --no-daemon
+      - name: Assert the merged manifest (SECURITY §4.2)
+        working-directory: apps/mobile
+        run: pnpm run check:manifest
+
+  # Compiles the generated native project (`assembleDebug`) and uploads the APK. Advisory
+  # (`continue-on-error`): ADR-0018 added it and it has not been observed on a GitHub runner from
+  # this host, and the APK it produces is not the shipping artefact. The manifest controls it used
+  # to assert belong to the blocking `manifest` job above; this job is a compile gate only, and the
+  # release compile (R8, resource shrinking) is `apk-release`.
   apk:
     runs-on: ubuntu-latest
     needs: mobile
@@ -218,9 +260,6 @@ jobs:
       - name: Generate the native project from app.config.js
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --no-install
-      - name: Assert the merged manifest (SECURITY §4.2)
-        working-directory: apps/mobile
-        run: pnpm run check:manifest
       - name: Debug APK
         working-directory: apps/mobile/android
         run: ./gradlew assembleDebug --no-daemon
@@ -263,9 +302,6 @@ jobs:
       - name: Generate the native project from app.config.js
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --no-install
-      - name: Assert the merged manifest (SECURITY §4.2)
-        working-directory: apps/mobile
-        run: pnpm run check:manifest
       - name: Release APK (unsigned beyond the debug keystore)
         working-directory: apps/mobile/android
         run: ./gradlew assembleRelease --no-daemon
