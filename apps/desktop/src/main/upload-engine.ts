@@ -20,6 +20,7 @@ import {
   SignedOutError,
   type ApiResponse,
 } from './api-client.js';
+import { logger as defaultLogger, type Logger } from './logger.js';
 import type { SessionManager } from './session-manager.js';
 
 const DEFAULT_ALLOWED_EXTENSIONS = [
@@ -599,6 +600,8 @@ export interface UploadEngineOptions {
   importTimeoutMs?: number;
   /** The sha256 worker program. Only a test overrides it, to prove the fallback. */
   hashWorkerSource?: string;
+  /** Defaults to the process logger; `logger.test.ts` and this suite inject a silent one. */
+  logger?: Logger;
 }
 
 export class UploadEngine {
@@ -644,6 +647,7 @@ export class UploadEngine {
   private readonly pollSlowMs: number;
   private readonly pollSlowAfterMs: number;
   private readonly importTimeoutMs: number;
+  private readonly logger: Logger;
   private loaded = false;
   private closing = false;
   private listeners = new Set<(delta: UploadsDelta) => void>();
@@ -664,6 +668,7 @@ export class UploadEngine {
     this.pollSlowMs = Math.max(0, options.pollSlowMs ?? POLL_SLOW_MS);
     this.pollSlowAfterMs = Math.max(0, options.pollSlowAfterMs ?? POLL_SLOW_AFTER_MS);
     this.importTimeoutMs = Math.max(1, options.importTimeoutMs ?? IMPORT_TIMEOUT_MS);
+    this.logger = options.logger ?? defaultLogger;
     this.hashPool = new HashPool(HASH_WORKERS, options.hashWorkerSource);
   }
 
@@ -688,7 +693,13 @@ export class UploadEngine {
       const raw = await readFile(join(this.directory, FILE), 'utf8');
       this.rows = readPersistedRows(JSON.parse(raw) as PersistedQueueV1 | PersistedQueueV2)
         .map((row) => this.normalize(row));
-    } catch {
+    } catch (error) {
+      // A queue file from a future version, or a torn write: the rows are gone but the library is
+      // not, and the previous code threw the reason away, so "my queue is empty after a crash" had
+      // no explanation anywhere.
+      if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
+        this.logger.warn('upload.queue.unreadable', { err: error });
+      }
       this.rows = [];
     }
     this.rebuildIndex();
@@ -1344,6 +1355,16 @@ export class UploadEngine {
       row.status = 'failed';
       row.errorCode = errorCodeOf(error);
       row.failedStage = failureStageOf(error);
+      // The row is the interface's error surface; this is the support log's. `filename` is the
+      // display string (SECURITY §6.2) and the queue id is what the user quotes in a bug report.
+      this.logger.warn('upload.row.failed', {
+        uploadId: row.id,
+        filename: row.filename,
+        sizeBytes: row.sizeBytes,
+        code: row.errorCode,
+        stage: row.failedStage,
+        err: error,
+      });
       this.touch(row);
       this.schedulePersist();
     }
@@ -1358,8 +1379,7 @@ export class UploadEngine {
    * failing the file. A `5xx` or a dropped socket keeps exponential backoff.
    */
   private async retryingRequest(
-    path: string,
-    options: Parameters<ApiClient['request']>[1],
+    run: () => Promise<ApiResponse>,
     row?: StoredUpload,
     attempts = this.maxAttempts,
   ): Promise<ApiResponse> {
@@ -1369,10 +1389,7 @@ export class UploadEngine {
       await this.waitForGate();
       this.assertLive(epoch);
       try {
-        const response = await this.api.request(path, {
-          ...options,
-          signal: this.abort.signal,
-        });
+        const response = await run();
         if (response.error?.status === 429) {
           const wait = this.noteRateLimit(response.retryAfterMs);
           // Publish the wait immediately: the drawer shows one `Paused · 43 min`
@@ -1421,7 +1438,11 @@ export class UploadEngine {
 
   private async ensureSession(row: StoredUpload): Promise<UploadSession> {
     if (row.uploadId) {
-      const response = await this.retryingRequest(`/uploads/${row.uploadId}`, { method: 'GET' }, row);
+      const uploadId = row.uploadId;
+      const response = await this.retryingRequest(
+        () => this.api.request('getUpload', { params: { uploadId }, signal: this.abort.signal }),
+        row,
+      );
       if (response.status === 404) {
         throw new UploadFailure('upload_session_lost', 'upload');
       }
@@ -1444,18 +1465,22 @@ export class UploadEngine {
       return session;
     }
 
-    const response = await this.retryingRequest('/uploads', {
-      method: 'POST',
-      body: {
-        filename: row.filename,
-        sizeBytes: row.sizeBytes,
-        sha256: row.sha256 ?? undefined,
-        ...(MIME[extensionOf(row.path)] ? { contentType: MIME[extensionOf(row.path)] } : {}),
-        ...(row.albumHint ? { albumHint: row.albumHint } : {}),
-      },
-      headers: { 'idempotency-key': row.idempotencyKey },
-      timeoutMs: 60_000,
-    }, row);
+    const response = await this.retryingRequest(() =>
+      this.api.request('initUpload', {
+        method: 'POST',
+        body: {
+          filename: row.filename,
+          sizeBytes: row.sizeBytes,
+          sha256: row.sha256 ?? undefined,
+          ...(MIME[extensionOf(row.path)] ? { contentType: MIME[extensionOf(row.path)] } : {}),
+          ...(row.albumHint ? { albumHint: row.albumHint } : {}),
+        },
+        headers: { 'idempotency-key': row.idempotencyKey },
+        timeoutMs: 60_000,
+        signal: this.abort.signal,
+      }),
+      row,
+    );
     if (response.error) {
       if (response.error.code === 'duplicate_track') {
         row.status = 'duplicate';
@@ -1498,6 +1523,7 @@ export class UploadEngine {
 
   private async uploadChunks(row: StoredUpload, session: UploadSession): Promise<void> {
     if (!row.uploadId) throw new UploadFailure('upload_session_lost', 'upload');
+    const uploadId = row.uploadId;
     const chunkSize = row.chunkSizeBytes || session.chunkSizeBytes || CHUNK_FALLBACK;
     const received = new Set<number>(session.receivedChunks);
     let acknowledged = session.receivedBytes;
@@ -1515,16 +1541,18 @@ export class UploadEngine {
       const end = start + length - 1;
       const body = await readChunk(row.path, start, length);
       const response = await this.retryingRequest(
-        `/uploads/${row.uploadId}/chunks/${index}`,
-        {
-          method: 'PUT',
-          body,
-          headers: {
-            'content-range': `bytes ${start}-${end}/${row.sizeBytes}`,
-            'content-type': 'application/octet-stream',
-          },
-          timeoutMs: 120_000,
-        },
+        () =>
+          this.api.request('uploadChunk', {
+            params: { uploadId, index },
+            method: 'PUT',
+            body,
+            headers: {
+              'content-range': `bytes ${start}-${end}/${row.sizeBytes}`,
+              'content-type': 'application/octet-stream',
+            },
+            timeoutMs: 120_000,
+            signal: this.abort.signal,
+          }),
         row,
       );
       if (response.status === 204) {
@@ -1553,12 +1581,19 @@ export class UploadEngine {
 
   private async complete(row: StoredUpload): Promise<ImportJob | null> {
     if (!row.uploadId) throw new UploadFailure('upload_session_lost', 'upload');
-    const response = await this.retryingRequest(`/uploads/${row.uploadId}/complete`, {
-      method: 'POST',
-      body: { sha256: row.sha256 ?? undefined },
-      headers: { 'idempotency-key': row.completeKey },
-      timeoutMs: 90_000,
-    }, row);
+    const uploadId = row.uploadId;
+    const response = await this.retryingRequest(
+      () =>
+        this.api.request('completeUpload', {
+          params: { uploadId },
+          method: 'POST',
+          body: { sha256: row.sha256 ?? undefined },
+          headers: { 'idempotency-key': row.completeKey },
+          timeoutMs: 90_000,
+          signal: this.abort.signal,
+        }),
+      row,
+    );
     if (response.status === 202 && response.data) {
       return response.data as ImportJob;
     }
@@ -1693,7 +1728,10 @@ export class UploadEngine {
     const epoch = this.epoch;
     void this.pollStatuses(batch)
       .then((results) => this.applyPollResults(results, epoch))
-      .catch(() => {
+      .catch((error: unknown) => {
+        // One failed poll must not stop the scheduler, but it used to disappear without a trace:
+        // the rows simply went quiet and the drawer said "importing" forever.
+        this.logger.warn('upload.poll.failed', { rows: batch.length, err: error });
         for (const row of batch) {
           const state = this.polls.get(row.id);
           if (state) state.nextAt = Date.now() + POLL_RETRY_MS;
@@ -1730,10 +1768,10 @@ export class UploadEngine {
 
     let jobs: Map<string, ImportJob>;
     try {
-      const response = await this.api.request<ImportJobList>(
-        `/imports?ids=${importIds.map(encodeURIComponent).join(',')}`,
-        { signal: this.abort.signal },
-      );
+      const response = await this.api.request<ImportJobList>('listImports', {
+        query: { ids: importIds.join(',') },
+        signal: this.abort.signal,
+      });
       if (response.error) {
         // One answer, one outcome: `noteRateLimit` must fire once for the batch.
         const outcome = this.pollErrorOutcome(response);
@@ -1856,10 +1894,19 @@ export class UploadEngine {
 
   private async loadTrackTitle(row: StoredUpload, trackId: string | null): Promise<void> {
     if (!trackId) return;
-    const response = await this.api
-      .request<{ title: string }>(`/tracks/${trackId}`)
-      .catch(() => null);
-    if (!response || response.error || !response.data) return;
+    let response: ApiResponse<{ title: string }> | null = null;
+    try {
+      response = await this.api.request<{ title: string }>('getTrack', { params: { trackId } });
+    } catch (error) {
+      // Cosmetic only (the row's display title); the failure is logged at debug so a queue that
+      // lost every title is visible without turning a rename into a warning.
+      this.logger.debug('upload.title.failed', { trackId, err: error });
+      return;
+    }
+    if (response.error || !response.data) {
+      this.logger.debug('upload.title.failed', { trackId, status: response.error?.status ?? null });
+      return;
+    }
     if (this.closing || !this.hasRow(row)) return;
     row.trackTitle = response.data.title;
     this.touch(row);
@@ -1867,14 +1914,18 @@ export class UploadEngine {
 
   private async cancelRemote(row: StoredUpload): Promise<void> {
     if (!row.uploadId) return;
+    const uploadId = row.uploadId;
     try {
-      await this.api.request(`/uploads/${row.uploadId}`, {
+      await this.api.request('cancelUpload', {
+        params: { uploadId },
         method: 'DELETE',
         timeoutMs: 10_000,
         signal: this.abort.signal,
       });
-    } catch {
-      // Best effort; the server reaps expired sessions after 48 h (`library.gc`).
+    } catch (error) {
+      // Best effort; the server reaps expired sessions after 48 h (`library.gc`). Worth a debug
+      // line because a session that failed to cancel is storage the user thinks is gone.
+      this.logger.debug('upload.cancel.failed', { uploadId, err: error });
     }
     row.uploadId = null;
   }

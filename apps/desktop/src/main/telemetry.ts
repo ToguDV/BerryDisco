@@ -1,6 +1,7 @@
 import type { TelemetryEventInput } from '@berrydisco/contracts';
 import type { ApiClient } from './api-client.js';
 import { NetworkError, SignedOutError } from './api-client.js';
+import { logger as defaultLogger, type Logger } from './logger.js';
 
 interface QueuedEvent extends TelemetryEventInput {
   deviceId: string;
@@ -23,6 +24,7 @@ export class TelemetryQueue {
   constructor(
     private readonly api: ApiClient,
     private readonly deviceId: () => string,
+    private readonly logger: Logger = defaultLogger,
   ) {}
 
   enqueue(event: TelemetryEventInput): void {
@@ -57,7 +59,7 @@ export class TelemetryQueue {
     while (this.queue.length > 0) {
       const batch = this.queue.slice(0, BATCH_SIZE);
       try {
-        const response = await this.api.request('/playback/events', {
+        const response = await this.api.request('recordPlaybackEvent', {
           method: 'POST',
           body: { events: batch },
           timeoutMs: 10_000,
@@ -70,7 +72,13 @@ export class TelemetryQueue {
           this.queue = [];
           return;
         }
-        if (error instanceof NetworkError) return;
+        if (error instanceof NetworkError) {
+          // Dropped events are a product decision, not a failure worth a warning: keep the
+          // reason at debug so a support log still shows why the queue stopped draining.
+          this.logger.debug('telemetry.flush.deferred', { code: error.code, queued: this.queue.length });
+          return;
+        }
+        this.logger.warn('telemetry.flush.failed', { err: error, queued: this.queue.length });
         return;
       }
     }

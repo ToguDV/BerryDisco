@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import type { ApiClient } from './api-client.js';
 import { NetworkError, SignedOutError } from './api-client.js';
+import { logger as defaultLogger, type Logger } from './logger.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FORWARDED_HEADERS = [
@@ -31,7 +32,7 @@ function notFound(res: ServerResponse): void {
  * Loopback-only media proxy. The renderer receives a per-session unguessable base
  * URL; the Authorization header, access token and upstream host stay in main.
  */
-export async function startStreamProxy(api: ApiClient): Promise<StreamProxy> {
+export async function startStreamProxy(api: ApiClient, logger: Logger = defaultLogger): Promise<StreamProxy> {
   const key = randomBytes(24).toString('hex');
   const prefix = `/${key}/`;
 
@@ -53,7 +54,12 @@ export async function startStreamProxy(api: ApiClient): Promise<StreamProxy> {
       const inm = req.headers['if-none-match'];
       if (typeof inm === 'string') headers['if-none-match'] = inm;
 
-      const upstream = await api.fetchMedia(`/tracks/${trackId}/${kind}`, headers, req.method);
+      const upstream = await api.fetchMedia(
+        kind === 'stream' ? (req.method === 'HEAD' ? 'headTrackStream' : 'streamTrack') : 'getTrackCover',
+        trackId,
+        headers,
+        req.method,
+      );
       const status = upstream.status;
       res.statusCode = status;
       for (const name of FORWARDED_HEADERS) {
@@ -69,22 +75,30 @@ export async function startStreamProxy(api: ApiClient): Promise<StreamProxy> {
       }
       const stream = Readable.fromWeb(upstream.body as import('node:stream/web').ReadableStream);
       req.on('close', () => stream.destroy());
-      stream.on('error', () => {
+      stream.on('error', (error: unknown) => {
+        // A body that breaks mid-stream used to be a silent truncated response: the renderer's
+        // player showed a stall with nothing in the log to say why.
+        logger.warn('stream.body.failed', { kind, trackId, status, err: error });
         if (!res.headersSent) res.writeHead(502);
         res.end();
       });
       stream.pipe(res);
     } catch (error) {
       if (error instanceof SignedOutError) {
+        logger.info('stream.proxy.signed_out');
         res.writeHead(401, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
         res.end('signed out');
         return;
       }
       if (error instanceof NetworkError) {
+        logger.warn('stream.proxy.upstream_unavailable', { code: error.code });
         res.writeHead(502, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
         res.end('upstream unavailable');
         return;
       }
+      // The one branch that had no diagnosis at all: an unexpected throw served a bare 500 and
+      // left nothing behind.
+      logger.error('stream.proxy.failed', { err: error });
       if (!res.headersSent) {
         res.writeHead(500, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
       }

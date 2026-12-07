@@ -7,6 +7,7 @@ import { DEFAULT_ALLOWED_CODECS } from '../shared/codecs.js';
 import { ApiClient } from './api-client.js';
 import { ConfigStore } from './config-store.js';
 import { registerIpc } from './ipc.js';
+import { logger } from './logger.js';
 import { registerExternalLinkHandler } from './links.js';
 import { registerAppScheme, serveRenderer } from './protocol.js';
 import { installSessionGuards, installWebContentsGuards, type GuardContext } from './security.js';
@@ -147,6 +148,14 @@ async function bootstrap(): Promise<void> {
   if (sessionManager.signedIn) uploads.pump();
   serveRenderer(join(__dirname, '../renderer'));
   createWindow();
+  // One line at the end of boot, so a support log shows which build started, whether the vault was
+  // available and whether a session was restored — the three facts every desktop bug report asks.
+  logger.info('desktop.ready', {
+    packaged: app.isPackaged,
+    signedIn: sessionManager.signedIn,
+    encryptionAvailable: tokenStore.encryptionAvailable(),
+    uploads: uploads.snapshot().rows.length,
+  });
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -162,20 +171,11 @@ if (!gotLock) {
 
   void app.whenReady().then(bootstrap).catch((error: unknown) => {
     // Was `console.error('BerryDisco failed to start', error)`, which printed the raw error object:
-    // a failed bootstrap can carry a request URL or a header with a token into the main-process
-    // log, and `docs/SECURITY.md` forbids secrets in logs. The API and the worker log through pino
-    // with `redact` configured; the desktop main process has no such logger, so this is the same
-    // redaction applied at the one place it logs a failure.
-    console.error(
-      'BerryDisco failed to start',
-      JSON.stringify({
-        name: error instanceof Error ? error.name : typeof error,
-        code: (error as NodeJS.ErrnoException | undefined)?.code ?? null,
-        message: (error instanceof Error ? error.message : String(error))
-          .replace(/(bearer\s+)[\w.~+/=-]+/gi, '$1[redacted]')
-          .replace(/([?&](?:token|access_token|refresh_token|idempotency-key|key|sig)=)[^&\s]+/gi, '$1[redacted]'),
-      }),
-    );
+    // a failed bootstrap can carry a request URL, a header with a token or a library path into the
+    // main-process log. `docs/SECURITY.md` invariant 3 forbids the token; the path is the stricter
+    // reading `logger.ts` documents. The redaction lives there now, so every line this process
+    // writes goes through it, not only this one.
+    logger.error('desktop.boot.failed', { err: error });
     app.quit();
   });
 }

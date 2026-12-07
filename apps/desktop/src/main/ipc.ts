@@ -17,6 +17,7 @@ import {
   type IpcResult,
 } from '@berrydisco/contracts';
 import { NetworkError, SignedOutError, type ApiClient } from './api-client.js';
+import { resolveApiPath } from './api-paths.g.js';
 import { isTrustedRendererUrl } from '../shared/external-links.js';
 import { rendererOrigins } from '../shared/app-scheme.js';
 import { audioExtensions } from '../shared/codecs.js';
@@ -152,7 +153,14 @@ export function registerIpc(context: IpcContext): void {
   handle(ipcChannels.apiRequest, async (_event, raw) => {
     try {
       const input = apiRequestInputSchema.parse(raw);
-      const response = await api.request(input.path, {
+      // The renderer names a route the way the contract writes one; a path that is not in
+      // `docs/api/openapi.yaml` is refused here instead of being sent and 404'd, and the route it
+      // resolves to is the one `ApiClient` builds (ADR-0014).
+      const resolved = resolveApiPath(input.path);
+      if (!resolved) {
+        return { ok: false, error: { code: 'not_found', status: 404, requestId: null } } satisfies ApiResult<never>;
+      }
+      const response = await api.requestResolved(resolved, {
         method: input.method,
         body: input.body,
         ...(input.idempotencyKey ? { headers: { 'idempotency-key': input.idempotencyKey } } : {}),

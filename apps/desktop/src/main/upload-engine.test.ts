@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImportJob, UploadsDelta } from '@berrydisco/contracts';
 import type { ApiClient, ApiResponse, RequestOptions } from './api-client.js';
+import { apiPathFor, apiQuery, type OperationId } from './api-paths.g.js';
+import { createLogger, type LogFields } from './logger.js';
 import type { SessionManager } from './session-manager.js';
 import { UploadEngine, type StoredUpload, type UploadEngineOptions } from './upload-engine.js';
 
@@ -18,10 +20,16 @@ import { UploadEngine, type StoredUpload, type UploadEngineOptions } from './upl
  */
 
 interface Call {
+  /** The route, without the version prefix: every assertion below is about a route. */
   path: string;
-  options: RequestOptions;
+  /** The path `ApiClient` would have requested, prefix included (`apiPathFor` built it). */
+  url: string;
+  operation: OperationId;
+  options: RequestOptions & { params?: Record<string, string | number> };
   at: number;
 }
+
+const ROUTE_PREFIX = '/api/v1';
 
 type Handler = (call: Call) => Promise<ApiResponse> | ApiResponse;
 
@@ -85,8 +93,15 @@ function pollAnswer(call: Call, status: ImportJob['status'], overrides: Partial<
 function fakeApi(handler: Handler): { api: ApiClient; calls: Call[] } {
   const calls: Call[] = [];
   const api = {
-    request: async (path: string, options: RequestOptions = {}): Promise<ApiResponse> => {
-      const call = { path, options, at: Date.now() };
+    // The engine names a documented operation and never a URL. The URL is built here by the same
+    // generated helper `ApiClient` uses, so a route the document does not have cannot appear in
+    // `calls` at all (ADR-0014).
+    request: async (
+      operation: OperationId,
+      options: RequestOptions & { params?: Record<string, string | number> } = {},
+    ): Promise<ApiResponse> => {
+      const url = `${apiPathFor(operation, options.params ?? {})}${options.query ? apiQuery(options.query) : ''}`;
+      const call = { path: url.replace(ROUTE_PREFIX, ''), url, operation, options, at: Date.now() };
       calls.push(call);
       return handler(call);
     },
@@ -132,6 +147,7 @@ describe('UploadEngine', () => {
       concurrency: 1,
       maxAttempts: 1,
       retryBaseMs: 5,
+      logger: createLogger({ level: 'silent' }),
       ...options,
     });
     await engine.init();
@@ -279,6 +295,41 @@ describe('UploadEngine', () => {
     expect(calls.length).toBe(before);
     expect(engine.list()).toHaveLength(0);
     await engine.close();
+  });
+
+  it('logs a failed row with its code and the file name, never the directory', async () => {
+    // Gap 8: the terminal failure used to be a row property and a swallowed `catch`. The support
+    // log has to carry the reason without carrying the user's library path (SECURITY §7.6, and the
+    // stricter reading `logger.ts` documents).
+    const lines: string[] = [];
+    const { engine } = await engineWith(
+      (call) => {
+        if (call.path === '/uploads') {
+          return response({
+            status: 500,
+            error: { code: 'internal_error', status: 500, requestId: 'req-1', details: null },
+          });
+        }
+        return response({ status: 204 });
+      },
+      { logger: createLogger({ level: 'debug', sink: (line) => lines.push(line) }) },
+    );
+
+    await engine.addPaths([file]);
+    await waitFor(() => engine.list().some((row) => row.status === 'failed'));
+    await engine.close();
+
+    const records = lines.map((line) => JSON.parse(line) as LogFields);
+    const failure = records.find((record) => record.msg === 'upload.row.failed');
+    expect(failure).toBeDefined();
+    expect(failure?.code).toBe('internal_error');
+    expect(failure?.stage).toBe('upload');
+    expect(failure?.filename).toBe('track.flac');
+    expect(failure?.uploadId).toBe(engine.list()[0]?.id);
+    expect(failure?.level).toBe('warn');
+    // The queue file and the temp directory are absolute paths; neither may appear.
+    expect(lines.join('')).not.toContain(directory);
+    expect(lines.join('')).not.toContain(tmpdir());
   });
 
   it('clears the persisted queue so a restart does not resume what was stopped', async () => {

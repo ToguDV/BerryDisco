@@ -3,6 +3,7 @@ import type { ServerInfo, User } from '@berrydisco/contracts';
 import type { SessionState, ConnectResult, LoginInput, LogoutResult, ConnectInput } from '@berrydisco/contracts';
 import { ApiClient, NetworkError, SignedOutError, type ApiErrorInfo } from './api-client.js';
 import { ConfigStore, isUnencryptedRemote, normalizeServerUrl } from './config-store.js';
+import { logger as defaultLogger, type Logger } from './logger.js';
 import type { TokenStore } from './token-store.js';
 
 function failure(error: unknown): ApiErrorInfo {
@@ -28,6 +29,7 @@ export class SessionManager {
     private readonly config: ConfigStore,
     private readonly tokenStore: TokenStore,
     readonly api: ApiClient,
+    private readonly logger: Logger = defaultLogger,
   ) {
     this.api.onSignedOut = () => {
       this.user = null;
@@ -57,11 +59,15 @@ export class SessionManager {
       }
     } catch (error) {
       if (error instanceof SignedOutError) {
+        this.logger.info('session.restore.signed_out');
         this.user = null;
         this.serverInfo = null;
+      } else {
+        // A network failure keeps the encrypted refresh token for the next launch; the renderer
+        // shows the connection screen without losing the address. The reason used to be dropped
+        // here, which made "signed out on launch" indistinguishable from "server was asleep".
+        this.logger.warn('session.restore.failed', { err: error });
       }
-      // A network failure keeps the encrypted refresh token for the next launch;
-      // the renderer shows the connection screen without losing the address.
     }
     this.emit();
   }
@@ -107,9 +113,17 @@ export class SessionManager {
 
   private async fetchServerInfo(): Promise<ServerInfo | null> {
     try {
-      const response = await this.api.request<ServerInfo>('/server/info');
-      return response.error ? null : response.data;
-    } catch {
+      const response = await this.api.request<ServerInfo>('getServerInfo');
+      if (response.error) {
+        this.logger.warn('session.server_info.failed', {
+          status: response.error.status,
+          code: response.error.code,
+        });
+        return null;
+      }
+      return response.data;
+    } catch (error) {
+      this.logger.warn('session.server_info.failed', { err: error });
       return null;
     }
   }
@@ -167,7 +181,7 @@ export class SessionManager {
     let remoteError: ApiErrorInfo | null = null;
     try {
       await this.api.prepareAccess();
-      const response = await this.api.request('/auth/logout', {
+      const response = await this.api.request('logout', {
         method: 'POST',
         body: {
           refreshToken: this.api.refreshTokenForLogout ?? undefined,
@@ -181,6 +195,7 @@ export class SessionManager {
       } else if (error instanceof SignedOutError) {
         remoteError = { code: 'invalid_grant', status: 401, requestId: null, details: null };
       }
+      this.logger.info('session.logout.remote_failed', { code: remoteError?.code ?? 'internal_error' });
       // A signed-out or unreachable server still signs out locally.
     }
     await this.api.wipe();
