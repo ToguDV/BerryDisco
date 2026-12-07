@@ -1,0 +1,54 @@
+# Build context is the repository root (`deploy/docker-compose.yml` → `context: ..`).
+# Without this file, `docker compose up --build` ships the whole tree to the daemon —
+# including `data/`, which on a real install is the entire music library (23 GB on the
+# dev host). It was measured, not guessed: the first build attempt transferred 11.75 GB
+# and was still growing when it was stopped.
+
+# Data and derived artefacts (never build inputs; the runtime mounts them).
+data/
+deploy/data/
+
+# Local build output and caches.
+dist/
+**/dist/
+**/out/
+apps/desktop/release/
+apps/mobile/dist-web/
+**/.turbo/
+**/.cache/
+**/*.tsbuildinfo
+
+# Dependencies: the image installs its own, from the lockfile.
+node_modules/
+**/node_modules/
+
+# The Android client is a separate pnpm workspace and is not in the image (ADR-0018).
+apps/mobile/
+apps/desktop/e2e/
+apps/desktop/test-results/
+apps/desktop/playwright-report/
+
+# Not read by `scripts/build.mjs` or by any bundled import; keeps the context small.
+.git/
+.github/
+docs/
+design/
+test/
+HANDOFF.md
+**/*.md
+!packages/db/migrations/**/*.md
+
+# Secrets and local configuration: the image takes them from the environment at runtime.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.local
+coverage/
+**/coverage/
+
+# Editor and OS noise.
+.vscode/
+.idea/
+.DS_Store
+*.log
