@@ -1,34 +1,27 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Algorithm, hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import { jwtVerify, SignJWT } from 'jose';
 import type { AuthTokens, User } from '@berrydisco/contracts';
 import { JWT_AUDIENCE } from '@berrydisco/contracts';
 import type { Sql, Tx, SqlFragment } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
+import { hashPassword, needsRehash, verifyPassword } from '@berrydisco/auth';
 import type { AppConfig } from '../config.js';
 import { errors } from './errors.js';
 import { addSeconds, iso, requiredIso } from './time.js';
 
-const ARGON = {
-  algorithm: Algorithm.Argon2id,
-  memoryCost: 19_456,
-  timeCost: 2,
-  parallelism: 1,
-  outputLen: 32,
-} as const;
-
-const COMMON_PASSWORDS = new Set([
-  'password',
-  'password1',
-  'password123',
-  '123456789012',
-  'qwertyuiop12',
-  'letmein12345',
-  'changeme1234',
-  'admin1234567',
-  'iloveyou1234',
-  'welcome12345',
-]);
+/**
+ * The password policy, the Argon2id parameters and the single-user bootstrap live in
+ * `@berrydisco/auth`; `packages/test-utils` needs the bootstrap and must not import from an
+ * application (AGENTS.md §5: packages are libraries, apps compose them). Re-exported here because
+ * the boot path, the CLI and the session code below all speak these names.
+ */
+export {
+  ensureAdminUser,
+  hashPassword,
+  needsRehash,
+  validatePasswordPolicy,
+  verifyPassword,
+} from '@berrydisco/auth';
 
 export interface UserRow {
   id: string;
@@ -87,56 +80,6 @@ export function hashRefreshToken(token: string): string {
 
 export function newRefreshToken(): string {
   return randomBytes(32).toString('base64url');
-}
-
-export function validatePasswordPolicy(password: string, email: string): string | null {
-  if (password.length < 12) return 'password must be at least 12 characters';
-  if (password.length > 256) return 'password must be at most 256 characters';
-  const local = email.split('@')[0]?.toLowerCase() ?? '';
-  if (local && password.toLowerCase() === local) return 'password must not equal the email local part';
-  if (COMMON_PASSWORDS.has(password.toLowerCase())) return 'password is too common';
-  return null;
-}
-
-export async function hashPassword(password: string): Promise<string> {
-  return argonHash(password, ARGON);
-}
-
-export async function verifyPassword(hash: string, password: string): Promise<boolean> {
-  try {
-    return await argonVerify(hash, password);
-  } catch {
-    return false;
-  }
-}
-
-function needsRehash(hash: string): boolean {
-  return !hash.startsWith('$argon2id$') || !hash.includes('m=19456,t=2,p=1');
-}
-
-export async function ensureAdminUser(sql: Sql, config: AppConfig): Promise<string> {
-  const existing = await sql<UserRow[]>`SELECT ${selectUser(sql)} FROM users LIMIT 1`;
-  if (existing.length > 0) return existing[0]!.id;
-
-  if (!config.ADMIN_PASSWORD) {
-    throw new Error('ADMIN_PASSWORD is required on first boot; set it in .env and restart.');
-  }
-  const policyError = validatePasswordPolicy(config.ADMIN_PASSWORD, config.ADMIN_EMAIL);
-  if (policyError) {
-    throw new Error(`ADMIN_PASSWORD is not acceptable: ${policyError}`);
-  }
-
-  const id = uuidv7();
-  const passwordHash = await hashPassword(config.ADMIN_PASSWORD);
-  const displayName = config.ADMIN_EMAIL.split('@')[0] ?? 'Owner';
-  await sql`
-    INSERT INTO users (id, email, display_name, password_hash)
-    VALUES (${id}, ${config.ADMIN_EMAIL.toLowerCase()}, ${displayName}, ${passwordHash})
-    ON CONFLICT (email) DO NOTHING
-  `;
-  const row = await sql<UserRow[]>`SELECT ${selectUser(sql)} FROM users LIMIT 1`;
-  if (!row[0]) throw new Error('Failed to bootstrap the admin account');
-  return row[0].id;
 }
 
 interface RefreshRow {

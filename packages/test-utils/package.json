@@ -5,6 +5,7 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
+    "@berrydisco/auth": "workspace:*",
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/db": "workspace:*",
     "@berrydisco/fs": "workspace:*",

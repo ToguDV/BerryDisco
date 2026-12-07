@@ -24,6 +24,9 @@
       "@berrydisco/contracts": [
         "packages/contracts/src/index.ts"
       ],
+      "@berrydisco/auth": [
+        "packages/auth/src/index.ts"
+      ],
       "@berrydisco/db": [
         "packages/db/src/index.ts"
       ],

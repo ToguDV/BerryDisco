@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { AppConfig } from '@berrydisco/config';
 import { createSql, migrate, type Sql } from '@berrydisco/db';
-import { ensureAdminUser } from '../../../apps/api/src/lib/auth.js';
+import { ensureAdminUser } from '@berrydisco/auth';
 
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
