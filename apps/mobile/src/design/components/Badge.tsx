@@ -28,7 +28,7 @@ export function Badge({ label, tone = 'neutral', icon, dot = false }: BadgeProps
   return (
     <View style={styles.badge} accessibilityLabel={label}>
       {dot ? <View style={[styles.dot, { backgroundColor: values.mark }]} /> : null}
-      {icon ? <Icon name={icon} size={16} color={values.text} /> : null}
+      {icon ? <Icon name={icon} size={theme.size.icon.sm} color={values.text} /> : null}
       {label ? (
         <BerryText variant="labelMd" style={{ color: values.text }}>
           {label}

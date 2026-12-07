@@ -15,7 +15,7 @@ export type EmptyStateProps = {
 export function EmptyState({ icon, title, action }: EmptyStateProps) {
   return (
     <View style={styles.wrap}>
-      <Icon name={icon} size={32} color={theme.color.text.tertiary} />
+      <Icon name={icon} size={theme.size.icon.xl} color={theme.color.text.tertiary} />
       <BerryText variant="titleMd" tone="secondary" center>
         {title}
       </BerryText>

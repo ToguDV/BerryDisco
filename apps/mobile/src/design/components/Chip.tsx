@@ -27,7 +27,7 @@ export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
       ]}
     >
       {selected ? (
-        <Icon name="check" size={16} color={theme.color.accent.berry[400]} style={styles.check} />
+        <Icon name="check" size={theme.size.icon.sm} color={theme.color.accent.berry[400]} style={styles.check} />
       ) : null}
       <BerryText variant="labelMd" tone={selected ? 'primary' : 'secondary'}>
         {label}

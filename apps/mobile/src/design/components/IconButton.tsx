@@ -45,7 +45,7 @@ export function IconButton({
       accessibilityState={{ disabled, selected, busy: false }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={8}
+      hitSlop={theme.space[2]}
       style={({ pressed }) => [
         styles.hit,
         // The visual box is smaller than the 48 dp target; the remaining space is the target.

@@ -106,7 +106,8 @@ export const space = {
   "12": 48,
   "16": 64,
   "20": 80,
-  px: 1
+  px: 1,
+  half: 2
 } as const;
 
 /** `radius` tokens. */
@@ -155,6 +156,8 @@ export const motion = {
 export const opacity = {
   disabled: 0.38,
   muted: 0.64,
+  inactive: 0.4,
+  placeholder: 0.6,
   hoverScrim: 0.08,
   pressedScrim: 0.16
 } as const;
@@ -204,13 +207,15 @@ export const layout = {
     contentGutter: 32,
     rowHeightComfortable: 48,
     rowHeightCompact: 36,
-    queuePanelWidth: 360
+    queuePanelWidth: 360,
+    modalMaxWidth: 560
   },
   mobile: {
     appbarHeight: 56,
     miniPlayerHeight: 64,
     bottomNavHeight: 72,
     sheetHandleWidth: 36,
+    sheetHandleHeight: 4,
     screenGutter: 16,
     rowHeight: 64
   }
@@ -273,7 +278,14 @@ export const component = {
     progressFill: "#F0478B",
     progressBuffer: "#3A3245",
     waveformFill: "#2ED3C6",
-    waveformPlayed: "#F0478B"
+    waveformPlayed: "#F0478B",
+    waveformBarMinWidth: 2,
+    waveformBarMaxWidth: 6,
+    waveformBarMinHeight: 2,
+    waveformBarMaxHeight: 28
+  },
+  progress: {
+    trackHeight: 4
   },
   upload: {
     dropzoneBg: "rgba(240, 71, 139, 0.06)",
@@ -288,6 +300,12 @@ export const component = {
     radius: 999,
     height: 20,
     paddingX: 8
+  },
+  skeleton: {
+    titleWidth: 160,
+    titleHeight: 12,
+    metaWidth: 96,
+    metaHeight: 8
   }
 } as const;
 

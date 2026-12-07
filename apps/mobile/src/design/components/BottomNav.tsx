@@ -44,7 +44,7 @@ export function BottomNav({ tabs, active, onSelect }: BottomNavProps) {
           >
             <Icon
               name={tab.icon}
-              size={24}
+              size={theme.size.icon.lg}
               color={selected ? theme.color.accent.berry[500] : theme.color.text.tertiary}
               style={styles.icon}
             />

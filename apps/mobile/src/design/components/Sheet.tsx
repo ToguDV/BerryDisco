@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
   handle: {
     alignSelf: 'center',
     width: theme.layout.mobile.sheetHandleWidth,
-    height: 4,
+    height: theme.layout.mobile.sheetHandleHeight,
     borderRadius: theme.radius.pill,
     backgroundColor: theme.color.border.strong,
     marginBottom: theme.space[3],

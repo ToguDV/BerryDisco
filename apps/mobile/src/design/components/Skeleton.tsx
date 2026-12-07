@@ -10,8 +10,9 @@ export type SkeletonProps = {
 };
 
 /**
- * A static block at 60 % opacity. No shimmer, no sweep, no animation: DESIGN_SYSTEM §7.13.
- * One `role="status"` per screen announces "Loading …"; the blocks themselves say nothing.
+ * A static block at 60 % (`opacity.placeholder`). No shimmer, no sweep, no animation:
+ * DESIGN_SYSTEM §7.13. One `role="status"` per screen announces "Loading …"; the blocks
+ * themselves say nothing.
  */
 export function Skeleton({ width, height, radius = theme.radius.xs, style }: SkeletonProps) {
   return (
@@ -22,7 +23,7 @@ export function Skeleton({ width, height, radius = theme.radius.xs, style }: Ske
           height,
           borderRadius: radius,
           backgroundColor: theme.color.surface.raised,
-          opacity: 0.6,
+          opacity: theme.opacity.placeholder,
         },
         style,
       ]}
@@ -40,8 +41,11 @@ export function SkeletonRows({ count = 12 }: SkeletonRowsProps) {
         <View key={index} style={styles.row}>
           <Skeleton width={theme.size.artwork.row} height={theme.size.artwork.row} radius={theme.radius.sm} />
           <View style={styles.text}>
-            <Skeleton width={160} height={12} />
-            <Skeleton width={96} height={8} />
+            <Skeleton
+              width={theme.component.skeleton.titleWidth}
+              height={theme.component.skeleton.titleHeight}
+            />
+            <Skeleton width={theme.component.skeleton.metaWidth} height={theme.component.skeleton.metaHeight} />
           </View>
         </View>
       ))}

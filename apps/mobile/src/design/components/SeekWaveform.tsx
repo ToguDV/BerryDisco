@@ -43,11 +43,15 @@ export function SeekWaveform({ positionMs, durationMs, onSeek, disabled = false,
   const durationRef = useRef(durationMs);
   durationRef.current = durationMs;
   const enabled = !disabled && durationMs > 0;
+  // The PanResponder is created once, so its predicates must read the current value: a player that
+  // mounts before the duration arrives (NowPlaying starts at 0) would otherwise stay inert.
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const pan = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => enabled,
-      onMoveShouldSetPanResponder: () => enabled,
+      onStartShouldSetPanResponder: () => enabledRef.current,
+      onMoveShouldSetPanResponder: () => enabledRef.current,
       onPanResponderGrant: (event) => {
         if (widthRef.current <= 0 || durationRef.current <= 0) return;
         seekRef.current(Math.round((event.nativeEvent.locationX / widthRef.current) * durationRef.current));
@@ -92,12 +96,15 @@ export function SeekWaveform({ positionMs, durationMs, onSeek, disabled = false,
             style={[
               styles.bar,
               {
-                height: Math.max(2, barHeight(index) * 28),
+                height: Math.max(
+                  theme.component.player.waveformBarMinHeight,
+                  barHeight(index) * theme.component.player.waveformBarMaxHeight,
+                ),
                 backgroundColor:
                   index < played
                     ? theme.component.player.waveformPlayed
                     : theme.color.accent.teal[500],
-                opacity: index < played ? 1 : 0.4,
+                opacity: index < played ? 1 : theme.opacity.inactive,
               },
             ]}
           />
@@ -118,15 +125,20 @@ export function SeekWaveform({ positionMs, durationMs, onSeek, disabled = false,
 const styles = StyleSheet.create({
   wrap: { width: '100%' },
   hit: {
-    height: 44,
+    height: theme.size.control.lg,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: theme.space.half,
     width: '100%',
   },
   // The bar *width* token is the design's 3 dp at its narrowest; `flex` lets the same 48 bars
   // spread across a 390 dp screen instead of ending a third of the way along it.
-  bar: { flex: 1, minWidth: 2, maxWidth: 6, borderRadius: theme.radius.pill },
+  bar: {
+    flex: 1,
+    minWidth: theme.component.player.waveformBarMinWidth,
+    maxWidth: theme.component.player.waveformBarMaxWidth,
+    borderRadius: theme.radius.pill,
+  },
   times: {
     flexDirection: 'row',
     justifyContent: 'space-between',

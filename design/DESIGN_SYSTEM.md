@@ -82,12 +82,16 @@ Nothing visual. The complete allow-list:
 
 Enforcement: stylelint (`declaration-property-value-disallowed-list` for hex/rgb/hsl outside
 `tokens.css`, plus a unitless-length rule) on the desktop; `src/design/no-raw-values.test.ts` on
-React Native — a source scan that fails on a hex/rgb/hsl literal and on a `fontSize`,
-`fontFamily`, `letterSpacing` or `borderRadius` literal outside the token generator and
-`theme.ts`. One documented exception: `app.config.js` carries the canvas colour because the
-generated Android project needs it before React runs, and `appConfig.test.ts` asserts that value
-equals `color.surface.canvas`. CI fails on a new literal. Escape hatches are not offered; if a
-value is missing, add a token.
+React Native — a source scan of `src/` and `app/` that fails on a colour or `boxShadow` literal and
+on any metric literal: padding, margin, gap, inset, width/height and their min/max variants,
+line-height, opacity and elevation, whether it appears as a style value or as a numeric JSX prop.
+`0`, `1`, `-1`, percentages and arithmetic over tokens are layout math, not design values, and one
+named exemption is documented in the scan header (`Gap size={N}` indexes the space scale). `e2e/`
+is a Playwright harness, not a shipped screen, so it is out of scope — but its expected canvas
+comes from the token, not a copy. One documented exception: `app.config.js` carries the canvas
+colour because the generated Android project needs it before React runs, and `appConfig.test.ts`
+asserts that value equals `color.surface.canvas`. CI fails on a new literal. Escape hatches are
+not offered; if a value is missing, add a token.
 
 ---
 

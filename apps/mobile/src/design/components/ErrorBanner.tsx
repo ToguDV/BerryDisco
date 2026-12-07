@@ -14,7 +14,7 @@ export type ErrorBannerProps = {
 export function ErrorBanner({ message, onRetry }: ErrorBannerProps) {
   return (
     <View accessibilityRole="alert" style={styles.banner}>
-      <Icon name="alert-circle" size={20} color={theme.color.semantic.danger} />
+      <Icon name="alert-circle" size={theme.size.icon.md} color={theme.color.semantic.danger} />
       <BerryText variant="bodyMd" style={styles.message} numberOfLines={2}>
         {message}
       </BerryText>

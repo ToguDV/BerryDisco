@@ -29,7 +29,7 @@ export function PlayButton({ label, onPress, size = 'lg', disabled = false, styl
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={4}
+      hitSlop={theme.space[1]}
       style={({ pressed }) => [
         styles.circle,
         {
@@ -44,7 +44,7 @@ export function PlayButton({ label, onPress, size = 'lg', disabled = false, styl
     >
       <Icon
         name="play"
-        size={size === 'lg' ? 24 : 20}
+        size={size === 'lg' ? theme.size.icon.lg : theme.size.icon.md}
         color={theme.color.text.onAccent}
         fill={theme.color.text.onAccent}
       />
