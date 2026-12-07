@@ -4,10 +4,15 @@
 > and every procedure that failed gets fixed. A runbook nobody has executed is a wish list.
 >
 > Procedures for a running server. Install, upgrade, backup and sizing: [`DEPLOYMENT.md`](DEPLOYMENT.md).
+> "Is this install healthy, and what did the shipped path actually measure?":
+> [`DEPLOYMENT.md`](DEPLOYMENT.md) §12.
 > Log fields and probes: [`OBSERVABILITY.md`](OBSERVABILITY.md).
 >
 > Commands assume the checkout's `deploy/` as working directory and `POSTGRES_USER=POSTGRES_DB=berrydisco`.
 > Run the diagnosis before the fix: it tells you which of the two likely causes you actually have.
+> Verified on a live stack 2026-12-07: §7 (restic restore through the container) and §9 (TLS with
+> `tls internal`, plus the `--force-recreate` trap). Every other section is still a procedure nobody
+> has executed against a running server — treat its commands as a plan, not as evidence.
 
 ## 1. Locked out of the login
 
@@ -118,15 +123,24 @@ ls -l "data/library/<file_path>"
 **Blast radius** — one file, if you restore to the path the database already records.
 
 ```bash
-export RESTIC_REPOSITORY=/mnt/backup/berrydisco RESTIC_PASSWORD_FILE=/etc/berrydisco/restic.pw
-restic restore latest --tag library --target /tmp/r \
-  --include "/srv/berrydisco/deploy/data/library/<AlbumArtist>/<Album>/<NN> <Title>.flac"
-sudo install -o 1000 -g 1000 -m 640 "/tmp/r/srv/berrydisco/deploy/data/library/<AlbumArtist>/<Album>/<NN> <Title>.flac" \
+# restic runs in a container: no host install, and the repository is not on the host's PATH.
+# Snapshot paths are the absolute host paths, so the target MUST be bind-mounted below.
+R() { docker run --rm -i --user "$(id -u):$(id -g)" -e RESTIC_CACHE_DIR=/tmp/restic-cache --tmpfs /tmp \
+  -v "$PWD/data:$PWD/data:ro" \
+  -v /mnt/backup/berrydisco:/mnt/backup/berrydisco \
+  -v /etc/berrydisco/restic.pw:/etc/berrydisco/restic.pw:ro \
+  -v /tmp/r:/tmp/r \
+  -e RESTIC_REPOSITORY=/mnt/backup/berrydisco -e RESTIC_PASSWORD_FILE=/etc/berrydisco/restic.pw \
+  restic/restic:0.17.3 "$@"; }
+R restore latest --tag library --target /tmp/r \
+  --include "$PWD/data/library/<AlbumArtist>/<Album>/<NN> <Title>.flac"
+sudo install -o 1000 -g 1000 -m 640 "/tmp/r$PWD/data/library/<AlbumArtist>/<Album>/<NN> <Title>.flac" \
   "data/library/<AlbumArtist>/<Album>/<NN> <Title>.flac"
 ```
 
-Restore to the exact `tracks.file_path`: the index already points there, so nothing else changes and no
-rescan is needed. If the row is gone too, re-upload through a client — it lands on the canonical path.
+Run it from `deploy/` so `$PWD/data` is the library the container sees. Restore to the exact
+`tracks.file_path`: the index already points there, so nothing else changes and no rescan is needed.
+If the row is gone too, re-upload through a client — it lands on the canonical path.
 **Verify** — `curl -H 'Range: bytes=0-4095' .../api/v1/tracks/<id>/stream` returns `206`, 4096 bytes.
 
 ## 8. Revoke every device
@@ -152,10 +166,24 @@ certificate. **Blast radius** — connectivity only; nothing is lost.
 ```bash
 docker compose ps caddy; docker compose logs --tail=100 caddy | grep -i -E 'acme|tls|certificate|error'
 docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
+docker compose exec caddy cat /data/caddy/pki/authorities/local/root.crt > berrydisco-root.crt  # tls internal only
 dig +short music.example.com                                         # a stale AAAA is the classic cause
 curl -sSI http://music.example.com/.well-known/acme-challenge/probe   # must reach Caddy, not another server
-docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile && docker compose restart caddy
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
+
+**Editing `deploy/Caddyfile` needs a recreate, not a restart.** Compose bind-mounts the file into the
+container, so an editor that writes a new inode (vim, VS Code, `sed -i`, most others) leaves the
+container reading the old one: `docker compose exec caddy caddy reload` and `docker compose restart
+caddy` both keep serving the previous config, silently, and `caddy validate` validates the stale file
+too. Measured on this host (2026-12-07): after rewriting the file, `restart` kept the previous parse
+error. Use `docker compose up -d --force-recreate caddy`, and confirm with
+`docker compose exec caddy caddy adapt --config /etc/caddy/Caddyfile | head -c 200`.
+
+A restart loop whose log says `wrong argument count or unexpected line ending after 'email'` is a
+Caddyfile syntax error, not a TLS or DNS problem: an environment placeholder expanded to nothing.
+The shipped file avoids that by giving `tls` a default (`{$CADDY_TLS:internal}`); if you add a global
+`email`, give it a literal address.
 
 Causes: DNS points elsewhere, port 80/443 blocked or taken, an ACME rate limit after repeated failures
 (5 failed validations per hour), or `caddy_data` recreated so re-issuing got throttled. To debug

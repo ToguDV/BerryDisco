@@ -1,8 +1,10 @@
 # Deployment
 
-> Status: documentation-first. `deploy/docker-compose.yml`, `deploy/Caddyfile` and `.env.example`
-> are M1 deliverables; this file is their specification. Commands assume your working directory is
-> `deploy/` (or add `-f deploy/docker-compose.yml`).
+> Status: **partly measured** (2026-12-07). §1–§10 are the specification; §12 records what the
+> shipped path was actually run against and what it measured, and the rest is still a specification.
+> `deploy/Dockerfile`, `deploy/docker-compose.yml`, `deploy/Caddyfile`, `deploy/backup.sh` and
+> `.env.example` are the deliverables. Commands assume your working directory is `deploy/` (or add
+> `-f deploy/docker-compose.yml`).
 >
 > Rationale lives in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) and [`../adr/`](../adr/README.md);
 > this is the operational recipe.
@@ -30,20 +32,31 @@ cp .env.example deploy/.env        # env_file and ./data resolve relative to dep
 cd deploy
 sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env
 sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')|" .env
+sed -i "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')|" .env
+sed -i "s|^ADMIN_EMAIL=.*|ADMIN_EMAIL=you@example.com|" .env          # the address you log in with
+sed -i "s|^PUBLIC_BASE_URL=.*|PUBLIC_BASE_URL=http://127.0.0.1:8080|" .env   # must match what clients use
 sudo mkdir -p data/library data/derived data/inbox
 sudo chown -R 1000:1000 data           # PUID:PGID; the container cannot fix this itself
 docker compose --env-file .env up -d --build   # or `pull` when using a published image
-docker compose --env-file .env ps      # api reaches "healthy" in up to ~90 s (migrations)
+docker compose --env-file .env ps      # api reaches "healthy" in ~12 s on the reference host (§12)
 curl -fsS http://127.0.0.1:8080/api/v1/health | jq   # liveness; readiness needs a Bearer token
 ```
 
 `tr -d '/+='` keeps the password URL-safe: it is embedded verbatim in `DATABASE_URL`. The API
-refuses to boot if `JWT_SECRET` is under 32 bytes or still equal to the placeholder.
+refuses to boot — `Error: ADMIN_PASSWORD still contains the example placeholder`, exit code 1 — if
+`ADMIN_PASSWORD` is left at the template value, and the same for `JWT_SECRET` under 32 bytes or
+still equal to the placeholder. Both `sed` lines above are mandatory, not a suggestion.
 
 `/api/v1/health` answers `200` as soon as the process listens (liveness, no database). The
-`ready` probe is the one that matters on install: it checks the database, the pg-boss queue and a
-writable `DATA_DIR`. A `503` with `{"checks":{"dataDir":"not_writable"}}` means the `chown` did not
-cover `data/library` and `data/inbox`.
+`ready` probe is the one that matters on install: it checks the database row store, the writable
+`DATA_DIR` and the import queue, and it needs a Bearer token (`401` without one). A `503` carries
+the failed checks inside the error envelope — the exact body, captured from a live stack:
+
+```json
+{"error":{"code":"service_unavailable","message":"One or more dependencies are not ready.","details":{"readiness":{"database":{"status":"up","latencyMs":0},"storage":{"status":"down","detail":"data directory is not writable"},"jobs":{"status":"up"}}},"requestId":"01a25298-4f6f-7f18-bc88-d99fe6de6c90"}}
+```
+
+`storage.status: "down"` means the `chown` did not cover `data/library` and `data/inbox`.
 
 Set `ADMIN_EMAIL` / `ADMIN_PASSWORD` before the first start — the account is created on first boot
 only, and editing them later has no effect ([`RUNBOOK.md`](RUNBOOK.md) §1). Log in with
@@ -163,7 +176,8 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      ACME_EMAIL: ${ADMIN_EMAIL}
+      CADDY_DOMAIN: ${CADDY_DOMAIN:-music.example.com}
+      CADDY_TLS: ${CADDY_TLS:-internal}
     ports: ["80:80", "443:443", "443:443/udp"]  # udp for HTTP/3
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -188,32 +202,59 @@ networks:
 ```
 
 The checked-in `deploy/docker-compose.yml` adds a `build:` stanza so `docker compose up --build`
-works from a checkout. Remove it when deploying a published image; the image name and tag still
-come from `.env`.
+works from a checkout, and reads the image from `BERRYDISCO_IMAGE` (default `ghcr.io/berrydisco/berrydisco`)
+plus `BERRYDISCO_TAG`. Remove the `build:` stanza when deploying a published image; the name and tag
+still come from `.env`.
+
+The checked-in file also passes `ACME_EMAIL` to the caddy container. Nothing reads it any more: the
+Caddyfile takes its issuer from `CADDY_TLS` (§4). It is harmless and left in place so an existing
+`.env` keeps working; the field to set is `CADDY_TLS`.
 
 The compromise `security_opt` on postgres is deliberate: the official entrypoint `chown`s `PGDATA`
 as root on first init and needs `CAP_CHOWN`, so it gets `no-new-privileges` without `cap_drop`.
 `deploy.resources.limits` is honoured by Compose v2; `reservations` are Swarm-only and unused here.
 
 Variables not visible above, all from `.env` and validated at boot by Zod: `PUBLIC_BASE_URL` (must
-match the proxy URL), `MAX_UPLOAD_MB` (default `2048`, must be ≤ the proxy body limit), `ALLOWED_CODECS`
-(default `flac,mp3,m4a,aac,ogg,opus,wav,aiff`), `LOG_LEVEL` (`info`), `TRUST_PROXY` (`false`; set
-`1` behind exactly one proxy hop), `CORS_ORIGINS` (empty; native clients do not need it),
-`METRICS_ENABLED` (`false`), `PUID`/`PGID` (`1000`). `POSTGRES_PASSWORD` and `JWT_SECRET` are
-mandatory and have no defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable only —
-the application never reads it.
+match the proxy URL; it is not used to bind anything), `MAX_UPLOAD_MB` (default `2048`, must be ≤
+the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,aiff`), `LOG_LEVEL`
+(`info`), `CORS_ORIGINS` (empty; native clients do not need it), `METRICS_ENABLED` (`false`),
+`PUID`/`PGID` (`1000`). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
+mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
+only — the application never reads it.
+
+`TRUST_PROXY` is a **boolean** (`packages/config/src/index.ts`), not a CIDR: `true` makes Fastify
+answer `request.ip` from the leftmost `X-Forwarded-For` entry, so it is correct only when exactly
+one proxy sits in front and the API port is unreachable from anywhere else — which is what
+`deploy/docker-compose.yml` gives you (loopback publish plus the bundled Caddy). `.env.example`
+ships `true` for that reason. Set it to `false` if clients reach port 8080 directly; a direct
+client can otherwise choose its own rate-limit bucket by sending the header.
 
 ## 4. TLS with Caddy (`--profile tls`)
 
-`deploy/Caddyfile`:
+Two variables drive it, both in `.env`:
+
+| Variable | Value | Effect |
+| --- | --- | --- |
+| `CADDY_DOMAIN` | `music.example.com` | The host name Caddy serves and requests a certificate for. |
+| `CADDY_TLS` | `internal` (default) or `you@example.com` | `internal` issues from Caddy's own CA — no public DNS, no ACME, clients must trust the root. An e-mail address asks a public CA over ACME for `CADDY_DOMAIN` and registers that address for expiry notices. |
+
+The value reaches the site block as the argument of the `tls` directive, i.e. Caddy's
+`tls [internal|<email>]` form. It must not be empty — `tls` with no argument is a Caddyfile parse
+error, which is why the line carries the `:internal` default instead of reading a bare placeholder.
+The previous revision had a global `email {$ACME_EMAIL}` line: with `ACME_EMAIL=` (the template
+default) Caddy exited with `wrong argument count or unexpected line ending after 'email'` and
+restarted forever. That line is gone; do not add one back without a value.
+
+`deploy/Caddyfile` (verbatim, minus this paragraph):
 
 ```caddyfile
 {
-	email {$ACME_EMAIL}
 	admin 127.0.0.1:2019
 }
 
-music.example.com {
+{$CADDY_DOMAIN} {
+	tls {$CADDY_TLS:internal}
+
 	# Never compress audio: doubles CPU for no gain and breaks seeking in some players.
 	@compressible not {
 		header Content-Type audio/*
@@ -247,14 +288,32 @@ music.example.com {
 }
 ```
 
-Caddy gets certificates over ACME and needs ports 80 and 443 reachable for HTTP-01. For a LAN-only
-install use `music.lan` plus `tls internal` (self-signed CA — clients must trust it), or Tailscale
-and no TLS at all.
+Caddy gets public certificates over ACME and needs ports 80 and 443 reachable for HTTP-01. For a
+LAN-only install keep `CADDY_TLS=internal` and a name that resolves on the LAN: clients must trust
+the local root, which lives in the `caddy_data` volume under
+`/data/caddy/pki/authorities/local/root.crt`:
+
+```bash
+docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > berrydisco-root.crt
+# then import that file as a trusted root on the devices, or pin it:
+curl --cacert berrydisco-root.crt https://music.lan/api/v1/health
+```
+
+What was measured on this host with `CADDY_DOMAIN=berrydisco.lan`, `CADDY_TLS=internal` and the
+profile up: TLS 1.3 terminated at Caddy, `ssl_verify_result=0` against that exported root, HTTP/2,
+`308` from the plain-HTTP listener to HTTPS, `strict-transport-security` on every response, no
+`Server` header on the site block, and `curl` to the host's LAN address on the API port refused
+(§12). Editing this file on a running stack needs `up -d --force-recreate caddy`, not `restart` —
+the bind mount pins the old inode ([`RUNBOOK.md`](RUNBOOK.md) §9).
 
 ## 5. Other reverse proxies
 
 Invariant across proxies: **`Range` and `206` pass through untouched, bodies are not buffered, audio
-is not compressed.**
+is not compressed, and HSTS is set here.** The API ships `x-content-type-options`, `x-frame-options`,
+`referrer-policy`, `permissions-policy` and `cross-origin-resource-policy` on every response
+(`apps/api/src/app.ts`), but it never sends `Strict-Transport-Security`: nothing in the API knows
+whether the connection arrived over TLS. If the proxy below does not add it, the deployment has no
+HSTS, whatever the API does.
 
 nginx:
 
@@ -272,14 +331,18 @@ location / {
     proxy_read_timeout 3600s;             # long FLACs, paused streams
     client_max_body_size 2200m;           # >= MAX_UPLOAD_MB
     gzip off;                             # never on audio
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    proxy_hide_header Server;
 }
 ```
 
 Traefik: do not attach `compress` to this router (it compresses audio and rewrites
-`Content-Length`), and raise the body limit with
-`traefik.http.middlewares.berry-body.buffering.maxRequestBodyBytes: "2306867200"`.
+`Content-Length`), raise the body limit with
+`traefik.http.middlewares.berry-body.buffering.maxRequestBodyBytes: "2306867200"`, and add
+`traefik.http.middlewares.berry-hsts.headers.stsSeconds: "31536000"`.
 
-Set `TRUST_PROXY=1` for a single hop so rate limiting and `http.request` logs see the real client.
+Set `TRUST_PROXY=true` for a single hop so rate limiting and `http.request` logs see the real client
+(§3).
 The failure modes: a buffering proxy makes TTFB equal to download time; one that drops or rewrites
 `Range` produces `416` or playback restarting at zero on every seek; gzip on `audio/flac` produces
 ExoPlayer decode errors.
@@ -406,11 +469,29 @@ image and do it properly.
 Two different problems: the database (rebuildable by rescan, except play history) and
 `data/library` (irreplaceable).
 
+`deploy/backup.sh` does both, restic runs **in a container**, and no restic install is needed on the
+host:
+
 ```bash
-export RESTIC_REPOSITORY=/mnt/backup/berrydisco        # or s3:…, b2:…, sftp:…
-export RESTIC_PASSWORD_FILE=/etc/berrydisco/restic.pw  # mode 600, root-owned
-restic init
+cd deploy
+export RESTIC_REPOSITORY=/mnt/backup/berrydisco        # or a path, s3:…, b2:…, sftp:…
+export RESTIC_PASSWORD_FILE=/etc/berrydisco/restic.pw  # mode 600; or RESTIC_PASSWORD
+export DATA_DIR=/srv/berrydisco/deploy/data            # host path that contains library/
+./backup.sh
 ```
+
+The first run initialises the repository (`restic init`), then writes two snapshots per run: one
+tagged `db` (the `pg_dump` streamed through stdin, so a 500 MB database needs no 500 MB of free
+space) and one tagged `library`. It ends with `restic check` and prints `restic snapshots`.
+
+`backup.sh` mounts `data/library` at its own absolute host path inside the `restic/restic` container,
+so snapshot paths are the same strings `tracks.file_path` and [`RUNBOOK.md`](RUNBOOK.md) §7 use —
+`/srv/berrydisco/deploy/data/library/AlbumArtist/Album/01 Title.flac`. That is why a restore must
+target a **mounted** directory: inside the container, a path that is not bind-mounted does not
+exist. `derived/` and `inbox/` are excluded: disposable and transient (GC'd after 48 h), so backing
+them up multiplies restore time for no recovery value. Without `RESTIC_REPOSITORY` the same script
+writes `backups/<UTC stamp>/{db.dump,library.tar.gz,SHA256SUMS}` instead, which is the fallback for
+a host with no repository.
 
 Nightly timer — `/etc/systemd/system/berrydisco-backup.service`:
 
@@ -425,33 +506,43 @@ Type=oneshot
 WorkingDirectory=/srv/berrydisco/deploy
 Environment=RESTIC_REPOSITORY=/mnt/backup/berrydisco
 Environment=RESTIC_PASSWORD_FILE=/etc/berrydisco/restic.pw
-ExecStart=/bin/sh -c 'docker compose exec -T postgres pg_dump -U berrydisco -Fc berrydisco | restic backup --stdin --stdin-filename berrydisco.dump --tag db'
-ExecStart=/usr/bin/restic backup /srv/berrydisco/deploy/data/library --tag library --exclude-caches
-ExecStart=/usr/bin/restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+Environment=DATA_DIR=/srv/berrydisco/deploy/data
+ExecStart=/usr/bin/env ./backup.sh
+# Retention needs the same container and the same mounts, so it is one more call:
+ExecStart=/bin/sh -c 'docker run --rm -e RESTIC_REPOSITORY -e RESTIC_PASSWORD_FILE \
+  -v /mnt/backup/berrydisco:/mnt/backup/berrydisco -v /etc/berrydisco/restic.pw:/etc/berrydisco/restic.pw:ro \
+  restic/restic:0.17.3 forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune'
 ```
 
 `berrydisco-backup.timer` is `OnCalendar=*-*-* 03:30:00`, `Persistent=true`, `WantedBy=timers.target`.
 Enable with `systemctl enable --now berrydisco-backup.timer`, confirm with `systemctl list-timers`
 and `restic snapshots`.
 
-Exclude `derived/` (disposable, rebuilt on demand) and `inbox/` (transient, GC'd after 48 h): backing
-them up multiplies restore time for zero recovery value. The dump goes through stdin so a 500 MB
-database does not need 500 MB free at 03:30, and it is consistent because `pg_dump` holds one
-transaction — concurrent imports are fine.
-
-**Restore drill, quarterly, into a scratch directory:**
+**Restore drill, quarterly, into a scratch directory.** `R` below is the same `docker run` shape the
+script uses; keep it in your shell history, not in a file:
 
 ```bash
-restic snapshots --tag db --last 3
-restic dump latest /tmp/berrydisco.dump > /tmp/restore.dump
+R() { docker run --rm -i --user "$(id -u):$(id -g)" -e RESTIC_CACHE_DIR=/tmp/restic-cache --tmpfs /tmp \
+  -v /srv/berrydisco/deploy/data:/srv/berrydisco/deploy/data:ro \
+  -v /mnt/backup/berrydisco:/mnt/backup/berrydisco \
+  -v /etc/berrydisco/restic.pw:/etc/berrydisco/restic.pw:ro \
+  -v /tmp/drill:/tmp/drill \
+  -e RESTIC_REPOSITORY -e RESTIC_PASSWORD_FILE restic/restic:0.17.3 "$@"; }
+R snapshots --latest 3
+R restore latest --tag library --target /tmp/drill     # files land under /tmp/drill/srv/berrydisco/...
+R restore latest --tag db --target /tmp/drill          # /tmp/drill/berrydisco.dump
+cd /srv/berrydisco/deploy
 docker compose exec -T postgres createdb -U berrydisco berrydisco_drill
-docker compose exec -T postgres pg_restore -U berrydisco -d berrydisco_drill --no-owner < /tmp/restore.dump
-docker compose exec -T postgres psql -U berrydisco -d berrydisco_drill -c "select count(*) from tracks"
-restic restore latest --tag library --target /tmp/drill --include /srv/berrydisco/deploy/data/library
+docker compose exec -T postgres pg_restore -U berrydisco -d berrydisco_drill --no-owner \
+  < /tmp/drill/berrydisco.dump
+docker compose exec -T postgres psql -U berrydisco -d berrydisco_drill \
+  -c "select count(*) from tracks" -c "select count(*) from playlists"
 ```
 
-A restore is not tested until `pg_restore` succeeded *and* one restored track played from a client
-pointed at the drilled stack.
+Compare the row counts with the live database, and `sha256sum` one restored audio file against the
+original. A restore is not tested until `pg_restore` succeeded, the counts match, *and* one restored
+track played from a client pointed at the drilled stack. The numbers from the drill on this host are
+in §12.
 
 **RPO/RTO, stated plainly:** with that schedule, RPO is **≤ 24 h** for play history, metadata edits
 and the audio files themselves. RTO is **~15 min** on the same host (restore dump, restore library,
@@ -500,3 +591,168 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | Library shows fewer tracks than files on disk | files added outside the app | trigger `import.scan` — note the entry point for a manual rescan is not part of the v1 HTTP contract ([ARCHITECTURE §7](../ARCHITECTURE.md)) |
 | "Recently played" empty after a restore | restored database predates the events | expected: RPO is 24 h |
 | Readiness flaps while the API is healthy | probe hits `/health` in a custom setup | use `/health/ready` for readiness and `/health` only for liveness ([`OBSERVABILITY.md`](OBSERVABILITY.md) §5) |
+| Caddy restarts every few seconds, log says `wrong argument count or unexpected line ending after 'email'` | the global `email` line has no value (`ACME_EMAIL` empty) | the shipped `Caddyfile` has no `email` line; put the address in `CADDY_TLS` instead (§4). If you added one, give it a literal value |
+| Caddy keeps serving the old config after you edited `deploy/Caddyfile` | the bind mount pins the inode an editor replaced | `docker compose up -d --force-recreate caddy` ([`RUNBOOK.md`](RUNBOOK.md) §9) |
+| API exits with `ADMIN_PASSWORD still contains the example placeholder` | `.env` still has the template value | §2: generate it before the first start |
+| Worker up, imports never start, API log shows no `migrations applied` | API is crash-looping on a config error, so `worker` waits on `service_healthy` forever | `docker compose logs api \| head -20`, fix `.env` |
+
+## 12. What has been verified, and with which numbers
+
+Everything below was run against the files in this tree (HEAD `ac61422` + the changes that landed
+with this section) on one host, with the project name `berrydisco-verify`, the API published on
+`127.0.0.1:18180` and Caddy on `127.0.0.1:18183`. Host: Linux x86_64, 12 vCPU, 15.5 GiB RAM,
+Docker Engine 29.9.1, Docker Compose v5.6.0, `data/` on the same disk as everything else. The image
+was built locally, so no registry pull is included in any number below.
+
+Numbers are one run unless the row says otherwise. "Median" means the middle of three runs.
+
+### 12.1 Image and build context
+
+| Measurement | Value | How |
+| --- | --- | --- |
+| Build context sent to the daemon | 247.96 kB | `docker build --progress=plain`, `transferring context`; `.dockerignore` excludes `data/`, `node_modules/`, `apps/mobile/`, `docs/` |
+| Checkout without `.dockerignore` | 26 GB (24 GB of it `data/`) | `du -sh` of the tree |
+| Cold build (no layer cache) | 1 m 14.6 s | `pnpm install --frozen-lockfile` 11.1 s, prod install + prune 14.9 s, `scripts/build.mjs` 1.8 s, image export 15.5 s |
+| Rebuild after a source change, warm layers | 83–96 s | three runs; `pnpm` re-downloads into the build stage because the store is not a cache mount |
+| Image size | 850 MB on disk (164 MB compressed content) | `docker image inspect --format '{{.Size}}'` → 850 104 960 bytes |
+| Image entrypoints | `dist/server.js`, `dist/worker.js`, `dist/cli.js` | build log: `Built dist/server.js, dist/worker.js and dist/cli.js` |
+
+### 12.2 Cold start (the measurement behind M2 exit criterion 3)
+
+Three runs, each after `down -v` and a wiped `data/`, following §2 only and starting **without** the
+`tls` profile. Origin is the moment `docker compose --env-file .env up -d` is called with the image
+already present (the `pull` case).
+
+| Step | Run 1 | Run 2 | Run 3 | Median |
+| --- | --- | --- | --- | --- |
+| `/api/v1/health` 200 (process listening) | 7.35 s | 7.34 s | 7.10 s | 7.34 s |
+| `up -d` returned | 12.11 s | 12.05 s | 11.92 s | 12.05 s |
+| first `POST /auth/login` → 200 | 12.19 s | 12.11 s | 12.00 s | 12.11 s |
+| `/health/ready` → 200 with the token | 12.24 s | 12.15 s | 12.04 s | 12.15 s |
+| first `206` range read of an imported track | 12.91 s | 12.79 s | 12.70 s | **12.79 s** |
+| `up -d` returned → first play | 800 ms | 742 ms | 776 ms | 776 ms |
+
+One further run used `up -d --build` (which rebuilt the image, because sources had changed): 78.6 s
+to liveness and **84.2 s to first play**.
+
+**What this is not.** The criterion asks for a person following only this document, on a clean VPS,
+three attempts, median, to the first audio frame in a *client*. What is measured here: a scripted
+sequence on the dev host, to the first byte of a `206` response for a track imported seconds earlier,
+with local images. Registry pull, DNS, TLS through a real client and a human reading the page for the
+first time are all outside the number. Treat 12.79 s as an upper bound only for the software part.
+
+Also observed on every run: five migrations applied at boot (`0001_init.sql` … `0005_tag_writeback.sql`),
+`api` started before `worker` (`depends_on: service_healthy`), and `docker compose ps` reported `api`
+and `postgres` healthy.
+
+### 12.3 Upload, import, stream, restart
+
+| Check | Result |
+| --- | --- |
+| `GET /api/v1/health` without a token | 200 (liveness only; no database access) |
+| `GET /api/v1/health/ready` without a token | 401 `unauthorized` |
+| `GET /api/v1/health/ready` with a Bearer token after login | 200, `checks: {database: up, storage: up, jobs: up, queued: 0}` |
+| Wrong `DATA_DIR` permission (measured by `chmod 500` on the data dir) | 503 with `details.readiness.storage.status: "down"`; back to 200 after `chmod 775` |
+| 41 552 B FLAC through the chunked API | 1 chunk, `204`, import `succeeded` (0.6 s from the first request), file at `library/Test Artist/Test Album/01 Test Track.flac` |
+| `Range: bytes=0-1023` on that track | `206`, `content-range: bytes 0-1023/41552`, `content-length: 1024`, bytes identical to the source |
+| `docker compose restart api worker`, then the same access token | `200` list, `206` stream, `200` refresh — session survived; no re-login needed |
+| the audio file after the restart | unchanged (`sha256` identical, same path) |
+| 105 840 148 B WAV through the chunked API | 13 chunks, 0.90–0.96 s total (105–112 MiB/s), import settled in 0.3 s (`partial`: `missing_year`) |
+| 105 840 365 B single multipart `POST /api/v1/imports` | `202` in 0.77–1.24 s; not truncated (the server hashed the full body and imported it) |
+| full stream of the 105 840 148 B track | 200, 105 840 148 bytes in 0.52 s (205 MB/s), `content-length` intact |
+| audio compression with `accept-encoding: gzip, zstd, br` | no `content-encoding` on `/stream`; the transfer stayed `audio/wav` |
+
+### 12.4 Caddy, `tls internal`
+
+Run with `CADDY_DOMAIN=berrydisco.lan`, `CADDY_TLS=internal`, `--profile tls`, Caddy published on
+`127.0.0.1:18183`.
+
+| Check | Result |
+| --- | --- |
+| Shipped `Caddyfile` starts with no edit and an empty template | it did not before this change: `email {$ACME_EMAIL}` exited with `wrong argument count` and the container restarted every few seconds (§4) |
+| Handshake | TLS 1.3, `TLS_AES_128_GCM_SHA256`, X25519, HTTP/2 via ALPN |
+| Chain against the exported local root (`/data/caddy/pki/authorities/local/root.crt`) | `Verification: OK`, `curl --cacert` → `ssl_verify_result=0`, root valid to 2036-10-15 |
+| Plain HTTP | `308 Permanent Redirect` to `https://` |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` on every response |
+| `Server` header | absent from the site block (`-Server`) |
+| API reachable directly | refused from the host's LAN address (`192.168.1.3:18180`, curl exit 7); loopback publish only (`docker port` → `127.0.0.1:18180`) |
+| 100.9 MiB upload through Caddy | 13 chunks in 0.90 s; multipart 100.9 MiB in 0.77 s; neither truncated |
+| `Range: bytes=0-1023` through Caddy | `206`, `content-range: bytes 0-1023/105840148`, first 1024 bytes `sha256`-identical to the source file |
+
+Through Caddy the API's own headers are what a client sees: `x-content-type-options: nosniff`,
+`x-frame-options: DENY`, `referrer-policy: no-referrer`, `permissions-policy: interest-cohort=()`,
+`cross-origin-resource-policy: same-origin` (also on `/stream`), `cache-control: private, max-age=0,
+must-revalidate` on media. There is **no** `Content-Security-Policy` header on API responses and the
+API does not send HSTS itself; see the note in §5 and [`../SECURITY.md`](../SECURITY.md) §7.1 for the
+difference between the documented header set and the one the server emits.
+
+### 12.5 restic backup and restore
+
+`deploy/backup.sh`, `RESTIC_REPOSITORY` on a local directory, `restic/restic:0.17.3` in a container,
+no restic on the host. Library under test: 3 tracks, 201.914 MiB, 105 840 148 B being the largest.
+
+| Measurement | Value |
+| --- | --- |
+| First run (init + 2 snapshots + `restic check`) | 18.06 s wall; snapshot writes 2.96 s (db 1.24 s, library 1.72 s) |
+| Second run (incremental, `check`) | 5.66 s wall; 2.18 s of backup work |
+| Snapshot content | db 91.0 KiB (`pg_dump -Fc`, streamed through stdin), library 201.914 MiB in 3 files |
+| Repository on disk | 2.3 MB (1.3 MB apparent) — the fixtures are pure tones, so they compress; a real FLAC library will not |
+| `restic stats` | 2 snapshots, 12 files, 202.003 MiB |
+| Restore of the library into an empty directory | 1.89 s, 11 files/dirs, 201.914 MiB |
+| Restore of the dump | 1.17 s |
+| `sha256` of restored audio files vs originals | 3 of 3 identical |
+| `pg_restore` into a fresh `berrydisco_drill` | 0.86 s |
+| Row counts, live vs drilled | `tracks` 3/3, `playlists` 1/1, `playlist_items` 3/3, `play_events` 1/1, `albums` 2/2, `users` 1/1, `refresh_tokens` 1/1 |
+
+Bugs this run found in `backup.sh`, all fixed: it had no restic path at all (host tar + `pg_dump`
+only), `DATA_DIR=/data` from `.env` overwrote the host path so every `cd` failed, and it staged the
+dump in a host file instead of streaming it.
+
+### 12.6 `library.gc`
+
+Enqueued with `docker compose exec api node dist/cli.js gc` (the worker also runs one sweep at
+start). The worker logged this, with the pino envelope (`level`, `time`, `service`, `msg`) stripped:
+
+```json
+{"expiredUploads":1,"staleInboxDirs":1,"idempotencyKeys":0,"loginFailures":0,"refreshTokens":0,"orphanCovers":1,"importJobs":0}
+```
+
+| Fixture | Expected | Observed |
+| --- | --- | --- |
+| Unreferenced `derived/cover/ab/<sha>.jpg`, mtime 3 h old | deleted | deleted (`orphanCovers: 1`) |
+| Cover referenced by `albums.cover_sha256` | kept | kept |
+| `inbox/<uuid>/`, mtime 49 h old | deleted | deleted (`staleInboxDirs: 1`) |
+| `inbox/<uuid>/`, mtime now | kept | kept |
+| Open upload whose `expires_at` had passed, chunk on disk | session `expired`, directory deleted | both (`expiredUploads: 1`) |
+
+One nuance: the sweep unlinks the orphan cover but leaves the now-empty `derived/cover/<prefix>/`
+directory behind — an empty directory per dead prefix, which the next cover with that prefix reuses.
+
+### 12.7 Idle resource use after the import
+
+`docker stats --no-stream`, 3 tracks, no stream running:
+
+| Service | Memory | Limit |
+| --- | --- | --- |
+| api | 82.25 MiB | 512 MiB |
+| worker | 59.53 MiB | 1 GiB |
+| postgres | 69.86 MiB | host |
+| caddy | 17.13 MiB | host |
+
+Postgres at 70 MiB holds 3 tracks and 2 albums: `shared_buffers=256MB` is a ceiling that fills with
+real traffic, so [`RUNBOOK.md`](RUNBOOK.md) §12's 200–350 MB expectation is not contradicted by this
+row — it is simply a smaller data set than that expectation describes.
+
+### 12.8 What this host could not verify
+
+| Not verified | Why |
+| --- | --- |
+| M2 exit criterion 3 as written (a person, a clean VPS, three attempts, first audio frame in a client) | one host, scripted sequence, no client UI; see §12.2 |
+| Registry pulls (`docker pull` of the published image) | the image was built locally |
+| `linux/arm64` (Pi 5, arm NAS) | no ARM host here |
+| Public ACME certificates, DNS, port 80/443 reachability | no public domain; only `tls internal` was exercised |
+| SMB/NFS bind mounts, NAS-managed shares, case-insensitive filesystems (§6) | no such mount on this host |
+| Ownership by a UID other than the invoking one (`PUID`/`PGID`) | the run used the same uid:gid as the files it owns |
+| An upgrade across `BERRYDISCO_TAG` versions (§8) | only a same-image restart was performed |
+| restic `s3:`/`sftp:` backends | local file repository only |
+| Windows/macOS hosts, Kubernetes/Swarm | not supported targets (§1) |

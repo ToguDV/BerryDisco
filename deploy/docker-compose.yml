@@ -115,7 +115,8 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      ACME_EMAIL: ${ACME_EMAIL:-}
+      # Issuer: `internal` (Caddy's local CA, no public DNS) or an ACME account address.
+      CADDY_TLS: ${CADDY_TLS:-internal}
       CADDY_DOMAIN: ${CADDY_DOMAIN:-music.example.com}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:

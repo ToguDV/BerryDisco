@@ -1,9 +1,14 @@
 {
-	email {$ACME_EMAIL}
 	admin 127.0.0.1:2019
 }
 
 {$CADDY_DOMAIN} {
+	# CADDY_TLS is either `internal` (local CA, no public DNS, no ACME — the
+	# LAN default) or the ACME account e-mail (`you@example.com`), which makes
+	# Caddy issue a public certificate. It cannot be empty: `tls` with no
+	# argument is a Caddyfile parse error, so the default is `internal`.
+	tls {$CADDY_TLS:internal}
+
 	# Never compress audio: doubles CPU for no gain and breaks seeking in some players.
 	@compressible not {
 		header Content-Type audio/*

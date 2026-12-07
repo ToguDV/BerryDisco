@@ -86,3 +86,6 @@ Thumbs.db
 !apps/mobile/src/features/*/data/**
 !apps/mobile/lib/features/*/data/
 !apps/mobile/lib/features/*/data/**
+
+# restic repository written by `deploy/backup.sh` in directory mode.
+deploy/backups/
