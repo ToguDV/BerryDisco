@@ -4,7 +4,6 @@ export const QUEUES = {
   importUpload: 'import.upload',
   importScan: 'import.scan',
   tagsWrite: 'tags.write',
-  mediaDerivative: 'media.derivative',
   libraryGc: 'library.gc',
 } as const;
 
