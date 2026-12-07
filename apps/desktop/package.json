@@ -48,6 +48,12 @@
       "package.json"
     ],
     "asar": true,
+    "publish": {
+      "provider": "github",
+      "owner": "berrydisco",
+      "repo": "berrydisco",
+      "releaseType": "draft"
+    },
     "linux": {
       "target": [
         "AppImage"
@@ -63,6 +69,15 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.music",
+      "identity": null,
+      "notarize": false
     },
     "executableName": "berrydisco"
   },

@@ -1,13 +1,15 @@
 # CI/CD
 
-> Status: **partly implemented (2026-12-05).** `.github/workflows/ci.yml` exists and is the truth
+> Status: **partly implemented (2026-12-07).** `.github/workflows/ci.yml` exists and is the truth
 > for §4, §5 and §6 below; everything not in that file is marked **Planned** with the reason.
 > Test strategy and the gate rationale: [ADR-0010](../adr/0010-testing-and-ci-gates.md).
 > Toolchain: [ADR-0001](../adr/0001-monorepo-and-toolchain.md).
 >
 > Everything runs on GitHub Actions. There is no other CI and no self-hosted runner. Images are
-> built, not pushed; GHCR, GitHub Releases and Google Play are the *intended* targets (§7–§9) and
-> are reached by hand today.
+> built, not pushed, and GHCR and Google Play are still *intended* targets reached by hand (§7,
+> §9); since 2026-12-07 the three Electron installers and their update feeds are built by
+> `desktop-package` and uploaded as workflow artefacts — nothing is published to a GitHub Release
+> (§8).
 > Where this file and [TESTING](../qa/TESTING.md) disagree, TESTING wins and this file is the bug.
 
 ---
@@ -19,12 +21,15 @@ main ──●──────●─────────●─────
         \    /          \          \        \
          PR (feat/x)     PR         PR       tag v1.1.0 ──► (manual) release
                                                  ├─► GHCR image (by hand, §7)
-                                                 ├─► GitHub Release (Electron, by hand, §8)
+                                                 ├─► desktop-package: AppImage, NSIS, dmg+zip
+                                                 │   and their feeds, as workflow artefacts (§8)
+                                                 ├─► GitHub Release (by hand, §8)
                                                  └─► Play internal track (by hand, §9)
 ```
 
-- **`main` is always releasable.** Every push and PR runs the eight jobs in §4. Nothing is built
-  into a registry and nothing is deployed automatically.
+- **`main` is always releasable.** Every push and PR runs the eight jobs in §4 (a ninth, `desktop-package`, runs on `workflow_dispatch` and `v*` tags only); a `v*` tag adds the
+  ninth, `desktop-package`. Nothing is built into a registry and nothing is deployed
+  automatically.
 - **Branches**: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`. Short-lived, squash
   merged, deleted. No `develop`, no release branches; a hotfix is a patch tag off `main`.
 - **Commits**: Conventional Commits **by convention, not by tooling** — there is no `commitlint`, no
@@ -35,7 +40,8 @@ main ──●──────●─────────●─────
   that changes `docs/api/openapi.yaml` must include the regenerated `openapi.d.ts` and
   `apps/mobile/src/api/schema.g.ts` in the same commit — `verify` checks it, it does not fix it.
 - **Releases**: annotated tag `vX.Y.Z` on `main`. Tagging is a human action, never a scheduled one,
-  and the steps after it are the checklist in §11 — there is no `release` workflow.
+  and the steps after it are the checklist in §11 — there is no `release` workflow. The tag
+  re-runs the gate and runs `desktop-package`, which publishes nothing (§8).
 
 ## 2. Versioning
 
@@ -72,15 +78,16 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Eight jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
-does not run:
+Nine jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
+is not:
 
 | Job | Trigger | What it runs | Gate |
 | --- | --- | --- | --- |
-| `changes` | every PR and push to `main` | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, the two generator scripts, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
-| `verify` | every PR and push to `main`, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
+| `changes` | every PR, every push to `main` and every `v*` tag | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, the two generator scripts, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
+| `verify` | every PR, every push to `main` and every `v*` tag, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm coverage` (the same suite instrumented; enforces the `coverage.thresholds` in `vitest.config.ts`, ~11 s), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A build smoke only: single arch, no registry, no SBOM, no scan |
-| `desktop-e2e` | after `verify`, every PR and push, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
+| `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
+| `desktop-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR | A three-way matrix of the real packager, one runner per platform: `ubuntu-latest` → `electron-builder --linux AppImage`, `windows-latest` → `--win nsis`, `macos-latest` → `--mac dmg zip`, each with `--publish never`, then a `yaml` parse of the feed it wrote (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) asserting the version and that the named asset exists, then `actions/upload-artifact@v4` (`berrydisco-linux-appimage`, `berrydisco-windows-nsis`, `berrydisco-macos`, 14 days). `fail-fast: false`: one platform failing must not cancel the other two | Not a required check and not on PRs: minutes long per platform, and the correctness gate is `verify` + `desktop-e2e`. Advisory in practice, not by `continue-on-error`: a tag whose installer does not build is visible as red |
 | `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs |
 | `manifest` | after `mobile` | JDK 21, then `expo prebuild --platform android --no-install`, `./gradlew :app:processDebugManifest --no-daemon` (AGP's manifest merger), then `pnpm run check:manifest` — `scripts/check-generated-manifest.mjs` reads the **merged** manifest under `android/app/build/intermediates/merged_manifests/` and asserts the SECURITY §4.2 controls: cleartext denied, backups off, the exact permission set, no `VIEW` filter, expo-audio's playback service present and unexported, no extra exported component or provider (M1–M4, M7, M10, M12) | **Blocking.** The controls it names are the ones no other job can report, and an advisory gate on a security control is not a gate |
 | `apk` | after `mobile` | `expo prebuild --platform android --no-install` (generates the project from `app.config.js`), then Gradle `assembleDebug`; artifact `berrydisco-debug-apk` | Advisory (`continue-on-error`). A compile gate only: the manifest assertions belong to `manifest`. Added with ADR-0018 and **not yet observed on a runner from this host** |
@@ -115,7 +122,7 @@ Target state, not current state. Each row says what is missing:
 | `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
 | `schemathesis` (nightly) | Not installed; no fixture database |
 | `audit` (weekly) | `pnpm audit` is not wired anywhere and there is no `audit-exceptions.json` |
-| `release` (image publish + cosign, Electron publish, AAB → Play) | No `v*` workflow; §7–§9 are run by hand and §11 is the checklist |
+| `release` (image publish + cosign, Electron publish, AAB → Play) | No `release` workflow. `desktop-package` (§8) builds the three installers and uploads them as artefacts on a `v*` tag, but the publish half is missing: no `--publish always`, no `GH_TOKEN`, no release created, no image pushed, no Play upload. §11 is the manual path |
 
 ## 5. No task runner: how the workspace is driven
 
@@ -128,7 +135,7 @@ records the decision and its amendment. What replaced it:
 | "Run everything" | `pnpm verify`, which is a literal `&&` chain in root `package.json` (§4, TESTING §9) |
 | Per-package tasks | Root scripts that shell out (`pnpm --filter @berrydisco/desktop build`) or run `tsc`/`eslint`/`vitest` over the whole workspace at once |
 | Change detection | `dorny/paths-filter` for the one expensive job (`mobile`). `lint`, `typecheck` and `test` are not incremental and not filtered: a one-line change pays the full ~20 s Vitest run |
-| Caching | `actions/setup-node` with `cache: pnpm` (and `cache-dependency-path: apps/mobile/pnpm-lock.yaml` for the client); an `actions/cache` entry for `~/.cache/electron`; `gradle/actions/setup-gradle` for the native build |
+| Caching | `actions/setup-node` with `cache: pnpm` (and `cache-dependency-path: apps/mobile/pnpm-lock.yaml` for the client); an `actions/cache` entry for the Electron binary cache, keyed per OS in `desktop-package` because the directory differs (`~/.cache/electron`, `~/AppData/Local/electron/Cache`, `~/Library/Caches/electron`); `gradle/actions/setup-gradle` for the native build |
 
 `apps/api` and `apps/worker` have no `scripts` block of their own: their entrypoints are root
 scripts (`pnpm dev:api`, `pnpm start:worker`, …) that run `tsx` against `apps/*/src`. A per-package
@@ -142,8 +149,8 @@ produces.** With `ci.yml` as committed those are `changes`, `verify`, `image`, `
 `mobile`, `manifest` and `apk-release`. Requiring `docs`, `lint`, `typecheck`, `unit`, `integration`
 or `contract` would block every merge, because no job by those names exists.
 
-- `verify`, `desktop-e2e` and `image` run on every PR and every push to `main`, so they always
-  report. `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never
+- `verify`, `desktop-e2e` and `image` run on every PR, every push to `main` and every `v*` tag, so
+  they always report. `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never
   resolves.
 - `mobile` is guarded by `changes` with `if: needs.changes.outputs.mobile == 'true'`. A job skipped
   by `if:` still reports a conclusion ("skipped"), which satisfies a required check; a workflow
@@ -156,6 +163,9 @@ or `contract` would block every merge, because no job by those names exists.
 - `apk` and `apk-release` are deliberately not required: both are `continue-on-error`, they compile
   the generated project rather than assert anything, and the release APK is signed with the debug
   keystore. Their result is evidence for a human, not a merge gate.
+- `desktop-package` is not in the required list because it never runs on a PR (`if:` limits it to
+  `workflow_dispatch` and `v*` tags). Requiring it would leave every PR waiting for a check that
+  reports nothing until the tag exists.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
   step is the docs check) and `desktop-e2e` (packaging plus six journeys). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
@@ -219,54 +229,100 @@ blocking on it means shipping nothing for weeks; it goes in the release notes in
 
 ## 8. Electron
 
-> **Manually run.** No job publishes Electron artefacts; `desktop-e2e` packages with
-> `electron-builder --dir` and stops there. The `electron-builder` configuration is the `build`
-> block of `apps/desktop/package.json` (there is no `electron-builder.yml`), and it configures the
-> Linux and Windows targets named below.
+**Built by CI, published by hand.** The `desktop-package` job (§4) is the only place the three
+installers exist: `ubuntu-latest` builds the AppImage, `windows-latest` the NSIS installer and
+`macos-latest` the DMG plus the mac ZIP. It runs on `workflow_dispatch` and on a `v*` tag, never on
+a PR, and every invocation ends in `--publish never`: a dispatch run uploads workflow artefacts and
+creates no release. Publishing a GitHub Release stays a human step in §11.
 
-```bash
-cd apps/desktop
-pnpm exec electron-builder --publish always   # GH_TOKEN in env; targets from package.json "build"
-```
+The configuration is the `build` block of
+[`../../apps/desktop/package.json`](../../apps/desktop/package.json) (there is no
+`electron-builder.yml`):
 
-Configured artifacts (`apps/desktop/package.json` → `build`; there is no `electron-builder.yml`):
-Linux `AppImage` and Windows `nsis`. **macOS has no target configured**, and no publish provider is
-set either: `provider: github` with release type `draft` is the plan below, not the config, so
-`--publish always` currently has nothing to publish with. `electron-updater` is **not** a
-dependency of the desktop app, which is why auto-update is described as M3 behaviour.
+| Key | Value | Why |
+| --- | --- | --- |
+| `linux.target` | `AppImage` | one file, no install step, no root |
+| `win.target` | `nsis` | `oneClick: false`, `allowToChangeInstallationDirectory: true` |
+| `mac.target` | `dmg`, `zip` | the DMG is what a human installs; the ZIP is the format Squirrel.Mac updates from, which is why both are targets |
+| `mac.identity`, `mac.notarize` | `null`, `false` | explicitly unsigned. `identity: null` is the documented opt-out from code signing (`scheme.json` types it `["null", "string"]`), so the build does not depend on which identities happen to be in a runner's keychain; `notarize: false` disables the `@electron/notarize` step, which could not run without Apple credentials anyway |
+| `publish` | `provider: github`, `owner: berrydisco`, `repo: berrydisco`, `releaseType: draft` | the repository that also publishes `ghcr.io/berrydisco/berrydisco` (§7). `draft` is the electron-builder default; it is written out so the intent does not rest on a default, and a publish never goes live without a human |
+| `executableName` | `berrydisco` | the binary under `release/linux-unpacked/` is what the E2E suite launches |
 
-Auto-update (target, none of it implemented): `autoDownload: true`, `autoInstallOnAppQuit: true`,
-checks on launch and every 6 h, `allowPrerelease` true only for builds tagged `-rc.`. When it
-ships, `electron-updater` reads `latest.yml` / `latest-mac.yml` from the release and renaming an
-asset breaks the feed silently, so asset names become API. The first public release is gated on
-the rollback story below being true, not on the updater working.
+### 8.1 The update feed
+
+The publish provider is what makes `electron-builder` write update metadata at all, so the feed
+exists from M2 while nothing reads it until M3. One file per platform, named by
+`getUpdateInfoFileName` in `app-builder-lib@26.18.0` (`out/publish/updateInfoBuilder.js:51`):
+
+| Platform | Feed file | Evidence |
+| --- | --- | --- |
+| Linux | `release/latest-linux.yml` | measured on this host, table below |
+| Windows | `release/latest.yml` | same code path, the Windows suffix is empty; not buildable on this host |
+| macOS | `release/latest-mac.yml` | measured on this host from the `zip` target, table below; the `dmg` target is not buildable here |
+
+The Linux feed is **not** `latest.yml`. `desktop-package` parses the file after packaging and fails
+when `version` does not match `apps/desktop/package.json`, or when the asset it names was not built.
+**Asset names are API**: `electron-updater` resolves `files[0].url` verbatim, so renaming an
+artefact breaks updates silently rather than loudly.
+
+Measured on the Linux dev host, 2026-12-07 — `pnpm --filter @berrydisco/desktop build`, then
+`electron-builder --linux AppImage --publish never` and `electron-builder --mac zip --publish
+never`; electron-builder 26.18.0, Electron 45.6.1, x64:
+
+| Artefact | Value |
+| --- | --- |
+| `release/BerryDisco-0.1.0.AppImage` | 132,821,858 bytes (126.7 MiB) |
+| `release/latest-linux.yml` | 372 bytes: `version: 0.1.0`, `files[0].url: BerryDisco-0.1.0.AppImage`, `size` equal to the file above, embedded `blockMapSize: 140150`, and a `sha512` equal to `openssl dgst -sha512 -binary` of that file |
+| `release/BerryDisco-0.1.0-mac.zip` | 127,864,832 bytes (121.9 MiB), from `electron-builder --mac zip --publish never`; electron-builder logged `skipped macOS application code signing reason=supported only on macOS` |
+| `release/latest-mac.yml` | 345 bytes: `version: 0.1.0`, `files[0].url: BerryDisco-0.1.0-mac.zip`, `size` and `sha512` matching that file |
+| Wall clock | 2.7 s renderer build; 26.6 s for the AppImage; 83.3 s for the mac ZIP |
+
+**Not verified on this host.** NSIS needs wine (`which wine` and `which wine64` are both empty), and
+the DMG needs `sips`, `codesign` and `hdiutil`: `electron-builder --mac dmg zip` stops here at
+`spawn sips ENOENT`, which is why the mac measurement above comes from the `zip` target alone. The
+ZIP is not a shipping artefact — it is the piece of the mac target that this host can produce, and
+it exists to prove `latest-mac.yml`. Both the DMG and NSIS belong to the matrix, and neither has
+been observed on a GitHub runner from here yet, so TESTING §2 keeps them off the blocking list and
+The "never built" half of that sentence stays true until a `workflow_dispatch` run is linked here.
+
+### 8.2 Auto-update (M3)
+
+Auto-update is not implemented and `electron-updater` is **not** a dependency of `apps/desktop`:
+the feed is produced, nothing consumes it. What M3 has to add, in full: `electron-updater` as a
+dependency of `apps/desktop` and the wiring in the main process (`autoDownload: true`,
+`autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
+`-rc.` builds, the resolved feed URL logged, and the existing unsigned-build dialog shown before an
+install); the publish half, either `--publish always` with `GH_TOKEN` in `desktop-package` or the
+three feeds and their assets attached by hand to the release whose tag equals `version` in each
+feed, because a feed that points at a release with a different tag is silently never offered to
+clients; a Developer ID on macOS, because Squirrel.Mac refuses to install an unsigned update and an
+unnotarized arm64 build does not launch at all; and one executed run of the rollback procedure
+below on a real install, which is the gate the milestone already names.
 
 **Timing (authoritative: [`../product/ROADMAP.md`](../product/ROADMAP.md)).** Auto-update ships in
-**M3**, not at `1.0.0`: M2 must produce the release feed and exercise it, and today neither the
-feed nor the client half exists (no publish provider, no `electron-updater`). A silent
-self-replacing client is not acceptable before the rollback story below has been executed once on
-a real install.
+**M3**, not at `1.0.0`: M2 produces the feed and the packaging matrix exercises it, M3 consumes it.
+A silent self-replacing client is not acceptable before the rollback story below has been executed
+once on a real install.
 
 Code signing status:
 
 | Platform | M2 | Later |
 | --- | --- | --- |
 | Windows | Unsigned; users see SmartScreen "unrecognised app" | EV/OV certificate via `CSC_LINK` + `CSC_KEY_PASSWORD` |
-| macOS | Unsigned **and unnotarized** — arm64 builds refuse to launch without a manual quarantine removal | Developer ID + `notarize` with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
+| macOS | Unsigned **and unnotarized**, built by `desktop-package` on `macos-latest` — arm64 builds refuse to launch without a manual quarantine removal | Developer ID + `notarize` with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
 | Linux | Unsigned AppImage (normal) | unchanged |
 
 macOS signing is deferred until a Developer ID exists (no date); the deferral is recorded in
 [`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1.
 
-Because unsigned macOS arm64 binaries do not start, **M2 ships Linux and Windows first**; no macOS
-target is configured in `apps/desktop/package.json` at all, so nothing is built for it yet. If one is
-added before a Developer ID exists, it must be published labelled "requires manual approval" in the
-release notes. Signing and
-notarisation wait for a Developer ID to exist, which is a procurement problem, not an engineering
-one. The mitigation humans see is an explicit dialog, not a silent install experience: on first
-launch of an unsigned build the main process shows a modal naming the build as unsigned, states the
-SHA-256 of the running executable and links to the release page, and the About panel permanently
-shows `unsigned build`. No security theatre, no hiding it.
+The macOS DMG exists as a build product; that is not the same as supporting the platform. Because
+unsigned arm64 binaries do not start, a DMG that is ever published must be labelled "requires
+manual approval" in the release notes, and the artefact is evidence that the target builds, not a
+supported download. Signing and notarisation wait for a Developer ID to exist, which is a
+procurement problem, not an engineering one. The mitigation humans see is an explicit dialog, not a
+silent install experience: on first launch of an unsigned build the main process shows a modal
+naming the build as unsigned, states the SHA-256 of the running executable and links to the release
+page, and the About panel permanently shows `unsigned build`. No security theatre, no hiding it.
 
 Staged rollout: `electron-updater` has no first-party percentage rollout (verify against the
 version pinned in `apps/desktop`; do not assume `stagedRollout` exists — it is not a
@@ -361,7 +417,10 @@ They must never appear in a workflow file, a log, or an issue.
 
 ## 11. Release checklist
 
-Run by hand: there is no `release` workflow, so every box below is a human step.
+Run by hand: there is no `release` workflow. A `v*` tag re-runs the whole workflow and adds
+`desktop-package`, which builds the installers and uploads them as workflow artefacts with
+`--publish never`; every box below is still a human step, and nothing in this repository creates a
+GitHub Release.
 
 - [ ] `main` is green: `verify`, `image`, `desktop-e2e` and, when the client changed, `manifest`
       passed on the exact commit being tagged
@@ -376,6 +435,9 @@ Run by hand: there is no `release` workflow, so every box below is a human step.
 - [ ] Release notes include: upgrade order (`api` before `worker`), backup step, known issues
 - [ ] Unsigned-build warning text is accurate for this version (Electron)
 - [ ] Android release tested on a physical device on the internal track for 24 h
+- [ ] `desktop-package` uploaded the three installers and their feeds for the tag being released
+      (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`; the job asserts each one names a file it
+      built, §8)
 - [ ] Electron `-rc.1` installed on the maintainer machine for 24 h before the stable tag
 - [ ] Tag pushed: `git tag -a v1.1.0 -m "v1.1.0" && git push origin v1.1.0`
 - [ ] Draft GitHub Release read end to end, then published (this is what feeds auto-update)

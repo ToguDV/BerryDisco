@@ -3,7 +3,13 @@ name: ci
 on:
   push:
     branches: [main]
+    # A release tag re-runs the whole workflow, which is what the release checklist in
+    # docs/ops/CI_CD.md §11 asks for: the installers are packed from a commit the gate has just
+    # passed, not from a commit that merely looked green yesterday.
+    tags: [v*]
   pull_request:
+  # The only trigger that exists for the installer matrix alone (docs/ops/CI_CD.md §8).
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -60,7 +66,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
-      - run: pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts
+      # The coverage floors live in vitest.config.ts and only bite when coverage is measured, so the
+      # gate is this step: the same suite as `pnpm test`, instrumented, ~11 s longer.
+      - run: pnpm coverage
+      - run: pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts
       # Both client artefacts come from repo sources and are committed on purpose: the desktop CSS
       # and apps/mobile/src/design/tokens.g.ts the React Native client uses (ADR-0009, ADR-0018).
       # Source and generated output land in the same commit or the build is red.
@@ -134,6 +143,99 @@ jobs:
             apps/desktop/test-results
             .e2e/logs
           retention-days: 7
+
+  # The three installers, built by the three runners that can build them (docs/ops/CI_CD.md §8).
+  # Never on a PR: electron-builder takes minutes, it is not the correctness gate, and two of the
+  # three targets cannot be built on the Linux dev host at all (NSIS needs wine, DMG needs sips and
+  # codesign). `--publish never` is not a default: without it electron-builder publishes by itself
+  # when it sees a tag and a token, so a dispatch run must say so out loud. It is not behind the
+  # `changes` filter either: on the only two triggers that exist a filter would silently skip the
+  # build the human just asked for. The feed file each target writes — latest-linux.yml, latest.yml,
+  # latest-mac.yml — is uploaded next to the binary and asserted here, because the feed is the M2
+  # deliverable and the updater that reads it is M3.
+  desktop-package:
+    runs-on: ${{ matrix.os }}
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      # One platform failing must not cancel the other two: the three artefacts are independent and
+      # a DMG that cannot be built says nothing about the AppImage.
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: --linux AppImage
+            artifact: berrydisco-linux-appimage
+            feed: latest-linux.yml
+            files: |
+              apps/desktop/release/*.AppImage
+              apps/desktop/release/latest-linux.yml
+          - os: windows-latest
+            target: --win nsis
+            artifact: berrydisco-windows-nsis
+            feed: latest.yml
+            files: |
+              apps/desktop/release/*.exe
+              apps/desktop/release/*.blockmap
+              apps/desktop/release/latest.yml
+          - os: macos-latest
+            target: --mac dmg zip
+            artifact: berrydisco-macos
+            feed: latest-mac.yml
+            files: |
+              apps/desktop/release/*.dmg
+              apps/desktop/release/*.zip
+              apps/desktop/release/*.blockmap
+              apps/desktop/release/latest-mac.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Cache the Electron binary
+        uses: actions/cache@v4
+        with:
+          # One cache per platform: the layout of the cache directory differs.
+          path: |
+            ~/.cache/electron
+            ~/AppData/Local/electron/Cache
+            ~/Library/Caches/electron
+          key: electron-45-${{ matrix.os }}-${{ hashFiles('apps/desktop/package.json') }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @berrydisco/desktop build
+      - name: Package (${{ matrix.target }})
+        working-directory: apps/desktop
+        run: pnpm exec electron-builder ${{ matrix.target }} --publish never
+      # The feed names the asset it points at and electron-updater resolves that string verbatim,
+      # so a rename here is a silent update break (docs/ops/CI_CD.md §8). Parse it: existence of a
+      # .yml proves nothing, the version and the named file prove the feed is usable.
+      - name: Assert the update feed names the built artefact
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const YAML = require('yaml');
+            const dir = path.join('apps', 'desktop', 'release');
+            const feed = path.join(dir, '${{ matrix.feed }}');
+            const version = require('./apps/desktop/package.json').version;
+            const meta = YAML.parse(fs.readFileSync(feed, 'utf8'));
+            if (meta.version !== version) throw new Error(feed + ': version ' + meta.version + ', expected ' + version);
+            const asset = path.join(dir, meta.files[0].url);
+            if (!fs.existsSync(asset)) throw new Error(feed + ' names ' + meta.files[0].url + ', which was not built');
+            console.log(feed + ' -> ' + meta.files[0].url + ' (' + fs.statSync(asset).size + ' bytes)');
+          "
+      - name: Upload ${{ matrix.artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 14
 
   # The Android client (docs/qa/TESTING.md §8, ADR-0018). It is installed on its own: `apps/mobile`
   # is a separate pnpm workspace with a hoisted node_modules, so `pnpm install` at the repository
