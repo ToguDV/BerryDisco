@@ -6,6 +6,7 @@ export { BottomNav, type NavTab } from './BottomNav';
 export { BusyLabel } from './BusyLabel';
 export { Button } from './Button';
 export { Chip } from './Chip';
+export { ConfirmDialog, DialogFrame, type ConfirmDialogProps } from './ConfirmDialog';
 export { Divider } from './Divider';
 export { EmptyState } from './EmptyState';
 export { ErrorBanner } from './ErrorBanner';

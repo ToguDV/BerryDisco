@@ -155,8 +155,31 @@ describe('playback telemetry batching', () => {
     expect(new Date(batch[1]?.startedAt ?? '').toISOString()).toBe(batch[1]?.startedAt);
     expect(batch[1]?.completed).toBe(false);
     expect(Object.keys(batch[1] ?? {}).sort()).toEqual(
-      ['completed', 'deviceId', 'eventId', 'msPlayed', 'startedAt', 'trackId'].sort(),
+      ['completed', 'deviceId', 'eventId', 'msPlayed', 'source', 'startedAt', 'trackId'].sort(),
     );
+  });
+
+  it('stamps source on every event of a flushed batch and empties the buffer only on 202', async () => {
+    const telemetry = build();
+    sender.failure = serverFailure(503, 'service_unavailable');
+    telemetry.record(draft({ trackId: 'track-a' }));
+    telemetry.record(draft({ trackId: 'track-b' }));
+    clock.advance(30_000);
+
+    // Refused, not accepted: the events stay buffered with the source they will travel with.
+    await telemetry.tick();
+    expect(telemetry.pending).toBe(2);
+
+    sender.failure = null;
+    clock.advance(5_000);
+    await telemetry.tick();
+
+    // `source` is a property of each `PlaybackEvent`, never of the batch (openapi.yaml).
+    expect(onlyBatch().map((event) => event.source)).toEqual(['android', 'android']);
+    expect(Object.keys(onlyBatch()[0] ?? {}).sort()).toEqual(
+      ['completed', 'deviceId', 'eventId', 'msPlayed', 'source', 'startedAt', 'trackId'].sort(),
+    );
+    expect(telemetry.pending).toBe(0);
   });
 
   it('a retryable failure keeps the events with their ids and honours the 5 s backoff', async () => {

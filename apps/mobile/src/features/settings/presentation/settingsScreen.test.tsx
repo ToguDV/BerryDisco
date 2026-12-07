@@ -2,9 +2,10 @@
  * The Settings tab renders the store and the server description, and nothing else.
  *
  * Three states the brief names — `Not connected` with no server, the account name and email when
- * signed in, `Sign out all devices` present — plus the two rules ported from the Flutter screen:
- * a failed `/server/info` read is an absent line (no banner, no retry), and the session rows are
- * inert while the store is busy or there is no account.
+ * signed in, `Sign out all devices` present — plus the three rules ported from the Flutter screen:
+ * a failed `/server/info` read is an absent line (no banner, no retry), the session rows are inert
+ * while the store is busy or there is no account, and a sign-out is a confirm rather than a tap
+ * (`DESIGN.md` §2, §6.4): the row opens the dialog and the dialog signs out.
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -124,7 +125,26 @@ describe('SettingsScreen', () => {
     expect(view.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('offers both sign-out rows, and Sign out all devices signs out every device', async () => {
+  it('confirms a sign-out of this device before asking the store', async () => {
+    const signOut = jest.fn(async () => undefined);
+    useAuth.setState({ signOut });
+
+    const view = await renderSettings(repositoryWith());
+
+    await fireEvent.press(view.getByRole('button', { name: 'Sign out' }));
+
+    // The row alone signs nothing out: the copy is the confirm, and it is DESIGN.md §2's wording.
+    expect(signOut).not.toHaveBeenCalled();
+    expect(view.getByText('Sign out of this device')).toBeTruthy();
+    expect(view.getByText("You'll need your password to sign back in.")).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId('settings-sign-out-confirm'));
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledWith(false);
+  });
+
+  it('confirms Sign out all devices, then revokes every device', async () => {
     const signOut = jest.fn(async () => undefined);
     useAuth.setState({ signOut });
 
@@ -133,8 +153,25 @@ describe('SettingsScreen', () => {
 
     await fireEvent.press(view.getByRole('button', { name: 'Sign out all devices' }));
 
+    expect(signOut).not.toHaveBeenCalled();
+    expect(view.getByText('Every device must sign in again.')).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId('settings-sign-out-all-confirm'));
+
     expect(signOut).toHaveBeenCalledWith(true);
     expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the confirm without signing out', async () => {
+    const signOut = jest.fn(async () => undefined);
+    useAuth.setState({ signOut });
+
+    const view = await renderSettings(repositoryWith());
+    await fireEvent.press(view.getByRole('button', { name: 'Sign out' }));
+    await fireEvent.press(view.getByRole('button', { name: 'Cancel' }));
+
+    expect(signOut).not.toHaveBeenCalled();
+    expect(view.queryByText('Sign out of this device')).toBeNull();
   });
 
   it('leaves both session rows inert while busy or signed out', async () => {
@@ -144,6 +181,7 @@ describe('SettingsScreen', () => {
     expect(view.getByText('Sign out all devices')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Sign out all devices' })).toBeNull();
     expect(view.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(view.queryByTestId('settings-sign-out-confirm')).toBeNull();
     await view.unmount();
 
     useAuth.setState({ busy: false, session: null });
@@ -151,6 +189,7 @@ describe('SettingsScreen', () => {
 
     expect(view.getByText('Signed out')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(view.queryByTestId('settings-sign-out-confirm')).toBeNull();
   });
 });
 

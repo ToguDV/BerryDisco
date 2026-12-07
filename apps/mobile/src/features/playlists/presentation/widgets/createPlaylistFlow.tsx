@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { failureOf } from '@/core/errors/apiFailure';
 import { useFailureSurface } from '@/core/errors/failureSurface';
 import { Icon, ListRow, Sheet } from '@/design/components';
-import { toneColor } from '@/design/theme';
+import { theme, toneColor } from '@/design/theme';
+import { t } from '@/i18n';
 
 import type { PlaylistSummary } from '../../domain/entities';
 import type { PlaylistsRepository } from '../../data/playlistsApiRepository';
@@ -68,21 +69,21 @@ export function CreatePlaylistFlow({
         testID="new-playlist-sheet"
       >
         <ListRow
-          title="Playlist"
-          leading={<Icon name="list-music" size={20} color={toneColor.tertiary} />}
+          title={t('playlists.playlist')}
+          leading={<Icon name="list-music" size={theme.size.icon.md} color={toneColor.tertiary} />}
           onPress={() => onStage('name')}
           testID="new-playlist-manual"
         />
         <ListRow
-          title="Smart playlist"
-          leading={<Icon name="sliders" size={20} color={toneColor.tertiary} />}
+          title={t('playlists.smartPlaylist')}
+          leading={<Icon name="sliders" size={theme.size.icon.md} color={toneColor.tertiary} />}
           onPress={onSmart}
           testID="new-playlist-smart"
         />
       </Sheet>
       <NameDialog
         visible={stage === 'name'}
-        title="New playlist"
+        title={t('playlists.newPlaylist')}
         value={name}
         onChangeText={setName}
         onCancel={close}

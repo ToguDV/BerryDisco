@@ -9,11 +9,12 @@ import {
 } from '@/design/components';
 import { theme, toneColor } from '@/design/theme';
 import { useCover } from '@/core/media/cover';
+import { t } from '@/i18n';
 import type { Artist, Genre, Track } from '../../domain/entities';
 import { artistSecondaryLine, genreSecondaryLine, trackSecondaryLine } from './copy';
 
 function Chevron() {
-  return <Icon name="chevron-right" size={20} color={toneColor.tertiary} />;
+  return <Icon name="chevron-right" size={theme.size.icon.md} color={toneColor.tertiary} />;
 }
 
 /** 56 dp artwork from the server's `hasCover`, else the album-title monogram. */
@@ -59,7 +60,7 @@ export function TrackListRow({
       trailing={
         <View style={styles.trailing}>
           {onPlay ? (
-            <IconButton icon="play" label="Play" size="md" onPress={onPlay} />
+            <IconButton icon="play" label={t('common.play')} size="md" onPress={onPlay} />
           ) : (
             <Chevron />
           )}
@@ -103,7 +104,7 @@ export function GenreListRow({ genre, onOpen, testID }: GenreListRowProps) {
       testID={testID}
       title={genre.name}
       secondary={genreSecondaryLine(genre)}
-      leading={<Icon name="tag" size={24} color={toneColor.tertiary} />}
+      leading={<Icon name="tag" size={theme.size.icon.lg} color={toneColor.tertiary} />}
       trailing={<Chevron />}
       onPress={onOpen}
     />

@@ -15,6 +15,7 @@ import {
   icons,
 } from '@/design/components';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 import type { Album } from '../domain/entities';
 import { orderAlbumTracks } from '../domain/ordering';
 import { trackQuery } from '../domain/queries';
@@ -27,10 +28,10 @@ import { PagedList } from './widgets/pagedList';
 import { ArtistListRow, GenreListRow, TrackListRow } from './widgets/rows';
 
 const SECTIONS = [
-  { key: 'tracks', label: 'Tracks' },
-  { key: 'albums', label: 'Albums' },
-  { key: 'artists', label: 'Artists' },
-  { key: 'genres', label: 'Genres' },
+  { key: 'tracks', label: () => t('library.sections.tracks') },
+  { key: 'albums', label: () => t('library.sections.albums') },
+  { key: 'artists', label: () => t('library.sections.artists') },
+  { key: 'genres', label: () => t('library.sections.genres') },
 ] as const;
 
 type SectionKey = (typeof SECTIONS)[number]['key'];
@@ -59,8 +60,8 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
   return (
     <Screen>
       <AppBar
-        title="Library"
-        actions={[{ icon: icons.upload, label: 'Upload', onPress: openUpload }]}
+        title={t('library.title')}
+        actions={[{ icon: icons.upload, label: t('library.upload'), onPress: openUpload }]}
       />
       <LibraryBadge />
       <View style={styles.chipRow}>
@@ -73,7 +74,7 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
           {SECTIONS.map((entry) => (
             <Chip
               key={entry.key}
-              label={entry.label}
+              label={entry.label()}
               selected={entry.key === section}
               onPress={() => setSection(entry.key)}
               testID={`library-chip-${entry.key}`}
@@ -107,9 +108,9 @@ function TracksSection({ repository }: { repository: LibraryRepository }) {
       empty={
         <EmptyState
           icon="music"
-          title="Library empty"
+          title={t('library.empty.library')}
           action={
-            <Button label="Upload" onPress={() => router.push('/upload')} />
+            <Button label={t('library.upload')} onPress={() => router.push('/upload')} />
           }
         />
       }
@@ -118,7 +119,7 @@ function TracksSection({ repository }: { repository: LibraryRepository }) {
           testID={`track-row-${track.id}`}
           track={track}
           onOpen={() => router.push(`/library/track/${track.id}`)}
-          onPlay={() => playFrom(items, index, 'your library')}
+          onPlay={() => playFrom(items, index, t('library.playSource'))}
         />
       )}
     />
@@ -154,7 +155,7 @@ function AlbumsSection({ repository }: { repository: LibraryRepository }) {
       columnWrapperStyle={styles.gridRow}
       itemSeparator={<View style={styles.gridGap} />}
       skeleton={<AlbumGridSkeleton artworkSize={cardWidth} count={6} />}
-      empty={<EmptyState icon="disc" title="No albums yet" />}
+      empty={<EmptyState icon="disc" title={t('library.empty.albums')} />}
       renderRow={(album) => (
         <AlbumCard
           testID={`album-card-${album.id}`}
@@ -177,7 +178,7 @@ function ArtistsSection({ repository }: { repository: LibraryRepository }) {
       page={page}
       keyOf={idOfArtist}
       skeleton={<SkeletonRows count={12} />}
-      empty={<EmptyState icon="user" title="No artists yet" />}
+      empty={<EmptyState icon="user" title={t('library.empty.artists')} />}
       renderRow={(artist) => (
         <ArtistListRow
           testID={`artist-row-${artist.id}`}
@@ -198,7 +199,7 @@ function GenresSection({ repository }: { repository: LibraryRepository }) {
       page={page}
       keyOf={idOfGenre}
       skeleton={<SkeletonRows count={12} />}
-      empty={<EmptyState icon="tag" title="No genres yet" />}
+      empty={<EmptyState icon="tag" title={t('library.empty.genres')} />}
       renderRow={(genre) => (
         <GenreListRow
           testID={`genre-row-${genre.id}`}

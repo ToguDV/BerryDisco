@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useCover } from '@/core/media/cover';
 import { BerryText, Cover, PlayButton, Skeleton } from '@/design/components';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 import type { Album } from '../../domain/entities';
 
 const titleLine = theme.type.titleSm.lineHeight ?? theme.type.titleSm.fontSize ?? 0;
@@ -76,7 +77,7 @@ export function AlbumCard({
         <AlbumArtwork album={album} size={artworkSize} />
         {/* 44 dp, inset 12 dp from the artwork's bottom-right corner (DESIGN_SYSTEM §7.6), and
             its own target so pressing play never opens the album. */}
-        <PlayButton label="Play" size="md" onPress={onPlay} style={styles.play} />
+        <PlayButton label={t('common.play')} size="md" onPress={onPlay} style={styles.play} />
       </View>
       <BerryText variant="titleSm" numberOfLines={titleLines} style={styles.title}>
         {album.title}
@@ -84,7 +85,7 @@ export function AlbumCard({
       <BerryText variant="bodySm" tone="tertiary" numberOfLines={1} style={styles.meta}>
         {album.year === null
           ? album.albumArtistName
-          : `${album.albumArtistName} · ${album.year}`}
+          : t('library.row.albumLine', { artist: album.albumArtistName, year: album.year })}
       </BerryText>
     </Pressable>
   );
@@ -99,7 +100,11 @@ export type AlbumGridSkeletonProps = { artworkSize: number; count?: number };
 export function AlbumGridSkeleton({ artworkSize, count = 6 }: AlbumGridSkeletonProps) {
   const height = albumCardHeight(artworkSize);
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="Loading" style={styles.skeleton}>
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel={t('common.loading')}
+      style={styles.skeleton}
+    >
       {Array.from({ length: Math.ceil(count / 2) }, (_, row) => (
         <View key={row} style={styles.skeletonRow}>
           {Array.from({ length: 2 }, (_, column) => {
@@ -150,7 +155,7 @@ export function AlbumRailSkeleton({ count = 2 }: AlbumRailSkeletonProps) {
   return (
     <View
       accessibilityRole="progressbar"
-      accessibilityLabel="Loading"
+      accessibilityLabel={t('common.loading')}
       style={styles.railSkeleton}
     >
       {Array.from({ length: count }, (_, index) => (

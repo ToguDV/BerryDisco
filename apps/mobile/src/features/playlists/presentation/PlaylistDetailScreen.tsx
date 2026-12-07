@@ -23,6 +23,7 @@ import {
 import { theme, toneColor } from '@/design/theme';
 import { formatCount, formatDurationMs } from '@/features/library/domain/format';
 import { playFrom } from '@/features/player/presentation/playback';
+import { t } from '@/i18n';
 
 import type { PlaylistEntry } from '../domain/entities';
 import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
@@ -30,7 +31,7 @@ import { draggedIndex } from './reorder';
 import { playlistsKeys } from './queryKeys';
 import { usePlaylistDetail, usePlaylistEntries } from './usePlaylistEntries';
 import { ConfirmDialog, NameDialog } from './widgets/dialogs';
-import { entrySecondary, entryTitle } from './widgets/copy';
+import { countRun, entrySecondary, entryTitle } from './widgets/copy';
 import { FailureView } from './widgets/failureView';
 import { SmartRulesSummary } from './widgets/smartRulesSummary';
 
@@ -129,25 +130,33 @@ export function PlaylistDetailScreen({
           ? [
               {
                 icon: icons.sliders,
-                label: 'Edit rules',
+                label: t('playlists.actions.editRules'),
                 onPress: () => router.push(`/playlists/${playlist.id}/rules`),
               },
             ]
           : [
               {
                 icon: icons.plus,
-                label: 'Add tracks',
+                label: t('playlists.actions.addTracks'),
                 onPress: () => router.push(`/playlists/${playlist.id}/add`),
               },
             ]),
-        { icon: icons['more-vertical'], label: 'Playlist actions', onPress: () => setMenuOpen(true) },
+        {
+          icon: icons['more-vertical'],
+          label: t('playlists.actions.menu'),
+          onPress: () => setMenuOpen(true),
+        },
       ]
     : [];
 
   return (
     <Screen>
       <FailureBanner />
-      <AppBar title={playlist?.name ?? 'Playlist'} onBack={back} actions={actions} />
+      <AppBar
+        title={playlist?.name ?? t('playlists.playlist')}
+        onBack={back}
+        actions={actions}
+      />
       {detail.loading ? <SkeletonRows count={12} /> : null}
       {detail.failure ? <FailureView failure={detail.failure} onRetry={detail.retry} /> : null}
       {playlist ? (
@@ -164,7 +173,7 @@ export function PlaylistDetailScreen({
               {formatCount(playlist.itemCount)}
             </BerryText>
             <BerryText variant="bodySm" tone="tertiary">
-              {` ${playlist.itemCount === 1 ? 'track' : 'tracks'} · `}
+              {countRun(playlist.itemCount)}
             </BerryText>
             <BerryText variant="numericMd" tone="tertiary">
               {formatDurationMs(playlist.durationMs)}
@@ -177,11 +186,11 @@ export function PlaylistDetailScreen({
           {!entries.loading && !entries.failure && entries.entries.length === 0 ? (
             <EmptyState
               icon="list-music"
-              title="Playlist empty"
+              title={t('playlists.empty.detail')}
               action={
                 playlist.isSmart ? undefined : (
                   <Button
-                    label="Add tracks"
+                    label={t('playlists.actions.addTracks')}
                     onPress={() => router.push(`/playlists/${playlist.id}/add`)}
                   />
                 )
@@ -205,14 +214,14 @@ export function PlaylistDetailScreen({
 
       <Sheet visible={menuOpen} onDismiss={() => setMenuOpen(false)} testID="playlist-menu">
         <ListRow
-          title="Rename"
-          leading={<Icon name="settings-2" size={20} color={toneColor.tertiary} />}
+          title={t('playlists.actions.rename')}
+          leading={<Icon name="settings-2" size={theme.size.icon.md} color={toneColor.tertiary} />}
           onPress={openRename}
           testID="playlist-menu-rename"
         />
         <ListRow
-          title="Delete"
-          leading={<Icon name="trash-2" size={20} color={toneColor.danger} />}
+          title={t('playlists.actions.delete')}
+          leading={<Icon name="trash-2" size={theme.size.icon.md} color={toneColor.danger} />}
           onPress={openDelete}
           testID="playlist-menu-delete"
         />
@@ -220,7 +229,7 @@ export function PlaylistDetailScreen({
 
       <NameDialog
         visible={renameOpen}
-        title="Rename playlist"
+        title={t('playlists.dialogs.renameTitle')}
         value={renameValue}
         onChangeText={setRenameValue}
         onCancel={() => setRenameOpen(false)}
@@ -229,8 +238,12 @@ export function PlaylistDetailScreen({
       />
       <ConfirmDialog
         visible={deleteOpen}
-        title={`Delete ${playlist?.name ?? 'playlist'}?`}
-        body={`This removes ${formatCount(playlist?.itemCount ?? 0)} items from the playlist.`}
+        title={t('playlists.dialogs.deleteTitle', {
+          name: playlist?.name ?? t('playlists.playlist'),
+        })}
+        body={t('playlists.dialogs.deleteBody', { count: formatCount(playlist?.itemCount ?? 0) })}
+        cancelLabel={t('playlists.actions.keep')}
+        confirmLabel={t('playlists.actions.delete')}
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => void confirmDelete()}
         busy={deleting}
@@ -377,17 +390,24 @@ function ManualEntryRow({
         title={entryTitle(entry)}
         secondary={entrySecondary(entry) ?? undefined}
         leading={<ArtworkMonogram seed={entry.track?.albumTitle ?? null} size={theme.size.artwork.row} />}
-        trailing={<IconButton icon="x" label="Remove" size="sm" onPress={onRemove} />}
+        trailing={
+          <IconButton
+            icon="x"
+            label={t('playlists.entry.remove')}
+            size="sm"
+            onPress={onRemove}
+          />
+        }
         onPress={entry.track ? onPlay : undefined}
         dragHandle={
           <View
             {...responder.panHandlers}
             accessibilityRole="button"
-            accessibilityLabel={`Reorder ${entryTitle(entry)}`}
+            accessibilityLabel={t('playlists.entry.reorder', { title: entryTitle(entry) })}
             style={styles.handle}
             testID={`playlist-entry-handle-${entry.itemId}`}
           >
-            <Icon name="grip-vertical" size={20} color={toneColor.tertiary} />
+            <Icon name="grip-vertical" size={theme.size.icon.md} color={toneColor.tertiary} />
           </View>
         }
       />

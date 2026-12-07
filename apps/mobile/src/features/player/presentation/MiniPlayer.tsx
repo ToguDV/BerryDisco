@@ -5,6 +5,7 @@ import { useCover } from '@/core/media/cover';
 import { BerryText, Cover, IconButton } from '@/design/components';
 import { theme } from '@/design/theme';
 import { artistLine } from '@/features/library/domain/entities';
+import { t } from '@/i18n';
 import { playerSelectors } from '../domain/playerState';
 import { usePlayback } from './playback';
 
@@ -39,7 +40,7 @@ export function MiniPlayer() {
     <View testID="mini-player" style={styles.bar}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Open player"
+        accessibilityLabel={t('player.openPlayer')}
         onPress={open}
         style={({ pressed }) => [styles.open, pressed && styles.pressed]}
       >
@@ -50,7 +51,7 @@ export function MiniPlayer() {
           </BerryText>
           {failed ? (
             <BerryText variant="bodySm" tone="danger" numberOfLines={1}>
-              {state.failureMessage ?? 'Could not play this file.'}
+              {state.failureMessage ?? t('player.playFailed')}
             </BerryText>
           ) : (
             <BerryText variant="bodySm" tone="tertiary" numberOfLines={1}>
@@ -61,7 +62,7 @@ export function MiniPlayer() {
       </Pressable>
       <IconButton
         icon={failed ? 'refresh-cw' : playing ? 'pause' : 'play'}
-        label={failed ? 'Retry' : playing ? 'Pause' : 'Play'}
+        label={failed ? t('common.retry') : playing ? t('common.pause') : t('common.play')}
         size="lg"
         onPress={() => void control()}
       />
@@ -101,7 +102,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: theme.borderWidth.focus,
+    height: theme.component.progress.trackHeight,
     backgroundColor: theme.component.player.progressTrack,
   },
   fill: { height: '100%', backgroundColor: theme.component.player.progressFill },

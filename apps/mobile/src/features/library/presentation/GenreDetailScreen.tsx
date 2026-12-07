@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 
 import { playFrom } from '@/features/player/presentation/playback';
 import { AppBar, EmptyState, Screen, SkeletonRows } from '@/design/components';
+import { t } from '@/i18n';
 import type { Track } from '../domain/entities';
 import { trackQuery } from '../domain/queries';
 import { libraryRepository, type LibraryRepository } from '../data/libraryApiRepository';
@@ -39,19 +40,22 @@ export function GenreDetailScreen({
 
   return (
     <Screen>
-      <AppBar title={genreName ?? 'Genre'} onBack={() => router.back()} />
+      <AppBar
+        title={genreName ?? t('library.fallbackTitle.genre')}
+        onBack={() => router.back()}
+      />
       <PagedList
         testID="genre-tracks"
         page={page}
         keyOf={idOfTrack}
         skeleton={<SkeletonRows count={12} />}
-        empty={<EmptyState icon="music" title="No tracks" />}
+        empty={<EmptyState icon="music" title={t('library.empty.tracks')} />}
         renderRow={(track, index) => (
           <TrackListRow
             testID={`track-row-${track.id}`}
             track={track}
             onOpen={() => router.push(`/library/track/${track.id}`)}
-            onPlay={() => playFrom(items, index, genreName ?? 'your library')}
+            onPlay={() => playFrom(items, index, genreName ?? t('library.playSource'))}
           />
         )}
       />

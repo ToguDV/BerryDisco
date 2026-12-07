@@ -7,11 +7,39 @@ import { api } from '@/core/services';
 /** A cover reference is a server id, never a path. */
 export type CoverRef = { kind: 'track' | 'album'; id: string; hasCover: boolean };
 
-type Entry = { uri: string | null; at: number };
+export type CoverEntry = { uri: string | null; at: number };
 
-const memory = new Map<string, Entry>();
+/**
+ * How many covers the process keeps in memory. Each entry is a base64 data URI, so an
+ * unbounded map is a leak that grows with every album the user scrolls past; 32 is enough for
+ * a screen's worth of art and small enough that the process never holds a library's worth.
+ */
+export const coverMemoryLimit = 32;
+
+const memory = new Map<string, CoverEntry>();
 const albumTracks = new Map<string, string | null>();
 const inFlight = new Map<string, Promise<string | null>>();
+
+/**
+ * Inserts into a bounded LRU. A `Map` iterates in insertion order, so the first key is the
+ * least recently used one: re-inserting an existing key moves it to the back, and the oldest
+ * keys are dropped until the map fits. Pure, so `cover.test.ts` proves eviction without the
+ * network or the filesystem.
+ */
+export function rememberCover(
+  cache: Map<string, CoverEntry>,
+  key: string,
+  entry: CoverEntry,
+  limit: number = coverMemoryLimit,
+): void {
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > Math.max(0, limit)) {
+    const oldest = cache.keys().next();
+    if (oldest.done) return;
+    cache.delete(oldest.value);
+  }
+}
 
 function keyOf(ref: CoverRef): string {
   return `${ref.kind}_${ref.id}`;
@@ -27,13 +55,17 @@ function keyOf(ref: CoverRef): string {
  *
  * Rules: a 404 / empty body is an answer (`no_cover`) — cached, never retried; a failure serves
  * stale disk bytes rather than throwing; `forgetCovers()` on sign-out drops every key, because
- * they are server ids (ADR-0007).
+ * they are server ids (ADR-0007). The memory half is a bounded LRU (`coverMemoryLimit`), so a
+ * long session cannot accumulate one data URI per cover it has ever painted.
  */
 export async function loadCover(ref: CoverRef): Promise<string | null> {
   if (!ref.hasCover) return null;
   const key = keyOf(ref);
   const cached = memory.get(key);
-  if (cached && Date.now() - cached.at < apiConfig.coverCacheMaxAgeMs) return cached.uri;
+  if (cached && Date.now() - cached.at < apiConfig.coverCacheMaxAgeMs) {
+    rememberCover(memory, key, cached);
+    return cached.uri;
+  }
   const running = inFlight.get(key);
   if (running) return running;
 
@@ -42,10 +74,14 @@ export async function loadCover(ref: CoverRef): Promise<string | null> {
   return task;
 }
 
-async function fetchCover(ref: CoverRef, key: string, stale: Entry | undefined): Promise<string | null> {
+async function fetchCover(
+  ref: CoverRef,
+  key: string,
+  stale: CoverEntry | undefined,
+): Promise<string | null> {
   const disk = await readDisk(key);
   if (disk && Date.now() - disk.at < apiConfig.coverCacheMaxAgeMs) {
-    memory.set(key, disk);
+    rememberCover(memory, key, disk);
     return disk.uri;
   }
   try {
@@ -61,7 +97,7 @@ async function fetchCover(ref: CoverRef, key: string, stale: Entry | undefined):
     }
     const uri = toDataUri(answer.bytes, answer.contentType);
     const entry = { uri, at: Date.now() };
-    memory.set(key, entry);
+    rememberCover(memory, key, entry);
     await writeDisk(key, entry);
     return uri;
   } catch {
@@ -69,7 +105,7 @@ async function fetchCover(ref: CoverRef, key: string, stale: Entry | undefined):
     // never memoised, so the next read tries again.
     const fallback = stale ?? disk;
     if (fallback) {
-      memory.set(key, fallback);
+      rememberCover(memory, key, fallback);
       return fallback.uri;
     }
     return null;
@@ -89,7 +125,7 @@ async function resolveAlbumTrack(albumId: string): Promise<string | null> {
 }
 
 async function absent(key: string): Promise<void> {
-  memory.set(key, { uri: null, at: Date.now() });
+  rememberCover(memory, key, { uri: null, at: Date.now() });
   await deleteDisk(key);
 }
 
@@ -99,7 +135,11 @@ export function forgetCovers(): void {
   inFlight.clear();
 }
 
-/** Clears every cached cover. The disk half is best effort; the memory half is what renders. */
+/**
+ * Clears every cached cover, memory and disk. Called by `clearSessionState()` at a session
+ * boundary: the keys are server ids, so the next server must not inherit them (ADR-0007).
+ * The disk half is best effort; the memory half is what renders.
+ */
 export async function clearCoverCache(): Promise<void> {
   forgetCovers();
   const fs = await files();
@@ -128,7 +168,7 @@ async function coverDir(mod: FsModule): Promise<InstanceType<FsModule['Directory
   return dir;
 }
 
-async function readDisk(key: string): Promise<Entry | undefined> {
+async function readDisk(key: string): Promise<CoverEntry | undefined> {
   const mod = await files();
   if (!mod) return undefined;
   try {
@@ -144,7 +184,7 @@ async function readDisk(key: string): Promise<Entry | undefined> {
   }
 }
 
-async function writeDisk(key: string, entry: Entry): Promise<void> {
+async function writeDisk(key: string, entry: CoverEntry): Promise<void> {
   const mod = await files();
   if (!mod || !entry.uri) return;
   try {

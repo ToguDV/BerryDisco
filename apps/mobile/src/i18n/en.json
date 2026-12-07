@@ -1,0 +1,186 @@
+{
+  "common": {
+    "appName": "BerryDisco",
+    "server": "Server",
+    "search": "Search",
+    "cancel": "Cancel",
+    "close": "Close",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "loading": "Loading",
+    "retry": "Retry",
+    "play": "Play",
+    "pause": "Pause"
+  },
+  "connect": {
+    "addressPlaceholder": "https://",
+    "submit": "Connect"
+  },
+  "login": {
+    "changeServer": "Change server",
+    "emailLabel": "Email",
+    "passwordLabel": "Password",
+    "requiredFields": "Email and password are required."
+  },
+  "settings": {
+    "title": "Settings",
+    "accountSection": "Account",
+    "sessionSection": "Session",
+    "capabilities": "Capabilities",
+    "signedOut": "Signed out",
+    "notConnected": "Not connected",
+    "signOutAll": "Sign out all devices",
+    "signOutDeviceTitle": "Sign out of this device",
+    "signOutDeviceBody": "You'll need your password to sign back in.",
+    "signOutAllBody": "Every device must sign in again.",
+    "searchPlaceholder": "Arrives in M3"
+  },
+  "playlists": {
+    "title": "Playlists",
+    "collections": "Collections",
+    "playlist": "Playlist",
+    "smartPlaylist": "Smart playlist",
+    "newPlaylist": "New playlist",
+    "newSmartPlaylist": "New smart playlist",
+    "collectionTitle": "Collection",
+    "counts": {
+      "track": "track",
+      "tracks": "tracks",
+      "rowRun": " {unit} · ",
+      "collectionRun": " {unit}"
+    },
+    "empty": {
+      "playlists": "No playlists yet",
+      "collections": "No collections",
+      "detail": "Playlist empty",
+      "collection": "Nothing matches"
+    },
+    "entry": {
+      "missingTitle": "Missing track",
+      "remove": "Remove",
+      "reorder": "Reorder {title}"
+    },
+    "actions": {
+      "addTracks": "Add tracks",
+      "editRules": "Edit rules",
+      "menu": "Playlist actions",
+      "rename": "Rename",
+      "delete": "Delete",
+      "keep": "Keep",
+      "save": "Save",
+      "name": "Name"
+    },
+    "dialogs": {
+      "renameTitle": "Rename playlist",
+      "deleteTitle": "Delete {name}?",
+      "deleteBody": "This removes {count} items from the playlist."
+    },
+    "rules": {
+      "title": "Rules",
+      "matchAll": "Match all",
+      "matchAny": "Match any",
+      "field": "Field",
+      "operator": "Operator",
+      "value": "Value",
+      "addRule": "Add rule",
+      "removeRule": "Remove rule",
+      "matches": "Matches",
+      "matchCount": "{count} tracks",
+      "empty": "No rules",
+      "opWithin": "within",
+      "opContains": "contains",
+      "opIn": "in",
+      "errorName": "Enter a name.",
+      "errorInvalidRule": "That rule is not valid."
+    }
+  },
+  "upload": {
+    "title": "Uploads",
+    "chooseFiles": "Choose files",
+    "choosing": "Choosing…",
+    "empty": "No uploads",
+    "progressLabel": "{filename} progress",
+    "stage": {
+      "queued": "Queued",
+      "checking": "Checking",
+      "uploading": "Uploading {percent} %",
+      "importing": "Importing",
+      "done": "Added",
+      "duplicate": "Already in library"
+    },
+    "counts": {
+      "file": "file",
+      "files": "files",
+      "upload": "upload",
+      "uploads": "uploads"
+    },
+    "skipped": "{count} {unit} skipped",
+    "stop": "Stop {count} {unit}",
+    "stopped": "Stopped {count} {unit}"
+  },
+  "player": {
+    "openPlayer": "Open player",
+    "playFailed": "Could not play this file.",
+    "nothingPlaying": "Nothing playing",
+    "nothingQueued": "Nothing queued",
+    "queueTab": "Queue",
+    "lyricsTab": "Lyrics",
+    "lyricsPlaceholder": "Arrives in M4",
+    "shuffle": "Shuffle",
+    "repeat": "Repeat",
+    "previous": "Previous",
+    "next": "Next"
+  },
+  "library": {
+    "title": "Library",
+    "upload": "Upload",
+    "back": "Back",
+    "playAlbum": "Play album",
+    "playArtist": "Play artist",
+    "playSource": "your library",
+    "sections": {
+      "tracks": "Tracks",
+      "albums": "Albums",
+      "artists": "Artists",
+      "genres": "Genres"
+    },
+    "fallbackTitle": {
+      "album": "Album",
+      "artist": "Artist",
+      "genre": "Genre",
+      "track": "Track"
+    },
+    "empty": {
+      "library": "Library empty",
+      "tracks": "No tracks",
+      "albums": "No albums yet",
+      "artists": "No artists yet",
+      "genres": "No genres yet",
+      "artistAlbums": "No albums under this artist"
+    },
+    "counts": {
+      "tracks": "{count} tracks",
+      "artistLine": "{albums} albums · {tracks} tracks"
+    },
+    "row": {
+      "trackLine": "{artist} · {duration}",
+      "albumLine": "{artist} · {year}"
+    },
+    "facts": {
+      "album": "Album",
+      "albumArtist": "Album artist",
+      "genre": "Genre",
+      "year": "Year",
+      "codec": "Codec",
+      "container": "Container",
+      "bitrate": "Bitrate",
+      "sampleRate": "Sample rate",
+      "channels": "Channels",
+      "size": "Size",
+      "plays": "Plays",
+      "lastPlayed": "Last played",
+      "added": "Added",
+      "lossless": "Lossless"
+    }
+  }
+}

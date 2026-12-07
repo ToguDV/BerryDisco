@@ -23,6 +23,7 @@ import {
 } from '@/design/components';
 import { theme, toneColor } from '@/design/theme';
 import { formatCount } from '@/features/library/domain/format';
+import { t } from '@/i18n';
 
 import type { PlaylistSummary } from '../domain/entities';
 import {
@@ -71,7 +72,7 @@ export function SmartRulesScreen({
     enabled: editing,
   });
 
-  const title = editing ? 'Rules' : 'New smart playlist';
+  const title = editing ? t('playlists.rules.title') : t('playlists.newSmartPlaylist');
 
   if (editing && detail.isPending) {
     return (
@@ -170,10 +171,10 @@ function SmartRulesForm({
     <Screen>
       <FailureBanner />
       <AppBar
-        title={isNew ? 'New smart playlist' : 'Rules'}
+        title={isNew ? t('playlists.newSmartPlaylist') : t('playlists.rules.title')}
         onBack={() => router.back()}
         textAction={{
-          label: 'Save',
+          label: t('playlists.actions.save'),
           busy: saving,
           onPress: () => void save(),
           testID: 'smart-rules-save',
@@ -187,7 +188,7 @@ function SmartRulesForm({
       >
         {isNew ? (
           <TextField
-            label="Name"
+            label={t('playlists.actions.name')}
             value={name}
             onChangeText={setName}
             autoCapitalize="sentences"
@@ -221,7 +222,7 @@ function SmartRulesForm({
         ))}
         <View style={styles.addRow}>
           <Button
-            label="Add rule"
+            label={t('playlists.rules.addRule')}
             variant="ghost"
             size="md"
             onPress={() => setDrafts((current) => [...current, initialDraft()])}
@@ -234,7 +235,10 @@ function SmartRulesForm({
           </BerryText>
         ) : null}
         {itemCount !== null ? (
-          <SectionLabel title="Matches" value={`${formatCount(itemCount)} tracks`} />
+          <SectionLabel
+            title={t('playlists.rules.matches')}
+            value={t('playlists.rules.matchCount', { count: formatCount(itemCount) })}
+          />
         ) : null}
       </ScrollView>
     </Screen>
@@ -261,7 +265,7 @@ function RuleRow({ index, draft, removable, onChange, onRemove }: RuleRowProps) 
       <View style={styles.ruleTop}>
         <View style={styles.fieldCell}>
           <PickerField
-            label="Field"
+            label={t('playlists.rules.field')}
             value={draft.field}
             options={fieldOptions}
             onSelect={(field: SmartRuleField) => onChange(changeDraft(draft, { field }))}
@@ -270,7 +274,7 @@ function RuleRow({ index, draft, removable, onChange, onRemove }: RuleRowProps) 
         </View>
         <View style={styles.opCell}>
           <PickerField
-            label="Operator"
+            label={t('playlists.rules.operator')}
             value={draft.op}
             options={opOptions}
             onSelect={(op: SmartRuleOp) => onChange(changeDraft(draft, { op }))}
@@ -278,12 +282,18 @@ function RuleRow({ index, draft, removable, onChange, onRemove }: RuleRowProps) 
           />
         </View>
         {removable ? (
-          <IconButton icon="x" label="Remove rule" size="md" onPress={onRemove} testID={`smart-rule-remove-${index}`} />
+          <IconButton
+            icon="x"
+            label={t('playlists.rules.removeRule')}
+            size="md"
+            onPress={onRemove}
+            testID={`smart-rule-remove-${index}`}
+          />
         ) : null}
       </View>
       {kind === 'choice' ? (
         <PickerField
-          label="Value"
+          label={t('playlists.rules.value')}
           value={draft.value.toLowerCase()}
           options={choices.map((choice) => ({ value: choice, label: choice }))}
           onSelect={(value: string) => onChange(changeDraft(draft, { value }))}
@@ -291,7 +301,7 @@ function RuleRow({ index, draft, removable, onChange, onRemove }: RuleRowProps) 
         />
       ) : (
         <TextField
-          label="Value"
+          label={t('playlists.rules.value')}
           value={draft.value}
           onChangeText={(value) => onChange(changeDraft(draft, { value }))}
           keyboardType={kind === 'integer' ? 'number-pad' : 'default'}
@@ -347,7 +357,7 @@ function PickerField<T extends string>({
           <BerryText variant="bodyMd" numberOfLines={1} style={styles.pickerValue}>
             {current?.label ?? ''}
           </BerryText>
-          <Icon name="chevron-down" size={16} color={toneColor.tertiary} />
+          <Icon name="chevron-down" size={theme.size.icon.sm} color={toneColor.tertiary} />
         </View>
       </Pressable>
       <Sheet visible={open} onDismiss={() => setOpen(false)} title={label}>
@@ -361,7 +371,7 @@ function PickerField<T extends string>({
             }}
             trailing={
               option.value === value ? (
-                <Icon name="check" size={20} color={theme.color.accent.berry[400]} />
+                <Icon name="check" size={theme.size.icon.md} color={theme.color.accent.berry[400]} />
               ) : undefined
             }
             testID={testID ? `${testID}-option-${option.value}` : undefined}

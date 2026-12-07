@@ -14,6 +14,7 @@ import {
   icons,
 } from '@/design/components';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 import type { CollectionSummary, PlaylistSummary } from '../domain/entities';
 import {
   playlistsRepository,
@@ -27,9 +28,10 @@ import { CollectionListRow, PlaylistListRow } from './widgets/rows';
 
 type Section = 'playlists' | 'collections';
 
-const SECTIONS: readonly { key: Section; label: string }[] = [
-  { key: 'playlists', label: 'Playlists' },
-  { key: 'collections', label: 'Collections' },
+/** Resolved at the call, like the library's sections, so the table is read after it is loaded. */
+const SECTIONS: readonly { key: Section; label: () => string }[] = [
+  { key: 'playlists', label: () => t('playlists.title') },
+  { key: 'collections', label: () => t('playlists.collections') },
 ];
 
 export type PlaylistsScreenProps = {
@@ -73,14 +75,14 @@ export function PlaylistsScreen({ repository = playlistsRepository }: PlaylistsS
   return (
     <Screen>
       <AppBar
-        title="Playlists"
-        actions={[{ icon: icons.plus, label: 'New playlist', onPress: openCreate }]}
+        title={t('playlists.title')}
+        actions={[{ icon: icons.plus, label: t('playlists.newPlaylist'), onPress: openCreate }]}
       />
       <View style={styles.chips}>
         {SECTIONS.map((entry) => (
           <Chip
             key={entry.key}
-            label={entry.label}
+            label={entry.label()}
             selected={entry.key === section}
             onPress={() => setSection(entry.key)}
             testID={`playlists-chip-${entry.key}`}
@@ -155,8 +157,14 @@ function PlaylistsHalf({
       ListEmptyComponent={
         <EmptyState
           icon="list-music"
-          title="No playlists yet"
-          action={<Button label="New playlist" variant="secondary" onPress={onCreate} />}
+          title={t('playlists.empty.playlists')}
+          action={
+            <Button
+              label={t('playlists.newPlaylist')}
+              variant="secondary"
+              onPress={onCreate}
+            />
+          }
         />
       }
       refreshControl={<PullToRefresh refreshing={state.refreshing} onRefresh={state.refresh} />}
@@ -183,7 +191,7 @@ function CollectionsHalf({ query, onOpen }: HalfProps<CollectionSummary>) {
         />
       )}
       contentContainerStyle={styles.content}
-      ListEmptyComponent={<EmptyState icon="sliders" title="No collections" />}
+      ListEmptyComponent={<EmptyState icon="sliders" title={t('playlists.empty.collections')} />}
       refreshControl={<PullToRefresh refreshing={state.refreshing} onRefresh={state.refresh} />}
       showsVerticalScrollIndicator={false}
     />

@@ -14,7 +14,7 @@ import {
   SkeletonRows,
 } from '@/design/components';
 import { theme } from '@/design/theme';
-import { formatCount } from '../domain/format';
+import { t } from '@/i18n';
 import { artistLine, type Artist, type Track } from '../domain/entities';
 import { orderAlbumTracks } from '../domain/ordering';
 import { trackQuery } from '../domain/queries';
@@ -23,6 +23,7 @@ import { libraryKeys } from './queryKeys';
 import { useEntityQuery } from './useEntityQuery';
 import { usePagedQuery } from './usePagedQuery';
 import { AlbumCard, AlbumRailSkeleton, albumCardHeight } from './widgets/albumCard';
+import { artistSecondaryLine } from './widgets/copy';
 import { DetailFailure, ListFailure } from './widgets/listFeedback';
 import { PagedList } from './widgets/pagedList';
 import { TrackListRow } from './widgets/rows';
@@ -52,7 +53,10 @@ export function ArtistDetailScreen({
   );
   return (
     <Screen>
-      <AppBar title={artist.data?.name ?? 'Artist'} onBack={() => router.back()} />
+      <AppBar
+        title={artist.data?.name ?? t('library.fallbackTitle.artist')}
+        onBack={() => router.back()}
+      />
       {artist.loading ? <SkeletonRows count={8} /> : null}
       {artist.failure ? (
         <DetailFailure
@@ -76,13 +80,13 @@ export function ArtistDetailScreen({
                     : undefined
                 }
               />
-              <SectionHeader title="Albums" />
+              <SectionHeader title={t('library.sections.albums')} />
               <ArtistAlbumsRail artistId={artistId} repository={repository} />
-              <SectionHeader title="Tracks" />
+              <SectionHeader title={t('library.sections.tracks')} />
             </>
           }
           skeleton={<SkeletonRows count={8} />}
-          empty={<EmptyState icon="music" title="No tracks" />}
+          empty={<EmptyState icon="music" title={t('library.empty.tracks')} />}
           renderRow={(track, index) => (
             <TrackListRow
               testID={`track-row-${track.id}`}
@@ -104,9 +108,11 @@ function ArtistHeader({ artist, onPlay }: { artist: Artist; onPlay?: (() => void
         {artist.name}
       </BerryText>
       <BerryText variant="numericMd" tone="tertiary" style={styles.meta}>
-        {formatCount(artist.albumCount)} albums · {formatCount(artist.trackCount)} tracks
+        {artistSecondaryLine(artist)}
       </BerryText>
-      {onPlay ? <PlayButton label="Play artist" onPress={onPlay} style={styles.play} /> : null}
+      {onPlay ? (
+        <PlayButton label={t('library.playArtist')} onPress={onPlay} style={styles.play} />
+      ) : null}
     </View>
   );
 }
@@ -131,7 +137,7 @@ function ArtistAlbumsRail({
   if (page.items.length === 0) {
     return (
       <View style={styles.railEmpty}>
-        <EmptyState icon="disc" title="No albums under this artist" />
+        <EmptyState icon="disc" title={t('library.empty.artistAlbums')} />
       </View>
     );
   }

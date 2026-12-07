@@ -16,6 +16,7 @@ import type { Track } from '@/features/library/domain/entities';
 import { PagedList } from '@/features/library/presentation/widgets/pagedList';
 import { usePagedQuery } from '@/features/library/presentation/usePagedQuery';
 import { playFrom } from '@/features/player/presentation/playback';
+import { t } from '@/i18n';
 
 import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
 import { playlistsKeys } from './queryKeys';
@@ -44,7 +45,7 @@ export function CollectionDetailScreen({
   const summary = (collections.data ?? []).find(
     (collection) => collection.id === collectionId || collection.slug === collectionId,
   );
-  const label = summary?.name ?? 'Collection';
+  const label = summary?.name ?? t('playlists.collectionTitle');
   const page = usePagedQuery(
     playlistsKeys.collectionTracks(collectionId),
     (cursor) => repository.collectionTracks(collectionId, cursor),
@@ -67,7 +68,7 @@ export function CollectionDetailScreen({
         header={
           summary?.rules ? <SmartRulesSummary group={summary.rules} /> : undefined
         }
-        empty={<EmptyState icon="sliders" title="Nothing matches" />}
+        empty={<EmptyState icon="sliders" title={t('playlists.empty.collection')} />}
         renderRow={(track, index) => (
           <ListRow
             testID={`collection-track-${track.id}`}
@@ -80,7 +81,7 @@ export function CollectionDetailScreen({
                 radius={theme.radius.sm}
               />
             }
-            trailing={<Icon name="play" size={20} color={toneColor.secondary} />}
+            trailing={<Icon name="play" size={theme.size.icon.md} color={toneColor.secondary} />}
             onPress={() => play(track, index)}
           />
         )}

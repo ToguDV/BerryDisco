@@ -9,6 +9,7 @@ import { api, useAuth } from '@/core/services';
 import { BerryText } from '@/design/components';
 import { theme } from '@/design/theme';
 import { useServerInfo } from '@/features/settings/presentation/useServerInfo';
+import { t } from '@/i18n';
 import { formatCount } from '../../domain/format';
 
 type WireServerStats = components['schemas']['ServerStats'];
@@ -53,7 +54,7 @@ export function LibraryBadge() {
             ·
           </BerryText>
           <BerryText variant="numericMd" tone="tertiary">
-            {`${formatCount(trackCount)} tracks`}
+            {t('library.counts.tracks', { count: formatCount(trackCount) })}
           </BerryText>
         </>
       ) : null}

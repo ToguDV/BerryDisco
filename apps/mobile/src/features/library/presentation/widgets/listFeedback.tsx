@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { failureMessage, failureRetryable, type ApiFailure } from '@/core/errors/apiFailure';
 import { Button, ErrorBanner } from '@/design/components';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 
 export type ListFailureProps = {
   failure: ApiFailure;
@@ -34,7 +35,12 @@ export function DetailFailure({ failure, onRetry, onBack }: DetailFailureProps) 
       <View style={styles.wrap}>
         <ErrorBanner message={failureMessage(failure)} />
         {onBack ? (
-          <Button label="Back" variant="ghost" onPress={onBack} style={styles.back} />
+          <Button
+            label={t('library.back')}
+            variant="ghost"
+            onPress={onBack}
+            style={styles.back}
+          />
         ) : null}
       </View>
     );

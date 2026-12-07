@@ -6,6 +6,7 @@
  */
 
 import type { RuleMatch, SmartRule, SmartRuleOp, SmartRuleValue } from '@/api/smartRule';
+import { t } from '@/i18n';
 import { specFor } from '../../domain/smartRules';
 
 export function opSymbol(op: SmartRuleOp): string {
@@ -23,17 +24,17 @@ export function opSymbol(op: SmartRuleOp): string {
     case 'lte':
       return '≤';
     case 'withinDays':
-      return 'within';
+      return t('playlists.rules.opWithin');
     case 'contains':
-      return 'contains';
+      return t('playlists.rules.opContains');
     case 'in':
-      return 'in';
+      return t('playlists.rules.opIn');
   }
 }
 
 /** `Match all`, `Match any`: the chips, and the words a person says. */
 export function matchModeLabel(match: RuleMatch): string {
-  return match === 'all' ? 'Match all' : 'Match any';
+  return match === 'all' ? t('playlists.rules.matchAll') : t('playlists.rules.matchAny');
 }
 
 /** The left half of a rule line: `Added within`. */

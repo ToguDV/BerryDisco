@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { RuleGroup } from '@/api/smartRule';
 import { BerryText } from '@/design/components';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 
 import { summarizeGroup } from '../../domain/smartRules';
 import { ruleFieldLine, ruleOperand } from './smartRuleCopy';
@@ -21,7 +22,7 @@ export function SmartRulesSummary({ group }: { group: RuleGroup }) {
       </BerryText>
       {group.rules.length === 0 ? (
         <BerryText variant="bodySm" tone="tertiary">
-          No rules
+          {t('playlists.rules.empty')}
         </BerryText>
       ) : (
         group.rules.map((rule, index) => (

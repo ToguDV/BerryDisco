@@ -26,6 +26,7 @@ import {
 } from '@/design/components';
 import { theme } from '@/design/theme';
 import { artistLine, type Track } from '@/features/library/domain/entities';
+import { t } from '@/i18n';
 import { playerSelectors } from '../domain/playerState';
 import { usePlayback } from './playback';
 
@@ -76,9 +77,9 @@ export function NowPlaying() {
           title={state.context ?? ''}
           titleVariant="eyebrow"
           centerTitle
-          leading={{ icon: icons['chevron-down'], label: 'Close', onPress: collapse }}
+          leading={{ icon: icons['chevron-down'], label: t('common.close'), onPress: collapse }}
         />
-        <EmptyState icon="music" title="Nothing playing" />
+        <EmptyState icon="music" title={t('player.nothingPlaying')} />
       </Screen>
     );
   }
@@ -96,11 +97,11 @@ export function NowPlaying() {
         title={state.context ?? ''}
         titleVariant="eyebrow"
         centerTitle
-        leading={{ icon: icons['chevron-down'], label: 'Close', onPress: collapse }}
+        leading={{ icon: icons['chevron-down'], label: t('common.close'), onPress: collapse }}
       />
       {failed ? (
         <ErrorBanner
-          message={state.failureMessage ?? 'Could not play this file.'}
+          message={state.failureMessage ?? t('player.playFailed')}
           onRetry={() => void store.retry()}
         />
       ) : null}
@@ -128,37 +129,51 @@ export function NowPlaying() {
         </View>
         {loading ? (
           <View style={styles.loading}>
-            <ProgressBar height={theme.borderWidth.focus} tone="playback" label="Loading" />
+            <ProgressBar tone="playback" label={t('common.loading')} />
           </View>
         ) : null}
         <View style={styles.transport}>
-          <ModeButton icon="shuffle" label="Shuffle" />
-          <TransportButton icon="skip-back" label="Previous" onPress={() => void store.previous()} />
+          <ModeButton icon="shuffle" label={t('player.shuffle')} />
+          <TransportButton
+            icon="skip-back"
+            label={t('player.previous')}
+            onPress={() => void store.previous()}
+          />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={failed ? 'Retry' : playing ? 'Pause' : 'Play'}
+            accessibilityLabel={
+              failed ? t('common.retry') : playing ? t('common.pause') : t('common.play')
+            }
             onPress={() => void (failed ? store.retry() : store.toggle())}
             style={({ pressed }) => [styles.play, pressed && styles.playPressed]}
           >
             <Icon
               name={failed ? 'refresh-cw' : playing ? 'pause' : 'play'}
-              size={32}
+              size={theme.size.icon.xl}
               color={theme.color.text.onAccent}
             />
           </Pressable>
-          <TransportButton icon="skip-forward" label="Next" onPress={() => void store.next()} />
-          <ModeButton icon="repeat" label="Repeat" />
+          <TransportButton icon="skip-forward" label={t('player.next')} onPress={() => void store.next()} />
+          <ModeButton icon="repeat" label={t('player.repeat')} />
         </View>
       </ScrollView>
       <View style={styles.tabs} accessibilityRole="tablist">
-        <PanelTab label="Queue" selected={panel === 'queue'} onPress={() => setPanel('queue')} />
-        <PanelTab label="Lyrics" selected={panel === 'lyrics'} onPress={() => setPanel('lyrics')} />
+        <PanelTab
+          label={t('player.queueTab')}
+          selected={panel === 'queue'}
+          onPress={() => setPanel('queue')}
+        />
+        <PanelTab
+          label={t('player.lyricsTab')}
+          selected={panel === 'lyrics'}
+          onPress={() => setPanel('lyrics')}
+        />
       </View>
       <View style={styles.panel}>
         {panel === 'lyrics' ? (
-          <EmptyState icon="music" title="Arrives in M4" />
+          <EmptyState icon="music" title={t('player.lyricsPlaceholder')} />
         ) : state.queue.length === 0 ? (
-          <EmptyState icon="list-music" title="Nothing queued" />
+          <EmptyState icon="list-music" title={t('player.nothingQueued')} />
         ) : (
           <ScrollView contentContainerStyle={styles.queueContent}>
             {state.queue.map((item, index) => (
@@ -200,7 +215,7 @@ function TransportButton({
       onPress={onPress}
       style={({ pressed }) => [styles.hit, pressed && styles.hitPressed]}
     >
-      <Icon name={icon} size={32} color={theme.color.text.primary} />
+      <Icon name={icon} size={theme.size.icon.xl} color={theme.color.text.primary} />
     </Pressable>
   );
 }
@@ -218,7 +233,7 @@ function ModeButton({ icon, label }: { icon: IconName; label: string }) {
       accessibilityState={{ disabled: true }}
       style={styles.hit}
     >
-      <Icon name={icon} size={24} color={theme.color.text.disabled} />
+      <Icon name={icon} size={theme.size.icon.lg} color={theme.color.text.disabled} />
     </View>
   );
 }
@@ -328,7 +343,7 @@ const styles = StyleSheet.create({
     minHeight: theme.size.touchTargetMin,
     justifyContent: 'center',
     // The 2 dp rule under the active tab is the label's width, not the 48 dp target's.
-    paddingHorizontal: 2,
+    paddingHorizontal: theme.space.half,
     borderBottomWidth: theme.borderWidth.focus,
     borderBottomColor: 'transparent',
   },

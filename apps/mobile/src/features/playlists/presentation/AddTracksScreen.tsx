@@ -21,6 +21,7 @@ import { trackQuery } from '@/features/library/domain/queries';
 import { PagedList } from '@/features/library/presentation/widgets/pagedList';
 import { libraryKeys } from '@/features/library/presentation/queryKeys';
 import { usePagedQuery } from '@/features/library/presentation/usePagedQuery';
+import { t } from '@/i18n';
 
 import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
 import { playlistsKeys } from './queryKeys';
@@ -81,13 +82,13 @@ export function AddTracksScreen({
   return (
     <Screen>
       <FailureBanner />
-      <AppBar title="Add tracks" onBack={() => router.back()} />
+      <AppBar title={t('playlists.actions.addTracks')} onBack={() => router.back()} />
       <PagedList
         testID="add-tracks-list"
         page={page}
         keyOf={(track) => track.id}
         skeleton={<SkeletonRows count={12} />}
-        empty={<EmptyState icon="music" title="Library empty" />}
+        empty={<EmptyState icon="music" title={t('library.empty.library')} />}
         renderRow={(track) => {
           const isAdded = added.has(track.id);
           return (
@@ -105,7 +106,7 @@ export function AddTracksScreen({
               trailing={
                 <Icon
                   name={isAdded ? 'check' : 'plus'}
-                  size={20}
+                  size={theme.size.icon.md}
                   color={isAdded ? toneColor.success : toneColor.secondary}
                 />
               }

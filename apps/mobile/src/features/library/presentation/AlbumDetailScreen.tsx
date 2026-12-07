@@ -14,6 +14,7 @@ import {
   SkeletonRows,
 } from '@/design/components';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 import { formatCount, formatDurationMs } from '../domain/format';
 import type { Album, Track } from '../domain/entities';
 import { orderAlbumTracks } from '../domain/ordering';
@@ -58,7 +59,7 @@ export function AlbumDetailScreen({
 
   return (
     <Screen>
-      <AppBar title={album.data?.title ?? 'Album'} onBack={back} />
+      <AppBar title={album.data?.title ?? t('library.fallbackTitle.album')} onBack={back} />
       {album.loading ? <SkeletonRows count={8} /> : null}
       {album.failure ? (
         <DetailFailure failure={album.failure} onRetry={album.retry} onBack={back} />
@@ -74,11 +75,11 @@ export function AlbumDetailScreen({
                 album={album.data}
                 onPlay={ordered.length > 0 ? () => playFrom(ordered, 0, album.data?.title ?? '') : undefined}
               />
-              <SectionHeader title="Tracks" />
+              <SectionHeader title={t('library.sections.tracks')} />
             </>
           }
           skeleton={<SkeletonRows count={8} />}
-          empty={<EmptyState icon="disc" title="No tracks" />}
+          empty={<EmptyState icon="disc" title={t('library.empty.tracks')} />}
           renderRow={(track, index) => (
             <TrackListRow
               testID={`track-row-${track.id}`}
@@ -99,7 +100,7 @@ function AlbumHeader({ album, onPlay }: { album: Album; onPlay?: (() => void) | 
   const meta = [
     album.albumArtistName,
     album.year === null ? null : `${album.year}`,
-    `${formatCount(album.trackCount)} tracks`,
+    t('library.counts.tracks', { count: formatCount(album.trackCount) }),
     formatDurationMs(album.durationMs),
   ]
     .filter((part): part is string => part !== null && part.length > 0)
@@ -119,7 +120,9 @@ function AlbumHeader({ album, onPlay }: { album: Album; onPlay?: (() => void) | 
       <BerryText variant="numericMd" tone="tertiary" center style={styles.meta}>
         {meta}
       </BerryText>
-      {onPlay ? <PlayButton label="Play album" onPress={onPlay} style={styles.play} /> : null}
+      {onPlay ? (
+        <PlayButton label={t('library.playAlbum')} onPress={onPlay} style={styles.play} />
+      ) : null}
     </View>
   );
 }

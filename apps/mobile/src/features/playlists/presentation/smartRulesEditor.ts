@@ -8,6 +8,7 @@
 
 import type { RuleGroup, RuleMatch } from '@/api/smartRule';
 import { failureOf, type ApiFailure } from '@/core/errors/apiFailure';
+import { t } from '@/i18n';
 
 import type { PlaylistSummary } from '../domain/entities';
 import { groupFromDrafts, type SmartRuleDraft } from '../domain/smartRules';
@@ -41,11 +42,11 @@ export class SmartRulesEditor {
   async save({ playlistId, name, match, drafts }: SmartRulesSaveInput): Promise<SmartRulesSaveResult> {
     const trimmedName = (name ?? '').trim();
     if (!playlistId && trimmedName.length === 0) {
-      return { playlist: null, error: 'Enter a name.' };
+      return { playlist: null, error: t('playlists.rules.errorName') };
     }
     const built = groupFromDrafts(match, drafts);
     if (!built.group) {
-      return { playlist: null, error: built.error ?? 'That rule is not valid.' };
+      return { playlist: null, error: built.error ?? t('playlists.rules.errorInvalidRule') };
     }
     const group: RuleGroup = built.group;
     try {

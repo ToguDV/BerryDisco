@@ -5,6 +5,7 @@ import { theme, toneColor } from '@/design/theme';
 import { formatCount, formatDurationMs } from '@/features/library/domain/format';
 
 import type { CollectionSummary, PlaylistSummary } from '../../domain/entities';
+import { collectionCountRun, countRun } from './copy';
 
 /**
  * One playlist in the Playlists tab: a leading glyph for the manual/smart distinction, the name,
@@ -34,7 +35,7 @@ export function PlaylistListRow({
       <View style={styles.glyph}>
         <Icon
           name={playlist.isSmart ? 'sliders' : 'list-music'}
-          size={20}
+          size={theme.size.icon.md}
           color={toneColor.tertiary}
         />
       </View>
@@ -47,14 +48,14 @@ export function PlaylistListRow({
             {formatCount(playlist.itemCount)}
           </BerryText>
           <BerryText variant="bodySm" tone="tertiary">
-            {` ${playlist.itemCount === 1 ? 'track' : 'tracks'} · `}
+            {countRun(playlist.itemCount)}
           </BerryText>
           <BerryText variant="numericMd" tone="tertiary">
             {formatDurationMs(playlist.durationMs)}
           </BerryText>
         </View>
       </View>
-      <Icon name="chevron-right" size={20} color={toneColor.tertiary} />
+      <Icon name="chevron-right" size={theme.size.icon.md} color={toneColor.tertiary} />
     </Pressable>
   );
 }
@@ -78,7 +79,7 @@ export function CollectionListRow({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={styles.glyph}>
-        <Icon name="sliders" size={20} color={toneColor.tertiary} />
+        <Icon name="sliders" size={theme.size.icon.md} color={toneColor.tertiary} />
       </View>
       <View style={styles.body}>
         <BerryText variant="titleSm" numberOfLines={1}>
@@ -89,11 +90,11 @@ export function CollectionListRow({
             {formatCount(collection.trackCount)}
           </BerryText>
           <BerryText variant="bodySm" tone="tertiary">
-            {` ${collection.trackCount === 1 ? 'track' : 'tracks'}`}
+            {collectionCountRun(collection.trackCount)}
           </BerryText>
         </View>
       </View>
-      <Icon name="chevron-right" size={20} color={toneColor.tertiary} />
+      <Icon name="chevron-right" size={theme.size.icon.md} color={toneColor.tertiary} />
     </Pressable>
   );
 }

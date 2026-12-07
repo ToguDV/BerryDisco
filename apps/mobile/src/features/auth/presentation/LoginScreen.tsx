@@ -1,10 +1,12 @@
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
 
+import { readDevDefaults } from '@/core/config/devDefaults';
+import { useSecureWindow } from '@/core/platform/useSecureWindow';
 import { useAuth } from '@/core/services';
 import { AppBar, BerryText, Button, Screen, TextField, icons } from '@/design/components';
+import { t } from '@/i18n';
 import { AuthPane, Gap } from './authPane';
-import { useSecureWindow } from '@/core/platform/useSecureWindow';
 
 /**
  * Screen 2 of the inventory: credentials against the known server (`DESIGN.md` §4, §5.2).
@@ -24,8 +26,10 @@ export function LoginScreen() {
   const failure = useAuth((state) => state.failure);
   const signIn = useAuth((state) => state.signIn);
   const changeServer = useAuth((state) => state.changeServer);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState(readDevDefaults()?.email ?? '');
+  // Prefilled, never passed around: the store reads it from this state on submit, the same path a
+  // typed password takes (`readDevDefaults` says when the value exists at all).
+  const [password, setPassword] = useState(readDevDefaults()?.password ?? '');
 
   if (phase === 'signedIn') return <Redirect href="/library" />;
   if (phase === 'restoring') return <Redirect href="/" />;
@@ -38,11 +42,11 @@ export function LoginScreen() {
   return (
     <Screen>
       <AppBar
-        title="Sign in"
+        title={t('common.signIn')}
         actions={[
           {
             icon: icons.server,
-            label: 'Change server',
+            label: t('login.changeServer'),
             onPress: () => {
               void changeServer();
             },
@@ -56,7 +60,7 @@ export function LoginScreen() {
         </BerryText>
         <Gap size={6} />
         <TextField
-          label="Email"
+          label={t('login.emailLabel')}
           value={email}
           onChangeText={setEmail}
           disabled={busy}
@@ -69,7 +73,7 @@ export function LoginScreen() {
         />
         <Gap size={3} />
         <TextField
-          label="Password"
+          label={t('login.passwordLabel')}
           value={password}
           onChangeText={setPassword}
           disabled={busy}
@@ -90,7 +94,7 @@ export function LoginScreen() {
           </>
         ) : null}
         <Gap size={4} />
-        <Button label="Sign in" busy={busy} onPress={submit} fullWidth />
+        <Button label={t('common.signIn')} busy={busy} onPress={submit} fullWidth />
       </AuthPane>
     </Screen>
   );

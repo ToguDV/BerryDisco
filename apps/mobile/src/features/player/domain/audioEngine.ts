@@ -10,9 +10,25 @@ import type { Track } from '@/features/library/domain/entities';
  */
 export type AudioProcessing = 'idle' | 'loading' | 'buffering' | 'ready' | 'completed';
 
+/**
+ * What the lock screen shows while the source plays.
+ *
+ * `artworkUrl` is part of the port because `expo-audio` accepts it, but nothing fills it here: the
+ * cover route needs the bearer header and the media session fetches the URL itself, without one
+ * (ADR-0018). A source without metadata still plays; it simply cannot be registered with the
+ * Android media session, which is what keeps playback alive past the platform's three minutes.
+ */
+export type StreamSourceMetadata = {
+  title: string;
+  artist: string;
+  albumTitle: string;
+  artworkUrl?: string;
+};
+
 export type StreamSource = {
   uri: string;
   headers?: Record<string, string>;
+  metadata?: StreamSourceMetadata;
 };
 
 export type StreamSourceFor = (track: Track) => Promise<StreamSource>;

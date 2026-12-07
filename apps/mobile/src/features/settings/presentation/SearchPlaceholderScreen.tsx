@@ -11,14 +11,15 @@
 import { StyleSheet, View } from 'react-native';
 
 import { AppBar, BerryText, Screen } from '@/design/components';
+import { t } from '@/i18n';
 
 export function SearchPlaceholderScreen() {
   return (
     <Screen>
-      <AppBar title="Search" />
+      <AppBar title={t('common.search')} />
       <View style={styles.body}>
         <BerryText variant="titleMd" tone="secondary" center>
-          Arrives in M3
+          {t('settings.searchPlaceholder')}
         </BerryText>
       </View>
     </Screen>

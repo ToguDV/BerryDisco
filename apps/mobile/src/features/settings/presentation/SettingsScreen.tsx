@@ -10,6 +10,7 @@
  * needs no `<Redirect>` here and there is still exactly one description of the route.
  */
 
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/core/services';
@@ -24,6 +25,8 @@ import {
   theme,
   toneColor,
 } from '@/design/components';
+import { ConfirmDialog } from '@/design/components/ConfirmDialog';
+import { t } from '@/i18n';
 
 import {
   serverInfoRepository,
@@ -45,17 +48,26 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
   const server = useServerInfo(origin, repository);
   // `ListTile(enabled:)` in the Flutter screen: a row with no account behind it does nothing.
   const canSignOut = !busy && account !== null;
+  // Signing out is an access action, so it is a confirm, not a tap (DESIGN.md §2, §6.4). One
+  // dialog instance per path: the two consequences differ, and the copy is fixed per scope.
+  const [confirming, setConfirming] = useState<'device' | 'all' | null>(null);
+
+  async function confirmSignOut() {
+    const allDevices = confirming === 'all';
+    await signOut(allDevices);
+    setConfirming(null);
+  }
 
   return (
     <Screen>
-      <AppBar title="Settings" />
+      <AppBar title={t('settings.title')} />
       <ScrollView contentContainerStyle={styles.list}>
-        <SectionHeader title="Server" />
+        <SectionHeader title={t('common.server')} />
         <ServerIdentityRow origin={origin} server={server} />
         {server.data ? (
           <ListRow
-            title="Capabilities"
-            leading={<Icon name="info" size={20} color={toneColor.tertiary} />}
+            title={t('settings.capabilities')}
+            leading={<Icon name="info" size={theme.size.icon.md} color={toneColor.tertiary} />}
             trailing={
               <BerryText variant="numericMd" tone="tertiary">
                 {String(server.data.capabilities.length)}
@@ -65,40 +77,65 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
           />
         ) : null}
 
-        <SectionHeader title="Account" />
+        <SectionHeader title={t('settings.accountSection')} />
         <ListRow
-          title={account?.displayName ?? 'Signed out'}
+          title={account?.displayName ?? t('settings.signedOut')}
           secondary={account?.email}
-          leading={<Icon name="user" size={20} color={toneColor.tertiary} />}
+          leading={<Icon name="user" size={theme.size.icon.md} color={toneColor.tertiary} />}
           testID="settings-account"
         />
 
-        <SectionHeader title="Session" />
+        <SectionHeader title={t('settings.sessionSection')} />
         <ListRow
-          title="Sign out"
+          title={t('common.signOut')}
           leading={
             <Icon
               name="log-out"
-              size={20}
+              size={theme.size.icon.md}
               color={canSignOut ? toneColor.tertiary : toneColor.disabled}
             />
           }
-          onPress={canSignOut ? () => void signOut(false) : undefined}
+          onPress={canSignOut ? () => setConfirming('device') : undefined}
           testID="settings-sign-out"
         />
         <ListRow
-          title="Sign out all devices"
+          title={t('settings.signOutAll')}
           leading={
             <Icon
               name="log-out"
-              size={20}
+              size={theme.size.icon.md}
               color={canSignOut ? toneColor.tertiary : toneColor.disabled}
             />
           }
-          onPress={canSignOut ? () => void signOut(true) : undefined}
+          onPress={canSignOut ? () => setConfirming('all') : undefined}
           testID="settings-sign-out-all"
         />
       </ScrollView>
+
+      <ConfirmDialog
+        visible={confirming === 'device'}
+        title={t('settings.signOutDeviceTitle')}
+        body={t('settings.signOutDeviceBody')}
+        cancelLabel={t('common.cancel')}
+        confirmLabel={t('common.signOut')}
+        busy={busy}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => void confirmSignOut()}
+        testID="settings-sign-out-dialog"
+        confirmTestID="settings-sign-out-confirm"
+      />
+      <ConfirmDialog
+        visible={confirming === 'all'}
+        title={t('settings.signOutAll')}
+        body={t('settings.signOutAllBody')}
+        cancelLabel={t('common.cancel')}
+        confirmLabel={t('common.signOut')}
+        busy={busy}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => void confirmSignOut()}
+        testID="settings-sign-out-all-dialog"
+        confirmTestID="settings-sign-out-all-confirm"
+      />
     </Screen>
   );
 }
@@ -119,11 +156,11 @@ function ServerIdentityRow(props: {
   return (
     <View style={styles.row} testID="settings-server">
       <View style={styles.leading}>
-        <Icon name="server" size={20} color={toneColor.tertiary} />
+        <Icon name="server" size={theme.size.icon.md} color={toneColor.tertiary} />
       </View>
       <View style={styles.body}>
         <BerryText variant="titleSm" numberOfLines={1}>
-          {origin ?? 'Not connected'}
+          {origin ?? t('settings.notConnected')}
         </BerryText>
         {server.loading ? (
           <View testID="settings-server-loading">

@@ -1,8 +1,10 @@
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
 
+import { readDevDefaults } from '@/core/config/devDefaults';
 import { useAuth } from '@/core/services';
 import { BerryText, Button, Screen, TextField } from '@/design/components';
+import { t } from '@/i18n';
 import { AuthPane, Gap } from './authPane';
 
 /**
@@ -20,7 +22,9 @@ export function ConnectScreen() {
   const busy = useAuth((state) => state.busy);
   const failure = useAuth((state) => state.failure);
   const connect = useAuth((state) => state.connect);
-  const [address, setAddress] = useState('');
+  // A dev build arrives with the address from `.env` already written and, once the effect in the
+  // root layout has run, already probed (`readDevDefaults` explains why that exists).
+  const [address, setAddress] = useState(readDevDefaults()?.server ?? '');
 
   // A signed-in user must never see the connect form; a cold-starting one belongs on the splash,
   // which owns the word and the route decision (`app/index.tsx`).
@@ -38,12 +42,12 @@ export function ConnectScreen() {
     <Screen>
       <AuthPane>
         <BerryText variant="displayMd" center>
-          BerryDisco
+          {t('common.appName')}
         </BerryText>
         <Gap size={8} />
         <TextField
-          label="Server"
-          placeholder="https://"
+          label={t('common.server')}
+          placeholder={t('connect.addressPlaceholder')}
           value={address}
           onChangeText={setAddress}
           disabled={busy}
@@ -62,7 +66,7 @@ export function ConnectScreen() {
           </>
         ) : null}
         <Gap size={4} />
-        <Button label="Connect" busy={busy} onPress={submit} fullWidth />
+        <Button label={t('connect.submit')} busy={busy} onPress={submit} fullWidth />
       </AuthPane>
     </Screen>
   );

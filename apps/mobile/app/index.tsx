@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useAuth } from '@/core/services';
 import { theme } from '@/design/theme';
 import { BerryText } from '@/design/components';
+import { t } from '@/i18n';
 
 /** The cold-start gate: restoring → word only, then connect/login/library. */
 export default function Index() {
@@ -14,10 +15,10 @@ export default function Index() {
     return (
       <View style={styles.center}>
         <BerryText variant="titleLg" tone="secondary">
-          BerryDisco
+          {t('common.appName')}
         </BerryText>
         <ActivityIndicator
-          accessibilityLabel="Loading"
+          accessibilityLabel={t('common.loading')}
           size="small"
           color={theme.color.text.tertiary}
           style={styles.spinner}

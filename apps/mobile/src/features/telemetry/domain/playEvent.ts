@@ -16,7 +16,16 @@ export type BufferedPlayEvent = {
   recordedAt: number;
 };
 
-/** The buffered event as `components.schemas.PlaybackEvent` declares it. */
+/**
+ * Client platform that produced an event, exactly the enum
+ * `components.schemas.PlaybackEvent.source` declares in `docs/api/openapi.yaml`.
+ */
+export type PlaybackSource = 'desktop' | 'android' | 'cli' | 'unknown';
+
+/**
+ * The buffered event as `components.schemas.PlaybackEvent` declares it. `source` belongs to the
+ * event, not to the batch: `PlaybackEventBatch` is `{ events }` with `additionalProperties: false`.
+ */
 export type PlayEvent = {
   eventId: string;
   deviceId: string;
@@ -24,6 +33,7 @@ export type PlayEvent = {
   startedAt: string;
   msPlayed: number;
   completed: boolean;
+  source: PlaybackSource;
 };
 
 export type PlayEventBatchResult = { accepted: number; duplicates: number };

@@ -8,19 +8,19 @@ import {
   SkeletonRows,
 } from '@/design/components';
 import { theme } from '@/design/theme';
-import { artistLine } from '../domain/entities';
+import { t } from '@/i18n';
 import {
   formatBitrate,
   formatBytes,
   formatCount,
   formatDate,
-  formatDurationMs,
   formatSampleRate,
 } from '../domain/format';
 import type { Track } from '../domain/entities';
 import { libraryRepository, type LibraryRepository } from '../data/libraryApiRepository';
 import { libraryKeys } from './queryKeys';
 import { useEntityQuery } from './useEntityQuery';
+import { trackSecondaryLine } from './widgets/copy';
 import { DetailFailure } from './widgets/listFeedback';
 
 export type TrackDetailScreenProps = {
@@ -46,7 +46,7 @@ export function TrackDetailScreen({
 
   return (
     <Screen>
-      <AppBar title="Track" onBack={back} />
+      <AppBar title={t('library.fallbackTitle.track')} onBack={back} />
       {track.loading ? <SkeletonRows count={8} /> : null}
       {track.failure ? (
         <DetailFailure failure={track.failure} onRetry={track.retry} onBack={back} />
@@ -62,7 +62,7 @@ export function TrackDetailScreen({
               {track.data.title}
             </BerryText>
             <BerryText variant="numericMd" tone="tertiary" style={styles.subtitle}>
-              {`${artistLine(track.data)} · ${formatDurationMs(track.data.durationMs)}`}
+              {trackSecondaryLine(track.data)}
             </BerryText>
           </View>
           <View style={styles.facts}>
@@ -85,27 +85,27 @@ export function TrackDetailScreen({
 
 export function factsOf(track: Track): Fact[] {
   const facts: Fact[] = [
-    { label: 'Album', value: track.albumTitle },
-    { label: 'Album artist', value: track.albumArtistName },
+    { label: t('library.facts.album'), value: track.albumTitle },
+    { label: t('library.facts.albumArtist'), value: track.albumArtistName },
   ];
-  if (track.genreName) facts.push({ label: 'Genre', value: track.genreName });
-  if (track.year !== null) facts.push({ label: 'Year', value: `${track.year}` });
+  if (track.genreName) facts.push({ label: t('library.facts.genre'), value: track.genreName });
+  if (track.year !== null) facts.push({ label: t('library.facts.year'), value: `${track.year}` });
   facts.push(
-    { label: 'Codec', value: track.codec },
-    { label: 'Container', value: track.container },
+    { label: t('library.facts.codec'), value: track.codec },
+    { label: t('library.facts.container'), value: track.container },
     {
-      label: 'Bitrate',
-      value: track.lossless ? 'Lossless' : formatBitrate(track.bitrateKbps),
+      label: t('library.facts.bitrate'),
+      value: track.lossless ? t('library.facts.lossless') : formatBitrate(track.bitrateKbps),
     },
-    { label: 'Sample rate', value: formatSampleRate(track.sampleRateHz) },
-    { label: 'Channels', value: `${track.channels}` },
-    { label: 'Size', value: formatBytes(track.fileSizeBytes) },
-    { label: 'Plays', value: formatCount(track.playCount) },
+    { label: t('library.facts.sampleRate'), value: formatSampleRate(track.sampleRateHz) },
+    { label: t('library.facts.channels'), value: `${track.channels}` },
+    { label: t('library.facts.size'), value: formatBytes(track.fileSizeBytes) },
+    { label: t('library.facts.plays'), value: formatCount(track.playCount) },
   );
   if (track.lastPlayedAt) {
-    facts.push({ label: 'Last played', value: formatDate(track.lastPlayedAt) });
+    facts.push({ label: t('library.facts.lastPlayed'), value: formatDate(track.lastPlayedAt) });
   }
-  facts.push({ label: 'Added', value: formatDate(track.addedAt) });
+  facts.push({ label: t('library.facts.added'), value: formatDate(track.addedAt) });
   return facts;
 }
 

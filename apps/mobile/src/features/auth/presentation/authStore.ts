@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
+import type { DevDefaults } from '@/core/config/devDefaults';
 import { failureMessage, type ApiFailure } from '@/core/errors/apiFailure';
+import { t } from '@/i18n';
 import type { AuthRepository } from '../data/authRepository';
 import { restoringAuth, type AuthSession, type AuthState } from '../domain/session';
 
@@ -13,7 +15,25 @@ export type AuthStore = AuthState & {
   signOut: (allDevices: boolean) => Promise<void>;
   changeServer: () => Promise<void>;
   clearFailure: () => void;
+  /**
+   * Dev builds only: `connect` then `signIn` with the values from `.env`
+   * (`src/core/config/devDefaults.ts`). The caller decides *whether* to run it; this decides
+   * *what happened*, so a refused probe leaves the prefilled form and its line instead of a
+   * second attempt with credentials the server never accepted.
+   */
+  devSignIn: (defaults: DevDefaults) => Promise<void>;
 };
+
+/**
+ * The slice of the repository the store drives.
+ *
+ * Narrow on purpose: the store's rules (which phase, which failure, which navigation) are worth
+ * testing without HTTP, and `AuthRepository` has private state a fake could never satisfy.
+ */
+export type AuthBackend = Pick<
+  AuthRepository,
+  'readOrigin' | 'restore' | 'currentOrigin' | 'probe' | 'login' | 'logout' | 'forgetServer' | 'onSignedOut'
+>;
 
 /**
  * Auth state for the UI.
@@ -22,7 +42,7 @@ export type AuthStore = AuthState & {
  * owns is the navigation-relevant phase — restoring / signed out / signed in — and the one line
  * a form shows when an attempt fails.
  */
-export function createAuthStore(repository: AuthRepository) {
+export function createAuthStore(repository: AuthBackend) {
   const store = create<AuthStore>((set, get) => ({
     ...restoringAuth,
     restored: null,
@@ -75,7 +95,7 @@ export function createAuthStore(repository: AuthRepository) {
     async signIn(email, password) {
       const trimmedEmail = email.trim();
       if (!trimmedEmail || !password) {
-        set({ failure: 'Email and password are required.' });
+        set({ failure: t('login.requiredFields') });
         return;
       }
       set({ busy: true, failure: null });
@@ -106,6 +126,18 @@ export function createAuthStore(repository: AuthRepository) {
 
     clearFailure() {
       set({ failure: null });
+    },
+
+    async devSignIn(defaults) {
+      // Nothing to fill in while the client is mid-boot or already signed in; a sign-out during
+      // the session must not be undone, which is what the caller's one-shot guard is for.
+      if (get().phase !== 'signedOut') return;
+      // A remembered origin that is not the dev server is a stale LAN address from an earlier
+      // run (DHCP moved the host), so it is re-probed rather than trusted.
+      if (get().server !== defaults.server) await get().connect(defaults.server);
+      const reached = get();
+      if (reached.server !== defaults.server || reached.failure) return;
+      await reached.signIn(defaults.email, defaults.password);
     },
   }));
 
