@@ -60,6 +60,7 @@ pnpm lint                     # eslint
 pnpm typecheck                # tsc --noEmit across backend and desktop
 pnpm test:unit                # fast tests, no database
 pnpm test:integration         # real Postgres + temp filesystem (needs Docker)
+pnpm coverage                 # pnpm test + v8 coverage, then the floors in coverage.thresholds
 pnpm contract:check           # OpenAPI references, API.md coverage, generated-type drift
 pnpm contract:types           # regenerate packages/contracts/src/generated/openapi.d.ts
 pnpm tokens                   # regenerate packages/design-tokens/dist from design/tokens.json
@@ -69,8 +70,16 @@ pnpm --filter @berrydisco/desktop package:linux
 ```
 
 `pnpm test` needs the Postgres from `pnpm test:db`; integration tests are not silently skipped.
-`pnpm test:e2e` is not implemented yet: the M2 desktop E2E is documented as a manual run and the
-scripted Playwright suite is a follow-up. CI never claims otherwise.
+`pnpm coverage` (`vitest run --coverage`) runs the same suite, needs the same Postgres, and gates
+the floors in the `coverage.thresholds` block of [`vitest.config.ts`](vitest.config.ts): global
+lines/branches/functions/statements, plus per-glob floors for the security-critical
+`apps/api/src/domain/**` and the `Range`/`ETag` parser in `apps/api/src/routes/stream.ts`. It writes
+`coverage/` (gitignored: `text`, `json-summary` and `lcov`) and adds about 1 s of instrumentation
+to a 77 s run. The floors are measured values, not targets; raise them in the same commit as the
+tests that earn it. `pnpm test:e2e` is `test:e2e:desktop`: it packages the Electron app and runs the
+nine Playwright journeys, blocking in CI's `desktop-e2e` job. Locally it needs a display — CI uses
+`xvfb-run`; a host without it can point `DISPLAY` at an Xvfb in a container, which is what this
+repository's own Android-free CI setup assumes.
 
 ## Branches and commits
 
