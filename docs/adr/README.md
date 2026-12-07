@@ -12,6 +12,9 @@ a future maintainer the option to revisit a decision on its merits rather than g
 - Status: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by NNNN`). A superseded ADR is
   never deleted; it gets a header pointing at its replacement.
 - An accepted ADR is amended by a new ADR, not edited into something else. Typo fixes are fine.
+  The amended file gets an amendment line under its metadata that names the amending ADR and what
+  changed, and the index says `Accepted (amended by NNNN)`: the decision still stands, the
+  details that moved are in the amending ADR.
 - Date format: `YYYY-MM-DD`, UTC.
 
 ## When to write one
@@ -30,16 +33,16 @@ Copy [`0000-template.md`](0000-template.md).
 
 | ADR | Title | Status | Area |
 | --- | --- | --- | --- |
-| [0001](0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain | Accepted | Build |
+| [0001](0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain | Accepted (amended by 0018) | Build |
 | [0002](0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify | Accepted | Backend |
 | [0003](0003-postgres-only-state.md) | Postgres as the only stateful service | Accepted | Infra |
 | [0004](0004-single-user-auth.md) | Single-user authentication | Accepted | Security |
 | [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted | Media |
 | [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted | Domain |
-| [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted | Clients |
+| [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted (amended by 0018) | Clients |
 | [0008](0008-contract-first-api.md) | Contract-first API | Superseded by 0014 | API |
-| [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted | Design |
-| [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted | Quality |
+| [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted (amended by 0018) | Design |
+| [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted (amended by 0018) | Quality |
 | [0011](0011-observability-and-backups.md) | Observability and backups | Accepted | Ops |
 | [0012](0012-recommendations-approach.md) | Recommendations approach | Proposed | Domain |
 | [0013](0013-license.md) | License | Open | Legal |

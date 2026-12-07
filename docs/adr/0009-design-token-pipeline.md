@@ -1,8 +1,23 @@
 # 0009 — Design token pipeline
 
-- **Status:** Accepted
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (second token output)
 - **Date:** 2026-12-05
 - **Affects:** `packages/design-tokens`, `apps/desktop`, `apps/mobile`, `design/`
+
+> **Amendment (2026-12-06):** **the second artefact is `apps/mobile/src/design/tokens.g.ts`, not
+> `lib/src/tokens.g.dart`.** The Decision, the options table and the Follow-up below name Dart and
+> a `BerryTokens`/`ThemeData` assembly because that was the client when the pipeline was chosen;
+> [0018](0018-react-native-client.md) replaced the Flutter client, and the Flutter theme file this
+> ADR lists as a follow-up (`apps/mobile/lib/theme/app_theme.dart`) was deleted with it. `pnpm
+> tokens` now writes `packages/design-tokens/dist/tokens.css` for the desktop app and
+> `apps/mobile/src/design/tokens.g.ts` for the client, from the same resolved values; `pnpm verify`
+> diffs both, and it is the only rebuild-and-diff: there is no separate `tokens:check` job. The
+> React Native equivalent of the theme assembly is
+> `apps/mobile/src/design/theme.ts`, and the generator is the repository's own
+> `packages/design-tokens/scripts/generate-tokens.mjs` — Style Dictionary is named in the options
+> table but is not a dependency. Everything else holds: one DTCG source, committed artefacts, a
+> diff that fails the build when they go stale, and no raw value in a component (asserted by
+> `apps/mobile/src/design/no-raw-values.test.ts`).
 
 ## Context
 
@@ -63,6 +78,8 @@ Rules:
 **Follow-up**
 - `pnpm --filter @berrydisco/design-tokens build` and `:watch`.
 - Flutter theme assembly in `apps/mobile/lib/theme/app_theme.dart` maps tokens → `ThemeData`.
+  **Withdrawn (2026-12-06):** the file went with the Flutter client; the client's mapping lives in
+  `apps/mobile/src/design/theme.ts` ([0018](0018-react-native-client.md)).
 - Document in `design/DESIGN_SYSTEM.md` §7 how each token maps on both platforms.
 - A light theme is explicitly deferred (M3+); the surface ramp is designed to invert, and
   semantic names avoid "dark"/"light" in favour of `canvas`/`raised`/`overlay`.

@@ -23,8 +23,8 @@ main ──●──────●─────────●─────
                                                  └─► Play internal track (by hand, §9)
 ```
 
-- **`main` is always releasable.** Every push and PR runs the six jobs in §4. Nothing is built into
-  a registry and nothing is deployed automatically.
+- **`main` is always releasable.** Every push and PR runs the eight jobs in §4. Nothing is built
+  into a registry and nothing is deployed automatically.
 - **Branches**: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`. Short-lived, squash
   merged, deleted. No `develop`, no release branches; a hotfix is a patch tag off `main`.
 - **Commits**: Conventional Commits **by convention, not by tooling** — there is no `commitlint`, no
@@ -72,7 +72,7 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Seven jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
+Eight jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
 does not run:
 
 | Job | Trigger | What it runs | Gate |
@@ -81,9 +81,10 @@ does not run:
 | `verify` | every PR and push to `main`, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A build smoke only: single arch, no registry, no SBOM, no scan |
 | `desktop-e2e` | after `verify`, every PR and push, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
-| `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (35 suites, 437 cases), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens` | Blocking when it runs |
-| `apk` | after `mobile` | `expo prebuild --platform android --no-install` (generates the project from `app.config.js`), then Gradle `assembleDebug`; artifact `berrydisco-debug-apk` | Advisory (`continue-on-error`). Added with ADR-0018; **not yet observed on a runner from this host** |
-| `apk-release` | after `apk` | Gradle `assembleRelease` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory: signed with the debug keystore, not the shipping build |
+| `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs |
+| `manifest` | after `mobile` | JDK 21, then `expo prebuild --platform android --no-install`, `./gradlew :app:processDebugManifest --no-daemon` (AGP's manifest merger), then `pnpm run check:manifest` — `scripts/check-generated-manifest.mjs` reads the **merged** manifest under `android/app/build/intermediates/merged_manifests/` and asserts the SECURITY §4.2 controls: cleartext denied, backups off, the exact permission set, no `VIEW` filter, expo-audio's playback service present and unexported, no extra exported component or provider (M1–M4, M7, M10, M12) | **Blocking.** The controls it names are the ones no other job can report, and an advisory gate on a security control is not a gate |
+| `apk` | after `mobile` | `expo prebuild --platform android --no-install` (generates the project from `app.config.js`), then Gradle `assembleDebug`; artifact `berrydisco-debug-apk` | Advisory (`continue-on-error`). A compile gate only: the manifest assertions belong to `manifest`. Added with ADR-0018 and **not yet observed on a runner from this host** |
+| `apk-release` | after `apk` | Gradle `assembleRelease` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory: signed with the debug keystore, not the shipping build; skipped, not failed, when the client is unchanged |
 
 `verify` runs one Postgres service for the integration half; there is no testcontainers layer and
 no Docker-in-Docker. The workflow sets
@@ -108,7 +109,7 @@ Target state, not current state. Each row says what is missing:
 | --- | --- |
 | `docs` (`lychee`, `mmdc`, `redocly lint`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency; mermaid rendering and OpenAPI lint need `mmdc`/`redocly` and a `redocly.yaml`, neither of which exists |
 | `lint`, `typecheck`, `unit`, `integration` as separate jobs | They run inside `verify`; splitting them buys parallelism and a second Postgres service, and that trade has not been made |
-| `contract` (`oasdiff` + Dart client diff) | `oasdiff` is not installed; the contract checks that exist run in `verify` and in `mobile` |
+| `contract` (`oasdiff` + a client regeneration diff) | `oasdiff` is not installed; the two regeneration diffs that do exist (`openapi.d.ts` + `schema.g.ts`) run in `verify`, and `mobile` never rewrites them |
 | `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The real job is single-arch `docker build`; nothing is pushed, so there is no image for Trivy or cosign to look at |
 | `e2e` (nightly compose smoke) | No cron entry, no seeded compose stack, no `sha-` images to pull |
 | `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
@@ -138,17 +139,23 @@ task runner would add a config file to express a graph that has four edges.
 Branch protection lives in repository settings, not in this repository, so treat this section as
 the instruction for whoever configures it: **only require check names the workflow actually
 produces.** With `ci.yml` as committed those are `changes`, `verify`, `image`, `desktop-e2e`,
-`mobile` and `apk-release`. Requiring `docs`, `lint`, `typecheck`, `unit`, `integration` or
-`contract` would block every merge, because no job by those names exists.
+`mobile`, `manifest` and `apk-release`. Requiring `docs`, `lint`, `typecheck`, `unit`, `integration`
+or `contract` would block every merge, because no job by those names exists.
 
-- `verify` and `desktop-e2e` run on every PR and every push to `main`, so they always report.
-  `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never resolves.
+- `verify`, `desktop-e2e` and `image` run on every PR and every push to `main`, so they always
+  report. `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never
+  resolves.
 - `mobile` is guarded by `changes` with `if: needs.changes.outputs.mobile == 'true'`. A job skipped
   by `if:` still reports a conclusion ("skipped"), which satisfies a required check; a workflow
   skipped by `paths-ignore` reports nothing and leaves the PR waiting. That asymmetry is the whole
   reason the guard job exists.
-- `apk-release` is deliberately not required: it runs after `mobile`, is `continue-on-error`, and
-  produces an artefact signed with the debug keystore.
+- `manifest` needs `mobile`, so it inherits the guard: it runs when the client (or the contract, the
+  tokens, the workflow) changed, and reports "skipped" otherwise. It is **blocking** — it is the
+  only job that reads the merged manifest, which is where a native module's declared permission or
+  exported component first becomes visible (SECURITY §4.2).
+- `apk` and `apk-release` are deliberately not required: both are `continue-on-error`, they compile
+  the generated project rather than assert anything, and the release APK is signed with the debug
+  keystore. Their result is evidence for a human, not a merge gate.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
   step is the docs check) and `desktop-e2e` (packaging plus six journeys). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
@@ -278,8 +285,8 @@ and reinstall the previous version — write the exact path in the notes (`%APPD
 
 ## 9. Android
 
-> **Manually run.** `mobile` builds a debug APK and `apk-release` an unsigned (debug-keystore)
-> release APK; nothing is signed with the upload key and nothing is uploaded to Play. The steps
+> **Manually run.** The `manifest` job asserts the merged Android manifest and `apk` / `apk-release`
+> compile it, but nothing is signed with the upload key and nothing is uploaded to Play. The steps
 > below are the release procedure, performed by hand.
 
 Keystore: generated once, stored in the password manager and as GitHub secrets. Never in the repo,
@@ -356,7 +363,8 @@ They must never appear in a workflow file, a log, or an issue.
 
 Run by hand: there is no `release` workflow, so every box below is a human step.
 
-- [ ] `main` is green: `verify`, `image`, `desktop-e2e` passed on the exact commit being tagged
+- [ ] `main` is green: `verify`, `image`, `desktop-e2e` and, when the client changed, `manifest`
+      passed on the exact commit being tagged
 - [ ] `CHANGELOG.md` Unreleased section rewritten in user language and dated
 - [ ] Version bumped in `package.json` (root), `apps/desktop/package.json`, `apps/mobile/package.json` and `apps/mobile/app.config.js`
 - [ ] The Android `versionCode` matches `major*10000+minor*100+patch`

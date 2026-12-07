@@ -127,7 +127,7 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 2 | `pnpm contract:check` | The OpenAPI document resolves, every operation has an id and a row in `API.md`, committed types are current |
 | 3 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 4 | `pnpm lint` | `eslint .` (no prettier in this repo) |
-| 5 | `pnpm test` | `vitest run`: unit, integration and security (36 files, 301 cases on 2026-12-06, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 5 | `pnpm test` | `vitest run`: unit, integration and security (37 files, 304 cases on 2026-12-06, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
 | 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts` and `apps/mobile/src/api/schema.g.ts` are current |
 | 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
@@ -142,9 +142,10 @@ apps/mobile typecheck`, `pnpm --dir apps/mobile test`, `pnpm --dir apps/mobile t
 `pnpm --dir apps/mobile install` does not touch the root lockfile. No emulator is used on this
 host: behaviour is Jest (`jest-expo`), the visual check is Playwright against
 `expo export --platform web` at 390 × 844, and the four Android reference frames are captured from
-`design/mockup.html` by the same browser. The two Android-only guarantees this host cannot verify
-(the upload foreground service and the media notification) are named in TESTING.md §8 — do not
-describe them as tested.
+`design/mockup.html` by the same browser. The Android-only guarantees this host cannot verify
+(the upload foreground service, the media notification, the ~3 minute background cut-off without a
+media session and the expo-sqlite driver round-trip) are named in TESTING.md §8.4 — do not describe
+them as tested.
 
 Documentation-only changes still run `pnpm docs:check` (links and anchors). A broken link is a
 failing test. Mermaid rendering, `redocly lint` and the rest of the planned docs job are **not**

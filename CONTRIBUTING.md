@@ -28,15 +28,29 @@ commands (AGENTS.md §7). The design gate needs a Chromium download the first ti
 ```bash
 git clone <repo> && cd BerryDisco
 pnpm install
+cp .env.example .env          # set DATABASE_URL to the localhost dev DB,
+                              # HOST=0.0.0.0 for a phone, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+pnpm dev:mobile               # DB + migrations + API + worker, then Metro
+pnpm dev:desktop              # or: the same stack, then Electron + Vite
+pnpm dev:stop                 # when you are done
+
+# Granular, when you want the logs in your own terminals:
 pnpm test:db                  # disposable Postgres on 127.0.0.1:55432
-cp .env.example .env          # set DATABASE_URL to the localhost test DB,
-                              # JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
 pnpm db:migrate
 pnpm dev:api                  # terminal 1
 pnpm dev:worker               # terminal 2
-pnpm dev:desktop              # terminal 3 (Electron + Vite)
+pnpm dev:desktop:renderer     # terminal 3 (Electron + Vite)
 pnpm --dir apps/mobile install # once, separately (hoisted node_modules)
 ```
+
+Both `dev:` clients also sign you in. The script exports `ADMIN_EMAIL`, `ADMIN_PASSWORD` and the
+API address as dev-only defaults, so a cold start fills the connect and login forms and submits
+them itself, landing in the library with no taps
+([mobile](apps/mobile/src/core/config/devDefaults.ts),
+[desktop](apps/desktop/src/renderer/src/lib/dev-credentials.ts)). The client bundle reads them at
+start, the values are gated on a dev build, and any missing value turns the feature off — comment
+them out in `.env` (or run the client without the script) to walk the gate by hand. Never export
+them when building a release.
 
 ## Daily commands
 

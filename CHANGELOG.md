@@ -10,6 +10,19 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **A dev build signs itself in, in both clients.** `pnpm dev:mobile` and `pnpm dev:desktop`
+  export `ADMIN_EMAIL`, `ADMIN_PASSWORD` and the API address from `.env` as client-visible dev
+  defaults (`EXPO_PUBLIC_BERRYDISCO_DEV_*` for the Expo bundle, `VITE_BERRYDISCO_DEV_*` for the
+  Electron renderer); the connect form and the login form arrive filled and submit themselves
+  once per launch, so a cold start lands in the library with no taps. Typing the LAN address and
+  the admin password on every restart added nothing after the first run, and a stale DHCP address
+  was the usual reason a launch failed. Four boundaries: the values exist only when all three are
+  present in `.env`, they are read only in a dev build (`__DEV__`, `import.meta.env.DEV`), they
+  are never stored in the repository, and one refused probe or refused password stops the
+  attempt — the forms are prefilled and editable, and signing out stays signed out. The rules are
+  tested on the module and on the store (`devDefaults.test.ts`, `devAutoSignIn.test.tsx`,
+  `dev-credentials.test.ts`); a release build has none of it, because `.env` does not reach CI.
+
 - **The Android client is React Native (Expo), replacing the Flutter app
   ([ADR-0018](docs/adr/0018-react-native-client.md)).** Same screens, same copy, same tokens; one
   language for all three clients. expo-router gives every screen a URL, which is what the new
@@ -131,6 +144,30 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The mobile gates now assert what the review found them assuming.** The design gate checks the
+  canvas on all 17 screenshots instead of the first one: every `shoot()` proves a
+  `color.surface.canvas` surface covers the viewport, and the expected colour is converted from
+  the token rather than copied into the spec (`apps/mobile/e2e/design.spec.ts`).
+  `no-raw-values.test.ts` scans `.ts` as well as `.tsx` and covers metric literals — padding,
+  margin, gap, inset, size, line height, opacity, elevation — both as style properties and as
+  numeric JSX props, plus `boxShadow`; `e2e/` is out of scope by path, not by an allow-list entry.
+  The merged-manifest check reads what Gradle actually merged: `manifest` is a blocking job that
+  runs `:app:processDebugManifest` and asserts
+  `android/app/build/intermediates/merged_manifests/`, and `apk` drops to an advisory compile gate
+  (`.github/workflows/ci.yml`, [ADR-0018](docs/adr/0018-react-native-client.md),
+  [CI_CD.md](docs/ops/CI_CD.md) §9, `SECURITY.md` §4.2).
+
+- **User-facing copy has one home: `apps/mobile/src/i18n/en.json`.** Every string a screen shows is
+  read through `t('dotted.key')` at the call site instead of being written in the component, so a
+  screen test that asserts exact English copy and a translator both have one place to look; a key
+  missing from the table throws in development. The words themselves are unchanged
+  (`apps/mobile/src/i18n/`, [ADR-0018](docs/adr/0018-react-native-client.md)).
+
+- **Documentation follows the code.** ADR-0018, `SECURITY.md` §4.2, `TESTING.md` §8, `CI_CD.md` §9
+  and `HANDOFF.md` §6 describe the gates, the per-event telemetry field, the signing-out scope and
+  the blocking manifest job as they now are — including the two Android-only guarantees no gate on
+  this host can report.
+
 - **The mobile client's batch import poll is generated, not written by hand.** The two files that
   carried `GET /imports?ids=` were hand-written in `swagger_parser`'s style because the toolchain
   looked absent: `which flutter` and `which dart` return nothing on this host, but the SDK is
@@ -213,6 +250,55 @@ are met (first `1.0.0`).
   for the server." The mobile engine requeues a rate-limited row for the same reason.
 
 ### Fixed
+
+- **Plays are accepted again.** `PlaybackEvent.source` is required and the client never sent it, so
+  `POST /playback/events` answered `400` on every flush and no play was ever recorded. The platform
+  is stamped on each event as it is sent — `android` — because the batch body is `{events}` with
+  `additionalProperties: false` (`apps/mobile/src/features/telemetry/telemetryService.ts`,
+  `domain/playEvent.ts`; `API.md` §10).
+
+- **A refresh that cannot reach the server no longer signs you out.** A transport failure or a 5xx
+  deleted the keystore's refresh token, so a phone that lost signal came back signed out and the
+  next launch had no session to restore. Only a `401` from `/auth/refresh` ends the session now;
+  anything else drops the stale access token and keeps the refresh token, so the next attempt is a
+  retry rather than a fresh sign-in (`apps/mobile/src/features/auth/data/authRepository.ts`,
+  [ADR-0004](docs/adr/0004-single-user-auth.md)).
+
+- **Signing out leaves nothing of the previous session behind.** It now cancels the queries in
+  flight, clears the query cache, dismisses the failure banner, empties the cover cache — memory
+  and disk, whose keys are server ids — and stops the upload queue, deleting its rows so a restart
+  does not resume them (`apps/mobile/src/core/services.ts`, `apps/mobile/app/_layout.tsx`;
+  [ADR-0007](docs/adr/0007-client-state-and-offline.md)).
+
+- **A chunk that meets an expired access token rotates instead of failing the file.** The chunk
+  `PUT` bypasses `ApiClient`, so it never got the single rotation `API.md` §5 asks for: it now
+  rotates once on a `401 token_expired` and replays the same bytes with the new bearer, and it has
+  its own 60 s budget (`apiConfig.upload.chunkTimeoutMs`) so a stalled socket is a network failure
+  the engine retries rather than a hang (`apps/mobile/src/features/upload/data/apiUploadGateway.ts`,
+  `src/core/config/apiConfig.ts`).
+
+- **The upload queue drains while it is making progress, and it starts at launch.** One `pump()`
+  was one pass, which transfers two files and stops, so a folder import waited for the sheet to be
+  reopened and a rate-limited row waited forever. A pump now runs passes until no row is pending or
+  a pass moves neither a byte nor a stage, capped at 20, and the root layout pumps once per
+  signed-in session (`apps/mobile/src/features/upload/presentation/uploadsController.ts`,
+  `app/_layout.tsx`).
+
+- **Android keeps playing with the screen off.** Each source is registered with the media session
+  through `setActiveForLockScreen(true, metadata)` for its lifetime; without it the OS stops the
+  audio after about three minutes in the background, which is what background playback needs
+  (`apps/mobile/src/features/player/data/expoAudioEngine.ts`). The notification this drives is not
+  verified on this host, and neither is the upload foreground service
+  ([TESTING.md](docs/qa/TESTING.md) §8).
+
+- **Every progress bar is 4 dp.** The height was a prop with a default of 4, and the one caller that
+  passed `border-width.focus` shipped the bar at half the height `DESIGN_SYSTEM` §7.8 requires. It
+  is `component.progress.track-height` with pill ends and no prop
+  (`apps/mobile/src/design/components/ProgressBar.tsx`, `design/tokens.json`).
+
+- **Signing out asks first.** Both scopes open a confirm dialog, because signing out is an access
+  action (`apps/mobile/src/design/components/ConfirmDialog.tsx`,
+  `src/features/settings/presentation/SettingsScreen.tsx`; [DESIGN.md](design/DESIGN.md) §6.4).
 
 - **A `Retry-After` longer than a minute no longer reopens the queue early.** `wait()` clamps a
   sleep to one `MAX_WAIT_SLICE_MS` slice (60 s) and returns, and `waitForGate()` used it once: a

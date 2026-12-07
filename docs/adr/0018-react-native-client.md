@@ -4,7 +4,7 @@
 - **Date:** 2026-12-06
 - **Affects:** `apps/mobile`, `packages/design-tokens`, `scripts/generate-contract-types.ts`, CI
 - **Supersedes:** [0016](0016-dart-client-generation.md) (Dart client generation)
-- **Amends:** [0001](0001-monorepo-and-toolchain.md) (client languages), [0009](0009-design-token-pipeline.md) (second token output), [0010](0010-testing-and-ci-gates.md) (mobile gates)
+- **Amends:** [0001](0001-monorepo-and-toolchain.md) (client languages), [0007](0007-client-state-and-offline.md) (Android stack), [0009](0009-design-token-pipeline.md) (second token output), [0010](0010-testing-and-ci-gates.md) (mobile gates)
 
 ## Context
 
@@ -135,8 +135,9 @@ token field, and `TokenGate` is memory-only. That is unchanged from ADR-0004.
 | Behaviour | `pnpm --dir apps/mobile test` | Jest: repositories, state machines, screens, design invariants |
 | Design invariants | `pnpm --dir apps/mobile test` (`no-raw-values.test.ts`, `appConfig.test.ts`) | No colour/type literal outside the token generator; the Android controls |
 | Visual | `pnpm --dir apps/mobile test:e2e:design` | Exports the web build, screenshots 17 states at 390 × 844 with a mocked server, and captures the four Android reference frames from `design/mockup.html` |
-| Generated artefacts | `pnpm verify` | `contract:types` and `tokens` diffs include the mobile outputs |
-| Native build | CI `mobile` job: `expo prebuild --platform android` + Gradle `assembleDebug` | The generated manifest and a compilable APK; **not** exercised on this host |
+| Generated artefacts | `pnpm verify` | `contract:types` and `tokens` diffs include the mobile outputs (`src/api/schema.g.ts`, `src/design/tokens.g.ts`) |
+| Native manifest | CI `manifest` job, **blocking**: `expo prebuild --platform android`, then `./gradlew :app:processDebugManifest`, then `pnpm check:manifest` in `apps/mobile` | The merged manifest: cleartext denied, backups off, the exact permission set, one exported component, the playback service present ([SECURITY](../SECURITY.md) §4.2) |
+| Native compile | CI `apk` job, advisory (`continue-on-error`): `expo prebuild --platform android` then Gradle `assembleDebug`; `apk-release` adds R8 and resource shrinking | A compilable generated project and a debug APK; **not** exercised on this host, and nothing it uploads is signed for release |
 
 ## Consequences
 
@@ -152,9 +153,15 @@ token field, and `TokenGate` is memory-only. That is unchanged from ADR-0004.
   documented as harness-only.
 - **Two Android guarantees are not verified on this host**: the upload foreground service (the
   queue is durable and resumes on launch, and `uploadKeepAlive.ts` is the seam a native
-  implementation plugs into) and the media notification/lock-screen controls of `expo-audio`
-  (configured through `setAudioModeAsync`, asserted only by reading the module's API). TESTING.md
-  says so instead of claiming otherwise.
+  implementation plugs into) and what the media notification actually shows.
+  `setAudioModeAsync({ shouldPlayInBackground: true })` sets the global mode, and it is *not*
+  enough on its own: Android stops the audio after about three minutes unless the player is
+  registered with the media session, so `ExpoAudioEngine.replace()` calls
+  `player.setActiveForLockScreen(true, metadata)` for every source that carries metadata and
+  `clearLockScreenControls()` when the player stops or is released. The registration is asserted
+  against a fake plugin in `src/features/player/data/expoAudioEngine.test.ts`; the notification,
+  its artwork and the media buttons are unverified here. TESTING.md says so instead of claiming
+  otherwise.
 - **Hashing runs on the JS thread.** `sha256File` is an incremental pure-TypeScript SHA-256 over
   1 MiB windows with a yield between them; the Flutter client used an isolate. Large files will
   take longer than they did, and the progress row is what makes that visible. Moving it to a

@@ -50,6 +50,12 @@ only, and editing them later has no effect ([`RUNBOOK.md`](RUNBOOK.md) §1). Log
 `POST /api/v1/auth/login`, change the password from the client, then delete it from `.env`: it is a
 bootstrap credential, not a setting. Never publish port 8080 directly; terminate TLS in front (§4).
 
+Those two variables also prefill the **dev** clients: `pnpm dev:mobile` and `pnpm dev:desktop`
+export them to the bundler as `EXPO_PUBLIC_*` / `VITE_*` so a cold start signs in with no taps
+([`CONTRIBUTING.md`](../../CONTRIBUTING.md)). That is a development convenience only — this
+deployment never sets them for a client build, and a release client ignores them
+(`__DEV__` / `import.meta.env.DEV` is false).
+
 ## 3. `deploy/docker-compose.yml`
 
 Two services from one image tag, one database, one bind mount. The comments are load-bearing: they

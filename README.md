@@ -73,14 +73,18 @@ A single-user backend in one Compose stack:
 - **Ops:** Postgres-only state, pg-boss jobs, readiness probe, GC, `rescan`/`reset-password`/
   `revoke-sessions`/`unblock` CLI, Docker image, Caddy TLS profile and a backup script.
 
-Known M1 limitation: `PATCH /tracks` edits the index; a full rescan restores the file's embedded
-tags until M3 adds tag writing.
+`PATCH /tracks` writes the edit into the file (atomic temp + fsync + read-back + rename, never
+moving it) through a `tags.write` job: MP3 (ID3v2.3/2.4), FLAC (Vorbis comments) and non-fragmented
+MP4/M4A. A container without a writer reports `tagWriteStatus: unsupported` rather than a silent
+success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
-player, playlists, smart rules, metadata review). The Android client and the search/stats/downloads
-surfaces (M3) are not implemented yet. The API contract in
+player, playlists, smart rules, metadata review). The Android client implements the same flows on
+Expo (connect, login, library, upload with resume, player, playlists, smart rules, settings). The
+search/stats/downloads surfaces (M3) are not implemented on either client, and the API contract in
 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is frozen for v1; `/search` is reserved and
-returns `404`.
+returns `404`. Neither client has been exercised on a physical phone or over the internet yet: what
+is and is not verifiable on a development host is [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4.
 
 ## Desktop client
 
@@ -115,12 +119,26 @@ Full instructions, TLS and backups: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYME
 
 ```bash
 pnpm install
-pnpm test:db                     # disposable Postgres on 127.0.0.1:55432
-pnpm dev:api                     # tsx watch, port 8080
-pnpm dev:worker                  # import/scan/gc consumer
-pnpm verify                      # docs + contract + typecheck + lint + tests
+pnpm dev:mobile                  # DB + migrations + API + worker, then Metro (Expo Go QR)
+pnpm dev:desktop                 # the same stack, then Electron + Vite
+pnpm dev:stack                   # backend only, prints the local and LAN URLs
+pnpm dev:stop                    # stops the API and worker that dev:mobile/dev:desktop started
+pnpm verify                      # docs + contract + typecheck + lint + tests, then the artefact diffs
 pnpm build                       # bundles dist/{server,worker,cli}.js
 ```
+
+The `dev:*` commands above are idempotent: they reuse a running Postgres, API or worker, apply
+pending migrations, and leave the backend detached so closing Metro does not stop imports. The
+granular commands stay available when you want watch mode in your own terminal:
+`pnpm test:db`, `pnpm dev:api`, `pnpm dev:worker`, `pnpm dev:desktop:renderer`.
+
+`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `typecheck`, `lint`, `test`,
+then `contract:types` and `tokens` followed by `git diff --exit-code` over the committed outputs,
+so a stale generated file or a broken doc link fails locally as well as in CI. It is not the whole
+of CI, though: the `image`, `desktop-e2e`, `mobile` and `manifest` jobs
+([`docs/ops/CI_CD.md`](docs/ops/CI_CD.md) §4) run only on GitHub, and nothing in `apps/mobile` is
+part of `verify` at all — that app installs on its own and its gates are
+[`apps/mobile/README.md`](apps/mobile/README.md).
 
 Useful commands:
 

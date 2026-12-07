@@ -1,6 +1,6 @@
 # 0001 — Monorepo layout and toolchain
 
-- **Status:** Accepted
+- **Status:** Accepted (2026-12-05); amended 2026-12-05 (Turborepo) and 2026-12-06 (React Native client)
 - **Date:** 2026-12-05
 - **Affects:** repository root, `package.json`
 
@@ -8,8 +8,19 @@
 > describe what was considered when the layout was chosen; what shipped is pnpm workspaces driven
 > by root `package.json` scripts (`pnpm verify`, `pnpm test:unit`, `pnpm test:integration`), with
 > no `turbo.json`, no task graph and no remote cache. Root scripts are the whole change detector;
-> CI runs one `verify` job ([../ops/CI_CD.md](../ops/CI_CD.md) §4). The Flutter client is outside
+> CI runs one `verify` job ([../ops/CI_CD.md](../ops/CI_CD.md) §4). The mobile client is outside
 > pnpm and outside `verify` ([../qa/TESTING.md](../qa/TESTING.md) §9).
+
+> **Amendment (2026-12-06):** **the third deliverable is React Native, not Flutter.** The Context,
+> options and Decision below name `pub`, Gradle and `flutter analyze` because that was the client
+> when the layout was chosen; [0018](0018-react-native-client.md) replaced it with an Expo app in
+> TypeScript. The layout decision survives intact — `apps/mobile` is still not a pnpm workspace
+> member — but it is now not a member for a different reason: the app keeps its own
+> `pnpm-workspace.yaml` and its own lockfile because Metro needs a hoisted `node_modules`, not
+> because it speaks a different package manager. What the toolchain change did alter: the app is
+> driven by `pnpm --dir apps/mobile typecheck`, `pnpm --dir apps/mobile test` and
+> `pnpm --dir apps/mobile test:e2e:design`, so one package manager now covers all three
+> deliverables while `apps/mobile` stays outside root `pnpm install`.
 
 ## Context
 
@@ -47,8 +58,9 @@ a maintenance burden the moment Gradle enters the picture.
 **Positive**
 - `pnpm install` links `@berrydisco/contracts` and `@berrydisco/design-tokens` into consumers
   without publishing.
-- One `pnpm verify` covers the server, the packages and the desktop client; the Flutter client has
-  its own gates, because it needs neither `node_modules` nor the other apps' toolchain.
+- One `pnpm verify` covers the server, the packages and the desktop client; the Android client
+  (`apps/mobile`) has its own gates — `tsc`, Jest, the Playwright design gate and the blocking
+  merged-manifest job — because it is a separate hoisted workspace (ADR-0018).
 - Dependency direction is enforced by import paths and the contract check, not by a task graph.
 
 **Negative / accepted costs**

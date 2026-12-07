@@ -463,6 +463,7 @@ queue. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native
 | `src/api/{client,schema.g,smartRule}.ts` | `schema.g.ts` is generated from the contract and never edited; `client.ts` is the one HTTP client (bearer, single-flight refresh on `token_expired`, timeout, failure mapping); `smartRule.ts` is the hand-written codec for the one schema whose operand is a union. |
 | `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. |
 | `src/design/` | `tokens.g.ts` (generated), `theme.ts` (the only adapter from tokens to React Native units and platform font families), and the shared components: text, button, icon button, field, chip, app bar, nav, rows, skeleton, empty state, banners, badges, sheet, waveform seek, artwork. |
+| `src/i18n/` | `en.json`, the one string table (eight namespaces, 140 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
 | `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
 | `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
 | `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `presentation/playback.ts` (the one machine per process). |
@@ -490,8 +491,11 @@ nothing else records a play.
 **Verification without an emulator.** Jest covers the state machines, repositories and screens;
 `expo export --platform web` plus Playwright at 390 × 844 renders the shipping components through
 `react-native-web` and screenshots every screen next to the reference frames from
-`design/mockup.html`. `docs/qa/TESTING.md` §8 owns the exact commands and the two Android-only
-guarantees (foreground upload service, media notification) that this host cannot verify.
+`design/mockup.html`. `expo prebuild` + AGP's `processDebugManifest` + `pnpm check:manifest` asserts
+the **merged** Android manifest, which is the only place a dependency's declared permission or
+exported component becomes visible. `docs/qa/TESTING.md` §8 owns the exact commands and the
+Android-only guarantees (foreground upload service, media notification and lock-screen session, the
+real `expo-sqlite` driver) that this host cannot verify.
 
 ### 8.3 Shared UI contract
 
@@ -540,7 +544,7 @@ event per device; no synchronisation protocol needed.
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
 | **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Verify in CI where possible (`docs/qa/TESTING.md` §6). |
-| **i18n** | English at MVP, but no hard-coded user-facing strings in components — `en.json` from day one so a second locale is a file, not a refactor. |
+| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (eight namespaces, 140 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
 
 ---
 

@@ -11,11 +11,12 @@ The working tree is clean except for this file. Latest full gate, run after the 
 
 ```text
 pnpm verify        0 warnings, 330 links; 33 paths / 42 operations / 48 schemas;
-                   301 tests in 36 files; typecheck + lint clean;
+                   304 tests in 37 files; typecheck + lint clean;
                    contract types and token artefacts regenerate with no diff
 desktop E2E        9/9 Playwright specs against the packaged app (~27 s)
-mobile             437 Jest tests, tsc clean, 17-screen design gate green,
-                   4 Android mockup reference frames captured, generated artefacts in sync
+mobile             51 Jest suites, tsc clean, 17-screen design gate green,
+                   4 Android mockup reference frames captured, generated artefacts in sync,
+                   merged-manifest gate blocking in CI (`manifest` job)
 pnpm build         dist/{server,worker,cli}.js
 ```
 
@@ -34,13 +35,14 @@ the 30-day dogfood, the reference-VPS timings, and everything that needs a physi
 | DB | `packages/db` | Drizzle schema, migrations 0001–0005, UUIDv7, pg-boss helpers, `track_content_hashes`. |
 | FS | `packages/fs` | Path resolution, sanitisation, codec detection, hashing, disk space, typed `PathRejected`. |
 | Tokens | `packages/design-tokens` | `design/tokens.json` → `tokens.css`, `tokens.json`, `apps/mobile/src/design/tokens.g.ts`. |
-| Tests | `apps/api/test`, `apps/worker/test`, `packages/*/src/*.test.ts`, `apps/mobile/src/**/*.test.ts(x)`, `apps/mobile/e2e`, `apps/desktop/e2e` | 301 Vitest, 437 Jest, 9 desktop Playwright + 18 design-gate Playwright tests, including the 87-case security suite in `apps/api/test/security/`. |
-| Deploy | `deploy`, `.github/workflows/ci.yml` | Multi-stage image, Compose, Caddy TLS profile, backup script; CI: `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `apk`, `apk-release`. |
+| Tests | `apps/api/test`, `apps/worker/test`, `packages/*/src/*.test.ts`, `apps/mobile/src/**/*.test.ts(x)`, `apps/mobile/e2e`, `apps/desktop/e2e` | 304 Vitest, 53 Jest suites, 9 desktop Playwright + 18 design-gate Playwright tests (17 screens and the reference-frame capture), including the 87-case security suite in `apps/api/test/security/`. |
+| Deploy | `deploy`, `.github/workflows/ci.yml` | Multi-stage image, Compose, Caddy TLS profile, backup script; CI: `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest`, `apk`, `apk-release`. |
 
 ADRs 0001–0018. 0018 (React Native client) supersedes 0016 (Dart client generation) and records
 why the Android client moved off Flutter; 0014 (contract source) and 0015 (tag write-back) were
-accepted during this work, and 0001/0007/0008 were amended in place rather than left contradicting
-the code.
+accepted during this work. 0001 carries the no-task-runner amendment and 0007 a "what the clients
+actually ship" amendment; 0008 is superseded by 0014, not amended. Read the ADR, not this line,
+before relying on any of them.
 
 ## 3. How to run it
 
@@ -59,9 +61,10 @@ is its own pnpm workspace with a hoisted `node_modules`, so it is installed sepa
 ```bash
 cd apps/mobile && pnpm install
 pnpm typecheck                               # tsc --noEmit
-pnpm test -- --runInBand                     # jest-expo, 437 cases
+pnpm test -- --runInBand                     # jest-expo, 53 suites
 pnpm test:e2e:design                         # export + 17 screenshots + 4 mockup frames
-pnpm exec expo prebuild --platform android --no-install && pnpm check:manifest
+pnpm exec expo prebuild --platform android --no-install
+(cd android && ./gradlew :app:processDebugManifest --no-daemon) && pnpm check:manifest
 ```
 
 The native APK build needs JDK 21 and `~/Android/Sdk`; it is a CI job, not the local gate.
@@ -77,7 +80,7 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 
 - **`pnpm verify`** — the chain is now `docs:check && contract:check && typecheck && lint && test`
   **plus** the two artefact diffs (`contract:types`, `tokens`), so a stale generated file fails the
-  local gate as well as CI. 301 tests / 36 files, including 87 security cases
+  local gate as well as CI. 304 tests / 37 files, including 87 security cases
   (`apps/api/test/security/`) covering token forgery, rotation/reuse, lockout, upload caps and
   traversal, Range abuse, path containment, idempotency, CORS, log redaction and a 39-route
   auth sweep.
@@ -90,19 +93,26 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 - **Tag write-back** — 20 tests (11 integration, 9 writer): pending → written, dedupe across
   re-imports via `track_content_hashes`, `unsupported` containers reported, read-only file, crash
   adoption, rescan keeps the edit.
-- **Mobile** — 437 Jest cases (upload engine and queue contract, telemetry batching, player state
-  machine, playlist reorder rollback, smart-rule validation, failure copy, covers, auth refresh,
-  screens), `tsc` clean, and the 17-screen design gate green (17 PNGs plus the four mockup
-  reference frames at 390 × 844). The native project is generated by `expo prebuild` and asserted
-  by `check:manifest`; the APK jobs are advisory and have not run on this host.
+- **Mobile** — 48 Jest suites: upload engine, queue contract and the resume-after-kill audit, the
+  controller that drains the queue, telemetry batching, the player state machine and its lock-screen
+  registration, playlist reorder rollback, smart-rule validation, failure copy, covers, auth
+  refresh, the i18n table, and the screens; `tsc` clean, and the 17-screen design gate green (17
+  PNGs plus the four mockup reference frames at 390 × 844). The shell's pump/teardown test lives in
+  `__tests__/rootLayout.test.tsx`, which `pnpm test` collects, and `__tests__/routeTree.test.ts`
+  fails if a test or a non-route module is put back under `app/` — `expo-router` bundles every file
+  there, which is what broke `pnpm dev:mobile` and the Android export. The merged Android
+  manifest is asserted by `pnpm check:manifest` over AGP's `processDebugManifest` output, blocking
+  in the `manifest` job; the APK jobs are advisory and have not run on this host. What this host
+  cannot prove is listed in TESTING §8.4.
 - **Not measured / not verified here**: Docker image and Compose stack, Caddy TLS, restic restore,
   Windows NSIS, macOS DMG, Physical Android behaviour, the reference-VPS latency targets and the
   30-day dogfood.
 
 ## 5. Decisions taken during this round (all recorded in ADRs or product docs)
 
-- **ADR-0014 accepted**: `openapi.yaml` is the reviewed source; TS and Dart types are generated from
-  it; request Zod schemas are checked against it. AGENTS §2.3/§3/§4 were rewritten to match.
+- **ADR-0014 accepted**: `openapi.yaml` is the reviewed source; TypeScript types for the API,
+  worker, desktop and mobile are generated from it; request Zod schemas are checked against it.
+  AGENTS §2.3/§3/§4 were rewritten to match.
 - **ADR-0015 accepted**: `PATCH /tracks` writes the edit into the file atomically (temp + fsync +
   read-back + rename, never moving it), through a `tags.write` job. `tracks.sha256` follows the
   current bytes; superseded digests live in `track_content_hashes` so re-imports still resolve to
@@ -120,15 +130,20 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
   exception are gone because the player passes the bearer header to `expo-audio`. The old Flutter
   client shipped `usesCleartextTraffic=false` with a loopback-only exception for the player's
   local proxy, `allowBackup=false`, `FLAG_SECURE` on login and tapjacking guards; the manifest
-  controls are asserted by `apps/mobile/test/android/manifest_test.dart`.
+  controls are asserted by [`src/design/appConfig.test.ts`](apps/mobile/src/design/appConfig.test.ts)
+  (from `app.config.js`) and, for the merged manifest, by
+  [`scripts/check-generated-manifest.mjs`](apps/mobile/scripts/check-generated-manifest.mjs)
+  (`pnpm check:manifest`) in the blocking `manifest` CI job. `check:manifest` has its own Jest
+  coverage in [`manifestScript.test.ts`](apps/mobile/src/design/manifestScript.test.ts).
 - **Playlist/collection scope** stayed in M2 (owner decision, 2026-12-05): manual playlists and
   smart rules shipped on both clients instead of M3.
 
 ## 6. Known gaps, in priority order
 
 1. **One physical-phone pass** (Android): foreground service across a 500 MB upload with the screen
-   off, media notification and lock-screen controls, audio focus, `mediaPlayback` runtime
-   permission, ExoPlayer against the loopback proxy. Nothing here proves any of it.
+   off, the media notification and lock-screen transport, playback past the three minutes Android
+   allows without `setActiveForLockScreen`, audio focus and interruption, and the real
+   `expo-sqlite` round-trip. Nothing here proves any of it (TESTING §8.4).
 2. **Reference-host measurement**: M1 exit criterion 8 (browse p95 < 150 ms at 20k tracks) and M2's
    five-minute clean-install target are dev-host numbers today. `scripts/bench-browse.ts` and
    `scripts/bench-import.ts` exist; the 100k-track run and the VPS do not.
@@ -170,9 +185,12 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 - The reader is `music-metadata`; the writer is ours. If you change one, change the verify step in
   `apps/worker/src/tags/write.ts` — it reads the file back before `rename()`.
 - Android: `android/` is generated by `expo prebuild` and gitignored; `app.config.js` is the
-  authority. `pnpm --dir apps/mobile check:manifest` asserts the merged manifest (permissions,
-  exports, cleartext, backups, no deep links) after a prebuild. There is no loopback cleartext
-  exception any more: the player passes the bearer header to `expo-audio` directly.
+  authority. `pnpm --dir apps/mobile check:manifest` asserts the **merged** manifest (permissions,
+  exports, cleartext, backups, no deep links) and therefore needs Gradle to have folded the library
+  fragments in first: prebuild -> `:app:processDebugManifest` -> `check:manifest`. It refuses to
+  read the prebuild input, so a bare prebuild leaves it failing, not silently passing. There is no
+  loopback cleartext exception any more: the player passes the bearer header to `expo-audio`
+  directly.
 - Docker runtime installs production deps only and runs `node dist/server.js`; `tsx` is a dev
   dependency. The Dockerfile copies `apps/desktop/package.json` and
   `packages/design-tokens/package.json` because `pnpm install` validates the workspace graph, and

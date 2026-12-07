@@ -1,8 +1,27 @@
 # 0010 — Testing strategy and CI gates
 
-- **Status:** Accepted
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates)
 - **Date:** 2026-12-05
 - **Affects:** `apps/*`, `packages/*`, `.github/workflows/`
+
+> **Amendment (2026-12-06):** **the mobile client is React Native, so layers 3 and 4 and the golden
+> tests ship in a different shape.** The Decision below names `flutter integration_test` and Flutter
+> goldens because that was the client when the strategy was written;
+> [0018](0018-react-native-client.md) replaced the Flutter client. What exists at HEAD:
+>
+> | Layer below | Gate today |
+> | --- | --- |
+> | Contract (3) | `pnpm contract:check` (the document resolves, every operation has an id and a row in `API.md`, committed types are current) plus `apps/api/test/integration/contract.test.ts` (the route table matches the document in both directions, [ADR-0014](0014-contract-source.md)). No Schemathesis, Prism or `oasdiff` run |
+> | E2E (4) | The six Playwright journeys against the packaged Electron app (`desktop-e2e` job). The mobile client has **no device or emulator run**: its gate is the design gate — `expo export --platform web` rendered through `react-native-web` in Playwright at 390 × 844 — plus the Android manifest asserted from Gradle's merged output in the blocking `manifest` job |
+> | Goldens | No Flutter goldens and no committed pixel baselines on either client: the mobile screenshots are review artefacts, and the desktop visual snapshots were never written |
+>
+> Two command claims in the Follow-up are also wrong today: there is no `test:contract` script, and
+> `pnpm verify` is five gates plus two generated-artefact diffs (`docs:check` → `contract:check` →
+> `typecheck` → `lint` → `test`, then `contract:types` and `tokens` each followed by `git diff
+> --exit-code`), not six stages — `test:unit` and `test:integration` are not separate stages,
+> because `pnpm test` runs both in one Vitest invocation. `docs/qa/TESTING.md` §9 is the current
+> table. Nothing else changed: fast feedback, a test with every bug fix, and coverage as a signal
+> rather than a gate.
 
 ## Context
 

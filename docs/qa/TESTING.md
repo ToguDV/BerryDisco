@@ -26,7 +26,7 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        4 files        contract shapes, path policy, tag writers, rule serialisation
 ```
 
-Counts are from `pnpm test` at 2026-12-06 03:07: **36 files, 301 cases**, all green, 60 s wall
+Counts are from `pnpm test` at 2026-12-06 08:33: **37 files, 304 cases**, all green, 73 s wall
 clock with Postgres on `127.0.0.1:55432`. They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
 security suite, the desktop renderer and the mobile app all contribute files), so treat the
@@ -68,13 +68,14 @@ configured (§3.1).
 | Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 6 journeys (§7.3), 6 spec files in `apps/desktop/e2e/specs/` | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries |
 | Desktop visual | **not implemented** | No Playwright snapshot is committed and the config enables none | — | No | Planned (§7.3) |
 | Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
-| Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 35 suites, 437 cases: API client, errors/copy, player machine, telemetry, upload engine/queue, smart rules, paging, formatters, auth repository, screens (§8.1) | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
-| Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls | Same job | Yes | Zero findings |
+| Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 53 suites (`pnpm exec jest --listTests`): API client, errors/copy, player machine, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
+| Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts`, `manifestScript.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls read from `app.config.js`; the merged-manifest script's own rules (§8.3) | Same job | Yes | Zero findings |
 | Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 17 screenshots at 390 × 844 and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
-| Mobile native build | `expo prebuild` + Gradle `assembleDebug` | The generated Android project from `app.config.js` | `apk` job, advisory | Not run from this host | Compiles; APK uploaded |
-| Mobile integration | `integration_test` on emulator | 4 flows (§8) | Not run — no `integration_test/` and no emulator job exist (§8.1) | No; advisory once it exists | Green twice in a row |
+| Mobile merged manifest | `expo prebuild` + `./gradlew :app:processDebugManifest` + `pnpm --dir apps/mobile check:manifest` | `scripts/check-generated-manifest.mjs` reads AGP's **merged** `AndroidManifest.xml` and asserts the SECURITY §4.2 controls (§8.3) | `manifest` job, blocking, gated by `changes` ([CI_CD](../ops/CI_CD.md) §4) | Yes, when it runs | M1–M4, M7, M10, M12 pass on the file the platform receives |
+| Mobile native compile | `expo prebuild` + Gradle `assembleDebug` / `assembleRelease` | The generated Android project from `app.config.js` | `apk` and `apk-release` jobs, both advisory | No — `continue-on-error` | Compiles; APK uploaded |
+| Mobile device behaviour | **not run** | No emulator, no device and no `integration_test/` on this host: the foreground upload service, media notification, lock-screen session and the real `expo-sqlite` driver (§8.4) | — | No | A physical-phone pass (§8.4) |
 | Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/src/design/tokens.g.ts` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 7) | Yes | Byte-identical regeneration |
-| Accessibility | **not implemented** | No axe-core dependency, no `meetsGuideline` call in any widget test | — | No | §10 is a manual script until the dependencies land |
+| Accessibility | **not implemented** | No axe-core dependency, no `meetsGuideline` call in any screen test | — | No | §10 is a manual script until the dependencies land |
 | Performance | **not implemented as a gate** | No k6 script, no nightly job. `scripts/bench-browse.ts` and `scripts/bench-import.ts` exist as developer tools; §6 records one local browse run | By hand | No | §6 |
 | Supply chain | **manual** | `pnpm audit` is not wired into CI; no Trivy step, no `audit-exceptions.json` | — | No | Planned (§9) |
 
@@ -537,17 +538,20 @@ The Android client is React Native (Expo) and is installed on its own: `pnpm --d
 install`. It is **not** a member of the root pnpm workspace, so `pnpm install` at the root neither
 installs nor updates it (ADR-0018).
 
-No test in this section needs an emulator, an Android SDK or a device. The three gates are
-headless: `tsc`, Jest, and Playwright against the exported web build.
+No test in this section needs an emulator, an Android SDK or a device. Three of the four gates are
+headless: `tsc`, Jest, and Playwright against the exported web build. The fourth, the merged
+manifest, needs a JDK and a Gradle run and is therefore a CI gate (§8.3).
 
 ```bash
 cd apps/mobile
 pnpm typecheck                 # tsc --noEmit, ~6 s
-pnpm test -- --runInBand       # jest-expo, 437 cases, ~6 s, ~450 MiB peak
+pnpm test -- --runInBand       # jest-expo, 53 suites, ~6 s, ~450 MiB peak
 pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
 pnpm test:e2e:reference        # only the mockup frames, ~2 s
+# the manifest gate, in the order the CI job runs it:
 pnpm exec expo prebuild --platform android --no-install
-pnpm check:manifest            # asserts the merged Android manifest (SECURITY §4.2)
+cd android && ./gradlew :app:processDebugManifest --no-daemon && cd ..
+pnpm check:manifest            # asserts AGP's merged manifest (SECURITY §4.2), not the prebuild input
 ```
 
 The first Playwright run needs a browser: `pnpm exec playwright install chromium`. The export in
@@ -565,28 +569,56 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 | `playwright test` (one spec) | 2.2 s + browser | 155 MiB parent, ~300 MiB Chromium | One page at a time (`workers: 1`, `fullyParallel: false`) |
 | `expo export --platform web` | ~20 s | ~1.2 GiB | Metro; the expensive step, and why the design gate is a separate command |
 | Android emulator | 2–4 GiB | — | Why there is none on this host |
-| Gradle `assembleDebug` | minutes | 2–3 GiB | CI only (`apk` job), never the local gate |
+| Gradle `processDebugManifest` + `assembleDebug` | minutes | 2–3 GiB | CI only (`manifest` and `apk` jobs), never the local gate |
 
-### 8.1 What the three gates cover
+### 8.1 What the three headless gates cover
 
-**Jest (`jest-expo`, colocated `*.test.ts(x)`).** Every domain rule has a headless test: the API
-client (bearer header, query construction, single refresh on `token_expired`, no retry on any
-other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
+**Jest (`jest-expo`, colocated `*.test.ts(x)`, 53 suites).** Every domain rule has a headless test:
+the API client (bearer header, query construction, single refresh on `token_expired`, no retry on
+any other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
 server-origin parsing, UUIDv7 and base64, the player state machine on a fake engine and a fake
-clock, the telemetry buffer and service, the upload engine and queue contract, the smart-rule
-vocabulary, album ordering, cursor paging/dedupe, the row formatters, the auth repository
-(single-flight rotation, persistence rules), and the screens themselves through
+clock, the telemetry buffer and service, the upload engine and queue contract, the audit of the
+queue across a process kill (`upload_queue_resume.test.ts`: the second engine resumes at the
+persisted offset, not byte 0), the controller that drains the queue without a second tap
+(`uploadsController.test.ts`), the smart-rule vocabulary, album ordering, cursor paging/dedupe, the
+row formatters, the auth repository (single-flight rotation, persistence rules), the i18n table
+(`src/i18n/i18n.test.ts`: resolution, substitution, no empty leaf, and no literal copy left in the
+folders the translation pass owns), and the screens themselves through
 `@testing-library/react-native` with an injected repository or a stubbed store.
+
+One file sits outside `src/`: `__tests__/rootLayout.test.tsx` covers the shell (tab ownership,
+`navigate` instead of `replace`, the signed-in launch pump, sign-out teardown). It is beside the
+route tree, not inside it, because `expo-router` collects its routes with
+`require.context(appRoot, true, /\.tsx?$/)`: **every** file under `app/` is bundled for every
+platform, so a test file there is imported by the route collection and drags
+`@testing-library/react-native` — and Node's `console` — into the Android bundle, which Metro
+rejects at bundle time. The web export hides that failure, because the web bundle can resolve
+`console`; only `pnpm dev:mobile` and an Android build show it. `__tests__/routeTree.test.ts` is
+the gate: it fails if a `*.test.*` file reappears under `app/`, or if a module there (the provider
+stack used to be one) has no default export and would become a route that renders nothing.
+
+The dev auto sign-in (`pnpm dev:mobile` / `pnpm dev:desktop`, CHANGELOG) has two suites, both
+about the "no": `devDefaults.test.ts` / `dev-credentials.test.ts` prove a release build and any
+incomplete environment answer `null`, and `devAutoSignIn.test.tsx` drives the store through a
+fake `AuthBackend` (`connect` before `signIn`, no credentials to a server that failed its health
+check, a refused login as one line rather than a throw) and the hook through a rendered probe
+(one attempt per launch, nothing while `restoring`, nothing after a sign-out). What no host test
+covers is the wiring the script owns — that `pnpm dev:mobile` really exports the three
+variables into Metro: that is `.env` + `scripts/dev-stack.sh`, verified by hand.
 
 **Design invariants (`src/design/*.test.ts`).**
 - `no-raw-values.test.ts` scans every `.ts/.tsx` outside the token generator and `theme.ts` and
   fails on a hex/rgb/hsl literal or on a `fontSize`/`fontFamily`/`letterSpacing`/`borderRadius`
   literal. This is the React Native counterpart of the desktop's stylelint rule and the Flutter
   client's `custom_lint` (DESIGN_SYSTEM §1.4).
-- `appConfig.test.ts` asserts the Android controls that used to live in a committed manifest:
-  cleartext denied, backups off, the exact permission set, the boot receiver blocked, no
-  deep-link scheme, the canvas/sunken colours equal to their tokens, and only the native modules
-  the client uses (SECURITY.md §4.2).
+- `appConfig.test.ts` asserts the Android controls from `app.config.js`: cleartext denied, backups
+  off, the exact permission set, the boot receiver blocked, no deep-link scheme, the canvas/sunken
+  colours equal to their tokens, and only the native modules the client uses (SECURITY.md §4.2).
+- `manifestScript.test.ts` drives `scripts/check-generated-manifest.mjs` as a child process against
+  `scripts/__fixtures__/merged-manifest.xml` and mutated copies: it fails on cleartext, a `VIEW`
+  filter, a smuggled permission, a second exported component, a missing or untyped playback
+  service, allowed backups and an exported provider, resolves the newest Gradle output by default,
+  and refuses to fall back to the prebuild input (§8.3).
 
 **The design gate (`e2e/design.spec.ts`).** 17 tests, one per screen state, at 390 × 844 and 2×
 density: connect, login, library tracks, library albums, album detail, now playing, upload sheet,
@@ -606,28 +638,62 @@ output, not source: `e2e/screens/` is gitignored.
 | Area | State |
 | --- | --- |
 | `pnpm typecheck` | Clean, zero errors. The root `tsconfig.json` excludes `apps/mobile`; the app has its own `tsconfig.json` extending `expo/tsconfig.base` with `strict` and `noUncheckedIndexedAccess`. |
-| `pnpm test` | 437 cases in 35 suites, all green, no network. Counts are a timestamp, not a constant. |
-| Design invariants | Both suites green; the raw-value scan currently covers every component and screen. |
+| `pnpm test` | 53 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
+| Design invariants | Three suites: the raw-value scan over every component and screen, `appConfig.test.ts` over every control in `app.config.js`, and `manifestScript.test.ts` over every rule the merged-manifest gate applies (§8.3). |
 | Design gate | All 17 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
 | Generated artefacts | `pnpm contract:types` writes `src/api/schema.g.ts` and `pnpm tokens` writes `src/design/tokens.g.ts`; `pnpm verify` diffs both. |
 | Contract tests | The repository/mapper tests assert the request each screen produces (`limit=50`, filters only when set, `Authorization: Bearer …`) and the response mapping from sparse wire objects. |
 | Android config | Asserted from `app.config.js` by `appConfig.test.ts` (see above). `android/` is generated and gitignored. |
-| Native build | The CI `apk` job runs `expo prebuild --platform android` then Gradle `assembleDebug`. It has **not** been run from this host; it is a compile gate, not a device run. |
-| SQLite round-trip | **Not run by Jest.** `expo-sqlite` has no Node driver, so `uploadEngine` is tested against an in-memory implementation of the same queue contract and the row↔task mapping is tested purely. The real SQL path is exercised only by an Android build/device. |
-| `expo-audio` adapter | The one file with no unit test. The state machine it plugs into is covered on a fake engine; header handling, buffering events and background audio are unverified here. |
-| Foreground upload service | Not implemented as a native service in this port. The queue is durable in SQLite and resumes on launch (`uploadKeepAlive.ts` is the seam); a foreground service is a device-only follow-up. Do not describe it as working. |
-| Media notification / lock screen | Configured through `setAudioModeAsync({ shouldPlayInBackground: true })`; not rendered or asserted without a device. |
+| Merged manifest | Asserted by `pnpm check:manifest` over AGP's merged `AndroidManifest.xml` — the file the platform actually receives, including the fragments library modules fold in (§8.3). The `manifest` CI job is blocking; the Gradle run has **not** been executed from this host. |
+| Native build | The CI `apk` job runs `expo prebuild --platform android` then Gradle `assembleDebug`, and `apk-release` runs `assembleRelease`; both are advisory. Neither has been run from this host: they are compile gates, not device runs. |
+| SQLite round-trip | **Not run by Jest.** `expo-sqlite` has no Node driver, so `uploadEngine` is tested against an in-memory implementation of the same queue contract and the row↔task mapping is tested purely. The real SQL path is exercised only by an Android build/device (§8.4). |
+| `expo-audio` adapter | Covered on a fake plugin: `setActiveForLockScreen(true, metadata)` once per source, `clearLockScreenControls()` on stop and on dispose, no registration without metadata, and playback still works when the platform has no media session. Header handling, buffering events and the real Android media session are unverified here (§8.4). |
+| Foreground upload service | Not implemented as a native service in this port. The queue is durable in SQLite and **resumes at launch**: `app/_layout.tsx` pumps `uploadsController()` once per signed-in session, and `upload_queue_resume.test.ts` proves the second engine starts at the persisted offset rather than byte 0. The shell's own test, `__tests__/rootLayout.test.tsx`, is in `pnpm test` (§8.1). `uploadKeepAlive.ts` stays the seam a native service plugs into. Do not describe the service as working. |
+| Media notification / lock screen | `configureBackgroundAudio()` sets `setAudioModeAsync({ shouldPlayInBackground: true, interruptionMode: 'doNotMix' })` once, and `ExpoAudioEngine.replace()` registers the source's lifetime with `setActiveForLockScreen(true, metadata)` — without it Android stops the audio after about three minutes in the background. The calls are asserted against the fake plugin; the notification, the transport buttons and the three-minute behaviour need a device (§8.4). |
 | Hashing | Incremental SHA-256 in TypeScript over 1 MiB windows, with a yield between windows. The Flutter client used an isolate; large files will take longer, and the progress row is what shows it. |
 | Goldens | None. The design gate's PNGs are review artefacts, not committed baselines. |
 
-Widget tests per feature still apply as features arrive: each screen test injects the repository,
+Screen tests per feature still apply as features arrive: each one injects the repository,
 the player store or the upload service, and asserts copy and behaviour, not pixels. Anything that
 can be asserted one layer down is asserted there — the screens are thin by construction.
+
+### 8.3 The manifest gate
+
+`expo prebuild` writes `android/app/src/main/AndroidManifest.xml` from `app.config.js`. That file is
+the **input** of AGP's manifest merger: a library's own fragment (expo-audio's playback service,
+providers, a permission a dependency declares, the `tools:node="remove"` nodes that drop one
+again) only appears after `process<Variant>Manifest`, which writes
+`android/app/build/intermediates/merged_manifests/`. Asserting the prebuild file would describe a
+document the platform never reads.
+
+`apps/mobile/scripts/check-generated-manifest.mjs` (`pnpm --dir apps/mobile check:manifest`) reads
+the merged output, newest file first under `merged_manifests/{debug,release}/**`, and takes
+`--path` / `MANIFEST_PATH` for a specific artefact. When there is no merged manifest it fails with
+the Gradle task that produces one — it never falls back to the prebuild input. The controls it
+asserts are SECURITY §4.2 M1–M4, M7, M10 and M12; `src/design/manifestScript.test.ts` holds the
+script to them against a committed fixture and mutated copies.
+
+The order matters and the CI job encodes it: `expo prebuild` →
+`./gradlew :app:processDebugManifest` → `pnpm check:manifest`. The `manifest` job is **blocking**
+([CI_CD](../ops/CI_CD.md) §4, §6); the `apk`/`apk-release` jobs compile the same project and are
+advisory, because a compile says nothing about what the manifest declares.
+
+### 8.4 What this host cannot verify
+
+Named so nobody has to guess, and so no document claims otherwise. Each row is a device or emulator
+concern, not a missing test to write here:
+
+| Behaviour | Why Jest cannot cover it | Where it would be proved |
+| --- | --- | --- |
+| Upload foreground service | A native service: Android keeps the process alive while the screen is off and a 500 MB upload runs. `NoopUploadKeepAlive` is the shipped seam, so the engine's `begin`/`update`/`end` calls are asserted and the service is not. | A physical device, screen off, one large file |
+| Lock screen and notification | `setActiveForLockScreen` / `clearLockScreenControls` are asserted against a fake plugin, which proves the calls and not the session. | A device: transport buttons, artwork, and playback continuing past three minutes in the background |
+| `expo-sqlite` round-trip | The driver has no Node implementation. The queue is covered through its row mapping plus `MemoryUploadQueue`, which implements the same contract. | A device or emulator, with the real `upload_tasks` table |
+| Audio decoder behaviour | `expo-audio` needs a native decoder; the state machine is covered on a fake engine. | A device: buffering, audio focus, interruption handling |
 
 ## 9. CI gates and `pnpm verify`
 
 Job names and triggers mirror [CI_CD](../ops/CI_CD.md) §4; this table states what each job must
-assert. "Blocking" means the PR cannot merge. There are **six** jobs, and that is the whole
+assert. "Blocking" means the PR cannot merge. There are **eight** jobs, and that is the whole
 workflow (`.github/workflows/ci.yml`):
 
 | Job | Asserts | Blocking |
@@ -636,9 +702,10 @@ workflow (`.github/workflows/ci.yml`):
 | `verify` | The whole chain below: `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the six §7.3 journeys against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
-| `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens` | Yes, when it runs |
-| `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug` | Compiles the generated native project; added with ADR-0018 and not yet observed on a runner from this host |
-| `apk-release` | `expo prebuild --platform android` then Gradle `assembleRelease` after `apk`: R8 and resource shrinking compile keep rules that typecheck, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
+| `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes, when it runs |
+| `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processDebugManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
+| `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug`. A compile gate; the manifest assertions belong to `manifest` above | No — `continue-on-error`; added with ADR-0018 and not yet observed on a runner from this host |
+| `apk-release` | Advisory, after `apk`: `expo prebuild --platform android` then Gradle `assembleRelease`: R8 and resource shrinking compile keep rules that typecheck, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
 
 Before pushing, a developer runs one command:
 
@@ -656,10 +723,11 @@ invocation, and there is no `test:contract` script.
 `pnpm verify` is not runnable on a machine without Postgres: `pnpm test` includes every
 integration file. `pnpm test:db` starts the container the default `TEST_DATABASE_URL` points at.
 The Android client is **not** part of `pnpm verify`: it is its own pnpm workspace (so it has its
-own install and lockfile), and its gates live in the `mobile` job (§8). Two things that read the
-repository's sources do run in `verify`, because they are node builds: `pnpm contract:types`
-writes the mobile contract types and `pnpm tokens` writes the mobile tokens, and both outputs are
-diffed there.
+own install and lockfile), and its gates live in the `mobile` and `manifest` jobs (§8). Two things
+that read the repository's sources do run in `verify`, because they are node builds:
+`pnpm contract:types` writes the mobile contract types and `pnpm tokens` writes the mobile tokens,
+and both outputs are diffed there. Neither command runs Jest, `tsc` or Gradle for `apps/mobile`, so
+a client-only regression is caught by the jobs, never by the local gate.
 
 ### 9.1 Planned jobs, deliberately not in the workflow
 
@@ -675,7 +743,7 @@ PR that relies on it is relying on nothing:
 | Nightly `e2e`, `perf`, `schemathesis` | No cron entry, no compose-stack smoke, no k6 script (§6 is one recorded local run) |
 | Weekly `audit` | `pnpm audit` is not wired anywhere; ADR-0011's exception file does not exist |
 | `release` (image publish + cosign, Electron publish, AAB → Play) | Tagging and publishing are still manual; there is no `v*` workflow |
-| Branch protection requiring `docs`, `lint`, `typecheck`, `unit`, `integration`, `contract` | Those check names are never produced by `ci.yml`, so requiring them would block every merge. What GitHub sees is `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `apk-release` |
+| Branch protection requiring `docs`, `lint`, `typecheck`, `unit`, `integration`, `contract` | Those check names are never produced by `ci.yml`, so requiring them would block every merge. What GitHub sees is `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest`, `apk-release` |
 | Security suite in `integration` | Only 17 of the 27 §4 cases have files, and no job reports a security-specific result (§2, §4) |
 
 ## 10. Accessibility testing
@@ -688,9 +756,9 @@ required before a release.
   critical or serious violations, moderate ones with a linked issue. Until then this section is a
   manual gate.
 - **Mobile, automated:** not wired. `meetsGuideline(androidTapTargetGuideline)`,
-  `textContrastGuideline` and `labeledTapTargetGuideline` are the intended assertions and none of
-the 16 widget-test files calls one. When they land, the 48 dp floor comes from `tokens.json`
-`size.touch-target-min`.
+  `textContrastGuideline` and `labeledTapTargetGuideline` are the intended assertions and no
+  `@testing-library/react-native` test calls one. When they land, the 48 dp floor comes from
+  `tokens.json` `size.touch-target-min`.
 - **Keyboard-only script** (desktop, by hand each release): Tab reaches every interactive element
   in DOM order; focus is visible with the `border-width.focus` ring above 3:1; Escape closes the
   modal and returns focus to its trigger; the player bar is reachable from anywhere; no trap in the
@@ -706,9 +774,9 @@ the 16 widget-test files calls one. When they land, the 48 dp floor comes from `
 
 A flaky test is a broken test. The rules, enforced by review:
 
-1. **No `sleep`.** Wait on a condition: `expect.poll` (Vitest), `vi.waitFor` (RTL),
-   `pumpAndSettle` with a timeout (Flutter), `page.waitForResponse` (Playwright). A timeout means
-   the condition is wrong, not that the wait was too short.
+1. **No `sleep`.** Wait on a condition: `expect.poll` (Vitest), `vi.waitFor` and `await act` (Jest
+   with `@testing-library/react-native`), `page.waitForResponse` (Playwright). A timeout means the
+   condition is wrong, not that the wait was too short.
 2. **Max 2 retries in CI, 0 locally.** `retries: process.env.CI ? 2 : 0`. A retry is a bug report,
    not a fix ([ADR-0010](../adr/0010-testing-and-ci-gates.md)).
 3. **Quarantine within 24 hours.** A flaky test gets `test.fixme` (or `skip: 'flaky: #issue'`), an
@@ -735,9 +803,10 @@ real Postgres; and the required checks in §9 are green. No client tests exist y
 
 **M2 — both clients.** Desktop: six e2e scenarios green, axe clean, visual snapshots stable,
 packaging smoke green, IPC contract tests on every channel. Mobile: Jest suites per feature, the
-design gate rendering every screen at 390 × 844 beside the mockup frames, `tsc` clean, and the
-native project compiling in CI. Contract drift stays at zero while two clients consume one
-document, which is the point of [ADR-0014](../adr/0014-contract-source.md).
+design gate rendering every screen at 390 × 844 beside the mockup frames, `tsc` clean, the
+merged-manifest gate blocking in CI, and the native project compiling there. Contract drift stays
+at zero while two clients consume one document, which is the point of
+[ADR-0014](../adr/0014-contract-source.md).
 
 **M3 — confidence at scale.** The §6 thresholds measured on the reference Pi 5, checked against the
 sizing table in [DEPLOYMENT §7](../ops/DEPLOYMENT.md) and pasted into the release notes. The offline mutation queue (playlist edits only) has replay and duplicate-delivery
@@ -755,7 +824,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | No coverage provider, threshold or reporter | M1 "branch floors in §2 are enforced" | `@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts` |
 | No migration test (idempotent double-run, snapshot, advisory-lock race, `503` while pending) | M1 integration completeness | `packages/db/test/migrations.test.ts`, which does not exist (§3.3) |
 | Desktop: one test file (rules serialisation); no axe, no visual snapshots, no IPC contract test, packaging smoke not written | M2 desktop half | RTL + MSW + axe dependencies, snapshot baselines, `ipc.test.ts`, an `xvfb-run` smoke script |
-| Mobile: no goldens, no `integration_test/`, no emulator job; 120 unit/widget tests exist | M2 mobile half | `test/golden/**`, `integration_test/app_test.dart`, an emulator job |
+| Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, copy, shell and route-tree suites exist and all run in `pnpm test` (§8.1) | M2 mobile half | A physical-phone pass for §8.4; a golden baseline if the mockup comparison stops being enough |
 | No `redocly`/`oasdiff`/`schemathesis`/`prism` | M3 "the `oasdiff` gate has been exercised" | Install them and add the CI jobs (§5, §9.1) |
 | No nightly or release workflow; `pnpm audit` unwired | M2/M3 §9 rows | The jobs listed in §9.1 |
 | §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and `scripts/seed/perf-library.ts` / `scripts/bench/import.ts` (named in §6) do not exist — the real tools are `scripts/bench-browse.ts` and `scripts/bench-import.ts` | M3 perf | Re-record §6 with the real script names |
