@@ -10,6 +10,7 @@ import { EmptyState } from '@/design/components/EmptyState';
 import { IconButton } from '@/design/components/IconButton';
 import { ProgressBar } from '@/design/components/ProgressBar';
 import { theme } from '@/design/theme';
+import { t } from '@/i18n';
 
 import { splitAudioFiles } from '../domain/codecAllowList';
 import { isTerminalStage, uploadProgress, type UploadTask } from '../domain/uploadTask';
@@ -91,16 +92,18 @@ export function UploadSheet({ controller, onClose }: UploadSheetProps) {
     <View style={styles.root}>
       <View style={styles.header}>
         <View style={styles.title}>
-          <BerryText variant="titleMd">Uploads</BerryText>
+          <BerryText variant="titleMd">{t('upload.title')}</BerryText>
         </View>
         <Button
-          label={picking ? 'Choosing…' : 'Choose files'}
+          label={picking ? t('upload.choosing') : t('upload.chooseFiles')}
           size="md"
           disabled={picking}
           onPress={() => void pick()}
           testID="choose-files"
         />
-        {onClose ? <IconButton icon="x" label="Close" size="sm" onPress={onClose} /> : null}
+        {onClose ? (
+          <IconButton icon="x" label={t('common.close')} size="sm" onPress={onClose} />
+        ) : null}
       </View>
 
       {skipped > 0 ? (
@@ -113,7 +116,7 @@ export function UploadSheet({ controller, onClose }: UploadSheetProps) {
 
       {working ? (
         <View style={styles.aggregate}>
-          <ProgressBar value={snapshot.progress} height={theme.borderWidth.focus} />
+          <ProgressBar value={snapshot.progress} />
         </View>
       ) : null}
 
@@ -121,7 +124,7 @@ export function UploadSheet({ controller, onClose }: UploadSheetProps) {
         <View style={styles.emptySlot}>
           {/* No action: the header already carries the one filled button on this surface
               (DESIGN.md §1.1 — one primary action visible at a time). */}
-          <EmptyState icon="upload" title="No uploads" />
+          <EmptyState icon="upload" title={t('upload.empty')} />
         </View>
       ) : (
         <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
@@ -203,14 +206,23 @@ function UploadRow({ task, onCancel, onRetry }: UploadRowProps) {
               // indeterminate while it runs (`DESIGN.md` §5.3 item 6).
               value={task.stage === 'importing' ? undefined : uploadProgress(task)}
               tone={failed ? 'danger' : 'upload'}
-              height={theme.borderWidth.hairline}
-              label={`${task.filename} progress`}
+              label={t('upload.progressLabel', { filename: task.filename })}
             />
           </View>
         )}
       </View>
-      {onRetry ? <IconButton icon="refresh-cw" label="Retry" size="sm" onPress={onRetry} /> : null}
-      {onCancel ? <IconButton icon="x" label="Cancel" size="sm" tone="tertiary" onPress={onCancel} /> : null}
+      {onRetry ? (
+        <IconButton icon="refresh-cw" label={t('common.retry')} size="sm" onPress={onRetry} />
+      ) : null}
+      {onCancel ? (
+        <IconButton
+          icon="x"
+          label={t('common.cancel')}
+          size="sm"
+          tone="tertiary"
+          onPress={onCancel}
+        />
+      ) : null}
     </View>
   );
 }
@@ -219,17 +231,17 @@ function UploadRow({ task, onCancel, onRetry }: UploadRowProps) {
 export function stageCopy(task: UploadTask): string {
   switch (task.stage) {
     case 'queued':
-      return 'Queued';
+      return t('upload.stage.queued');
     case 'hashing':
-      return 'Checking';
+      return t('upload.stage.checking');
     case 'uploading':
-      return `Uploading ${Math.round(uploadProgress(task) * 100)} %`;
+      return t('upload.stage.uploading', { percent: Math.round(uploadProgress(task) * 100) });
     case 'importing':
-      return 'Importing';
+      return t('upload.stage.importing');
     case 'done':
-      return 'Added';
+      return t('upload.stage.done');
     case 'duplicate':
-      return 'Already in library';
+      return t('upload.stage.duplicate');
     case 'failed':
       return failureCopy(task.errorCode);
   }
@@ -244,17 +256,27 @@ function failureCopy(code: string | null): string {
 
 /** A count and a noun: no sentence, no explanation (`DESIGN.md` §1.1 R1, §7). */
 export function skippedCopy(skipped: number): string {
-  return `${formatCount(skipped)} ${skipped === 1 ? 'file' : 'files'} skipped`;
+  return t('upload.skipped', { count: formatCount(skipped), unit: fileUnit(skipped) });
 }
 
 /** Verb, count, object: the label is the whole confirmation (`DESIGN.md` §7). */
 export function stopCopy(count: number): string {
-  return `Stop ${formatCount(count)} ${count === 1 ? 'upload' : 'uploads'}`;
+  return t('upload.stop', { count: formatCount(count), unit: uploadUnit(count) });
 }
 
 /** The same count, past tense, and nothing else. */
 export function stoppedCopy(count: number): string {
-  return `Stopped ${formatCount(count)} ${count === 1 ? 'upload' : 'uploads'}`;
+  return t('upload.stopped', { count: formatCount(count), unit: uploadUnit(count) });
+}
+
+/** `file` or `files`. */
+function fileUnit(count: number): string {
+  return count === 1 ? t('upload.counts.file') : t('upload.counts.files');
+}
+
+/** `upload` or `uploads`. */
+function uploadUnit(count: number): string {
+  return count === 1 ? t('upload.counts.upload') : t('upload.counts.uploads');
 }
 
 const styles = StyleSheet.create({

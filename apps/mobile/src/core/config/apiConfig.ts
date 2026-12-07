@@ -33,6 +33,12 @@ export const apiConfig = {
     retryDelayMs: 500,
     pollDelaysMs: [1_000, 5_000] as const,
     maxPolls: 120,
+    /**
+     * The budget of one chunk `PUT`. A chunk is 8 MiB of raw bytes sent by a raw `fetch`, so it
+     * does not get `receiveTimeoutMs`; 60 s is one chunk on a slow phone uplink, and a socket
+     * that stops answering inside that budget is a network failure, not a hang (`client.ts`).
+     */
+    chunkTimeoutMs: 60_000,
   },
   coverCacheMaxAgeMs: 7 * 24 * 60 * 60 * 1000,
 } as const;

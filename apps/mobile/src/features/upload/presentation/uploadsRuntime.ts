@@ -31,7 +31,13 @@ export function uploadsController(): UploadsController {
   if (singleton) return singleton;
 
   const engine = new UploadEngine({
-    gateway: new ApiUploadGateway({ api, accessToken: () => tokenGate.accessToken }),
+    gateway: new ApiUploadGateway({
+      api,
+      accessToken: () => tokenGate.accessToken,
+      // The chunk `PUT` bypasses `ApiClient`, so the single rotation `API.md` §5 asks for on
+      // `token_expired` is wired here; the gate keeps it single-flight across both paths.
+      rotate: () => tokenGate.rotate(),
+    }),
     queue: new SqliteUploadQueue(),
     files: new IoUploadFileSource(),
     // No foreground service in this build; see `data/noopKeepAlive.ts` for what that costs.

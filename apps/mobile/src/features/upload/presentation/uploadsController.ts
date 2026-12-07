@@ -71,7 +71,10 @@ export type UploadsController = {
   readonly allowList: CodecAllowList;
   getSnapshot(): UploadsSummary;
   subscribe(listener: () => void): () => void;
-  /** Works the queue once. Re-entrant calls are ignored, not queued. */
+  /**
+   * Works the queue until it stops moving or `maxPassesPerPump` is reached. Re-entrant calls are
+   * ignored, not queued.
+   */
   pump(): Promise<void>;
   /** Adds files to the queue and starts transferring them. */
   enqueue(files: readonly NewUpload[]): Promise<void>;
@@ -84,10 +87,49 @@ export type UploadsController = {
 };
 
 export type CreateUploadsControllerDeps = {
-  engine: UploadEngine;
+  engine: UploadsEngine;
   picker: AudioPicker;
   allowList: CodecAllowList;
 };
+
+/**
+ * The engine verbs the controller drives.
+ *
+ * `UploadEngine` satisfies it and a fake engine in a test is cheap to write; the controller does
+ * not need the state machine, only the queue it can read, the pass it can run and the verbs the
+ * sheet offers.
+ */
+export type UploadsEngine = Pick<
+  UploadEngine,
+  'tasks' | 'subscribe' | 'pump' | 'enqueue' | 'cancel' | 'retry' | 'cancelAll'
+>;
+
+/**
+ * How many passes one `pump()` may run.
+ *
+ * One pass transfers two files and stops, so a folder import would otherwise wait for the user
+ * to re-open the sheet, and a file the server answered `429` to would wait forever. A pass that
+ * changed nothing ends the call; the cap is what keeps a server that always says "later" from
+ * spinning this loop.
+ */
+export const maxPassesPerPump = 20;
+
+/**
+ * What a pass can move: acknowledged bytes, and the stage of every row.
+ *
+ * Comparing before and after is how "still making progress" is decided without asking the
+ * engine for a counter it does not keep. A pass that fails a row changes its stage, which is
+ * progress; a pass that leaves every row where it was is not, and the drain stops there.
+ */
+function progressOf(tasks: readonly UploadTask[]): { bytes: number; stages: string } {
+  let bytes = 0;
+  let stages = '';
+  for (const task of tasks) {
+    bytes += Math.max(0, task.bytesAcknowledged);
+    stages += `${task.localId}:${task.stage};`;
+  }
+  return { bytes, stages };
+}
 
 /**
  * Runs the queue outside any screen.
@@ -96,6 +138,10 @@ export type CreateUploadsControllerDeps = {
  * the queue when asked and surviving navigation, rotation and rebuilds, because none of them
  * owns a transfer. The engine owns the state machine; this owns the two facts a screen needs —
  * the rows and whether a pass is running — and re-entrancy around `pump`.
+ *
+ * A `pump()` is a drain, not a single pass: as long as rows are pending and the last pass moved
+ * a byte or a stage, the next pass runs in the same call. The sheet mounting is no longer what
+ * keeps a folder import — or a file the server rate-limited — moving.
  */
 export function createUploadsController(deps: CreateUploadsControllerDeps): UploadsController {
   const { engine, picker, allowList } = deps;
@@ -121,11 +167,22 @@ export function createUploadsController(deps: CreateUploadsControllerDeps): Uplo
   };
 
   const pump = async (): Promise<void> => {
+    // The guard is held for the whole drain, not one pass: a second caller (a re-mounted sheet,
+    // the boot pump) joins the drain in progress instead of starting a parallel one, and
+    // `working` stays true across the extra passes so the sheet cannot claim it is idle.
     if (pumping) return;
     pumping = true;
     setWorking(true);
     try {
-      await engine.pump();
+      for (let pass = 0; pass < maxPassesPerPump; pass += 1) {
+        const before = progressOf(engine.tasks);
+        await engine.pump();
+        const after = progressOf(engine.tasks);
+        // Nothing left to do, or the pass changed nothing: another pass would be the same
+        // request against the same answer.
+        if (!engine.tasks.some((task) => !isTerminalStage(task.stage))) return;
+        if (before.bytes === after.bytes && before.stages === after.stages) return;
+      }
     } finally {
       pumping = false;
       setWorking(false);
