@@ -63,6 +63,13 @@ export function PlaylistsScreen({ repository = playlistsRepository }: PlaylistsS
 
   const openCreate = useCallback(() => setStage('choose'), []);
 
+  // The empty playlists state carries the same action as the app bar (DESIGN.md §2, R1: an empty
+  // state offers exactly one action). Two controls with one accessible name are a defect and an
+  // ambiguity — `getByLabelText('New playlist')` used to find either, depending on whether the
+  // list had settled — so the app-bar action stands down while the empty state shows its button.
+  const playlistsAreEmpty = playlists.isSuccess && playlists.data.length === 0;
+  const showCreateAction = !(section === 'playlists' && playlistsAreEmpty);
+
   const onCreated = useCallback(
     (created: PlaylistSummary) => {
       setStage('closed');
@@ -76,7 +83,11 @@ export function PlaylistsScreen({ repository = playlistsRepository }: PlaylistsS
     <Screen>
       <AppBar
         title={t('playlists.title')}
-        actions={[{ icon: icons.plus, label: t('playlists.newPlaylist'), onPress: openCreate }]}
+        actions={
+          showCreateAction
+            ? [{ icon: icons.plus, label: t('playlists.newPlaylist'), onPress: openCreate }]
+            : []
+        }
       />
       <View style={styles.chips}>
         {SECTIONS.map((entry) => (

@@ -163,8 +163,11 @@ which is where `/server/info` (version, capabilities, storage) lives.
 
 **Empty state is a first-class first-run state.** A brand-new install has an empty library by
 definition. It offers exactly one action — upload — because R1 allows one action and no sentence.
-A user who already has a library on disk configures `LIBRARY_SCAN_ROOTS` on the server (a
-docker-mount concern, documented in `docs/ops/DEPLOYMENT.md`); the library fills on the next scan.
+While that button is on screen the app bar's own upload action stands down: one action is one
+control, and two controls with the same accessible name are a defect a screen reader reads twice
+and a test resolves by luck. A user who already has a library on disk configures
+`LIBRARY_SCAN_ROOTS` on the server (a docker-mount concern, documented in
+`docs/ops/DEPLOYMENT.md`); the library fills on the next scan.
 The client does not invent an endpoint, a second button or an empty-state link for it.
 
 ---

@@ -112,6 +112,21 @@ describe('LibraryScreen', () => {
     expect(await view.findByText('Library empty')).toBeTruthy();
     await fireEvent.press(view.getByText('Upload'));
     expect(mockPush).toHaveBeenCalledWith('/upload');
+    // One control, not two: the empty state's button is the screen's upload action while the list
+    // is empty, so the app bar's stands down (DESIGN.md §2, R1).
+    expect(view.getAllByLabelText('Upload')).toHaveLength(1);
+  });
+
+  it('keeps the app-bar Upload action, alone, once the library has a track', async () => {
+    const view = await renderLibrary(
+      repositoryWith({
+        tracks: async () => ({ items: [makeTrack({ id: 'track-1' })], nextCursor: null }),
+      }),
+    );
+
+    expect(await view.findByText('Xtal')).toBeTruthy();
+    expect(view.queryByText('Library empty')).toBeNull();
+    expect(view.getAllByLabelText('Upload')).toHaveLength(1);
   });
 
   it('switches to the albums section and shows its own empty copy', async () => {

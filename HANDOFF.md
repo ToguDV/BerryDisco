@@ -61,7 +61,7 @@ is its own pnpm workspace with a hoisted `node_modules`, so it is installed sepa
 ```bash
 cd apps/mobile && pnpm install
 pnpm typecheck                               # tsc --noEmit
-pnpm exec jest --ci --runInBand              # jest-expo, 53 suites / 741 cases
+pnpm exec jest --ci --runInBand              # jest-expo, 53 suites / 743 cases
 pnpm test:e2e:design                         # export + 17 screenshots + 4 mockup frames
 pnpm exec expo prebuild --platform android --no-install
 (cd android && ./gradlew :app:processDebugManifest --no-daemon) && pnpm check:manifest

@@ -69,6 +69,21 @@ describe('PlaylistsScreen', () => {
 
     expect(await view.findByText('No playlists yet')).toBeTruthy();
     expect(view.getByText('New playlist')).toBeTruthy();
+    // The empty state's button, and only it: the app-bar action stands down so the screen never
+    // offers two controls with one accessible name (DESIGN.md §2, R1). This is the assertion the
+    // flake in `creates a manual playlist…` was missing — it found either one, depending on
+    // whether the list had settled before the press.
+    expect(view.getAllByLabelText('New playlist')).toHaveLength(1);
+  });
+
+  it('keeps the app-bar action, alone, once there is a playlist to add to', async () => {
+    const view = await renderPlaylists(
+      new FakePlaylistsRepository([makePlaylistSummary({ id: 'p1', name: 'Late night' })]),
+    );
+
+    expect(await view.findByText('Late night')).toBeTruthy();
+    expect(view.getAllByLabelText('New playlist')).toHaveLength(1);
+    expect(view.queryByText('No playlists yet')).toBeNull();
   });
 
   it('switches to the collections half and its own empty copy', async () => {

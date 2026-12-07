@@ -556,7 +556,9 @@ Copy: icon + ≤ 3 words + one action (`Library empty` + `Upload`). Filtered sta
 `Clear filters` as the one action.
 Do: distinguish "empty" from "filtered everything out" with the icon and the title, never with a
 paragraph. Don't: add a body sentence, an illustration larger than 120 px, a docs link, or a
-background treatment behind the empty state — canvas only, flat fill, flat glyph.
+background treatment behind the empty state — canvas only, flat fill, flat glyph. Don't repeat an
+action the app bar already offers: while the empty state carries a control, the bar hides its own,
+because one action is one control.
 
 ### 7.13 Skeleton loader
 

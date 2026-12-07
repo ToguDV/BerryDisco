@@ -16,12 +16,12 @@ import {
 } from '@/design/components';
 import { theme } from '@/design/theme';
 import { t } from '@/i18n';
-import type { Album } from '../domain/entities';
+import type { Album, Track } from '../domain/entities';
 import { orderAlbumTracks } from '../domain/ordering';
 import { trackQuery } from '../domain/queries';
 import { libraryRepository, type LibraryRepository } from '../data/libraryApiRepository';
 import { libraryKeys } from './queryKeys';
-import { usePagedQuery } from './usePagedQuery';
+import { usePagedQuery, type PagedQuery } from './usePagedQuery';
 import { AlbumCard, AlbumGridSkeleton, albumCardWidth } from './widgets/albumCard';
 import { LibraryBadge } from './widgets/LibraryBadge';
 import { PagedList } from './widgets/pagedList';
@@ -50,18 +50,36 @@ export type LibraryScreenProps = {
  * Library tab: four chips over one list each. Screens 3–7 of the inventory.
  *
  * Upload is an app-bar action, not a FAB: the tab's primary action is browsing, and the upload
- * sheet is one tap away (DESIGN.md §5.4).
+ * sheet is one tap away (DESIGN.md §5.4). The one exception is the empty library, where the empty
+ * state carries the upload button because a brand-new install offers exactly one action
+ * (DESIGN.md §2, R1) — so the app-bar action stands down while that button is on screen, and the
+ * screen never renders two controls with the same accessible name.
  */
 export function LibraryScreen({ repository = libraryRepository }: LibraryScreenProps) {
   const router = useRouter();
   const [section, setSection] = useState<SectionKey>('tracks');
   const openUpload = useCallback(() => router.push('/upload'), [router]);
 
+  // Read here rather than inside `TracksSection`: only the page can say whether the empty state
+  // is on screen, and the app bar has to know that. The section renders from the same page.
+  const tracksQuery = trackQuery.all();
+  const tracks = usePagedQuery(
+    libraryKeys.tracks(tracksQuery),
+    (cursor) => repository.tracks(tracksQuery, cursor),
+    idOfTrack,
+  );
+  const tracksAreEmpty = !tracks.loading && !tracks.failure && tracks.items.length === 0;
+  const showUploadAction = !(section === 'tracks' && tracksAreEmpty);
+
   return (
     <Screen>
       <AppBar
         title={t('library.title')}
-        actions={[{ icon: icons.upload, label: t('library.upload'), onPress: openUpload }]}
+        actions={
+          showUploadAction
+            ? [{ icon: icons.upload, label: t('library.upload'), onPress: openUpload }]
+            : []
+        }
       />
       <LibraryBadge />
       <View style={styles.chipRow}>
@@ -82,7 +100,7 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
           ))}
         </ScrollView>
       </View>
-      {section === 'tracks' ? <TracksSection repository={repository} /> : null}
+      {section === 'tracks' ? <TracksSection page={tracks} /> : null}
       {section === 'albums' ? <AlbumsSection repository={repository} /> : null}
       {section === 'artists' ? <ArtistsSection repository={repository} /> : null}
       {section === 'genres' ? <GenresSection repository={repository} /> : null}
@@ -90,14 +108,8 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
   );
 }
 
-function TracksSection({ repository }: { repository: LibraryRepository }) {
+function TracksSection({ page }: { page: PagedQuery<Track> }) {
   const router = useRouter();
-  const query = trackQuery.all();
-  const page = usePagedQuery(
-    libraryKeys.tracks(query),
-    (cursor) => repository.tracks(query, cursor),
-    idOfTrack,
-  );
   const items = page.items;
   return (
     <PagedList

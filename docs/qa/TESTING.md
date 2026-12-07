@@ -545,7 +545,7 @@ manifest, needs a JDK and a Gradle run and is therefore a CI gate (§8.3).
 ```bash
 cd apps/mobile
 pnpm typecheck                 # tsc --noEmit, ~6 s
-pnpm exec jest --ci --runInBand  # jest-expo, 53 suites / 741 cases, ~10 s, ~800 MiB peak
+pnpm exec jest --ci --runInBand  # jest-expo, 53 suites / 743 cases, ~10 s, ~800 MiB peak
 pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
 pnpm test:e2e:reference        # only the mockup frames, ~2 s
 # the manifest gate, in the order the CI job runs it:

@@ -251,6 +251,18 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **The library and playlists screens offered two controls for one action, and one test found
+  either.** The app bar renders an `Upload` / `New playlist` icon whose accessible name is the
+  label; the empty state renders the same action as a button with the same label. With the list
+  loaded and empty, both were mounted at once — two identical controls for one action, which
+  DESIGN.md §2 forbids ("exactly one action") and a screen reader announces twice. The app bar's
+  action now stands down while the empty state carries it, so there is exactly one at any moment.
+  It surfaced as a flaky test, not a flaky screen: `playlistsScreen.test.tsx` pressed
+  `getByLabelText('New playlist')` and failed with "Found multiple elements" whenever the query
+  settled before the press — 1 run in 10 — while its sibling assertion `getByText('New playlist')`
+  saw only the button's text and passed either way. Both screen tests now assert the count
+  (`getAllByLabelText(...)` is length 1 in both states), which fails against the old screens.
+
 - **Plays are accepted again.** `PlaybackEvent.source` is required and the client never sent it, so
   `POST /playback/events` answered `400` on every flush and no play was ever recorded. The platform
   is stamped on each event as it is sent — `android` — because the batch body is `{events}` with
