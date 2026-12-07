@@ -196,7 +196,7 @@ new BrowserWindow({ webPreferences: {
 | E10 | When no real keyring is available the token is **not persisted at all**: session-only login, and Settings reports `Memory only` instead of `Encrypted` (see below) | `main/token-store.ts`, `renderer/src/pages/SettingsPage.tsx` |
 | E11 | No token in renderer storage or a URL: the access token is a main-process variable and the refresh token is the sealed file above; the renderer's `localStorage`/`sessionStorage` stay empty, which `rendererStorage()` asserts in the E2E suite | `main/token-store.ts`, `main/api-client.ts`, `e2e/support/app.ts` |
 | E12 | Streaming: no token in a query string. Main runs a loopback-only media proxy with a per-session secret path segment and attaches `Authorization` upstream, so `<audio>` and the cover `<img>` fetch `http://127.0.0.1:<port>/<secret>/…` | `main/stream-proxy.ts` |
-| E13 | Auto-update: **deferred to M3** (see the note below). There is no updater, no feed and no `electron-updater` dependency in v1 | — |
+| E13 | Auto-update: **deferred to M3** (see the note below). There is no updater and no `electron-updater` dependency in v1. The feed (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) is generated as a build artefact by the `desktop-package` CI job, but nothing consumes it and nothing is published | — |
 | E14 | `app.enableSandbox()` before ready, so every renderer is sandboxed regardless of any future preference; devtools only when `!app.isPackaged`. CI's `--no-sandbox` (GH runners cannot install Chromium's setuid helper) is the only opt-out | `main/index.ts` |
 | E15 | `dangerouslySetInnerHTML`, `eval` and `new Function` are ESLint errors in the renderer | `eslint.config.js` (`apps/desktop/src/renderer/**`) |
 
@@ -543,11 +543,24 @@ rejected at import with `unsupported_codec` and a readable explanation
 | --- | --- |
 | Tag block cap | ID3v2 header declaring > 32 MiB, or Vorbis comment block > 8 MiB → reject the file |
 | Decompression cap | compressed ID3 frames and FLAC `PICTURE` payloads inflated with `zlib.inflateSync(buf, { maxOutputLength: 16 * 1024 * 1024 })`; over the cap the artwork is dropped, not the track |
+| Cover byte cap | more than 16 MiB of artwork in one tag block → artwork dropped, track kept |
+| Cover pixel cap | 16 000 000 pixels (4000 × 4000), read from the image header **before** any decode; over it the artwork is dropped, never resized. 3.3× the 1200 px it would be resized to, and 64 MB as RGBA — the per-job figure the `MAX_PARALLEL_IMPORTS` arithmetic is argued from. The decode also passes `limitInputPixels`, so sharp's own default (268 MP, ~800 MB of RGB) is never the control |
 | Art output | `sharp`, fit to 1200 px, re-encoded as JPEG q85, stored if ≤ 400 KiB; the endpoint only ever serves `image/jpeg` or `image/png` ([API §8.3](api/API.md)); SVG payloads discarded and tracks without art answer `404` with `details.reason: no_cover` |
 | Wall clock | 30 s per file via `AbortSignal` plus a timer → `parse_timeout` |
-| Memory | worker `--max-old-space-size=512`; an OOM kills the worker, pg-boss retries 3× then dead-letters |
+| Memory | worker `--max-old-space-size=512`; an OOM kills the worker, pg-boss retries 3× then dead-letters. The cover pixel cap above is what keeps the per-job estimate in `apps/worker/src/batch.ts` true: 4 concurrent imports × (16 MP × 4 B = 64 MB decoded artwork + tags) ≈ 300 MB |
 | Filesystem | read-only rootfs, `tmpfs /tmp` 256 MiB, `no-new-privileges`, `cap_drop: ALL` |
 | Transaction | track row and job result commit together; a crash cannot leave a row without a file |
+
+The two cover caps are why a hostile artwork costs the artwork and not the file. `MAX_COVER_BYTES` and
+`MAX_COVER_PIXELS` live in `apps/worker/src/metadata.ts` (`coverRejection()` decides, `processCover()`
+enforces), and the result is a `cover_skipped` warning on a `partial` import — the track is indexed,
+`metadataConfidence` comes from the tags, the album gets no `cover_sha256`, and `derived/cover/` stays
+empty. Byte size alone is not the limit that matters: `test/fixtures/bomb-cover.flac` is 173 958 bytes
+and declares 7000 × 7000 Adam7-interlaced pixels, which is 147 MB of RGB and measured a 188 MB RSS peak
+through the decode pipeline. Above the cap the outcome is documented, not accidental: a 6000 × 6000
+scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
+`apps/api/test/security/cover-bomb.test.ts` (end to end through the API, with the RSS bound) and the
+16 MP boundary in `apps/worker/test/metadata-cover.test.ts`.
 
 `ffmpeg` (M4 transcodes, cover fallback), no exceptions:
 - `spawn(ffmpegBin, argv, { shell: false, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
@@ -575,22 +588,25 @@ parent of the database directory. A bad root is a fatal config error at boot.
 
 ### 7.1 Response headers
 
-Set by `plugins/security-headers.ts` so they hold even with a misconfigured proxy; Caddy may repeat
-or tighten them.
+Set by one `onSend` hook in `apps/api/src/app.ts` (there is no `plugins/security-headers.ts`), so
+they hold even with a misconfigured proxy; Caddy may repeat or tighten them.
 
 | Header | Value |
 | --- | --- |
-| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` — only when the request arrived over TLS; never in dev |
 | `X-Content-Type-Options` | `nosniff` everywhere |
-| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'; sandbox` on JSON — an API response needs no script, image, or frame |
 | `X-Frame-Options` | `DENY` (legacy clients that ignore CSP) |
 | `Referrer-Policy` | `no-referrer` |
-| `Permissions-Policy` | `accelerometer=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(), usb=()` |
-| `Cross-Origin-Resource-Policy` | `same-origin` on JSON, `cross-origin` on `/stream`, `/download`, `/cover` — native clients fetch media cross-origin by design and the token is the control |
-| `Cache-Control` | `no-store` on auth; `private, max-age=0, must-revalidate` on media; list endpoints revalidate with weak ETags and are never `public` |
+| `Permissions-Policy` | `interest-cohort=()` |
+| `Cross-Origin-Resource-Policy` | `same-origin` on every response, media included |
+| `Cache-Control` | `no-store` on auth; media revalidates with weak ETags and is never `public` |
 | `Vary` | `Authorization` on every cacheable response, so a shared proxy cannot mix responses |
 | `Content-Disposition` | `inline` on `/stream` and `/cover`; `attachment; filename*=UTF-8''…` (RFC 5987) on `/download` |
 | `Server` | disabled (`server: false`) |
+| `Strict-Transport-Security` | **not sent by the API**, which cannot know whether the connection was TLS. The reverse proxy owns it: `deploy/Caddyfile` sends `max-age=31536000; includeSubDomains`, and [DEPLOYMENT §5](ops/DEPLOYMENT.md) carries the nginx and Traefik equivalents |
+
+There is no `Content-Security-Policy` on API responses: the API serves JSON and media, never a
+document, and the desktop renderer's CSP is its own control (`apps/desktop/src/shared/csp.ts`,
+asserted by the hardening journey). A CSP on a JSON response would be decoration.
 
 ### 7.2 CORS and CSRF
 
@@ -609,10 +625,12 @@ brings CSRF back and needs a new ADR.
 
 ### 7.3 Proxy trust
 
-`TRUST_PROXY` is the compose CIDR (e.g. `172.20.0.0/16`), not `true`. With `true`, Fastify believes
-any `X-Forwarded-For`, so an attacker resets per-IP limits by rotating a header and poisons the IPs
-in logs and stats. `request.ip` is the limiter key everywhere; the header is logged only when the
-peer is inside the trusted CIDR.
+`TRUST_PROXY` is a boolean (`packages/config` parses `"true"`/`"false"`), not a CIDR. With `true`,
+Fastify believes any `X-Forwarded-For`, so an attacker resets per-IP limits by rotating a header and
+poisons the IPs in logs and stats. That is acceptable only when the API port is reachable **only**
+through the bundled Caddy (`deploy/docker-compose.yml`, loopback publish) — the one configuration
+that ships with `TRUST_PROXY=true`; anything else leaves it `false`. `request.ip` is the limiter key
+everywhere.
 
 ### 7.4 `Range` and download limits
 
@@ -649,8 +667,15 @@ peer is inside the trusted CIDR.
 pino JSON, one line per request: `requestId`, `method`, route template (not the URL), `status`,
 `durationMs`, `ip`, `userAgent`, `deviceId`. Never the body, never `Authorization`. Redaction:
 `req.headers.authorization`, `req.headers.cookie`, `body.password`, `body.refreshToken`, `*.token`,
-`*.tokenHash`. User strings (`original_filename`, tag values in errors) are logged as fields, never
-interpolated into `msg`, so a newline in a filename cannot forge a log line. `X-Request-Id` is
+`*.tokenHash`. A credential in the query string never reaches the log: the request serializer runs
+`redactUrl()`. User strings (`original_filename`, tag values in errors) are logged as fields, never
+interpolated into `msg`, so a newline in a filename cannot forge a log line.
+
+The Electron main process logs the same shape (one JSON object per line, to stderr) through
+`apps/desktop/src/main/logger.ts`, with the redaction list above plus a stricter rule of its own: an
+absolute filesystem path is written as `<redacted>/<filename>`, so no library path reaches a log a
+user might paste into a bug report. `logger.test.ts` fails if any of six credential shapes survives
+it, and if the API's rules ever get stricter than the desktop's. `X-Request-Id` is
 accepted only if it matches a UUID regex, else replaced, and is echoed in the response. Retention:
 Docker `json-file` with `max-size=10m`, `max-file=3`; shipping logs elsewhere makes the operator the
 owner of the policy (§11 item 14).

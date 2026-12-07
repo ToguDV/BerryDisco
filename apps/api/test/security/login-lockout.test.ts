@@ -1,7 +1,11 @@
 /**
- * SEC-06 — the failed-login lockout, and the half of SEC-27 that is testable
- * in-process (identical failure bodies; the timing assertion is not implemented,
- * see TESTING §4).
+ * SEC-06 — the failed-login lockout, and the half of SEC-27 that lives in the
+ * response body (identical body, code and message for an unknown account and a
+ * wrong password).
+ *
+ * The other half of SEC-27 — that an unknown account performs the same Argon2id
+ * verification, rather than a response-time bound over 20 samples — is
+ * `login-timing.test.ts`, which wraps `@node-rs/argon2` to assert the call.
  *
  * The control (SECURITY §5.3): five failed attempts per client IP **and** per
  * `HMAC(email)` inside the window, counted in Postgres so a restart does not

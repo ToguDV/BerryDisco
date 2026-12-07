@@ -79,26 +79,107 @@ async function parseWithTimeout(path: string): Promise<Awaited<ReturnType<typeof
   }
 }
 
-async function processCover(
-  data: Uint8Array,
-  derivedRoot: string,
-): Promise<string | null> {
-  if (data.length > 16 * 1024 * 1024) return null;
+/**
+ * Compressed-artwork cap (SECURITY §6.5): a tag block may not carry more than 16 MiB of image.
+ * Unchanged in behaviour, now shared with the warning text.
+ */
+export const MAX_COVER_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Decoded-bitmap cap (SECURITY §6.5, SEC-23): 16 000 000 pixels, i.e. 4000 x 4000.
+ *
+ * The byte cap above is not enough on its own. A 143 KB PNG can legally declare 7000 x 7000 and
+ * inflate to 147 MB of RGB — `test/fixtures/bomb-cover.flac`, the SEC-23 fixture, measures a
+ * 188 MB RSS peak through this very pipeline. sharp's default `limitInputPixels` is 268 402 689
+ * (16383 x 16383), which stops a 400 MP monster but still allows ~800 MB of RGB, so the cap is set
+ * here rather than inherited.
+ *
+ * 16 MP is chosen so that the per-job memory figure `MAX_PARALLEL_IMPORTS` in `batch.ts` is argued
+ * from (~60 MB of decoded artwork) becomes an enforced ceiling instead of an assumption: 16 MP x 4
+ * bytes (RGBA) = 64 MB, and 4 concurrent imports fit the 1 GB worker limit. It is 3.3x the 1200 px
+ * the artwork is resized to, so the output is identical for every cover under it; above it the
+ * artwork is dropped, never resized, and the import still succeeds with a `cover_skipped` warning
+ * (a 6000 x 6000 scan, 36 MP, is over the cap and therefore loses its cover).
+ */
+export const MAX_COVER_PIXELS = 16_000_000;
+
+/** The dimensions sharp reports from a header, without decoding any pixels. */
+export interface CoverGeometry {
+  width?: number | undefined;
+  height?: number | undefined;
+  pageHeight?: number | undefined;
+  pages?: number | undefined;
+}
+
+/**
+ * Pixels a decoder has to hold for this cover. Multi-page files count every page: sharp decodes the
+ * first page by default, but a 100-page GIF at 1000 x 1000 is exactly the shape the cap exists for.
+ */
+export function coverPixels(geometry: CoverGeometry): number {
+  const width = geometry.width ?? 0;
+  const frameHeight = geometry.pageHeight ?? geometry.height ?? 0;
+  const pages = geometry.pages && geometry.pages > 0 ? geometry.pages : 1;
+  const pixels = width * frameHeight * pages;
+  return Number.isFinite(pixels) && pixels > 0 ? pixels : 0;
+}
+
+export type CoverRejection = 'too_many_bytes' | 'too_many_pixels' | 'too_large_output';
+
+/** Which cap this artwork breaks, or `null` when it is safe to decode. Pure, so it is unit-tested. */
+export function coverRejection(bytes: number, geometry: CoverGeometry): CoverRejection | null {
+  if (bytes > MAX_COVER_BYTES) return 'too_many_bytes';
+  if (coverPixels(geometry) > MAX_COVER_PIXELS) return 'too_many_pixels';
+  return null;
+}
+
+/** The result of decoding one cover: a stored digest, or why the artwork was not stored. */
+export type CoverOutcome =
+  | { stored: true; sha256: string }
+  | { stored: false; rejection: CoverRejection };
+
+/**
+ * Decode-and-store one cover, enforcing both caps first. Exported for the cap boundary case in
+ * `apps/worker/test/metadata-cover.test.ts`, which has to call it with an image that sits exactly on
+ * `MAX_COVER_PIXELS`: sharp's own limit is exclusive (`pixels > limitInputPixels` throws), and a
+ * future sharp that made it inclusive would silently turn every at-cap cover into `cover_failed`.
+ */
+export async function processCover(data: Uint8Array, derivedRoot: string): Promise<CoverOutcome> {
+  const buffer = Buffer.from(data);
+  if (buffer.length > MAX_COVER_BYTES) return { stored: false, rejection: 'too_many_bytes' };
+  // `metadata()` parses the IHDR / SOF and stops; no bitmap is allocated, which is what lets the
+  // pixel cap be enforced *before* the decode instead of by watching RSS afterwards.
+  const geometry = await sharp(buffer, { limitInputPixels: false }).metadata();
+  const rejection = coverRejection(buffer.length, geometry);
+  if (rejection) return { stored: false, rejection };
   let output: Buffer | null = null;
   for (const quality of [85, 75, 65]) {
-    output = await sharp(Buffer.from(data))
+    output = await sharp(buffer, { limitInputPixels: MAX_COVER_PIXELS })
       .rotate()
       .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality, mozjpeg: true })
       .toBuffer();
     if (output.length <= 400 * 1024) break;
   }
-  if (!output || output.length > 400 * 1024) return null;
+  if (!output || output.length > 400 * 1024) {
+    return { stored: false, rejection: 'too_large_output' };
+  }
   const sha = sha256Buffer(output);
   const dir = `${derivedRoot}/cover/${sha.slice(0, 2)}`;
   await mkdir(dir, { recursive: true });
   await writeFile(`${dir}/${sha}.jpg`, output, { flag: 'w' });
-  return sha;
+  return { stored: true, sha256: sha };
+}
+
+/** The `cover_skipped` copy for a rejected cover. The cap is named so an operator can act on it. */
+export function coverSkipMessage(rejection: CoverRejection): string {
+  switch (rejection) {
+    case 'too_many_pixels':
+      return `Embedded artwork is larger than the ${MAX_COVER_PIXELS / 1_000_000} megapixel cover cap; the track has no cover.`;
+    case 'too_many_bytes':
+      return `Embedded artwork is larger than the ${MAX_COVER_BYTES / (1024 * 1024)} MiB cover cap; the track has no cover.`;
+    default:
+      return 'Embedded artwork was too large or could not be converted; the track has no cover.';
+  }
 }
 
 export async function parseTrack(
@@ -185,12 +266,11 @@ export async function parseTrack(
       if (picture.format?.toLowerCase().includes('svg')) {
         throw new Error('svg_cover');
       }
-      coverSha256 = await processCover(picture.data, derivedRoot);
-      if (!coverSha256) {
-        warnings.push({
-          code: 'cover_skipped',
-          message: 'Embedded artwork was too large or could not be converted; the track has no cover.',
-        });
+      const cover = await processCover(picture.data, derivedRoot);
+      if (cover.stored) {
+        coverSha256 = cover.sha256;
+      } else {
+        warnings.push({ code: 'cover_skipped', message: coverSkipMessage(cover.rejection) });
       }
     } catch {
       warnings.push({
