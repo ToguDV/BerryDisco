@@ -545,7 +545,7 @@ manifest, needs a JDK and a Gradle run and is therefore a CI gate (§8.3).
 ```bash
 cd apps/mobile
 pnpm typecheck                 # tsc --noEmit, ~6 s
-pnpm test -- --runInBand       # jest-expo, 53 suites, ~6 s, ~450 MiB peak
+pnpm exec jest --ci --runInBand  # jest-expo, 53 suites / 741 cases, ~10 s, ~800 MiB peak
 pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
 pnpm test:e2e:reference        # only the mockup frames, ~2 s
 # the manifest gate, in the order the CI job runs it:
@@ -553,6 +553,11 @@ pnpm exec expo prebuild --platform android --no-install
 cd android && ./gradlew :app:processDebugManifest --no-daemon && cd ..
 pnpm check:manifest            # asserts AGP's merged manifest (SECURITY §4.2), not the prebuild input
 ```
+
+Do not write the run as `pnpm test -- --runInBand`: pnpm passes the `--` through, Jest reads
+`--runInBand` as a path pattern instead of a flag, matches no file and exits **0** having run
+nothing. The same trap applies to `pnpm --dir apps/mobile test -- …`. Use `pnpm exec jest …`, which
+is also the form the `mobile` CI job runs (`jest --ci --runInBand`).
 
 The first Playwright run needs a browser: `pnpm exec playwright install chromium`. The export in
 `test:e2e:design` is `expo export --platform web`, which renders the shipping components through
@@ -565,7 +570,7 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 
 | What | Wall clock | Peak RSS | Notes |
 | --- | --- | --- | --- |
-| `pnpm test -- --runInBand` | 6.2 s | ~460 MiB | One worker; Jest's default worker pool multiplies memory for no benefit at this size |
+| `pnpm exec jest --ci --runInBand` | 9–10 s warm, ~25 s cold | ~800 MiB warm, ~1.1 GiB cold | One worker; Jest's default worker pool multiplies memory for no benefit at this size |
 | `playwright test` (one spec) | 2.2 s + browser | 155 MiB parent, ~300 MiB Chromium | One page at a time (`workers: 1`, `fullyParallel: false`) |
 | `expo export --platform web` | ~20 s | ~1.2 GiB | Metro; the expensive step, and why the design gate is a separate command |
 | Android emulator | 2–4 GiB | — | Why there is none on this host |

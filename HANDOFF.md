@@ -61,7 +61,7 @@ is its own pnpm workspace with a hoisted `node_modules`, so it is installed sepa
 ```bash
 cd apps/mobile && pnpm install
 pnpm typecheck                               # tsc --noEmit
-pnpm test -- --runInBand                     # jest-expo, 53 suites
+pnpm exec jest --ci --runInBand              # jest-expo, 53 suites / 741 cases
 pnpm test:e2e:design                         # export + 17 screenshots + 4 mockup frames
 pnpm exec expo prebuild --platform android --no-install
 (cd android && ./gradlew :app:processDebugManifest --no-daemon) && pnpm check:manifest
@@ -205,7 +205,7 @@ If a fresh checkout blocks dependency build scripts: `pnpm approve-builds --all`
 git status && git log --oneline | head -20
 TEST_DATABASE_URL=postgres://berrydisco:test@localhost:55432/berrydisco_test pnpm verify
 DISPLAY=:0 pnpm test:e2e:desktop
-cd apps/mobile && pnpm install && pnpm typecheck && pnpm test -- --runInBand
+cd apps/mobile && pnpm install && pnpm typecheck && pnpm exec jest --ci --runInBand
 pnpm test:e2e:design
 # then pick from §6: the physical-phone pass, or the reference-host measurements
 ```
