@@ -80,11 +80,10 @@ schema applied to a real database.
   reorder (`PATCH /playlists/{id}/items`), and JSONB rule evaluation compiled to a `tracks` query
   with a closed field/operator enum ([ADR-0006](../adr/0006-metadata-and-classification.md)).
 - `apps/worker`: `import.upload`, `import.scan`, `tags.write` and `library.gc` consumers with
-  retries and a dead-letter table. `media.derivative` is **not** an M1 deliverable: the queue name
-  exists in `packages/db/src/queue.ts` and pg-boss creates it, but nothing enqueues or consumes it.
-  The transcode cache it was meant for is M4 work ([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) scope table,
-  “M4 — Analysis and recommendations”) and stays deferred until at least one container needs a
-  derivative.
+  retries and a dead-letter table. There is no transcode queue: the derivative it would feed is M4
+  work ([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) scope table, “M4 — Analysis and recommendations”), so
+  the queue and its consumer arrive together in that milestone. Declaring the name early made
+  `docs/ARCHITECTURE.md` describe a queue nothing filled.
 - Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Proposed): `PATCH /tracks/{id}` rewrites
   MP3/FLAC/M4A tags so the edit survives a rescan; other containers report `unsupported` instead of
   pretending the file changed.
@@ -111,6 +110,9 @@ schema applied to a real database.
    referenced-but-missing.
 7. A `.wma` upload returns `unsupported_codec`; a duplicate upload returns `alreadyExists: true`.
 8. Browse p95 < 150 ms against a 20,000-track fixture, measured as in `PRODUCT_SPEC.md` §10.1.
+   **Measured 2026-12-07**: p95 27.9 ms at 8 rps with api/worker/postgres each capped at 1 CPU /
+   1 GB ([`LOAD_TEST.md`](../qa/LOAD_TEST.md)). The catalogue is 20 real imports plus 19 980
+   SQL-inflated rows; the 10 rps ceiling is the account's read window, not a choice.
 9. Both clients compile from the generated TypeScript types of the committed OpenAPI document in CI.
 10. A playlist is created via the API, 10 tracks are added, the order is replaced by a
     permutation, and a smart playlist whose rules match 3 fixture tracks returns exactly those 3;
@@ -125,9 +127,11 @@ multi-library or folder watching.
 
 - `apps/desktop`: Electron main/preload/renderer, token custody in `safeStorage`, chunked upload
   worker in main (survives renderer reload), library browser, player with queue, and installers
-  (AppImage + NSIS; the macOS DMG is published unsigned and labelled, per
-  [`../ops/CI_CD.md`](../ops/CI_CD.md) §8). Auto-update is deferred to M3, but the update feed is
-  generated from M2 so the channel is exercised.
+  (AppImage + NSIS + an unsigned macOS DMG, all three built by the `desktop-package` CI matrix; the
+  DMG is labelled "requires manual approval", per [`../ops/CI_CD.md`](../ops/CI_CD.md) §8).
+  Auto-update is deferred to M3, but the update feed is generated from M2 so the channel is
+  exercised: `latest-linux.yml`, `latest.yml` and `latest-mac.yml` are build artefacts and the CI
+  job asserts each names a file that exists.
 - `apps/mobile`: React Native (Expo) auth, library, upload (persisted queue), player with
   `audio_service` notification controls, batched play-event capture (10 events / 30 s, flushed on
   app background), APK artifact.
@@ -146,7 +150,10 @@ multi-library or folder watching.
 2. The 30-day dogfood in `PRODUCT_SPEC.md` §10.1 is completed and its numbers are recorded in the
    release notes, including the failures.
 3. `docker compose up` on a clean VPS to first play is under 5 minutes median, measured three
-   times by someone following only `DEPLOYMENT.md` §2.
+   times by someone following only `DEPLOYMENT.md` §2. The software half is measured (2026-12-07:
+   12.79 s median from `up -d` to the first 206, three runs, local images —
+   [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.2); the clean-VPS, registry-pull and
+   client-side halves are still unmeasured.
 4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
    device with the screen off.
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
@@ -196,7 +203,8 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   danceability) plus a 512-dim embedding for similarity, low-priority backfill queue, progress
   visible in `/server/stats`; budget 1–3 s per track single-threaded ([ADR-0012](../adr/0012-recommendations-approach.md)).
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
-  or redirects; cache eviction by least-recently-used with a size cap.
+  or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces
+  the `media.derivative` queue and its consumer together — M1 ships neither.
 - Recommendation surfaces: "Start radio" from a track/artist/album, "Forgotten favourites",
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative

@@ -25,8 +25,9 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
    ([ADR-0007](docs/adr/0007-client-state-and-offline.md)).
 3. **The API is the contract, and the document is the source.** `docs/api/openapi.yaml` is
    hand-maintained: a route, field or status-code change starts there, not in TypeScript.
-   `packages/contracts/src/generated/openapi.d.ts` and `apps/mobile/src/api/schema.g.ts` are
-   generated from it (`pnpm contract:types`) and committed; request bodies are validated by
+   `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and
+   `apps/desktop/src/main/api-paths.g.ts` (the desktop's route table) are generated from it
+   (`pnpm contract:types`) and committed; request bodies are validated by
    hand-written Zod schemas in `packages/contracts/src/index.ts`; `pnpm contract:check` proves the
    document resolves and that the committed types are current, and
    `apps/api/test/integration/contract.test.ts` proves the route table matches the document in
@@ -49,7 +50,8 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
    `JWT_SECRET` must be ≥32 bytes and the server refuses to boot with the example value.
 9. **Generated files are not edited.** `dist/`, `**/generated/**` (including
    `packages/contracts/src/generated/openapi.d.ts`), `apps/mobile/src/api/schema.g.ts`,
-   `apps/mobile/src/design/tokens.g.ts`, `tokens.css`. Change the source and regenerate.
+   `apps/desktop/src/main/api-paths.g.ts`, `apps/mobile/src/design/tokens.g.ts`, `tokens.css`.
+   Change the source and regenerate.
    `docs/api/openapi.yaml` is not generated — do not "regenerate" it or replace it with codegen
    output (§2.3).
 
@@ -58,7 +60,7 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 | You change | You must also update |
 | --- | --- |
 | A table or column | `packages/db` schema, a migration, `docs/ARCHITECTURE.md` §6, and the affected OpenAPI schemas |
-| A route, field, status code | `docs/api/openapi.yaml` first, then the Zod request schema in `packages/contracts/src/index.ts`; `pnpm contract:types` to regenerate `openapi.d.ts` and `apps/mobile/src/api/schema.g.ts`; `docs/api/API.md`; `CHANGELOG.md` |
+| A route, field, status code | `docs/api/openapi.yaml` first, then the Zod request schema in `packages/contracts/src/index.ts`; `pnpm contract:types` to regenerate `openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts`; `docs/api/API.md`; `CHANGELOG.md` |
 | Auth, tokens, rate limits | `docs/adr/0004`, `docs/SECURITY.md`, the security test list in `docs/qa/TESTING.md` |
 | A colour, type size, spacing, component state | `design/tokens.json`, regenerate CSS/TypeScript, `design/DESIGN_SYSTEM.md` |
 | A screen, flow, or empty/error state | `design/DESIGN.md`, the screen inventory table, and `design/mockup.html` if it is a signature screen |
@@ -127,15 +129,19 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 2 | `pnpm contract:check` | The OpenAPI document resolves, every operation has an id and a row in `API.md`, committed types are current |
 | 3 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 4 | `pnpm lint` | `eslint .` (no prettier in this repo) |
-| 5 | `pnpm test` | `vitest run`: unit, integration and security (37 files, 304 cases on 2026-12-06, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
-| 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts` and `apps/mobile/src/api/schema.g.ts` are current |
+| 5 | `pnpm test` | `vitest run`: unit, integration and security (46 files, 373 cases on 2026-12-07, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
 | 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
 Not covered by `verify`, and therefore run by hand when you touch that area: `pnpm --dir
 apps/mobile typecheck`, `pnpm --dir apps/mobile test`, `pnpm --dir apps/mobile test:e2e:design` and
 `pnpm --dir apps/mobile check:manifest` (after `expo prebuild`) in `apps/mobile`
 ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the desktop journeys
-(§7.3 there); and `pnpm test:db`, which starts the local Postgres container.
+(§7.3 there); and `pnpm test:db`, which starts the local Postgres container. Two more gates exist
+that `verify` deliberately skips: `pnpm coverage` (`vitest run --coverage`, the same suite plus the
+`coverage.thresholds` in `vitest.config.ts` — CI runs it in the `verify` job, adding ~11 s), and
+`pnpm bench:load` (`scripts/load-test.ts`, which needs a running capped stack and writes nothing to
+`verify`'s chain — see `docs/qa/LOAD_TEST.md`).
 
 **`apps/mobile` is installed on its own.** It is a separate pnpm workspace with a hoisted
 `node_modules` (ADR-0018); `pnpm install` at the repository root does not install it, and

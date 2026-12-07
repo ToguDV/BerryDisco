@@ -111,6 +111,7 @@ berrydisco/
 │   ├── contracts/           generated TS types + request Zod schemas; IPC contract
 │   ├── design-tokens/       tokens.json → tokens.css + tokens.g.ts
 │   ├── db/                  Drizzle schema, migrations, pg-boss queues, UUIDv7
+│   ├── auth/                Argon2id hashing, password policy, single-user bootstrap
 │   ├── fs/                  path policy, sanitisation, container detection, hashing
 │   ├── config/              Zod-validated environment, shared presets
 │   └── test-utils/          test database, fixtures, auth helpers
@@ -127,10 +128,16 @@ without a custom resolver. It consumes the repository's generated artefacts as c
 (`src/api/schema.g.ts`, `src/design/tokens.g.ts`) rather than as workspace imports. Rationale:
 [ADR-0001](adr/0001-monorepo-and-toolchain.md), [ADR-0018](adr/0018-react-native-client.md).
 
-Dependency direction is enforced (eslint boundaries + `turbo` pipeline):
+Dependency direction is a test, not a promise: [`packages/test-utils/src/layering.test.ts`](../packages/test-utils/src/layering.test.ts)
+fails if a package reaches into an application, if one application reaches into another, or if
+anything outside `apps/mobile` reaches into the mobile workspace. There is no `turbo` in this
+repository ([ADR-0001](adr/0001-monorepo-and-toolchain.md) carries the no-task-runner amendment)
+and no eslint boundary rule, so before that test existed the rule was stated here and enforced
+nowhere — `packages/test-utils` imported `apps/api/src/lib/auth.ts` for four milestones.
 
 ```
-apps/*  →  packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens
+apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens
+packages/auth → packages/db, packages/config   (password policy and the bootstrap row)
 packages/db → packages/contracts      (shared enums, error codes)
 packages/*  →  packages/config, packages/test-utils
 ```
@@ -189,7 +196,7 @@ sequenceDiagram
   W->>W: normalise metadata, resolve artist/album/genre, write derived cover
   W->>A: (row in tracks + albums + artists)
   C->>A: GET /api/v1/imports?ids= (poll 1s, then 5s; up to 100 jobs)
-  A-->>C: {status:"done", trackId}
+  A-->>C: {status:"succeeded"|"partial", trackId}
   C->>A: GET /api/v1/tracks/{id}/stream (Range: bytes=0-)
 ```
 
@@ -539,11 +546,11 @@ event per device; no synchronisation protocol needed.
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
 | **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
-| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `media.derivative`, `library.gc`. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind an env flag. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
-| **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Verify in CI where possible (`docs/qa/TESTING.md` §6). |
+| **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure and the desktop cold start are still unmeasured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
 | **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (eight namespaces, 140 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
 
 ---

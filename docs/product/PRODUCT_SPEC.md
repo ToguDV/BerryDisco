@@ -118,7 +118,7 @@ Each principle has a consequence that can be tested. A principle without one is 
 | # | Principle | Testable consequence |
 | --- | --- | --- |
 | P1 | **The library is the user's data, not ours.** | Delete the database, run the rescan job against `data/library`, and the track/album/artist list is identical (play history excepted). Tag edits are written into the file's embedded tags for MP3 (ID3v2.3/2.4), FLAC and M4A/MP4 ([ADR-0015](../adr/0015-tag-writeback.md)); for the other allowed containers the edit stays in the index and `Track.tagWriteStatus = "unsupported"` says so, so the gap is observable rather than silent. Any feature that needs bytes to exist only in Postgres is rejected at review. |
-| P2 | **Upload is a product path, not an admin script.** | Every accepted file reaches a terminal state (`done` or `failed` with a stable `error_code`) visible in the client within 5 minutes on a LAN. A file with no terminal state after 5 minutes is a P1 bug, not an edge case. |
+| P2 | **Upload is a product path, not an admin script.** | Every accepted file reaches a terminal state (`succeeded`, `partial` or `failed`, with a stable `error_code` when it failed) visible in the client within 5 minutes on a LAN. A file with no terminal state after 5 minutes is a P1 bug, not an edge case. |
 | P3 | **One user, one library, no tenancy.** | No endpoint in [`../api/openapi.yaml`](../api/openapi.yaml) accepts a user identifier, and no library query is scoped by user. A second account is a schema migration plus an ADR, not a config flag. |
 | P4 | **Native clients first; no web UI.** | The v1 client surface is Electron and Android only; the CORS allow-list is empty by default, so serving a browser origin is a scope change requiring an ADR. No browser-based player ships before M4. |
 | P5 | **Deterministic before clever.** | Every collection and genre bucket shipped before M4 is explainable by a stored tag or a stored rule; the UI can show *why* a track is there. No model runs in M1–M3; M4 adds features before it adds similarity. |
@@ -204,7 +204,7 @@ source of truth.
 ### 7.3 Upload: one FLAC and a folder of MP3s, with progress and resume
 
 - **AC-07** Given a 40 MB FLAC, when the owner drops it on the upload surface, then per-file
-  progress advances monotonically, the import reaches `done` within 60 s on a LAN, and the track is
+  progress advances monotonically, the import reaches a terminal `succeeded` or `partial` within 60 s on a LAN, and the track is
   visible in the library without a manual refresh. (40 MB ≈ 6.4 s of transfer at 50 Mbit/s; the
   rest of the budget is tag parsing, cover extraction and indexing.)
 - **AC-08** Given a folder of 120 MP3s totalling 500 MB, when it is queued, then every file has a
@@ -278,7 +278,7 @@ source of truth.
 ### 7.9 Import failure recovery
 
 - **AC-22** Given the worker is stopped mid-import, when it starts again, then the job is retried at
-  most 3 times with backoff, ends as `done` or `failed` with an `error_code`, and no `tracks` row
+  most 3 times with backoff, ends as `succeeded`, `partial` or `failed` with an `error_code`, and no `tracks` row
   points at a file that is not on disk; a staging file left behind is reaped after 48 h.
 - **AC-23** Given a failed import visible in the client, when the owner retries, then the retry is
   idempotent on `sha256` — one row, one file — and the error message from the first attempt is
@@ -370,11 +370,11 @@ must not be assumed to hold — measure it, do not extrapolate.
 | Metric | Target | Definition | How it is measured | When |
 | --- | --- | --- | --- | --- |
 | **Time to first play** | < 5 min median, < 10 min hard ceiling | `docker compose up -d` returns → first audio frame in the desktop client, following only `docs/ops/DEPLOYMENT.md` §2 | Stopwatch by a person who has not deployed it before; 3 attempts, take the median. Excludes writing `.env`. | M2 exit, repeated at each release |
-| **Upload success rate** | > 99% per file | `done` / (`done` + `failed`) over a batch of ≥ 200 real files, excluding `unsupported_codec` and `payload_too_large` | Query `import_jobs` grouped by terminal status after a 200-file batch; failures inspected individually, not averaged away | M2 exit and every M3/M4 release |
+| **Upload success rate** | > 99% per file | (`succeeded` + `partial`) / all terminal imports over a batch of ≥ 200 real files, excluding `unsupported_codec` and `payload_too_large` | Query `import_jobs` grouped by terminal status after a 200-file batch; failures inspected individually, not averaged away | M2 exit and every M3/M4 release |
 | **Duplicate false positives** | 0 | Files rejected as duplicates whose `sha256` differs from the stored track | Re-upload 20 known-unique files under new names; assert 20 new tracks. The DB constraint makes a false positive a bug, not a rate. | M2 exit |
 | **Re-upload duplicate rate** | Reported, no target | Duplicate hits / total uploads during dogfooding | `alreadyExists` responses / `POST /uploads` in server logs, counted per week | M2 onward; a rising rate means the client is re-queueing files |
 | **Crash-free sessions** | > 99.5% (≤ 1 crash per 200 sessions) | Session = app launch → clean quit or backgrounded > 10 min; a crash is an unhandled exit | Client writes a local session log; the owner exports it on request. Telemetry is off by default, so this is an opt-in/manual measurement over ≥ 100 sessions, not a dashboard. | M2 exit |
-| **Library browse latency** | p95 < 150 ms @ 20k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library, 50 rps for 60 s, 10 s warmup discarded, server-side timing from logs. Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
+| **Library browse latency** | p95 < 150 ms @ 20k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library at the documented ceiling of 600 authenticated reads per minute per account (10 rps — API §11 enforces it; 50 rps is 3 000 requests per window of `429`), 60 s measured after 10 s of warmup discarded, server-side timing from logs. Measured 2026-12-07: p95 27.9 ms at 8 rps under 1 CPU / 1 GB per container (`qa/LOAD_TEST.md`). Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
 | **Stream start latency** | TTFB < 300 ms on LAN | Time from request to first byte of `206 Partial Content` | Server log timing on 20 random tracks, median and p95 | M1 exit |
 | **Import throughput** | > 40 tracks/min on Pi 5 | Files reaching `done` per minute in a 100-file batch | Timed batch on the secondary reference host | M1 exit |
 | **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. | M2 exit |

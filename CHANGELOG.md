@@ -10,6 +10,89 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **A reference-host load test, and the ceiling it found.** `scripts/load-test.ts` (`pnpm bench:load`)
+  seeds a catalogue, starts nothing itself, and drives three simulated devices for ten minutes
+  against a stack whose api, worker and postgres are each capped at 1 CPU / 1 GB
+  (`deploy/loadtest/docker-compose.load.yml`, project `berrydisco-load`): a desktop streaming a
+  track with real-bitrate Range pacing and a seek every 30 s, a phone browsing cursors and
+  refreshing its session, and a second phone uploading, editing playlists and batching play events.
+  Every documented target that this host can measure was met with room to spare — browse p95
+  27.9 ms against a 150 ms target, stream TTFB p95 3.2 ms, zero underruns, zero errors, zero OOM
+  kills, api at 16.4 % of one core and 7.0 % of its 1 GB. The wall is elsewhere: the account-wide
+  600-reads-per-minute window is shared by every device of the single user, so a deliberate 15 rps
+  probe drew 354 × `429` with `Retry-After` 1–20 s, while CPU and memory stood idle. The report says
+  which target each number answers, and which it does not: `PRODUCT_SPEC` §10.1's "50 rps for 60 s"
+  is unreachable by contract, and the 20 000-track catalogue is 20 real imports plus SQL-inflated
+  rows whose paths do not exist — stated in [`docs/qa/LOAD_TEST.md`](docs/qa/LOAD_TEST.md), which is
+  linked from TESTING §6 and the M1 exit criterion it measures.
+
+- **`packages/auth`, because a package was importing an application.** `packages/test-utils` reached
+  three directories up into `apps/api/src/lib/auth.ts` for `ensureAdminUser`: the layering rule in
+  ARCHITECTURE §4 was stated and enforced nowhere, since there is no `turbo` here (ADR-0001's
+  no-task-runner amendment) and no eslint boundary rule. Argon2id parameters, the password policy,
+  the rehash rule and the single-user bootstrap moved into `@berrydisco/auth`; `apps/api/src/lib/auth.ts`
+  re-exports them so no caller changed, and `packages/test-utils` imports the package. The rule is
+  now a test: `packages/test-utils/src/layering.test.ts` fails if a package reaches into an
+  application, if one application reaches into another, or if anything outside `apps/mobile` reaches
+  into the mobile workspace — and it asserts that it actually read the tree, so a broken walk cannot
+  make it pass vacuously.
+
+- **SEC-23 and SEC-27, the last two security cases.** The cover bomb is real: `bomb-cover.flac`
+  (173 958 B) carries a valid 7000 × 7000 Adam7-interlaced PNG that inflates to 147 MB of RGB, and
+  `test/fixtures/generate-bomb-cover.mjs` rebuilds it byte-identically. The interlacing is the point
+  — libvips streams a progressive PNG row by row (52 MB peak) and materialises an interlaced one
+  (188 MB). The control is `MAX_COVER_PIXELS = 16 000 000` in `apps/worker/src/metadata.ts`,
+  enforced from the image header before a pixel is decoded plus `limitInputPixels` on the decode;
+  the artwork is dropped with a `cover_skipped` warning naming the cap, the import still succeeds as
+  `partial`, and the RSS delta stays under 64 MiB where sharp's own default would have allowed a
+  49 MP bomb. SEC-27's timing half is now falsifiable without a wall clock: the unknown-account path
+  is asserted, by wrapping `@node-rs/argon2.verify`, to run exactly one real verification against a
+  hash with the stored cost parameters — replacing the `DUMMY_HASH` branch with `false` makes the
+  test fail with zero calls, which is the property the 15 %-mean-response-time assertion was
+  approximating badly.
+
+- **The main process of the desktop app logs, and redacts.** `apps/desktop/src/main/logger.ts` writes
+  one JSON object per line to stderr with the API's redaction rules plus one strict rule of its own
+  (an absolute path is written as `<redacted>/<filename>`), and it is wired into the boot path, the
+  session manager, telemetry, the upload engine and the stream proxy. `logger.test.ts` fails if any
+  of six credential shapes survives, if a circular Electron-style error escapes, or if the API's
+  rules ever get stricter than the desktop's. Writing it found three of its own bugs: `Bearer` was
+  redacted and the token after it was not, JSON bodies leaked because the pair rule only understood
+  `key=value`, and a throwing getter took the logger down.
+
+- **The desktop's API paths are generated from the contract.** `pnpm contract:types` now writes a
+  third artefact, `apps/desktop/src/main/api-paths.g.ts` (43 operations, prefix read from the
+  document's own `servers` block): a typed `apiPath()` that refuses an unknown operation id or a
+  missing path parameter, and `resolveApiPath()`, the reverse direction the renderer's IPC channel
+  needs. `api-client.ts` contains no hand-written URL — a source-level test says so and is proved to
+  bite on a planted snippet — so a route the document does not have is now a type error or a test
+  failure rather than a runtime 404.
+
+- **Coverage is measured, and the floor is a gate.** `@vitest/coverage-v8` with the `coverage` block
+  in `vitest.config.ts`: off for a plain `pnpm test`, on for `pnpm coverage`, which CI runs in the
+  `verify` job. The thresholds are the measurement rounded down, not an aspiration (2026-12-07:
+  122 files, 15 025 lines, 49.40 % lines / 71.15 % branches / 74.91 % functions), with per-glob
+  floors on `apps/api/src/domain/**` and `apps/api/src/routes/stream.ts`. Two of ADR-0010's floors
+  are **not** met and TESTING §2 now says so instead of calling them targets: api lines are 77.07 %
+  (80.89 % without `cli.ts`) and `domain/` branches 64.81 %. The ADR also asks for 100 % of
+  `apps/api/src/lib/ranges.ts`, a file that does not exist — `parseRange` is module-private in
+  `routes/stream.ts`, and the gate points there.
+
+- **The Windows installer and the macOS DMG have somewhere to be built.** Neither can be built on a
+  Linux host (no wine; `--mac dmg` stops at `spawn sips ENOENT`), so the configuration now matches
+  what ships: a `mac` target (`dmg` + `zip`, unsigned, `identity: null`) and a GitHub publish
+  provider, which makes electron-builder emit the update feed the roadmap asks M2 to exercise. A
+  `desktop-package` CI matrix builds all three installers on their own runners with `--publish
+  never`, asserts each feed names a file that exists with the right version, and never runs on a PR.
+  Measured here: AppImage 132 821 858 B in 26.56 s with a matching `latest-linux.yml`, macOS zip
+  127 864 832 B with `latest-mac.yml`. `electron-updater` is still not a dependency: consuming the
+  feed is M3, and CI_CD §8.2 lists exactly what that commit has to add.
+
+- **A guard for the queue table.** `apps/worker/src/runtime.test.ts` asserts that the queues
+  `registerQueues()` hands to pg-boss are exactly the ones `QUEUES` declares, each exactly once.
+  Declaring a queue without a consumer is now a failing test instead of a line of dead configuration
+  (`media.derivative`, removed below, was one for four milestones).
+
 - **A dev build signs itself in, in both clients.** `pnpm dev:mobile` and `pnpm dev:desktop`
   export `ADMIN_EMAIL`, `ADMIN_PASSWORD` and the API address from `.env` as client-visible dev
   defaults (`EXPO_PUBLIC_BERRYDISCO_DEV_*` for the Expo bundle, `VITE_BERRYDISCO_DEV_*` for the
@@ -144,6 +227,44 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The deployment path was executed, and three of its files were broken.** `deploy/docker-compose.yml`
+  plus `deploy/Caddyfile` had never been run on this host, and the first run proved why that matters:
+  the Caddyfile could not start at all with the shipped `.env.example` (`email {$ACME_EMAIL}` with an
+  empty `ACME_EMAIL` is a parse error, so the container restart-looped), `DEPLOYMENT.md` §2's quick
+  start produced a stack that exited 1 because `ADMIN_PASSWORD` was still the placeholder, the
+  documented readiness `503` body did not exist, and `deploy/backup.sh` had never run — it had no
+  restic invocation, let `DATA_DIR=/data` from `.env` clobber the host path, and staged its dump in a
+  host temp file. All four are fixed and the numbers are recorded in `DEPLOYMENT.md` §12: `up -d` to
+  the first `206` in 12.79 s median over three runs, a `tls internal` handshake, a 100.9 MiB upload
+  through Caddy, and a restic backup and restore with matching row counts and sha256. A Caddyfile
+  that cannot start reached the tree because nothing parsed `deploy/`, so
+  `apps/api/test/security/deploy-artifacts.test.ts` now does.
+
+- **`.dockerignore` exists, because the build context is the repository root.** `deploy/docker-compose.yml`
+  builds from `..`, and nothing excluded `data/` — on a real install that is the entire music
+  library. The first measured build attempt transferred 11.75 GB and was still growing when it was
+  stopped; with the file, the image builds from a 248 kB context in 1 m 15 s.
+
+- **`media.derivative` is gone.** The queue name was declared in `packages/db/src/queue.ts`, pg-boss
+  created it on every boot, ARCHITECTURE §10 listed it as part of the system — and nothing enqueued
+  or consumed it, because the transcode cache it exists for is M4. The name and its consumer now
+  arrive together in M4, and the roadmap says so.
+
+- **Docs that described behaviour the code does not have.** `SECURITY.md` §7.1 documented a
+  `plugins/security-headers.ts`, a CSP, a long `Permissions-Policy`, a `cross-origin` media policy
+  and HSTS from the API; the API sends none of those (`onSend` sets `nosniff`, `DENY`,
+  `no-referrer`, `interest-cohort=()`, `same-origin`, and HSTS belongs to the proxy, which now does
+  send it). §7.3 called `TRUST_PROXY` a CIDR; `packages/config` parses a boolean. ARCHITECTURE §4
+  claimed the layering rule was enforced by eslint boundaries and `turbo` — neither exists. The
+  contract's terminal import states are `succeeded | partial | failed`, not `done`: fixed in
+  ARCHITECTURE §5.1 and in `PRODUCT_SPEC` P2, AC-07, §7 and the upload-success metric.
+
+- **The M2 handoff is retired.** `HANDOFF.md` tallied nine gaps; every one of them is either closed
+  above, closed with a measurement, or reduced to something only a physical phone or a real VPS can
+  produce — and those are named in TESTING §8.4 rather than in a file that describes a moment in
+  time. Its remaining "not verified here" list is the honest evidence list in
+  [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md) §12 and TESTING §7.3/§8.4.
+
 - **The mobile gates now assert what the review found them assuming.** The design gate checks the
   canvas on all 17 screenshots instead of the first one: every `shoot()` proves a
   `color.surface.canvas` surface covers the viewport, and the expected colour is converted from
@@ -163,8 +284,8 @@ are met (first `1.0.0`).
   missing from the table throws in development. The words themselves are unchanged
   (`apps/mobile/src/i18n/`, [ADR-0018](docs/adr/0018-react-native-client.md)).
 
-- **Documentation follows the code.** ADR-0018, `SECURITY.md` §4.2, `TESTING.md` §8, `CI_CD.md` §9
-  and `HANDOFF.md` §6 describe the gates, the per-event telemetry field, the signing-out scope and
+- **Documentation follows the code.** ADR-0018, `SECURITY.md` §4.2, `TESTING.md` §8 and
+  `CI_CD.md` §9 describe the gates, the per-event telemetry field, the signing-out scope and
   the blocking manifest job as they now are — including the two Android-only guarantees no gate on
   this host can report.
 
@@ -250,6 +371,14 @@ are met (first `1.0.0`).
   for the server." The mobile engine requeues a rate-limited row for the same reason.
 
 ### Fixed
+
+- **Every library read from the desktop app answered `not_found`.** The renderer builds its URLs
+  relative to the API base (`/tracks?limit=100`) while the generated route table stores the
+  document's templates with the server prefix (`/api/v1/tracks`), and `resolveApiPath()` only
+  matched the prefixed spelling — so the IPC channel refused all of them, the window showed zero
+  tracks, and the status bar said "offline" while the API was perfectly reachable. Both spellings are
+  now accepted and pinned in `api-paths.test.ts`. The desktop E2E journeys caught this, not the unit
+  suite that shipped with it, which is the argument for keeping them blocking.
 
 - **The library and playlists screens offered two controls for one action, and one test found
   either.** The app bar renders an `Upload` / `New playlist` icon whose accessible name is the
@@ -355,7 +484,7 @@ are met (first `1.0.0`).
 - **Worker: parallel import batches with per-job settlement.** `WORKER_CONCURRENCY` used to set the
   pg-boss batch size while the handler walked the batch with a `for` loop, so the queue claimed N
   jobs and processed them one at a time; a single throw also settled the whole batch, so one
-  unreadable file retried its healthy siblings (HANDOFF §6 item 6).
+  unreadable file retried its healthy siblings.
   - `apps/worker/src/batch.ts`: bounded runner (never more than `batchSize` handlers, never rejects)
     and a pg-boss `perJobResults: true` handler, so completion, retry and failure are decided per
     job. `apps/worker/src/runtime.ts` holds the queue wiring so tests and the benchmark can drive it.

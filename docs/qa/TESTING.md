@@ -20,19 +20,20 @@ missing log line, and it is triaged as such.
 The pyramid is shaped by this project's risk profile, not by symmetry:
 
 ```text
-  e2e        6 scenarios     desktop 6 · mobile: the 17-screen design gate (§8), no device run
-  contract   2 checks        contract:check + the route-table test (§5)
-  integration 11 files       api routes, tag write-back, upload edges/throughput/batch status, worker batching/shutdown, real Postgres 16
-  unit        4 files        contract shapes, path policy, tag writers, rule serialisation
+  e2e         9 tests         desktop 7 spec files / 9 tests · mobile: the 17-screen design gate (§8), no device run
+  contract    2 checks        contract:check + the route-table test (§5)
+  integration 11 files        api routes, tag write-back, uploads/throughput/batch status, worker batching/shutdown, real Postgres 16
+  security    15 files        every ID in §4, from token forgery to the cover decompression bomb
+  unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-06 08:33: **37 files, 304 cases**, all green, 73 s wall
-clock with Postgres on `127.0.0.1:55432`. They are a timestamp, not a constant: the suites have
+Counts are from `pnpm test` at 2026-12-07 18:20: **46 files, 373 cases**, all green, 76 s wall
+clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented in 77 s.
+They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
 security suite, the desktop renderer and the mobile app all contribute files), so treat the
-category counts as shape, not as a census. The numbers
-in §2's Target column that are not counts are **targets, not measurements**: no coverage tool is
-configured (§3.1).
+category counts as shape, not as a census. The measurements
+in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 
 - **Backend unit tests dominate**, because the highest-risk logic (path resolution, token
   rotation, metadata normalisation, rule evaluation, range parsing) is deliberately pure and
@@ -51,21 +52,26 @@ configured (§3.1).
   tested one layer down.
 - **Test the invariant, not the implementation.** Assertions target documented behaviour
   ([API](../api/API.md), [SECURITY](../SECURITY.md)), so a refactor does not need a test rewrite.
-- **Coverage is a signal, not a gate** — except the security-critical paths in §2
-  ([ADR-0010](../adr/0010-testing-and-ci-gates.md)). Today there is no coverage reporter at all
-  (§3.1), so every percentage below is a target to be measured, not a measured number.
+- **Coverage is measured, and gated where the code is security-critical**
+  ([ADR-0010](../adr/0010-testing-and-ci-gates.md)). `pnpm coverage` (§3.1) enforces floors taken
+  from the measurement, not from ambition: 49.40 % lines / 71.15 % branches globally over 122
+  files. Two of ADR-0010's floors are **not** met and the gap is named rather than hidden — api
+  lines are 77.07 % (80.89 % without `apps/api/src/cli.ts`) and `domain/` branches are 64.81 % — and
+  `apps/api/src/lib/ranges.ts`, which ADR-0010 asks to cover at 100 %, does not exist: `parseRange`
+  is a module-private function of `apps/api/src/routes/stream.ts`.
 
 ## 2. Test matrix
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `apps/worker/src/tags` (tag writers over temp files), the desktop rule serialiser. 4 files, 36 cases | Every PR, `pnpm test` | Yes | **No line or branch floor is measured today** — no coverage reporter is installed (§3.1). The floor ADR-0010 asks for (api ≥ 80% lines, 100% of `domain/` and `lib/ranges.ts` branches) becomes a gate the commit that adds `@vitest/coverage-v8` with `coverage.thresholds` |
-| Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (9 files, 53 cases: auth, library, playlists, playback, tags, upload edges, upload throughput, batch import status, contract) and `apps/worker/test/integration/**` (2 files, 13 cases: batching, pg-boss retries, SIGTERM, tag reaper). 11 files, 66 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure |
-| Security | Vitest, `apps/api/test/security/**` | **In progress, not a gate yet.** Four suites exist (2026-12-05): `auth-tokens`, `refresh-sessions`, `login-lockout`, `uploads-security` plus `support.ts`. They reference 17 of the 27 IDs in §4 — SEC-01 … SEC-07, SEC-12 … SEC-18, SEC-25 … SEC-27. Missing: SEC-08 … SEC-11 (path traversal, symlink escape, `resolveLibraryPath` property test) and SEC-19 … SEC-24 (idempotency, `Range`/`416`, ETag, anonymous stream, cover bomb, CORS). `packages/fs/src/fs.test.ts` covers `resolveLibraryPath` rejection cases, but not the 2000-case property test §4 describes | Part of `pnpm test`; blocking once complete | No — 10 of 27 do not exist, so the suite cannot be called green | All 27 pass, and each case file is named in §4 |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-07, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 122 files / 15 025 lines: global lines 49.40 %, branches 71.15 %, functions 74.91 %, statements 49.40 %, floors 47/68/72/47. Per-glob floors: `apps/api/src/domain/**` 77/64/100/77 (measured 77.88/64.81/100/77.88) and `apps/api/src/routes/stream.ts` 83/81/100/83 (measured 83.33/81.69/100/83.33). ADR-0010's requested floors are **not** met: api lines 77.07 % (80.89 % excluding `cli.ts`, 157 lines at 0 %), `domain/` branches 64.81 %, and the `lib/ranges.ts` the ADR names does not exist |
+| Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (9 files, 53 cases: auth, library, playlists, playback, tags, upload edges, upload throughput, batch import status, contract) and `apps/worker/test/integration/**` (2 files, 13 cases: batching, pg-boss retries, SIGTERM, tag reaper). 11 files, 66 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
+| Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
 | Contract doc lint and fuzzing | **not installed** | `redocly` (no `redocly.yaml`), `oasdiff`, `schemathesis`, `prism`, client-regeneration diff: none of these is a dependency or a CI job | — | No | Planned (§5) |
-| Desktop unit | Vitest | **Ten** files: `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `main/upload-engine.test.ts` (26: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `shared/codecs.test.ts` (14: the codec→extension filter), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2). No React Testing Library, no MSW, no store tests | Every PR, `pnpm test` | Yes (as far as it goes) | Stores ≥ 85% is a **target, unmeasured**; components are untested |
-| Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 6 journeys (§7.3), 6 spec files in `apps/desktop/e2e/specs/` | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries |
+| Desktop unit | Vitest | **Thirteen** files, 129 cases: `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `lib/dev-credentials.test.ts` (3), `main/upload-engine.test.ts` (26: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `main/logger.test.ts` (12: no credential shape survives, circular and non-enumerable errors, path reduced to its leaf), `main/api-paths.test.ts` (9: the generated route table equals the document, both the prefixed and the renderer's prefix-less spelling resolve, the helper refuses an unknown operation, no hand-written URL is left), `shared/codecs.test.ts` (14), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2). No React Testing Library, no MSW, no store tests | Every PR, `pnpm test` | Yes (as far as it goes) | Component and store coverage stays at 0–28 % and is not gated; the six Playwright journeys do not feed the coverage map |
+| Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` | 9 tests in 7 spec files in `apps/desktop/e2e/specs/` (login, upload, play, seek, offline, tag-edit, hardening) | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries |
+| Desktop packaging | `electron-builder` per OS in the `desktop-package` CI matrix, then a `yaml` parse of the feed each run writes | Linux `AppImage`, Windows `nsis`, macOS `dmg` + `zip`, all `--publish never`; the job asserts the feed names a file that exists and carries the right version | `desktop-package` job, `workflow_dispatch` and `v*` tags only ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR | Three artefacts and three coherent feeds. Measured on Linux here: AppImage 132 821 858 B in 26.56 s with `latest-linux.yml` (372 B, sha512 matches); macOS `zip` 127 864 832 B with `latest-mac.yml` (345 B). The DMG and the NSIS installer are built only on their runners (`--mac dmg` stops at `spawn sips ENOENT` here; there is no wine), and no run of the job has been observed yet |
 | Desktop visual | **not implemented** | No Playwright snapshot is committed and the config enables none | — | No | Planned (§7.3) |
 | Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
 | Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 53 suites (`pnpm exec jest --listTests`): API client, errors/copy, player machine, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
@@ -76,7 +82,7 @@ configured (§3.1).
 | Mobile device behaviour | **not run** | No emulator, no device and no `integration_test/` on this host: the foreground upload service, media notification, lock-screen session and the real `expo-sqlite` driver (§8.4) | — | No | A physical-phone pass (§8.4) |
 | Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/src/design/tokens.g.ts` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 7) | Yes | Byte-identical regeneration |
 | Accessibility | **not implemented** | No axe-core dependency, no `meetsGuideline` call in any screen test | — | No | §10 is a manual script until the dependencies land |
-| Performance | **not implemented as a gate** | No k6 script, no nightly job. `scripts/bench-browse.ts` and `scripts/bench-import.ts` exist as developer tools; §6 records one local browse run | By hand | No | §6 |
+| Performance | **measured, not a gate** | `scripts/load-test.ts` (`pnpm bench:load`): three devices, ten minutes, 20k-track catalogue, api/worker/postgres each capped at 1 CPU / 1 GB. `scripts/bench-browse.ts` and `scripts/bench-import.ts` stay as narrower developer tools. Results: [`LOAD_TEST.md`](LOAD_TEST.md) | By hand; `LOADTEST_FAIL_ON_MISS=1` makes it exit non-zero on a missed target | No | §6 |
 | Supply chain | **manual** | `pnpm audit` is not wired into CI; no Trivy step, no `audit-exceptions.json` | — | No | Planned (§9) |
 
 ## 3. Backend testing
@@ -90,24 +96,43 @@ plus:
 
 ```ts
 include: ['apps/**/*.test.{ts,tsx}', 'packages/**/*.test.{ts,tsx}'],
-exclude: ['**/node_modules/**', '**/dist/**'],
+exclude: ['**/node_modules/**', '**/dist/**', 'apps/mobile/**'],
 environment: 'node',
 fileParallelism: false,   // one shared database, truncated between files
 testTimeout: 30_000,
 hookTimeout: 60_000,
 env: { NODE_ENV: 'test', LOG_LEVEL: 'silent' },
+coverage: {
+  provider: 'v8', enabled: false,          // `pnpm coverage` turns it on
+  reporter: ['text', 'json-summary', 'lcov'],
+  thresholds: {
+    lines: 47, branches: 68, functions: 72, statements: 47,
+    'apps/api/src/domain/**': { lines: 77, branches: 64, functions: 100, statements: 77 },
+    'apps/api/src/routes/stream.ts': { lines: 83, branches: 81, functions: 100, statements: 83 },
+  },
+}
 ```
 
 `fileParallelism: false` is the isolation strategy: every integration file truncates the tables it
 uses (`resetDatabase()` in §3.2) instead of owning a schema, so files must not overlap. There is no
 per-file schema, no transaction rollback and no migration step in a global hook.
 
+**Coverage is v8** (`@vitest/coverage-v8` 3.2.4), off unless asked for: a plain `pnpm test`
+instruments nothing and writes no `coverage/`. `pnpm coverage` (`vitest run --coverage`) writes
+`coverage/` (text, json-summary, lcov; gitignored) and enforces the thresholds above. The floors
+are the measurement, rounded down: on 2026-12-07 the suite covered 122 files / 15 025 lines at
+49.40 % lines, 71.15 % branches, 74.91 % functions in 77 s, and the thresholds sit two points lower
+because the measurement ran while other work was landing in the same tree. `apps/api/src/server.ts`
+is the only source exclusion (50 lines of `listen()`/signal boot, exercised indirectly through
+`createHarness()`); `apps/mobile` is a separate Jest workspace and is not in this map.
+
 Commands, from the workspace root (names from `package.json`, all of them real):
 
 ```bash
-pnpm test               # vitest run: unit + integration + security; needs Postgres (12 files / 84 cases on 2026-12-05)
-pnpm test:unit          # vitest run --exclude '**/test/integration/**': 4 files, 36 cases, no database
-pnpm test:integration   # vitest run apps/api/test/integration: the API half only (7 files, 40 cases)
+pnpm test               # vitest run: unit + integration + security; needs Postgres (46 files / 373 cases on 2026-12-07)
+pnpm coverage           # vitest run --coverage: the same suite plus the floors above; writes gitignored coverage/
+pnpm test:unit          # vitest run --exclude '**/test/integration/**': the pure packages and the desktop, no database
+pnpm test:integration   # vitest run apps/api/test/integration: the API half only (9 files, 53 cases)
 pnpm test:db            # disposable Postgres 16 on 127.0.0.1:55432 (docker), what the above expect
 pnpm test:e2e           # alias for test:e2e:desktop (§7.3; builds and packages first)
 ```
@@ -152,8 +177,8 @@ socket through `call(baseUrl, method, path, {token, body, headers})`, which retu
 `{status, body, headers, text}`; `app.inject()` is not used. That is the whole harness. There is no
 `startApi`, `loginAs`, `buildTempLibrary`, `frozenClock`, `expectError` or `captureLogs`.
 
-The fixture set is **six** audio files, 132 KB in total, committed under `test/fixtures/` (no LFS,
-no generator in CI):
+The fixture set is **seven** files, 282 295 B in total, committed under `test/fixtures/` (no LFS;
+the only generator is for the bomb, below):
 
 | File | Covers |
 | --- | --- |
@@ -163,12 +188,18 @@ no generator in CI):
 | `04-untagged.mp3` | MP3 with no tags; filename fallback and `metadataConfidence: low` |
 | `05-second-track.flac` | Second FLAC with distinct bytes and tags (two-track libraries) |
 | `06-aac-faststart.m4a` | AAC in MP4 with `moov` before `mdat`; forces the writer to shift chunk offsets |
+| `bomb-cover.flac` | FLAC with ordinary tags and a valid 7000 × 7000 Adam7-interlaced PNG cover that inflates to 147 MB of RGB: SEC-23's decompression bomb, 173 958 B |
 
 [`test/fixtures/README.md`](../../test/fixtures/README.md) is the source of that table and carries
-the `ffmpeg` command that regenerates the files. There are **no negative fixtures**: no
-`not-audio.flac`, no `alac-in-m4a.m4a` (the real `03-alac.m4a` plays that role), no
-`oversize-declared.flac`, no `bomb-cover.flac`. The cases that need one synthesise bytes in the
-test (`apps/api/test/integration/uploads-edge.test.ts`, `apps/worker/src/tags/tags.test.ts`).
+the `ffmpeg` command that regenerates the audio files. There is exactly one negative fixture —
+`bomb-cover.flac` — and no others: no `not-audio.flac`, no `alac-in-m4a.m4a` (the real `03-alac.m4a`
+plays that role), no `oversize-declared.flac`. The cases that need one synthesise bytes in the test
+(`apps/api/test/integration/uploads-edge.test.ts`, `apps/worker/src/tags/tags.test.ts`).
+`bomb-cover.flac` is not produced by ffmpeg: `node test/fixtures/generate-bomb-cover.mjs` rebuilds
+it byte-identically from `01-test-track.flac` and is not run in CI. It has to be Adam7-interlaced
+to be a bomb at all: libvips streams a progressive PNG row by row (52 MB peak on the same artwork)
+and materialises an interlaced one (188 MB), which is what makes the RSS bound in SEC-23 mean
+something.
 
 ### 3.3 Migrations
 
@@ -260,8 +291,8 @@ threat there needs a case here, and deleting a case breaks the build. Files live
 The fourth column names the executable case: `covered by <file>::<test name>` or
 `not implemented` with the reason. The suite is driven by `apps/api/test/helpers.ts`
 (`createHarness`, real Postgres) and `apps/api/test/security/support.ts` (forged tokens, log
-capture, filesystem walk). Four cases are red on purpose (§4.1): each failure is a reported
-defect, named in the test title, and is not a reason to weaken the case. 87 tests, 83 green.
+capture, filesystem walk). Every one of the 27 IDs has a case, and §4.1 is empty: the four defects
+it listed were fixed and the cases that reported them are green. 99 cases in 15 files, all green.
 
 | ID | Case | Expected | File |
 | --- | --- | --- | --- |
@@ -287,23 +318,25 @@ defect, named in the test title, and is not a reason to weaken the case. 87 test
 | SEC-20 | Unsatisfiable `Range: bytes=999999999-` | `416` with `Content-Range: bytes */<size>` and **no JSON body** | covered by `fs-streaming.test.ts`::«SEC-20 answers 416 with Content-Range and no JSON body for an offset past EOF», «…for an inverted range and for a zero suffix», «…treats a suffix range of one byte as a normal 206…», «…answers a multi-range request with the whole file» |
 | SEC-21 | `If-None-Match` with the current weak ETag | `304`, no body, `ETag` still present | covered by `fs-streaming.test.ts`::«SEC-21 answers 304 with an ETag and no body for the current validator», «SEC-21 does not answer 304 for a forged validator» |
 | SEC-22 | `GET /tracks/{id}/stream` with no `Authorization` | `401 unauthorized`; no anonymous media route exists (invariant 1) | covered by `fs-streaming.test.ts`::«SEC-22 refuses anonymous stream, download and cover», «SEC-22 answers 404 for a traversal attempt through the id parameter»; the whole route table is swept by `protected-routes.test.ts`::«refuses every protected route without an Authorization header» |
-| SEC-23 | `bomb-cover.flac` (inflates past 16 MiB) | Track imports, artwork dropped, worker RSS stays under the cap | not implemented — there is no `bomb-cover.flac` fixture in `test/fixtures/` (TESTING §3.2 names one that was never committed), and "worker RSS stays under the cap" is a `--max-old-space-size` container setting that an in-process test cannot observe. The decompression cap itself is a worker concern (`apps/worker`), owned by another suite. |
+| SEC-23 | `bomb-cover.flac`: a valid 7000 × 7000 Adam7-interlaced PNG in the FLAC PICTURE block (142 960 B of artwork, 147 MB of RGB) | Track imports, artwork dropped with a `cover_skipped` warning naming the 16-megapixel cap, no `cover_sha256`, nothing written under `derived/cover/`, worker RSS delta under 64 MiB | covered by `cover-bomb.test.ts`::«SEC-23 imports a track whose artwork is a 49 megapixel bomb, drops the artwork and keeps the RSS bounded», «SEC-23 still stores the cover of an ordinary 600 × 600 image», «SEC-23 fixture is a small file that declares an absurd bitmap»; the cap itself by `apps/worker/test/metadata-cover.test.ts`::«accepts exactly the cap and rejects one row more», «rejects a 6000 × 6000 scan that sharp would have decoded under its own default», «stores nothing for a cover one row over the cap», «still converts a cover that sits exactly on the cap». The control is `MAX_COVER_PIXELS = 16 000 000` in `apps/worker/src/metadata.ts`, enforced from the image header before any pixel is decoded plus `limitInputPixels` on the decode ([SECURITY](../SECURITY.md) §6.5). The 64 MiB bound is measured against 13.2/13.5/16.8 MB with the cap and 195.9/195.2 MB with both checks removed. sharp's own default (268 402 689 px) would have stopped a 400 MP bomb but not a 49 MP one |
 | SEC-24 | Preflight from `https://evil.example` | No `Access-Control-Allow-Origin`; credentials never granted | covered by `cors.test.ts`::«SEC-24 grants nothing to an origin outside the allow-list», «…echoes an allowed origin and never grants credentials», «…sends no CORS headers at all when the allow-list is empty» |
 | SEC-25 | Token supplied as `?token=` or a cookie | Ignored: the request is `401 unauthorized` as if no credential were sent, and the value never appears in logs | covered by `log-redaction.test.ts`::«SEC-25 ignores a token in the query string», «SEC-25 ignores a token in a cookie», «SEC-25 still accepts the same token as a bearer header» (green), and «SEC-25/SEC-26 do not leak a query-string token into the log» (red: reported defect F3) |
 | SEC-26 | Any auth failure, with full log capture | No `Authorization` value, password or refresh token in any log field (invariant 3) | covered by `log-redaction.test.ts`::«SEC-26 never writes a password, a token or an Authorization value to the log» (real pino output captured through the `loggerStream` seam in `buildApp`, asserted per-line over 9 auth failures) |
-| SEC-27 | Login with a non-existent email | Body and code identical to a wrong password; mean response time within 15% over 20 samples | covered by `login-lockout.test.ts`::«SEC-27 returns an identical body and code for an unknown account and a wrong password» (status, code, message and the whole envelope modulo `requestId`). The timing half is `not implemented`: a 15 % mean-response-time bound over 20 Argon2id samples is not falsifiable inside a shared CI container, and the control that makes it true — verifying against a real `DUMMY_HASH` for an unknown account — is structural (`lib/auth.ts`), not observable as a stable number. |
+| SEC-27 | Login with a non-existent email | Body and code identical to a wrong password, and the unknown account performs the same Argon2id verification instead of returning early | covered by `login-lockout.test.ts`::«SEC-27 returns an identical body and code for an unknown account and a wrong password» (status, code, message and the whole envelope modulo `requestId`) and `login-timing.test.ts`::«SEC-27 verifies a real Argon2id hash for an unknown account instead of returning early» (wraps `@node-rs/argon2.verify`, real verification still runs: exactly one call, with the submitted password, against a `$argon2id$v=19$m=19456,t=2,p=1$` hash carrying the same cost parameters as the stored one), «SEC-27 records the same failure row on both paths», «SEC-27 spends real hashing time on an unknown account» (a one-sided 8 ms floor; skipping the verification measures 3.5 ms). The old "mean response time within 15 % over 20 samples" is not falsifiable here: Argon2id alone spans 14.6–18.7 ms over 20 samples on an idle process, so the mechanism is asserted and the only clock assertion is a floor that load cannot fail |
 
-### 4.1 Red cases (reported defects, not skipped tests)
+### 4.1 Reported defects, all fixed
 
-Four cases fail against the current tree. Each is a defect report with a named test; fixing the
-code turns the row green without touching the assertion.
+Four cases failed when the suite landed. Each was a defect report with a named test, and the fix
+turned the row green without touching the assertion. The table stays because it records *what* the
+suite was written to catch; the cases named here are still green and still fail if the behaviour
+comes back.
 
-| # | Defect | Where | Red case |
+| # | Defect | Fixed in | Guarded by |
 | --- | --- | --- | --- |
-| F1 | A `POST /imports` whose `Content-Type` is not multipart answers `500 internal_error` and logs an unhandled error. `request.file()` throws `FST_INVALID_MULTIPART_CONTENT_TYPE`; the error handler maps 400/404/413 and nothing else. API §5 reserves 500 for unexpected server errors. | `apps/api/src/routes/uploads.ts:367`, `apps/api/src/app.ts:190` | SEC-13, `uploads-security.test.ts` |
-| F2 | An oversized multipart upload is silently truncated at `maxUploadBytes` and accepted (`202`, upload marked `completed`, import enqueued) instead of `413 payload_too_large`. The multipart limit equals the file limit, so the part stream ends before the counting stream that would abort it. | `apps/api/src/app.ts:109`, `apps/api/src/routes/uploads.ts:392` | SEC-13, `uploads-security.test.ts` |
-| F3 | A credential supplied in the query string reaches the log: Fastify's default request serializer writes `req.url` verbatim, and no redaction covers the query string. Invariant 3 and §7.2 ("a `?token=` variant would push tokens into proxy logs") are violated for exactly the request SEC-25 describes. | `apps/api/src/app.ts:78` | SEC-25, `log-redaction.test.ts` |
-| F4 | `resolveLibraryPath()` throws `TypeError` instead of `PathRejected` for a number, `null`, `undefined` or a plain object: the SHA-256 of the input is computed before step 1's type check. §6.1 says the first failure throws a typed rejection. | `packages/fs/src/paths.ts:26` | SEC-11, `paths-property.test.ts` |
+| F1 | A `POST /imports` whose `Content-Type` is not multipart answered `500 internal_error`. `request.file()` throws `FST_INVALID_MULTIPART_CONTENT_TYPE`; the error handler mapped 400/404/413 and nothing else. | `apps/api/src/app.ts` maps that code to `415` | SEC-13, `uploads-security.test.ts` |
+| F2 | An oversized multipart upload was silently truncated at `maxUploadBytes` and accepted (`202`) instead of `413 payload_too_large`. | the part stream's `truncated` flag decides, and the route rejects with `payload_too_large` (`routes/uploads.ts`, `app.ts`) | SEC-13, `uploads-security.test.ts` |
+| F3 | A credential supplied in the query string reached the log: Fastify's default request serializer writes `req.url` verbatim. | `apps/api/src/lib/redact.ts` `redactUrl()`, wired as the request serializer | SEC-25, `log-redaction.test.ts` |
+| F4 | `resolveLibraryPath()` threw `TypeError` instead of `PathRejected` for a number, `null`, `undefined` or a plain object. | `packages/fs/src/paths.ts` checks `typeof relative !== 'string'` before hashing anything | SEC-11, `paths-property.test.ts` |
 
 ### 4.2 Rate limits (§5.3)
 
@@ -361,53 +394,31 @@ construction, the refresh-once rule and the error mapping are all in the test pa
 
 ## 6. Performance and load
 
-Thresholds come from [ARCHITECTURE §10](../ARCHITECTURE.md), sizing context from
-[DEPLOYMENT §7](../ops/DEPLOYMENT.md). **Nothing here is automated yet:** there is no nightly `perf`
-job, no k6 script committed and no packaging smoke that records a start time. The table is the
-target and the intended method; the only measurement that exists is the local browse run below,
-taken with `scripts/bench-browse.ts`.
+Thresholds come from [ARCHITECTURE §10](../ARCHITECTURE.md) and
+[PRODUCT_SPEC §10.1](../product/PRODUCT_SPEC.md); sizing context from
+[DEPLOYMENT §7](../ops/DEPLOYMENT.md). It is **measured, not automated**: `scripts/load-test.ts`
+(`pnpm bench:load`) seeds a catalogue, runs three simulated devices for ten minutes against a stack
+whose api, worker and postgres are each capped at 1 CPU / 1 GB, and prints per-endpoint
+p50/p95/p99. The method, the numbers and what they do *not* cover live in
+[`LOAD_TEST.md`](LOAD_TEST.md); this section states which documented target each script answers.
 
-| Target | Assertion | How (planned) |
-| --- | --- | --- |
-| Library browse p95 < 150 ms at 20k tracks | `http_req_duration{scenario:browse} p(95)<150` | k6 against a seeded DB seeded by `scripts/bench-browse.ts`, the only script that seeds 20k tracks today |
-| Stream TTFB < 300 ms on LAN | `http_req_waiting{scenario:stream} p(95)<300` | k6, 10 concurrent range requests, 1 MiB prefix each |
-| Import > 40 tracks/min on a Pi 5 | Wall clock for 100 fixtures through the real pipeline | `scripts/bench-import.ts` on the reference Pi 5 |
-| Desktop cold start < 2 s | Time from spawn to login-screen paint | Would need a packaging smoke that records it; none exists (§7.4) |
-
-**M1 local smoke (2026-12-05, developer machine, not the reference VPS).** `pnpm tsx
-scripts/bench-browse.ts` seeds 20,000 synthetic tracks and measures client round-trips through the
-real Fastify handlers and Postgres:
-
-| Endpoint | p50 | p95 | p99 |
+| Target | Source | How | Measured |
 | --- | --- | --- | --- |
-| `GET /tracks?limit=50` | 7.1 ms | 9.3 ms | 12.3 ms |
-| `GET /albums?limit=50` | 19.4 ms | 20.8 ms | 24.4 ms |
-| `GET /artists?limit=50` | 5.5 ms | 6.1 ms | 11.4 ms |
-| `GET /genres?limit=50` | 7.4 ms | 8.8 ms | 12.2 ms |
+| Library browse p95 < 150 ms at 20k tracks | ARCHITECTURE §10 | `pnpm bench:load --run`, burst phase at the contract's rate ceiling | 27.9 ms p95 (2026-12-07) |
+| Stream TTFB < 300 ms on LAN | ARCHITECTURE §10 | `pnpm bench:load --run`, device A, 150 Range requests | 3.2 ms p95 on loopback — a floor, not a LAN number |
+| Import > 40 tracks/min on a Pi 5 | ARCHITECTURE §10 | `scripts/bench-import.ts` on the reference Pi 5 | not measured on that hardware |
+| Desktop cold start < 2 s | ARCHITECTURE §10 | Needs a packaging smoke that records it; none exists (§7.4) | not measured |
+| 50 rps for 60 s | PRODUCT_SPEC §10.1 | **Unreachable by contract**: API §11 caps the single account at 600 authenticated reads/min, so 10 rps is the ceiling and 50 rps is 3 000 requests per window of 429 | 31 % refusals at a deliberate 15 rps probe |
 
-This is evidence that the query shape is not pathological, not a claim about a 4 vCPU VPS. The
-reference-environment run must still be recorded in the release notes.
+The wall on a 1 CPU / 1 GB container is not CPU or memory (api peaked at 16.4 % of one core and
+7.0 % of the cap): it is the account-wide read window, which every device of the single user
+shares. `scripts/bench-browse.ts` and `scripts/bench-import.ts` stay as narrower tools; an earlier
+local browse smoke (2026-12-05) recorded p95 9.3 ms on `/tracks` and 20.8 ms on `/albums`, and the
+load test supersedes it.
 
-```js
-// docs/qa/perf/stream.js — sketch
-import http from 'k6/http';
-import { check } from 'k6';
-
-export const options = {
-  scenarios: { stream: { executor: 'constant-vus', vus: 10, duration: '60s' } },
-  thresholds: { http_req_waiting: ['p(95)<300'], http_req_failed: ['rate<0.01'] },
-};
-
-export default function () {
-  const res = http.get(`${__ENV.BASE_URL}/api/v1/tracks/${__ENV.TRACK_ID}/stream`, {
-    headers: { Authorization: `Bearer ${__ENV.TOKEN}`, Range: 'bytes=0-1048575' },
-  });
-  check(res, {
-    'status is 206': (r) => r.status === 206,
-    'has content-range': (r) => !!r.headers['Content-Range'],
-  });
-}
-```
+The load test is not part of `pnpm verify` and is not a gate: it needs a running capped stack and a
+seeded catalogue. `LOADTEST_FAIL_ON_MISS=1` makes it exit non-zero on a missed target when it is
+run by hand or in a nightly job that does not exist yet.
 
 ## 7. Desktop testing
 
@@ -484,16 +495,23 @@ The following behaviour is current and deliberate:
   visual snapshots. Both belong to §10 and to the M2 exit checklist; the six journeys above are
   scripted and green.
 
-The NSIS target is configured but untested on the Linux host.
+The NSIS installer and the macOS DMG are still unbuilt on this host: `electron-builder --mac dmg zip`
+stops at `spawn sips ENOENT` and there is no wine. Both are built by the `desktop-package` CI matrix
+([CI_CD](../ops/CI_CD.md) §8), which runs on `workflow_dispatch` and `v*` tags only, and no run of
+it has been observed from this host. What *is* produced and asserted here is the feed: the Linux
+AppImage (`latest-linux.yml`, 372 B, sha512 matching the 132 821 858 B artefact) and the macOS zip
+(`latest-mac.yml`, 345 B).
 
 ### 7.4 Packaging smoke
 
 Not written as a separate script. `pnpm test:e2e:desktop` **is** the packaging smoke in practice:
-it runs `electron-builder --dir` and then launches the unpacked binary under `xvfb-run`, and the
-login journey already proves the window opens, `window.berry` is exposed and the API is reachable
-(`apps/desktop/e2e/specs/login.spec.ts`). What it does not assert specifically is that `node` and
-`require` are unreachable from the renderer, or a cold-start time (§6). A three-line addition to the
-login spec would cover the former; the latter needs a timing hook.
+it runs `electron-builder --dir` and then launches the unpacked binary under a virtual display
+(`xvfb-run` in CI; `DISPLAY=:99` against an Xvfb in a container on this host, since it has no
+`xvfb-run`), and the login journey already proves the window opens, `window.berry` is exposed and
+the API is reachable (`apps/desktop/e2e/specs/login.spec.ts`). What it does not assert specifically
+is that `node` and `require` are unreachable from the renderer, or a cold-start time (§6). A
+three-line addition to the login spec would cover the former; the latter needs a timing hook. The
+installer artefacts themselves are the `desktop-package` matrix, not this suite (§2).
 
 ### 7.5 Screenshots of the running app
 
@@ -695,18 +713,26 @@ concern, not a missing test to write here:
 | `expo-sqlite` round-trip | The driver has no Node implementation. The queue is covered through its row mapping plus `MemoryUploadQueue`, which implements the same contract. | A device or emulator, with the real `upload_tasks` table |
 | Audio decoder behaviour | `expo-audio` needs a native decoder; the state machine is covered on a fake engine. | A device: buffering, audio focus, interruption handling |
 
+Two gates also need a stack rather than a test runner, and are therefore run by hand:
+
+| Gate | What it needs | Where its evidence lives |
+| --- | --- | --- |
+| Load test | A running stack with api/worker/postgres capped at 1 CPU / 1 GB and a seeded catalogue; ~15 min wall clock | [`LOAD_TEST.md`](LOAD_TEST.md). `LOADTEST_FAIL_ON_MISS=1` makes it exit non-zero on a missed target; it is not part of `pnpm verify`, and `vitest` only collects `apps/**` and `packages/**`, so `scripts/` has no test-runner slot by design |
+| Desktop E2E | A display: `xvfb-run` on CI, and on this host an Xvfb in a container (`DISPLAY=:99`) because `xvfb-run` is not installed. Running it against the real `:0` display works but opens windows | §7.3, `pnpm test:e2e:desktop` |
+
 ## 9. CI gates and `pnpm verify`
 
 Job names and triggers mirror [CI_CD](../ops/CI_CD.md) §4; this table states what each job must
-assert. "Blocking" means the PR cannot merge. There are **eight** jobs, and that is the whole
+assert. "Blocking" means the PR cannot merge. There are **nine** jobs, and that is the whole
 workflow (`.github/workflows/ci.yml`):
 
 | Job | Asserts | Blocking |
 | --- | --- | --- |
 | `changes` | `dorny/paths-filter` decides one thing: whether `mobile` is needed. It produces no test result | No — guard only |
-| `verify` | The whole chain below: `pnpm verify`, then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
+| `verify` | The whole chain below: `pnpm verify`, then `pnpm coverage` (the same suite instrumented, enforcing `coverage.thresholds`), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
-| `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the six §7.3 journeys against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
+| `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the 9 §7.3 tests in 7 spec files against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
+| `desktop-package` | On `workflow_dispatch` and `v*` tags only, after `verify`: the three-OS matrix `electron-builder --linux AppImage` / `--win nsis` / `--mac dmg zip`, all `--publish never`, then a `yaml` parse asserting each feed names a file that exists with the right version ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR, and has not been observed on a runner yet |
 | `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes, when it runs |
 | `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processDebugManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
 | `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug`. A compile gate; the manifest assertions belong to `manifest` above | No — `continue-on-error`; added with ADR-0018 and not yet observed on a runner from this host |
@@ -723,7 +749,9 @@ which is, in order (`package.json` → `scripts.verify`): `pnpm docs:check` → 
 `pnpm tokens` + `git diff --exit-code`. Call it five gates and two artefact diffs, not the six
 stages [ADR-0010](../adr/0010-testing-and-ci-gates.md) describes: `test:unit` and
 `test:integration` are not separate stages there, because `pnpm test` runs both in one Vitest
-invocation, and there is no `test:contract` script.
+invocation, and there is no `test:contract` script. `pnpm coverage` is the one gate CI runs that
+`pnpm verify` does not: it is the same suite instrumented, and it is deliberately not part of the
+local chain because it adds ~11 s and writes `coverage/`.
 
 `pnpm verify` is not runnable on a machine without Postgres: `pnpm test` includes every
 integration file. `pnpm test:db` starts the container the default `TEST_DATABASE_URL` points at.

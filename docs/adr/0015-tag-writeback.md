@@ -14,8 +14,8 @@
 
 `PATCH /tracks/{id}` edits the index. The file keeps its old tags, so a full rescan puts the old
 values back and `PRODUCT_SPEC` P1 ("delete the database, rescan, get the same library") is false
-for edited tracks. `HANDOFF.md` §5/§6 records this as the largest product hole: the user fixes a
-title, the worker rescans, the fix disappears with no error.
+for edited tracks. That was the largest product hole of M1: the user fixes a title, the worker
+rescans, the fix disappears with no error.
 
 The fix must not break the two invariants the storage design rests on ([ADR-0005](0005-audio-storage-and-streaming.md)):
 
