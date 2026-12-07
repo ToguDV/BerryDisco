@@ -1,0 +1,342 @@
+# Reference-host load test
+
+> Status: **Measured** (2026-12-07) · Records one run of `scripts/load-test.ts` against a capped
+> stack, not a promise about production. Re-run it; do not cite it as a trend.
+
+Scope: three devices of one account, ten minutes, against `api`, `worker` and `postgres` each
+capped at **1 CPU / 1 GB**. It answers [ROADMAP](../product/ROADMAP.md) M1 exit criterion 8
+(browse p95 < 150 ms at 20k tracks) and the M2 compose-to-first-play criterion, and it reports
+where the stack bends first.
+
+Neighbours: [PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 owns the target definitions,
+[API](../api/API.md) §11 owns the rate limits, [ARCHITECTURE](../ARCHITECTURE.md) §10 owns the
+cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot verify.
+
+## 1. Verdicts, in one table
+
+| Documented target | Source | Measured under the caps | Verdict |
+| --- | --- | --- | --- |
+| Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
+| Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback | **Met on loopback only**; no LAN hop was involved, so this is a floor |
+| `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 16 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
+| Import throughput > 40 tracks/min (Pi 5) | PRODUCT_SPEC §10.1 | 7/7 uploads settled during the load, **median 2 026 ms per file** end to end (≈29.6 files/min, serial from one device), 20 files in ≈40 s during seeding | **Not comparable**: this host is not a Pi 5 and ran the two containers with `WORKER_CONCURRENCY=2` |
+| Upload success rate > 99 % | PRODUCT_SPEC §10.1 | 20/20 during seeding, 7/7 during the load, 0 failed | Met, on clean small fixtures, n = 27 |
+
+No documented target was missed, so no configuration change was re-measured. The numbers below are
+one clean run (`run4`); three earlier runs of the same script are described in §9 because they are
+how two harness bugs were found, not because their numbers mean anything.
+
+## 2. What was measured, exactly
+
+The generator (`scripts/load-test.ts`, `--run`) starts three clients of the **single** account and
+lets each one behave like a device, all concurrently for 600 s:
+
+| Device | Behaviour | Cadence |
+| --- | --- | --- |
+| A "desktop" | Continuous playback of one imported 4-minute, 128 kbps CBR track over `GET /tracks/{id}/stream`, `Range` requests of 4 s of audio (64 000 bytes), plus an album page (`GET /albums/{id}` and `GET /tracks?albumId=`) | a Range request every ~4 s paced at the file's bitrate, a fresh `Range` seek into a random offset every 30 s, album page every 60 s |
+| B "phone" | Browse loops: `GET /tracks` (cursor pagination, `sort=title` and `sort=-addedAt`), `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /tracks?artistId=`, `GET /genres`, `GET /auth/me`; playlist pull and reorder; one real `POST /auth/refresh` at the midpoint | one request per 250 ms ± 60 ms, playlist pull every 60 s, `PATCH /playlists/{id}/items` every 180 s |
+| C "phone 2" | Upload of a real fixture through `POST /uploads` → chunk `PUT` → `complete` → `import.upload`, batched play telemetry, playlist create/add/reorder/rename | an upload every 90 s, 10 play events every 30 s, playlist work every 5 min |
+
+Every request records status, rate-limit headers and wall time per **endpoint and phase**, so a
+`429` from the deliberate probe cannot leak into a browse p95. Percentiles are nearest-rank over
+the recorded durations; `p95` is the value at `floor(0.95 × n)`.
+
+Three phases run back to back:
+
+1. **devices** — 600 s, the three clients above. This is the "normal-but-slightly-aggressive
+   household" load.
+2. **burst** — the documented browse measurement, at the highest rate the contract permits: 8 rps
+   for 70 s, the first 10 s discarded (PRODUCT_SPEC §10.1 asks for a 60 s window after warmup).
+3. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
+   instead of assuming where it is.
+
+While all three run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
+and the pg-boss/`import_jobs` depths; after the probe, `docker inspect` for `RestartCount` and
+`OOMKilled`.
+
+## 3. The environment and the exact limits
+
+| Item | Value |
+| --- | --- |
+| Project | `berrydisco-load` (`docker compose -p berrydisco-load`), torn down with `down -v` |
+| Compose files | `deploy/docker-compose.yml` + `deploy/loadtest/docker-compose.load.yml` (unmodified base) |
+| Image | `berrydisco:0.1.0`, the production image, `node dist/server.js` and `node dist/worker.js` |
+| Postgres | `postgres:16.9-alpine`, the shipped flags (`shared_buffers=256MB`, `max_connections=50`, `work_mem=8MB`) |
+| Limits | `api`, `worker` **and** `postgres` each `cpus: "1.0"`, `mem_limit: 1g` (1 073 741 824 B) |
+| Host ports | `127.0.0.1:18181` → api 8080, `127.0.0.1:18182` → postgres 5432 |
+| `.env` | throwaway, generated for the run (`openssl rand -base64 48` for `JWT_SECRET`, random `POSTGRES_PASSWORD` and `ADMIN_PASSWORD`), gitignored, deleted with the stack |
+| Worker | `WORKER_CONCURRENCY=2` (the `.env.example` default), `DATABASE_POOL_MAX=10` |
+| Data | named volume `loaddata` for `/data`; `pgdata` for Postgres. Both removed by `down -v` |
+| Host | 12 vCPU, 15 GB RAM, local SSD, Docker 29.9.1, Node 24.14.0 running the generator |
+| Catalogue | **20 000 tracks** at the start of the run, 20 007 at the end (the 7 uploads the run itself imported) |
+
+The host is *not* the reference VPS in PRODUCT_SPEC §10.1 (4 vCPU / 8 GB) and not a Pi 5. The
+container caps are the point: they are what a small VPS or a NAS gives one application, and they
+are enforced by cgroups regardless of what the host has.
+
+## 4. The numbers
+
+### 4.1 Three devices, 600 s (phase 1)
+
+| Endpoint | n | p50 ms | p95 ms | p99 ms | max ms | errors | 429 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `GET /tracks` | 292 | 9.2 | 12.6 | 14.1 | 14.7 | 0 | 0 |
+| `GET /tracks?sort=addedAt` | 292 | 21.6 | 27.0 | 30.3 | 32.7 | 0 | 0 |
+| `GET /tracks?albumId=` | 302 | 9.4 | 11.4 | 12.9 | 17.9 | 0 | 0 |
+| `GET /tracks?artistId=` | 291 | 4.6 | 6.5 | 9.6 | 12.8 | 0 | 0 |
+| `GET /albums` | 292 | 7.2 | 15.7 | 23.4 | 51.8 | 0 | 0 |
+| `GET /albums/{id}` | 302 | 1.8 | 2.6 | 3.3 | 4.3 | 0 | 0 |
+| `GET /artists` | 291 | 6.7 | 10.1 | 12.3 | 13.0 | 0 | 0 |
+| `GET /genres` | 291 | 2.0 | 2.9 | 3.9 | 4.6 | 0 | 0 |
+| `GET /auth/me` | 291 | 1.6 | 2.3 | 2.8 | 3.2 | 0 | 0 |
+| `GET /playlists` | 10 | 3.1 | 7.8 | 7.8 | 7.8 | 0 | 0 |
+| `GET /playlists/{id}/items` | 10 | 5.6 | 7.4 | 7.4 | 7.4 | 0 | 0 |
+| `PATCH /playlists/{id}/items` | 4 | 10.4 | 11.7 | 11.7 | 11.7 | 0 | 0 |
+| `POST /auth/refresh` | 1 | 8.4 | 8.4 | 8.4 | 8.4 | 0 | 0 |
+| `POST /playback/events` (10 events each) | 19 | 17.4 | 23.9 | 23.9 | 23.9 | 0 | 0 |
+| `POST /uploads` | 7 | 7.4 | 10.9 | 10.9 | 10.9 | 0 | 0 |
+| `PUT /uploads/{id}/chunks/{index}` | 7 | 3.9 | 6.7 | 6.7 | 6.7 | 0 | 0 |
+| `POST /uploads/{id}/complete` | 7 | 10.6 | 14.4 | 14.4 | 14.4 | 0 | 0 |
+| `GET /imports/{id}` | 24 | 1.6 | 2.4 | 2.8 | 2.8 | 0 | 0 |
+| `GET /tracks/{id}/stream` | 150 | 2.2 | 3.4 | 8.4 | 18.0 | 0 | 0 |
+
+Error rate over the whole phase: **0 %** (2 886 requests, 0 non-2xx, 0 network failures, 0 × 429).
+
+Stream detail (device A): 9 600 000 bytes over 150 Range requests, 18 seeks, TTFB p50 2.0 / p95 3.2
+/ p99 7.9 ms, delivery of one 4-second Range p50 3 ms / p95 4 ms / p99 9 ms against a 4 000 ms
+pacing budget — **1 333× faster than realtime**, which is the margin that has to stay above 1× for
+playback not to stall. **Underruns: 0, stall time: 0 ms.**
+
+Play telemetry: 190 events in 19 batches, all `202`. Playlist: 3 reorders accepted, 0 rejected.
+Auth: one real `POST /auth/refresh` (8.4 ms) at the midpoint. The shipped access-token TTL is
+900 s, which outlives a 600 s run, so the 401 → refresh → retry path was not triggered by expiry;
+device B rotates the family explicitly instead. `apps/api/test` covers the expiry path (AC-05).
+
+### 4.2 The documented browse measurement (phase 2)
+
+8 rps for 70 s, warmup 10 s discarded, 480 requests measured, three clients round-robin:
+
+| Endpoint | n | p50 ms | p95 ms | p99 ms | max ms | errors | 429 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `GET /tracks` (all four query shapes) | 280 | 7.0 | **27.9** | 30.9 | 33.8 | 0 | 0 |
+| `GET /albums` | 80 | 7.1 | 8.9 | 17.4 | 17.4 | 0 | 0 |
+| `GET /artists` | 60 | 6.7 | 9.3 | 11.4 | 11.4 | 0 | 0 |
+| `GET /albums/{id}` | 60 | 1.7 | 2.6 | 2.9 | 2.9 | 0 | 0 |
+
+`GET /tracks` is the aggregate of `limit=50` sorted by title, by `-addedAt`, by `album`, and
+filtered by the artist that holds 19 980 of the 20 000 rows. The worst p95 of the browse set is
+**27.9 ms**, 5.4× inside the 150 ms target, with zero errors and zero rate limiting.
+
+### 4.3 The rate-limit wall (phase 3, deliberately over budget)
+
+15 rps for 75 s = 1 126 requests, one client: 772 answered `200`, **354 answered `429` (31 %)**,
+`Retry-After` observed from `1` to `20` seconds and counting down within the window. p95 of the
+mixed key was 7.7 ms — a refused request is cheap, so the wall shows up as refusals, not as latency.
+
+### 4.4 The server under that load
+
+62 samples per container over 747 s (the device phase, the burst and the probe):
+
+| Container | CPU p50 | CPU p95 | CPU max | RSS p95 | RSS max | RSS max as share of the 1 GB cap |
+| --- | --- | --- | --- | --- | --- | --- |
+| `berrydisco-load-api-1` | 1.3 % | 15.4 % | 16.4 % | 70.6 MiB | **71.4 MiB** | **7.0 %** |
+| `berrydisco-load-worker-1` | 0.2 % | 0.6 % | 1.0 % | 53.4 MiB | **54.1 MiB** | **5.3 %** |
+| `berrydisco-load-postgres-1` | 4.2 % | 9.0 % | 11.4 % | 100.0 MiB | **102.3 MiB** | **10.0 %** |
+
+CPU percentages are `docker stats` values, i.e. relative to **one** core, which is also the cap.
+
+| Postgres | Peak |
+| --- | --- |
+| Connections (`pg_stat_activity`, db-scoped) | 9 of the 50 `max_connections` allows |
+| Active queries | 2 |
+| Lock waits | 0 |
+| Idle in transaction | 0 |
+| api pool / worker pool / other | 2 / 1 / 6 (pg-boss's pool, this sampler, `psql`) |
+
+| Queue | Peak |
+| --- | --- |
+| `pgboss.job` in `created` | 1 |
+| `pgboss.job` in `active` | 0 |
+| `pgboss.job` in `retry` / `failed` | 0 / 0 |
+| `import_jobs` queued / running | 1 / 0 |
+
+| Restart evidence | Value |
+| --- | --- |
+| `RestartCount` (api, worker, postgres) | 0, 0, 0 |
+| `OOMKilled` | false, false, false |
+| Running at the end of the run | yes, yes, yes |
+
+Nothing approached a cap: the busiest container used 16 % of one core and 10 % of its memory
+allowance, and the import queue never held more than one job.
+
+## 5. Where it bends first
+
+**The account-wide read window, not CPU and not memory.** `apps/api/src/app.ts` spends
+`auth-read:<userId>` at 600 requests per 60 s on every authenticated request except chunk `PUT`s
+and import polls ([API](../api/API.md) §11). The bucket is **per account**, so a user with a
+desktop and two phones shares one window, and it is a fixed 60 s window: once the 600th read is
+spent, every further read is refused until the window rolls, with `Retry-After` up to ~20 s.
+
+Measured consequences:
+
+- At 15 rps a single client spends the window in ~40 s and then sees 31 % refusals (§4.3). A
+  household that browses faster than 10 reads/s in aggregate is refused, and the client is
+  expected to honour `Retry-After` and wait — the interface, not the server, pays for it.
+- The measured device mix (§4.1) is 4.81 reads/s = 288 reads/min including the uploads, i.e. 48 % of the
+  window. Doubling it (a second phone browsing like the first) would sit exactly on the limit;
+  tripling it would be refused.
+- The caps that this test was built to probe were never reached: 16.4 % CPU, 7.0 % RSS for the
+  API, 11.4 % / 10.0 % for Postgres, queue depth 1. Under a 1 CPU / 1 GB ceiling, the fixed rate
+  window binds an order of magnitude before the hardware does.
+
+Second, and softer: **browse latency on a filtered track list depends on plan choice.** In `run4`
+the artist-filtered page costs p95 6.5 ms, with Postgres choosing a nested loop over
+`tracks_title_idx` and stopping after 50 matches (`EXPLAIN ANALYZE`: 50 rows in 0.26 ms, 107 shared
+buffer hits). In `run3` — identical everything except that the seed did not `ANALYZE` — the same
+request measured p50 16.1 ms / p95 42.1 ms. The pool uses `postgres.js` with its default
+`prepare: true`, so a plan built from pre-inflation statistics can be reused for the life of a
+connection. The seed now runs `ANALYZE tracks, albums, artists, track_artists` and `run4` is the
+reported run. Not proven: which plan `run3` used; the plan cache was not captured.
+
+## 6. How the 20k library was built (and what is not real)
+
+`--seed` does two separate things, and the report always says which one a number came from:
+
+1. **20 real imports.** One 4-minute 128 kbps CBR MP3 generated by ffmpeg at seed time
+   (`/tmp/berrydisco-load/long-128kbps-240s.mp3`, 3 840 787 bytes, 240 013 ms), plus 19 copies of
+   the committed fixtures with a short trailer (MP3 and FLAC ignore trailing bytes; the trailer
+   makes `sha256` unique). All 20 go through `POST /uploads` → chunk `PUT` → `complete` →
+   `import.upload` → the worker. Their `file_path`, `sha256`, `duration_ms` and tags are genuine,
+   and the stream device plays the real 3.8 MB file.
+2. **19 980 SQL-inflated rows.** One `INSERT … SELECT … generate_series` adds a `Bench Artist`,
+   400 `Bench Album`s and the rows needed to reach 20 000 tracks, with placeholder durations
+   (180–300 s), `sha256` values from `md5()`, and `file_path`s that start with `Bench Artist/` and
+   **do not exist on disk**. They are browse-only: streaming one answers `404`
+   `details.reason: file_missing`. Every browse number in this document is measured against that
+   mix — a real index of 20 000 rows with 20 real files — not against 20 000 real files.
+
+The AAC/MP4 fixture is imported byte-identical exactly once: appending a trailer to an MP4 makes
+the atom walk fail (`Atom size exceeds remaining bytes`), the worker retries three times with the
+documented backoff and marks the job `failed`. That is correct behaviour on a corrupt file, and it
+is why the seed does not repeat it.
+
+## 7. Contradictions and follow-ups this run found
+
+### 7.1 The 50 rps measurement cannot be executed
+
+[PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 defines the browse target as "50 rps for 60 s,
+10 s warmup discarded". [API](../api/API.md) §11 allows 600 authenticated JSON reads per minute
+per account, and `apps/api/src/app.ts` enforces it with a fixed window. **10 rps is therefore the
+ceiling for the whole account**; 50 rps is 3 000 requests in the window the API refuses at 600.
+The target can only be measured at ≤ 10 rps through the HTTP surface (this run used 8 rps for
+headroom), or against the repository layer in-process, which `scripts/bench-browse.ts` does and
+which is not the contract a client sees.
+
+Either the target's definition or the limit has to move. Options, for the owner to decide:
+
+- restate the measurement in PRODUCT_SPEC §10.1 as "browse p95 at the documented 600 reads/min
+  per account, sampled over 60 s", which is what any real client can produce; or
+- make the read window a configuration value and state the reference-host run's value, so the
+  target can be measured at 50 rps without touching the shipped default.
+
+### 7.2 A bulk import leaves statistics stale
+
+`import.upload` inserts one row at a time, so autovacuum/autoanalyze catches up on its own
+schedule. A path that inserts thousands of rows in one transaction (`import.scan` of an existing
+folder, a future "organise library", the seeding above) leaves the planner on pre-import
+statistics, and §5 shows what that costs (42 ms vs 6.5 ms on the filtered track list). The worker
+should `ANALYZE` the affected tables at the end of a bulk import.
+
+### 7.3 The overlay needs Postgres on a non-internal network
+
+`deploy/docker-compose.yml` puts Postgres on `dbnet` (`internal: true`). A published port on a
+container attached only to an internal network is never programmed — Docker kept the binding in
+`HostConfig` but `docker port` printed nothing and `127.0.0.1:18182` refused connections. The
+overlay attaches Postgres to `app` as well for the run. This is a property of the shipped compose
+file that anyone trying to expose Postgres for a load test or a `psql` session will hit; the
+production file is deliberately left alone.
+
+### 7.4 A command for the root `package.json` (owner)
+
+```json
+"bench:load": "tsx scripts/load-test.ts"
+```
+
+## 8. Reproducing it
+
+```bash
+# 1. Build the image once (CI does this; the overlay never builds).
+docker build -f deploy/Dockerfile -t berrydisco:0.1.0 .
+
+# 2. A throwaway environment: JWT_SECRET >= 32 bytes, POSTGRES_PASSWORD and ADMIN_PASSWORD random.
+sed -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" \
+    -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')|" \
+    -e "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')|" \
+    .env.example > deploy/loadtest/.env
+# also set BERRYDISCO_IMAGE=berrydisco, BERRYDISCO_TAG=0.1.0, TRUST_PROXY=false and a localhost
+# PUBLIC_BASE_URL in that file. `.env` is gitignored.
+
+# 3. Start the capped stack (1 CPU / 1 GB per container).
+docker compose -p berrydisco-load --project-directory deploy/loadtest \
+  --env-file deploy/loadtest/.env \
+  -f deploy/docker-compose.yml -f deploy/loadtest/docker-compose.load.yml up -d
+curl -s http://127.0.0.1:18181/api/v1/health          # until it answers 200
+
+# 4. Seed: 20 real imports, SQL inflation to 20k, a 20-item playlist for the reorder.
+export LOADTEST_BASE_URL=http://127.0.0.1:18181/api/v1
+export LOADTEST_EMAIL=$(grep ^ADMIN_EMAIL deploy/loadtest/.env | cut -d= -f2-)
+export LOADTEST_PASSWORD=$(grep ^ADMIN_PASSWORD deploy/loadtest/.env | cut -d= -f2-)
+export LOADTEST_DATABASE_URL="postgres://berrydisco:$(grep ^POSTGRES_PASSWORD deploy/loadtest/.env | cut -d= -f2-)@127.0.0.1:18182/berrydisco"
+export LOADTEST_OUT=/tmp/berrydisco-load/seed.json
+pnpm exec tsx scripts/load-test.ts --seed
+
+# 5. Ten minutes of three devices, the burst and the probe; JSON on stdout and in LOADTEST_OUT.
+export LOADTEST_OUT=/tmp/berrydisco-load/run.json
+pnpm exec tsx scripts/load-test.ts --run
+
+# 6. Tear it down, including both volumes.
+docker compose -p berrydisco-load --project-directory deploy/loadtest \
+  --env-file deploy/loadtest/.env \
+  -f deploy/docker-compose.yml -f deploy/loadtest/docker-compose.load.yml down -v
+```
+
+Knobs that change what is measured (all optional, defaults in the script): `LOADTEST_DURATION_MS`,
+`LOADTEST_BROWSE_PACE_MS`, `LOADTEST_BURST_RPS`/`_SECONDS`/`_WARMUP_SECONDS`,
+`LOADTEST_PROBE_RPS`/`_SECONDS`, `LOADTEST_SEED_IMPORTS`, `LOADTEST_INFLATE_TO`,
+`LOADTEST_STREAM_SECONDS`/`_BITRATE_KBPS`/`_CHUNK_MS`, `LOADTEST_UPLOAD_EVERY_MS`,
+`LOADTEST_SEEK_EVERY_MS`, `LOADTEST_PLAYLIST_EVERY_MS`, `LOADTEST_SAMPLE_EVERY_MS`,
+`LOADTEST_MEM_LIMIT_BYTES`, `LOADTEST_DOCKER_PROJECT`, `LOADTEST_SEED` (PRNG seed for seeks and
+permutations). `LOADTEST_FAIL_ON_MISS=1` exits non-zero when a verdict with a `pass` value is
+false, so the script can gate rather than only report.
+
+## 9. What the earlier runs changed in the harness
+
+Three runs preceded the reported one. Their numbers are not used anywhere above; they are listed
+because each one exposed a defect in the harness, not in the server:
+
+| Run | Result | What it exposed |
+| --- | --- | --- |
+| 1 | browse p95 26.6 ms | Device B reused one cursor for two sorts; every `sort=-addedAt` page was a `400` (100 % error on that key), so the "recently added" page was never measured. Fixed: one cursor per query fingerprint ([API](../api/API.md) §6) |
+| 1 | — | Stream reported a `bytes received / bytes expected` ratio of 1 058× because "expected" was computed over the *request duration* rather than the pacing budget. Replaced by delivery p50/p95 against `LOADTEST_STREAM_CHUNK_MS` and a realtime speedup factor |
+| 2 | — | Device C's first upload was refused `409 already_exists`: it re-uploaded a digest that run 1 had already imported. Fixed: the upload trailer carries a per-process nonce |
+| 3 | artist-filtered p95 42.1 ms | The seed did not `ANALYZE`; see §5 and §7.2. Fixed in the seed, and `run3` is also why the burst includes the artist-filtered list rather than only the unfiltered ones |
+
+## 10. What this does not prove
+
+- **No LAN, no TLS, no proxy.** Every request went over loopback TCP, so TTFB and browse numbers
+  are floors. There is no Caddy profile in this run, no HSTS, no network latency, no packet loss.
+- **Not the reference VPS or a Pi 5.** The container caps are enforced, but the host CPU is a
+  desktop part and the disk is a local SSD.
+- **Not a real client.** No Electron or React Native process was involved: uploads were issued by
+  the script, not by the desktop upload engine, and no audio was decoded. What the client costs on
+  the wire beyond these requests is unmeasured.
+- **Not M2 criterion 3 as written.** Nobody followed `DEPLOYMENT.md` §2 by hand, there was one
+  attempt rather than three, and "first play" was not observed in the desktop client.
+- **Not a durability test.** Ten minutes with 28 imports, a few hundred play events and 3 reorders
+  says nothing about a month of use, about disk growth, about `library.gc`, or about what happens
+  when Postgres restarts mid-import.
+- **Not a cover-heavy load.** The library's covers are the two the fixtures carry; `/tracks/{id}/cover`
+  was not exercised, so the `sharp` path and the derived cache were idle (SEC-23 remains unwritten
+  for the same reason: no cover bomb fixture).
+- **Not five devices.** Three clients, one account, one access token per login. Nothing here
+  exercises two users, because the product has one.

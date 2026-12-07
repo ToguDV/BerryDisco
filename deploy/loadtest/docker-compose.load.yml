@@ -1,0 +1,77 @@
+# Reference-host load test overlay (docs/qa/LOAD_TEST.md).
+#
+# Layers deploy/docker-compose.yml and changes what the run needs, nothing else:
+#   - `api`, `worker` and `postgres` each capped at 1 CPU and 1 GB (it overrides the base's
+#     512M/1.0 for the api and 1G/2.0 for the worker);
+#   - published ports move to 18181 (api) and 18182 (postgres, loopback only), so the run
+#     cannot collide with the dev stack on 8080/18080 and Postgres is reachable for `psql`
+#     and for the generator's own sampling;
+#   - `/data` becomes a disposable named volume instead of the base bind mount;
+#   - the base `build:` section is dropped, because the run uses the already-built image.
+# Nothing here is a production default: deploy/docker-compose.yml stays the shipped
+# topology and is not modified by this file.
+#
+# Run it from the repository root with the overlay's own project directory so that the
+# base file's relative paths (`.env`, `build.context: ..`) resolve against
+# deploy/loadtest/ instead of deploy/:
+#
+#   docker compose \
+#     -p berrydisco-load \
+#     --project-directory deploy/loadtest \
+#     --env-file deploy/loadtest/.env \
+#     -f deploy/docker-compose.yml \
+#     -f deploy/loadtest/docker-compose.load.yml \
+#     up -d
+#
+# The storage volume is a named volume (`loaddata`), not the base bind mount: the run is
+# disposable and `down -v` must remove the imported library with it. Docker initialises an
+# empty named volume from the image's /data, which the image already owns as 1000:1000, so
+# the read-only API container keeps a writable DATA_DIR without a chown step.
+#
+# `cpus`/`mem_limit` are the keys Compose honours for a non-swarm container; the
+# `deploy.resources.limits` values are repeated so `docker inspect` shows the same numbers
+# whichever path Compose takes, and the overlay overrides the base's 512M/1.0 and 1G/2.0.
+
+name: berrydisco-load
+
+services:
+  postgres:
+    cpus: "1.0"
+    mem_limit: 1g
+    env_file: !override [./.env]
+    # A published port on a container attached only to an `internal: true` network is not
+    # reachable from the host: Docker keeps the binding in HostConfig but never programs it
+    # (observed here 2026-12-07: `docker port` empty, 127.0.0.1:18182 refused). Postgres joins
+    # the `app` network for this run so the load generator and `psql` can reach it on the
+    # host port. deploy/docker-compose.yml keeps the internal-only wiring it ships with.
+    networks: !override [dbnet, app]
+    ports: !override ["127.0.0.1:18182:5432"]
+    deploy:
+      resources:
+        limits: { memory: 1g, cpus: "1.0" }
+
+  api:
+    cpus: "1.0"
+    mem_limit: 1g
+    # The base build context is written relative to deploy/; under this overlay's project
+    # directory it would resolve to deploy/ and fail. The run uses the already-built
+    # production image (berrydisco:0.1.0), so the build section is dropped entirely.
+    build: !reset null
+    env_file: !override [./.env]
+    ports: !override ["127.0.0.1:18181:8080"]
+    volumes: !override ["loaddata:/data"]
+    deploy:
+      resources:
+        limits: { memory: 1g, cpus: "1.0" }
+
+  worker:
+    cpus: "1.0"
+    mem_limit: 1g
+    env_file: !override [./.env]
+    volumes: !override ["loaddata:/data"]
+    deploy:
+      resources:
+        limits: { memory: 1g, cpus: "1.0" }
+
+volumes:
+  loaddata:
