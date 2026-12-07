@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, LoaderCircle } from 'lucide-react';
 import type { ConnectResult } from '@berrydisco/contracts';
+import { readDevCredentials } from '../lib/dev-credentials';
 import { errorMessage } from '../lib/errors';
 import { hostOf } from '../lib/format';
 import { useSessionState } from '../lib/session';
@@ -17,11 +18,16 @@ type CheckState =
 export function GateScreen(): ReactNode {
   const session = useSessionState();
   const queryClient = useQueryClient();
+  // A dev build arrives with all three fields written and, once the effect below has run, already
+  // signed in (`lib/dev-credentials.ts` says when the values exist at all).
+  const dev = useMemo(() => readDevCredentials(), []);
   const [step, setStep] = useState<Step>(session?.serverUrl ? 'credentials' : 'connect');
-  const [serverUrl, setServerUrl] = useState(session?.serverUrl ?? 'http://localhost:8080');
+  const [serverUrl, setServerUrl] = useState(
+    session?.serverUrl ?? dev?.serverUrl ?? 'http://localhost:8080',
+  );
   const [check, setCheck] = useState<CheckState>({ kind: 'idle' });
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState(dev?.email ?? '');
+  const [password, setPassword] = useState(dev?.password ?? '');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
 
@@ -47,14 +53,22 @@ export function GateScreen(): ReactNode {
     setLoginError(null);
   };
 
-  const onLogin = async (): Promise<void> => {
+  /**
+   * The one sign-in path: the form's submit, and the dev auto-sign-in below. Two copies of
+   * `session.login` would be two places to keep the cache clear and the error line in step.
+   */
+  const signInWith = async (url: string, who: string, secret: string): Promise<void> => {
     setLoginError(null);
-    if (!email.trim() || !password) {
+    if (!who.trim() || !secret) {
       setLoginError(errorMessage('validation_failed'));
       return;
     }
     setLoginBusy(true);
-    const result = await window.berry.session.login({ serverUrl, email: email.trim(), password });
+    const result = await window.berry.session.login({
+      serverUrl: url,
+      email: who.trim(),
+      password: secret,
+    });
     setLoginBusy(false);
     if (!result.ok) {
       setLoginError(errorMessage(result.error.code));
@@ -63,6 +77,27 @@ export function GateScreen(): ReactNode {
     queryClient.clear();
     queryClient.setQueryData(['session'], result.value);
   };
+
+  const onLogin = async (): Promise<void> => {
+    await signInWith(serverUrl, email, password);
+  };
+
+  // Dev builds only: check the `.env` server and sign the `.env` account in, once per launch, so
+  // a cold start lands in the library with no taps. A refused check or refused credentials stops
+  // here: the gate is already prefilled, and one failed attempt is not retried.
+  const autoAttempted = useRef(false);
+  useEffect(() => {
+    if (!dev || autoAttempted.current) return;
+    autoAttempted.current = true;
+    void (async () => {
+      const verified = await verify(dev.serverUrl);
+      if (!verified) return;
+      setStep('credentials');
+      await signInWith(verified.serverUrl, dev.email, dev.password);
+    })();
+    // `verify` and `signInWith` are re-created per render and only touch state, so `dev` is the
+    // only input that matters (this repo runs no `react-hooks/exhaustive-deps` rule).
+  }, [dev]);
 
   const onBlurServer = (): void => {
     if (step === 'connect' && serverUrl.trim()) void verify(serverUrl);
