@@ -8,6 +8,10 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.0] - 2026-12-07
+
 ### Added
 
 - **Ready for a public release, with the license settled.** The repository now ships `LICENSE`
