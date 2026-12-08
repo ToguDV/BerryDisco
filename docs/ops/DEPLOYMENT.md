@@ -204,8 +204,9 @@ The checked-in `deploy/docker-compose.yml` adds a `build:` stanza so `docker com
 works from a checkout, and reads the image from `BERRYDISCO_IMAGE` (default `ghcr.io/togudv/berrydisco`)
 plus `BERRYDISCO_TAG`. Remove the `build:` stanza when deploying a published image; the name and tag
 still come from `.env`. The image is published by the `publish-image` job on a `v*` tag
-([`CI_CD.md`](CI_CD.md) §7); the GHCR package is created private on first push and has to be made
-public once, on the package settings page, for an anonymous `pull` to work.
+([`CI_CD.md`](CI_CD.md) §7); a public repository's package inherits its visibility, so an
+anonymous `pull` works. If a `pull` answers `unauthorized`, set the package to public on its
+settings page.
 
 `ACME_EMAIL` is not set by the checked-in file and nothing reads it: the Caddyfile takes its
 issuer from `CADDY_TLS` (§4). A leftover `ACME_EMAIL` in an existing `.env` is harmless and

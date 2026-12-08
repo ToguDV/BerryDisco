@@ -88,8 +88,10 @@ jobs:
   # The image `deploy/docker-compose.yml` pins with `BERRYDISCO_TAG` (docs/ops/CI_CD.md §7).
   # Tag-only: `latest` must never track `main`, because an unattended `pull` on someone's NAS would
   # then migrate their database. The reference is lower-cased in a step because Docker names cannot
-  # carry the capital letters a GitHub owner may have. The package is created private on first push;
-  # making it public is one manual setting on the package page (docs/ops/CI_CD.md §7).
+  # carry the capital letters a GitHub owner may have. On a public repository the package inherits
+  # the repository's visibility (the 0.1.0 push was anonymously pullable); verify with a pull from a
+  # machine that is not logged in, and if it answers `unauthorized`, set the package to public on
+  # its settings page (docs/ops/CI_CD.md §7).
   publish-image:
     runs-on: ubuntu-latest
     needs: [verify, image]

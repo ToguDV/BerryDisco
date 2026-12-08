@@ -179,9 +179,11 @@ or `contract` would block every merge, because no job by those names exists.
 > `linux/amd64` and `linux/arm64` to `ghcr.io/<owner>/<repo>` (lower-cased, because a Docker
 > reference cannot carry an owner's capitals) with an SBOM and `provenance: mode=max`, and signs
 > the pushed digest with cosign, keyless over GitHub OIDC. It does **not** run Trivy. Two manual
-> steps remain: make the GHCR package public after the first push (it is created private, and an
-> anonymous `docker compose pull` fails until you do), and run Trivy on the pushed digest — a
-> HIGH/CRITICAL finding is a reason to fix and re-tag, and the job does not look for one.
+> steps remain: confirm the package is anonymously pullable (a public repository's package inherits
+> the repository's visibility — `v0.1.0` was; a private package fails an anonymous
+> `docker compose pull`, and the fix is one setting on the package page), and run Trivy on the
+> pushed digest — a HIGH/CRITICAL finding is a reason to fix and re-tag, and the job does not look
+> for one.
 
 One image, two entrypoints ([ADR-0003](../adr/0003-postgres-only-state.md)). Published to
 `ghcr.io/togudv/berrydisco`.
@@ -419,9 +421,10 @@ GitHub Release.
       built, §8)
 - [ ] Electron `-rc.1` installed on the maintainer machine for 24 h before the stable tag
 - [ ] Tag pushed: `git tag -a v1.1.0 -m "v1.1.0" && git push origin v1.1.0`
-- [ ] `publish-image` pushed the multi-arch image and signed its digest; the GHCR package is
-      **public** (it is created private on the first push) and `docker pull ghcr.io/togudv/berrydisco:v1.1.0`
-      works without credentials (on a fresh machine, not the one that is logged in)
+- [ ] `publish-image` pushed the multi-arch image and signed its digest; `docker pull
+      ghcr.io/togudv/berrydisco:v1.1.0` works without credentials (on a machine that is not logged
+      in to GHCR). A private package is the one thing this can hide; set it public on the package
+      page.
 - [ ] Draft GitHub Release read end to end, then published (this is what feeds auto-update)
 - [ ] `cosign verify` on the published image digest succeeds
 - [ ] Post-release: `docker compose pull && up -d` on the reference host, `health/ready` green, one
@@ -441,7 +444,7 @@ actions after the repository is created; each row says why it matters, not just 
 | Dependabot alerts and security updates | Enabled | `.github/dependabot.yml` only covers version updates |
 | Actions → Workflow permissions | Read-only by default, with `publish-image` requesting `packages: write` and `id-token: write` per job | A workflow that ever needs more says so in its job, not in a repository-wide toggle |
 | Actions → Allow GitHub Actions to create pull requests | Off | Nothing here opens PRs; the `desktop-package` job never publishes |
-| GHCR package visibility | Public, **after the first `v*` tag** | The first push creates it private and an anonymous `docker compose pull` fails until it is changed (§7) |
+| GHCR package visibility | Public — inherited from the public repository on the first `v*` tag | An anonymous `docker compose pull` is what an operator does first. On a private package (possible when the repository is private or an org policy says so) that pull is `unauthorized` (§7) |
 | Topics / description | whatever the repository is; not enforced | Discoverability only |
 
 There is no `CODEOWNERS` and no review requirement: the project has one maintainer, and a required
