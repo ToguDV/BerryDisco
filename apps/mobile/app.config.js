@@ -55,6 +55,8 @@ const config = {
     //  - SYSTEM_ALERT_WINDOW: React Native's dev overlay, not a release need;
     //  - READ/WRITE_EXTERNAL_STORAGE: the picker uses the Storage Access Framework, which needs
     //    no broad storage permission;
+    //  - READ_MEDIA_IMAGES: expo-screen-capture declares it to save screenshots to the gallery;
+    //    this app only blocks capture (SECURITY §4.2 M8) and never reads or writes an image;
     //  - VIBRATE: no haptics in the design system.
     blockedPermissions: [
       'RECEIVE_BOOT_COMPLETED',
@@ -62,6 +64,7 @@ const config = {
       'SYSTEM_ALERT_WINDOW',
       'READ_EXTERNAL_STORAGE',
       'WRITE_EXTERNAL_STORAGE',
+      'READ_MEDIA_IMAGES',
       'VIBRATE',
     ],
     navigationBar: { backgroundColor: SUNKEN, barStyle: 'light-content' },

@@ -77,7 +77,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 | Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 53 suites (`pnpm exec jest --listTests`): API client, errors/copy, player machine, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
 | Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts`, `manifestScript.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls read from `app.config.js`; the merged-manifest script's own rules (§8.3) | Same job | Yes | Zero findings |
 | Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 17 screenshots at 390 × 844 and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
-| Mobile merged manifest | `expo prebuild` + `./gradlew :app:processDebugManifest` + `pnpm --dir apps/mobile check:manifest` | `scripts/check-generated-manifest.mjs` reads AGP's **merged** `AndroidManifest.xml` and asserts the SECURITY §4.2 controls (§8.3) | `manifest` job, blocking, gated by `changes` ([CI_CD](../ops/CI_CD.md) §4) | Yes, when it runs | M1–M4, M7, M10, M12 pass on the file the platform receives |
+| Mobile merged manifest | `expo prebuild` + `./gradlew :app:processReleaseManifest` + `pnpm --dir apps/mobile check:manifest` | `scripts/check-generated-manifest.mjs` reads AGP's **merged** `AndroidManifest.xml` and asserts the SECURITY §4.2 controls (§8.3) | `manifest` job, blocking, gated by `changes` ([CI_CD](../ops/CI_CD.md) §4) | Yes, when it runs | M1–M4, M7, M10, M12 pass on the file the platform receives |
 | Mobile native compile | `expo prebuild` + Gradle `assembleDebug` / `assembleRelease` | The generated Android project from `app.config.js` | `apk` and `apk-release` jobs, both advisory | No — `continue-on-error` | Compiles; APK uploaded |
 | Mobile device behaviour | **not run** | No emulator, no device and no `integration_test/` on this host: the foreground upload service, media notification, lock-screen session and the real `expo-sqlite` driver (§8.4) | — | No | A physical-phone pass (§8.4) |
 | Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/src/design/tokens.g.ts` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 7) | Yes | Byte-identical regeneration |
@@ -563,12 +563,12 @@ manifest, needs a JDK and a Gradle run and is therefore a CI gate (§8.3).
 ```bash
 cd apps/mobile
 pnpm typecheck                 # tsc --noEmit, ~6 s
-pnpm exec jest --ci --runInBand  # jest-expo, 53 suites / 743 cases, ~10 s, ~800 MiB peak
+pnpm exec jest --ci --runInBand  # jest-expo, 53 suites / 745 cases, ~10 s, ~800 MiB peak
 pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
 pnpm test:e2e:reference        # only the mockup frames, ~2 s
 # the manifest gate, in the order the CI job runs it:
 pnpm exec expo prebuild --platform android --no-install
-cd android && ./gradlew :app:processDebugManifest --no-daemon && cd ..
+cd android && ./gradlew :app:processReleaseManifest --no-daemon && cd ..
 pnpm check:manifest            # asserts AGP's merged manifest (SECURITY §4.2), not the prebuild input
 ```
 
@@ -592,7 +592,7 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 | `playwright test` (one spec) | 2.2 s + browser | 155 MiB parent, ~300 MiB Chromium | One page at a time (`workers: 1`, `fullyParallel: false`) |
 | `expo export --platform web` | ~20 s | ~1.2 GiB | Metro; the expensive step, and why the design gate is a separate command |
 | Android emulator | 2–4 GiB | — | Why there is none on this host |
-| Gradle `processDebugManifest` + `assembleDebug` | minutes | 2–3 GiB | CI only (`manifest` and `apk` jobs), never the local gate |
+| Gradle `processReleaseManifest` + `assembleDebug` | minutes | 2–3 GiB | CI only (`manifest` and `apk` jobs), never the local gate |
 
 ### 8.1 What the three headless gates cover
 
@@ -697,7 +697,7 @@ asserts are SECURITY §4.2 M1–M4, M7, M10 and M12; `src/design/manifestScript.
 script to them against a committed fixture and mutated copies.
 
 The order matters and the CI job encodes it: `expo prebuild` →
-`./gradlew :app:processDebugManifest` → `pnpm check:manifest`. The `manifest` job is **blocking**
+`./gradlew :app:processReleaseManifest` → `pnpm check:manifest`. The `manifest` job is **blocking**
 ([CI_CD](../ops/CI_CD.md) §4, §6); the `apk`/`apk-release` jobs compile the same project and are
 advisory, because a compile says nothing about what the manifest declares.
 
@@ -723,7 +723,7 @@ Two gates also need a stack rather than a test runner, and are therefore run by 
 ## 9. CI gates and `pnpm verify`
 
 Job names and triggers mirror [CI_CD](../ops/CI_CD.md) §4; this table states what each job must
-assert. "Blocking" means the PR cannot merge. There are **nine** jobs, and that is the whole
+assert. "Blocking" means the PR cannot merge. There are **ten** jobs, and that is the whole
 workflow (`.github/workflows/ci.yml`):
 
 | Job | Asserts | Blocking |
@@ -734,7 +734,7 @@ workflow (`.github/workflows/ci.yml`):
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the 9 §7.3 tests in 7 spec files against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
 | `desktop-package` | On `workflow_dispatch` and `v*` tags only, after `verify`: the three-OS matrix `electron-builder --linux AppImage` / `--win nsis` / `--mac dmg zip`, all `--publish never`, then a `yaml` parse asserting each feed names a file that exists with the right version ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR, and has not been observed on a runner yet |
 | `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes, when it runs |
-| `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processDebugManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
+| `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processReleaseManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
 | `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug`. A compile gate; the manifest assertions belong to `manifest` above | No — `continue-on-error`; added with ADR-0018 and not yet observed on a runner from this host |
 | `apk-release` | Advisory, after `apk`: `expo prebuild --platform android` then Gradle `assembleRelease`: R8 and resource shrinking compile keep rules that typecheck, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
 

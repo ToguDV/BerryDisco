@@ -8,7 +8,19 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **The Android manifest gate asserted the wrong build.** `manifest` ran
+  `processDebugManifest`, and its first runner run — the one that published 0.1.0 — failed on four
+  counts: the debug source set Expo generates allows cleartext for Metro and re-adds
+  `SYSTEM_ALERT_WINDOW`; the merger consumes `tools:node="remove"` and drops it, so "blocked" can
+  only be asserted as absence; AndroidX adds a `DUMP`-guarded `ProfileInstallReceiver`; and
+  expo-file-system's `FileSystemFileProvider` grants scoped URI access. The gate now asserts the
+  **release** merge, checks that no blocked permission is granted, pins the profile installer's
+  `DUMP` guard, allows only the document-picker provider to grant URI access, and prints the merged
+  file when it fails. The release merge also carried `READ_MEDIA_IMAGES` (from
+  expo-screen-capture), which is now blocked: the app blocks capture and never reads an image.
+  SECURITY M2 and M3 were wrong about both and are corrected.
 
 ## [0.1.0] - 2026-12-07
 

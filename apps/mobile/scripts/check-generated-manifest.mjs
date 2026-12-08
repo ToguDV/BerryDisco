@@ -21,8 +21,10 @@
  *
  * `--path` (or `MANIFEST_PATH=<AndroidManifest.xml>`) is for tests and for checking one specific
  * artefact. Without either, the newest file under
- * `android/app/build/intermediates/merged_manifests/{debug,release}/**` is used; when there is
- * none, the script fails with the Gradle task that produces it instead of guessing.
+ * `android/app/build/intermediates/merged_manifests/{release,debug}/**` is used, **release first**:
+ * the debug variant allows cleartext for Metro, takes `SYSTEM_ALERT_WINDOW` from React Native's dev
+ * overlay and re-adds a permission the main manifest removed, so it is not the artefact to assert.
+ * When there is none, the script fails with the Gradle task that produces it instead of guessing.
  *
  * Exits 1 on any violation. `resolveManifestPath()` and `checkManifest()` are exported so the
  * same rules can be exercised from a test without a Gradle run.
@@ -34,7 +36,9 @@ import { XMLParser } from 'fast-xml-parser';
 
 /** Relative to the app directory: where AGP's manifest merger writes its output. */
 const MERGED_MANIFEST_ROOT = join('android', 'app', 'build', 'intermediates', 'merged_manifests');
-const VARIANTS = ['debug', 'release'];
+const VARIANTS = ['release', 'debug'];
+
+const isInside = (path, dir) => path.split(/[\\/]/).includes(dir);
 
 /**
  * Every merged manifest under `<cwd>/android`, newest first. `readdirSync` with `recursive` is
@@ -59,8 +63,17 @@ export function findMergedManifests({ cwd = process.cwd() } = {}) {
   };
   for (const variant of VARIANTS) walk(join(cwd, MERGED_MANIFEST_ROOT, variant));
   return found
-    .map((path) => ({ path, mtimeMs: statSync(path).mtimeMs }))
-    .sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
+    .map((path) => ({
+      path,
+      // `release` wins even when a stale debug merge is newer: the security controls describe the
+      // shipping build, and a debug variant legitimately relaxes cleartext and permissions.
+      variant: isInside(path, 'release') ? 'release' : 'debug',
+      mtimeMs: statSync(path).mtimeMs,
+    }))
+    .sort((a, b) => {
+      if (a.variant !== b.variant) return a.variant === 'release' ? -1 : 1;
+      return b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path);
+    });
 }
 
 /**
@@ -90,7 +103,7 @@ export function resolveManifestPath({ cwd = process.cwd(), explicitPath, env = p
         'the library fragments, so it cannot stand in for the merged manifest. Generate it first:',
         '',
         '  npx expo prebuild --platform android --no-install',
-        '  cd android && ./gradlew :app:processDebugManifest --no-daemon',
+        '  cd android && ./gradlew :app:processReleaseManifest --no-daemon',
         '',
         'Or assert one specific file: --path <AndroidManifest.xml> / MANIFEST_PATH=<AndroidManifest.xml>.',
       ].join('\n'),
@@ -137,42 +150,59 @@ export function checkManifest(document) {
   check('fullBackupContent', attr(application, 'android:fullBackupContent'), '@xml/secure_store_backup_rules');
 
   // --- permissions --------------------------------------------------------------
+  // The package name decides the app's own signature permission, and the merger may keep
+  // `android:name=".MainActivity"` or expand it to `<package>.MainActivity`; both name the same
+  // class, and the prefix must not decide whether a control passes.
+  const packageName = attr(manifest, 'package');
+
   const NODE = 'tools:node';
   const permissions = [];
-  const blocked = [];
   for (const entry of asArray(manifest['uses-permission'])) {
-    const name = String(attr(entry, 'android:name') ?? '').replace('android.permission.', '');
-    if (entry[`@${NODE}`] === 'remove') blocked.push(name);
-    else permissions.push(name);
+    // The merger consumes `tools:node="remove"` and does not write the removed node into its
+    // output, so a blocked permission is asserted by its *absence* below.
+    if (entry[`@${NODE}`] === 'remove') continue;
+    permissions.push(String(attr(entry, 'android:name') ?? '').replace('android.permission.', ''));
   }
 
+  // The exact set a release build may carry, and where each one comes from. A new entry here is a
+  // module declaring a permission the app does not use: decide it (and block it in app.config.js)
+  // instead of appending it silently.
   const expectedPermissions = [
     'INTERNET',
-    'FOREGROUND_SERVICE',
+    'FOREGROUND_SERVICE',                       // upload foreground service
     'FOREGROUND_SERVICE_DATA_SYNC',
-    'FOREGROUND_SERVICE_MEDIA_PLAYBACK',
-    'POST_NOTIFICATIONS',
+    'FOREGROUND_SERVICE_MEDIA_PLAYBACK',        // expo-audio's playback service
+    'POST_NOTIFICATIONS',                       // playback and upload notifications
     'WAKE_LOCK',
-    // expo-audio: audio focus and stream volume.
-    'MODIFY_AUDIO_SETTINGS',
+    'MODIFY_AUDIO_SETTINGS',                    // expo-audio: audio focus and stream volume
+    'ACCESS_NETWORK_STATE',                     // media3/ExoPlayer: network streaming
+    'DETECT_SCREEN_CAPTURE',                    // expo-screen-capture, SECURITY §4.2 M8
+    'USE_BIOMETRIC',                            // expo-secure-store: normal permission, no prompt
+    'USE_FINGERPRINT',
+    `${packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, // androidx.core runtime receivers
   ].sort();
   check('granted permissions', permissions.sort().join(','), expectedPermissions.join(','));
 
-  const expectedBlocked = [
+  // `android.blockedPermissions` in app.config.js. The merge drops them, so the control is that
+  // none of them is granted — not that the merge output contains the removal directive.
+  const forbiddenPermissions = [
     'RECEIVE_BOOT_COMPLETED',
     'RECORD_AUDIO',
     'SYSTEM_ALERT_WINDOW',
     'READ_EXTERNAL_STORAGE',
     'WRITE_EXTERNAL_STORAGE',
+    'READ_MEDIA_IMAGES',
     'VIBRATE',
-  ].sort();
-  check('blocked permissions', blocked.sort().join(','), expectedBlocked.join(','));
+  ];
+  for (const name of forbiddenPermissions) {
+    if (permissions.includes(name)) {
+      failures.push(
+        `blocked permission ${name} is granted: android.blockedPermissions did not take effect`,
+      );
+    }
+  }
 
   // --- components ---------------------------------------------------------------
-  // The merger may keep `android:name=".MainActivity"` or expand it to
-  // `<package>.MainActivity`; both name the same class, and the package prefix must not decide
-  // whether the export audit passes.
-  const packageName = attr(manifest, 'package');
   const stripPackage = (name) =>
     packageName && typeof name === 'string' && name.startsWith(`${packageName}.`)
       ? name.slice(packageName.length)
@@ -189,14 +219,36 @@ export function checkManifest(document) {
       });
     }
   }
-  const exported = components.filter((entry) => entry.exported === 'true').map((entry) => entry.name);
-  check('exported components', exported.sort().join(','), '.MainActivity');
 
+  // The launcher, plus AndroidX's profile installer. The latter is exported with
+  // `android:permission="android.permission.DUMP"`, which only the system holds, so it is not an
+  // entry point; the guard is asserted rather than assumed.
+  const PROFILE_INSTALLER = 'androidx.profileinstaller.ProfileInstallReceiver';
+  const exported = components.filter((entry) => entry.exported === 'true').map((entry) => entry.name);
+  check(
+    'exported components',
+    exported.sort().join(','),
+    ['.MainActivity', PROFILE_INSTALLER].sort().join(','),
+  );
+  const profileInstaller = components.find((entry) => entry.name === PROFILE_INSTALLER);
+  if (!profileInstaller) {
+    failures.push('AndroidX profileinstaller must declare ProfileInstallReceiver');
+  } else if (attr(profileInstaller.node, 'android:permission') !== 'android.permission.DUMP') {
+    failures.push('ProfileInstallReceiver must stay guarded by android.permission.DUMP');
+  }
+
+  // The document picker hands a scoped URI to another app through expo-file-system's provider; its
+  // paths are pinned by `@xml/file_system_provider_paths`. Every other provider must not grant.
+  const FILE_PROVIDER = 'expo.modules.filesystem.FileSystemFileProvider';
   for (const entry of components) {
     if (entry.kind === 'provider' && entry.exported === 'true') {
       failures.push(`provider ${entry.name} must not be exported`);
     }
-    if (entry.kind === 'provider' && entry.node?.['@android:grantUriPermissions'] === 'true') {
+    if (
+      entry.kind === 'provider' &&
+      entry.name !== FILE_PROVIDER &&
+      entry.node?.['@android:grantUriPermissions'] === 'true'
+    ) {
       failures.push(`provider ${entry.name} must not grant URI permissions`);
     }
   }
@@ -265,7 +317,7 @@ function main(argv = process.argv.slice(2)) {
     return 1;
   }
   console.log(
-    `android manifest (${manifestPath}): cleartext denied, backups off, exact permission set, one exported component.`,
+    `android manifest (${manifestPath}): cleartext denied, backups off, exact permission set, launcher (and the DUMP-guarded profile installer) the only exports.`,
   );
   return 0;
 }

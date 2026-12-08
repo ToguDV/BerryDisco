@@ -498,7 +498,7 @@ nothing else records a play.
 **Verification without an emulator.** Jest covers the state machines, repositories and screens;
 `expo export --platform web` plus Playwright at 390 × 844 renders the shipping components through
 `react-native-web` and screenshots every screen next to the reference frames from
-`design/mockup.html`. `expo prebuild` + AGP's `processDebugManifest` + `pnpm check:manifest` asserts
+`design/mockup.html`. `expo prebuild` + AGP's `processReleaseManifest` + `pnpm check:manifest` asserts
 the **merged** Android manifest, which is the only place a dependency's declared permission or
 exported component becomes visible. `docs/qa/TESTING.md` §8 owns the exact commands and the
 Android-only guarantees (foreground upload service, media notification and lock-screen session, the

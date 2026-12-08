@@ -54,6 +54,7 @@ describe('Android config (SECURITY.md §4.2)', () => {
         'SYSTEM_ALERT_WINDOW',
         'READ_EXTERNAL_STORAGE',
         'WRITE_EXTERNAL_STORAGE',
+        'READ_MEDIA_IMAGES',
         'VIBRATE',
       ]),
     );

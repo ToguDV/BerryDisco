@@ -85,17 +85,18 @@ describe('merged Android manifest gate (SECURITY.md §4.2)', () => {
     expect(result.stdout).toContain(join(mergedManifestPath, 'debug', 'processDebugManifest', 'AndroidManifest.xml'));
   });
 
-  it('picks the newest merged manifest when a variant and a release build both exist', () => {
+  it('prefers the release merge over a newer debug one', () => {
     const app = join(workspace, 'gradle-app-stale');
-    const stale = join(app, mergedManifestPath, 'debug');
-    const fresh = join(app, mergedManifestPath, 'release');
-    mkdirSync(stale, { recursive: true });
-    mkdirSync(fresh, { recursive: true });
-    // The stale debug file violates a control; if it were read, the run would fail.
-    writeFileSync(join(stale, 'AndroidManifest.xml'), mutation().replace('usesCleartextTraffic="false"', 'usesCleartextTraffic="true"'));
-    writeFileSync(join(fresh, 'AndroidManifest.xml'), mutation());
+    const debug = join(app, mergedManifestPath, 'debug');
+    const release = join(app, mergedManifestPath, 'release');
+    mkdirSync(debug, { recursive: true });
+    mkdirSync(release, { recursive: true });
+    // The debug merge is *newer* and violates a control (a debug build allows cleartext for Metro).
+    // If mtime decided, the run would fail; the security controls describe the shipping build.
+    writeFileSync(join(release, 'AndroidManifest.xml'), mutation());
+    writeFileSync(join(debug, 'AndroidManifest.xml'), mutation().replace('usesCleartextTraffic="false"', 'usesCleartextTraffic="true"'));
     const past = new Date(Date.now() - 60_000);
-    utimesSync(join(stale, 'AndroidManifest.xml'), past, past);
+    utimesSync(join(release, 'AndroidManifest.xml'), past, past);
 
     const result = run([], { cwd: app });
     expect(result.stderr).toBe('');
@@ -118,7 +119,7 @@ describe('merged Android manifest gate (SECURITY.md §4.2)', () => {
     const result = run([], { cwd: app });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('No merged Android manifest under');
-    expect(result.stderr).toContain('processDebugManifest');
+    expect(result.stderr).toContain('processReleaseManifest');
     expect(result.stderr).toContain('expo prebuild --platform android');
     // Nothing was parsed, so no control violation is reported from the input file.
     expect(result.stderr).not.toContain('violations');
@@ -178,6 +179,33 @@ describe('merged Android manifest gate (SECURITY.md §4.2)', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('granted permissions');
     expect(result.stderr).toContain('AD_ID');
+  });
+
+  it('fails when a blocked permission is granted anyway (M12)', () => {
+    const file = writeManifest(
+      mutation().replace(
+        '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+        [
+          '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+          '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+        ].join('\n'),
+      ),
+    );
+    const result = run(['--path', file]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('blocked permission RECORD_AUDIO is granted');
+  });
+
+  it('fails when the profile installer loses its DUMP guard (M3)', () => {
+    const file = writeManifest(
+      mutation().replace(
+        '            android:exported="true"\n            android:permission="android.permission.DUMP" />',
+        '            android:exported="true" />',
+      ),
+    );
+    const result = run(['--path', file]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ProfileInstallReceiver must stay guarded by android.permission.DUMP');
   });
 
   it('fails on a second exported component (M3)', () => {

@@ -2,39 +2,40 @@
 <!--
   Synthetic merged manifest for scripts/check-generated-manifest.mjs.
 
-  Not produced by a real Gradle run: this host has no Android SDK, so the fixture is the shape
-  AGP's manifest merger emits — prebuild's `android/app/src/main/AndroidManifest.xml` with the
-  library fragments (expo-audio's playback service, androidx's startup provider, one permission a
-  dependency declares, the `tools:node="remove"` nodes that drop the rest) already folded in.
-  Kept deliberately small: only the elements the check reads.
+  Modelled on the **release** merge that AGP produced on the first GitHub runner run of the
+  `manifest` job (2026-12-08): prebuild's `android/app/src/main/AndroidManifest.xml` with the
+  library fragments folded in — expo-audio's playback service, expo-file-system's FileProvider,
+  AndroidX's startup and profile-installer receivers, the permissions the modules declare.
 
-  src/design/manifestScript.test.ts asserts that the script accepts this file and rejects mutated
-  copies of it.
+  Two things the real merge settles and this fixture therefore shows:
+    - `tools:node="remove"` is consumed by the merger; the blocked permissions are simply absent
+      from the output, so the check asserts their absence, not the removal directive.
+    - two components are exported: the launcher and `ProfileInstallReceiver`, the latter guarded by
+      `android.permission.DUMP` (signature|privileged), which is what the audit pins.
+
+  Kept small: only the elements the check reads. src/design/manifestScript.test.ts asserts that
+  the script accepts this file and rejects mutated copies of it.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     package="dev.berrydisco.mobile"
     android:versionCode="1"
     android:versionName="0.1.0">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
 
-    <!-- app.config.js android.permissions, plus MODIFY_AUDIO_SETTINGS from expo-audio. -->
+    <!-- app.config.js android.permissions, plus what the modules declare. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-
-    <!-- app.config.js android.blockedPermissions: the merger keeps the removal markers. -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
-    <uses-permission android:name="android.permission.VIBRATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="dev.berrydisco.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
 
     <queries>
         <intent>
@@ -77,9 +78,26 @@
             </intent-filter>
         </service>
 
+        <!-- expo-file-system: hands a scoped URI to the app the user picked from. -->
+        <provider
+            android:name="expo.modules.filesystem.FileSystemFileProvider"
+            android:authorities="dev.berrydisco.mobile.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_system_provider_paths" />
+        </provider>
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="dev.berrydisco.mobile.androidx-startup"
             android:exported="false" />
+
+        <!-- AndroidX baseline profiles: exported, but only the system holds DUMP. -->
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>
