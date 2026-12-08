@@ -401,6 +401,13 @@ Nothing yet.
 
 ### Fixed
 
+- **The Windows installer was named differently from the update feed.** `electron-builder`'s NSIS
+  target writes `BerryDisco Setup 0.1.0.exe` (spaces) while `latest.yml` publishes the URL-safe
+  `BerryDisco-Setup-0.1.0.exe`, so the feed named an asset that does not exist. The
+  `desktop-package` assertion caught it on the first tag (Windows only; the AppImage and the mac
+  zip already matched). `nsis.artifactName` now emits the hyphenated name, so the file on disk and
+  the `url` the updater resolves are the same string.
+
 - **A Compose install's library was not gitignored.** `.gitignore` anchored the runtime-data rule to
   the repository root (`/data/`), but `deploy/docker-compose.yml` mounts `./data` relative to
   `deploy/`, so a real install wrote the whole library to `deploy/data/` — one `git add -A` away from
