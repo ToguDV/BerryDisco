@@ -1,0 +1,69 @@
+name: Feature request
+description: Propose a change in behaviour, a new surface, or a scope decision.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        BerryDisco has a written, normative scope: `docs/product/PRODUCT_SPEC.md` §3 (out of scope)
+        and `docs/product/ROADMAP.md` (what ships in which milestone). A request that adds a
+        feature to the MVP needs the product spec, the API contract and the design screen
+        inventory to agree — saying which milestone you are proposing it for helps more than a
+        long description.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Area
+      options:
+        - Server / API
+        - Worker / import pipeline
+        - Streaming / playback
+        - Desktop client
+        - Android client
+        - Deployment / operations
+        - Documentation / design
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you unable to do today? Describe the situation, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The smallest change that solves it. Name the endpoint, screen, or job you would touch.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Including "do nothing" and why that is not enough.
+    validations:
+      required: false
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Nearest milestone
+      description: Check `docs/product/ROADMAP.md` first. "Not on the roadmap" is a valid answer.
+      options:
+        - M2 (clients usable end to end)
+        - M3 (search, stats, downloads)
+        - M4 (transcoding, recommendations)
+        - After 1.0 / not on the roadmap
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I read PRODUCT_SPEC §3 and this is not listed as deliberately out of scope (or I explain why that should change).
+          required: true
+        - label: This is not a request for a second stateful service (Redis, S3, a queue) — ADR-0003 forbids one without a new ADR.
+          required: true

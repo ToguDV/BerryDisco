@@ -26,7 +26,7 @@ commands (AGENTS.md §7). The design gate needs a Chromium download the first ti
 ## First setup
 
 ```bash
-git clone <repo> && cd BerryDisco
+git clone https://github.com/ToguDV/BerryDisco.git && cd BerryDisco
 pnpm install
 cp .env.example .env          # set DATABASE_URL to the localhost dev DB,
                               # HOST=0.0.0.0 for a phone, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
@@ -132,6 +132,20 @@ Copy into the PR description and answer honestly:
 - Prefer a smaller PR. If review takes more than ~30 minutes, ask for a split.
 - Do not approve "temporary" code paths that bypass auth, path resolution, or size limits.
 
+## License of contributions
+
+BerryDisco is licensed under **AGPL-3.0-only** ([`LICENSE`](LICENSE), [ADR-0013](docs/adr/0013-license.md)).
+Inbound = outbound: by opening a pull request you agree that your contribution is licensed under
+the same terms. There is no CLA and no copyright assignment, so keep the license header out of new
+files — the single [`LICENSE`](LICENSE) file is authoritative.
+
+Do not add a dependency under a license that cannot be combined with AGPL-3.0 (GPL-2.0-only,
+SSPL, non-commercial, or "free for non-production"). If in doubt, open the PR without it and say so.
+
+## Code of conduct
+
+Participation is covered by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) (Contributor Covenant 2.1).
+
 ## Releases
 
 See [`docs/ops/CI_CD.md`](docs/ops/CI_CD.md). Summary: `0.x` snapshots until M2 exit, `1.0.0` at
@@ -140,6 +154,10 @@ electron-updater; Android to Play internal → closed → production tracks with
 
 ## Reporting bugs
 
-Include: client + version, server version (`GET /api/v1/server/info`), the `X-Request-Id` of a
-failing request if available, and the log bundle exported from the client (Settings → Export
-logs). Please do not paste tokens, passwords, or full filesystem paths.
+Use the issue templates (`.github/ISSUE_TEMPLATE/`). Include: client + version, server version
+(`GET /api/v1/server/info`), the `X-Request-Id` of a failing request if available, and the log
+bundle exported from the client (Settings → Export logs). Please do not paste tokens, passwords,
+or full filesystem paths.
+
+**Security issues do not go in the issue tracker.** Follow [`SECURITY.md`](SECURITY.md) and open a
+private GitHub security advisory instead.

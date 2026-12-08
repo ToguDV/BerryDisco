@@ -9,7 +9,7 @@ of them — open a PR that fixes whichever is wrong.
 | File | Answers | Audience | Status |
 | --- | --- | --- | --- |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | What are the parts, how do they talk, what are the flows, what does the data look like? | everyone | Accepted |
-| [`adr/`](adr/README.md) | Why is it built this way, and what was rejected? | everyone | 11 accepted, 1 proposed, 1 open |
+| [`adr/`](adr/README.md) | Why is it built this way, and what was rejected? | everyone | 14 accepted, 2 proposed, 2 superseded |
 | [`SECURITY.md`](SECURITY.md) | What are we defending, from whom, and how is it hardened? | maintainer, operator | Accepted |
 | [`GLOSSARY.md`](GLOSSARY.md) | What does "collection" mean here, as opposed to "playlist"? | everyone | Living |
 | [`product/PRODUCT_SPEC.md`](product/PRODUCT_SPEC.md) | Who is it for, what is the MVP, what is explicitly out? | product, maintainer | Accepted |
@@ -30,6 +30,10 @@ Outside this directory:
 - [`../design/mockup.html`](../design/mockup.html) — high-fidelity mockup, no build step.
 - [`../AGENTS.md`](../AGENTS.md) — rules for agents and humans; non-negotiables.
 - [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — setup, workflow, PR checklist.
+- [`../SECURITY.md`](../SECURITY.md) — the reporting policy GitHub shows in the Security tab; the
+  threat model itself is [`SECURITY.md`](SECURITY.md) in this directory.
+- [`../CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) — Contributor Covenant 2.1.
+- [`../LICENSE`](../LICENSE) — AGPL-3.0-only; the decision is [ADR-0013](adr/0013-license.md).
 
 ## Reading paths
 

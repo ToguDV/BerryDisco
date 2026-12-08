@@ -45,7 +45,7 @@ Copy [`0000-template.md`](0000-template.md).
 | [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted (amended by 0018) | Quality |
 | [0011](0011-observability-and-backups.md) | Observability and backups | Accepted | Ops |
 | [0012](0012-recommendations-approach.md) | Recommendations approach | Proposed | Domain |
-| [0013](0013-license.md) | License | Open | Legal |
+| [0013](0013-license.md) | License: AGPL-3.0-only, whole repository | Accepted | Legal |
 | [0014](0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted | API |
 | [0015](0015-tag-writeback.md) | Tag write-back to audio files | Proposed | Media |
 | [0016](0016-dart-client-generation.md) | Dart client generation: swagger_parser with plain DTOs and Dio | Superseded by 0018 | Clients |

@@ -10,6 +10,20 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Ready for a public release, with the license settled.** The repository now ships `LICENSE`
+  (AGPL-3.0-only for the whole tree), a `"license"` field in every `package.json`, a root
+  `SECURITY.md` that routes reports through GitHub's private advisories, `CODE_OF_CONDUCT.md`
+  (Contributor Covenant 2.1), issue forms, a pull-request template and Dependabot. ADR-0013 moved
+  from Open to Accepted; the README, `CONTRIBUTING.md`, `DEPLOYMENT.md` and `CI_CD.md` now name the
+  real repository and image (`ToguDV/BerryDisco`, `ghcr.io/togudv/berrydisco`) instead of
+  placeholders.
+
+- **The container image is published on a tag.** `publish-image` builds `linux/amd64` and
+  `linux/arm64` on a `v*` tag, pushes `ghcr.io/togudv/berrydisco` with an SBOM and provenance, and
+  signs the digest with cosign (keyless). Tags: `vX.Y.Z`, `X.Y`, `sha-<short>`, and `latest` on
+  everything that is not an `-rc.`. Nothing is pushed from `main`, so `docker compose pull` in the
+  deployment instructions now resolves to a real image instead of a local build.
+
 - **A reference-host load test, and the ceiling it found.** `scripts/load-test.ts` (`pnpm bench:load`)
   seeds a catalogue, starts nothing itself, and drives three simulated devices for ten minutes
   against a stack whose api, worker and postgres are each capped at 1 CPU / 1 GB
@@ -227,6 +241,17 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The deployment documents were reconciled with a live run of the stack, and three statements
+  were wrong.** `DEPLOYMENT.md` §3 claimed the checked-in compose file passes `ACME_EMAIL` (it does
+  not) and shows a `LIBRARY_SCAN_ROOTS` line the file never had — the variable is parsed by
+  `packages/config` and read by nothing, so the doc now says that instead of implying a scan that
+  cannot happen. §12.4 now records that the auto-HTTPS `308` does carry `Server: Caddy`, while the
+  site block does not. §11 gained the two failures a first install hits: a `pgdata` volume created
+  with a different `POSTGRES_PASSWORD` (Postgres reads it only on first init) and port 80/443 already
+  in use. Re-run end to end on one host: `up -d --build`, `api` healthy, login, readiness, a chunked
+  upload imported, a `206` range byte-identical to the source, and Caddy with `tls internal` serving
+  HTTP/2 with a verified local root.
+
 - **The deployment path was executed, and three of its files were broken.** `deploy/docker-compose.yml`
   plus `deploy/Caddyfile` had never been run on this host, and the first run proved why that matters:
   the Caddyfile could not start at all with the shipped `.env.example` (`email {$ACME_EMAIL}` with an
@@ -371,6 +396,11 @@ are met (first `1.0.0`).
   for the server." The mobile engine requeues a rate-limited row for the same reason.
 
 ### Fixed
+
+- **A Compose install's library was not gitignored.** `.gitignore` anchored the runtime-data rule to
+  the repository root (`/data/`), but `deploy/docker-compose.yml` mounts `./data` relative to
+  `deploy/`, so a real install wrote the whole library to `deploy/data/` — one `git add -A` away from
+  a committed music collection. The pattern is now `/deploy/data/` too.
 
 - **Every library read from the desktop app answered `not_found`.** The renderer builds its URLs
   relative to the API base (`/tracks?limit=100`) while the generated route table stores the

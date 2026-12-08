@@ -1,5 +1,8 @@
 # BerryDisco
 
+[![CI](https://github.com/ToguDV/BerryDisco/actions/workflows/ci.yml/badge.svg)](https://github.com/ToguDV/BerryDisco/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
+
 Self-hosted music server with first-class clients. Your library, your server, your files —
 but with the one thing Navidrome makes painful: **you can upload from the client**.
 
@@ -48,7 +51,8 @@ properties in the same file, mirroring `design/tokens.json`.
 ## Before contributing
 
 Read [`AGENTS.md`](AGENTS.md) (humans and AI agents alike) and
-[`CONTRIBUTING.md`](CONTRIBUTING.md). The short version:
+[`CONTRIBUTING.md`](CONTRIBUTING.md). Report a vulnerability privately through the policy in
+[`SECURITY.md`](SECURITY.md); everything else goes through the issue templates. The short version:
 
 - Node 22+ · pnpm 11+ · Docker. `apps/mobile` installs on its own: `pnpm --dir apps/mobile install`
 - One PR = one concern. Docs and code move together.
@@ -102,13 +106,15 @@ media proxy; the renderer never receives an access or refresh token.
 ## Deploy
 
 ```bash
-git clone <repo> && cd berrydisco
+git clone https://github.com/ToguDV/BerryDisco.git && cd BerryDisco
 cp .env.example deploy/.env
 cd deploy
-# set POSTGRES_PASSWORD, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD in .env
+# Generate POSTGRES_PASSWORD, JWT_SECRET and ADMIN_PASSWORD into .env (DEPLOYMENT.md §2 has the
+# exact sed lines). The server refuses to boot with the template values.
 mkdir -p data/library data/derived data/inbox
 sudo chown -R 1000:1000 data
-docker compose --env-file .env up -d --build
+docker compose --env-file .env up -d --build   # from a checkout
+docker compose --env-file .env up -d           # or pull a released image (BERRYDISCO_TAG)
 curl -fsS http://127.0.0.1:8080/api/v1/health
 ```
 
@@ -154,4 +160,10 @@ Fixtures under `test/fixtures/` are synthetic tones generated with ffmpeg.
 
 ## License
 
-Not chosen yet — see [`docs/adr/0013-license.md`](docs/adr/0013-license.md) (open).
+AGPL-3.0-only, for the whole repository (server, clients, packages, design tokens and docs).
+Copyright (C) 2026 BerryDisco contributors. Full text: [`LICENSE`](LICENSE); rationale and the
+rejected alternatives: [`docs/adr/0013-license.md`](docs/adr/0013-license.md).
+
+A hosted fork must offer its source to the users of that instance (AGPL §13). That is the point.
+If you run a modified BerryDisco for others, the changes stay open; if you run it for yourself,
+nothing changes.

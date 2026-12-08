@@ -567,14 +567,12 @@ event per device; no synchronisation protocol needed.
 
 ## 12. Open questions
 
-1. **License** — MIT vs AGPL-3.0 vs source-available. Interacts with "can I run a paid hosted
-   instance"; decide before the first public release. ([ADR-0013](adr/0013-license.md), proposed)
-2. **ReplayGain / normalisation** — per-track gain at import vs analysis-time (M4). Leaning
+1. **ReplayGain / normalisation** — per-track gain at import vs analysis-time (M4). Leaning
    import-time for MP3/FLAC tags, analysis for the rest.
-3. **Library scan roots** — how much of the self-hoster's existing folder structure to preserve
+2. **Library scan roots** — how much of the self-hoster's existing folder structure to preserve
    when importing by scan rather than upload. Current answer: never move existing files, index
    in place.
-4. **Web client** — a read-only PWA would help "listen from the office", but it competes for
+3. **Web client** — a read-only PWA would help "listen from the office", but it competes for
    maintenance. Not before M4.
 
 ---
@@ -595,7 +593,7 @@ event per device; no synchronisation protocol needed.
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
-| [0013](adr/0013-license.md) | License choice | Open |
+| [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
 | [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Superseded by 0018 |

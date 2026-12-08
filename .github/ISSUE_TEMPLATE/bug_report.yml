@@ -1,0 +1,86 @@
+name: Bug report
+description: Something in the server, the desktop client or the Android client does not work.
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you file: read `docs/product/PRODUCT_SPEC.md` §3 for what is deliberately out of
+        scope, and `docs/ops/DEPLOYMENT.md` §11 for the failure modes that are documented.
+        Do not paste tokens, passwords, library files or full filesystem paths.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Server (apps/api)
+        - Worker (apps/worker)
+        - Desktop (apps/desktop)
+        - Android (apps/mobile)
+        - Deployment / Docker
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag or commit, plus the client version if a client is involved.
+      placeholder: v0.1.0 / main@7b57dc0, desktop 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The behaviour you observed, with the exact error text or status code.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows it. If it is an import, name the codec and the size.
+      placeholder: |
+        1. docker compose up -d
+        2. Upload a 700 MB FLAC
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Host, Docker/Compose version, OS, and anything unusual (NAS share, TRUST_PROXY, reverse proxy).
+      placeholder: |
+        Host: Debian 12, x86_64, 4 GB RAM
+        Docker: 29.9.1 / Compose v5.6.0
+        Client: Android 14, Expo dev build
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (secrets removed)
+      description: "`docker compose logs api worker --tail=100` or the client's exported log bundle, with tokens and paths redacted."
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and the deployment troubleshooting table.
+          required: true
+        - label: This report contains no token, password, or copyrighted audio.
+          required: true
+        - label: This is not a security issue (those go through SECURITY.md privately).
+          required: true

@@ -2,6 +2,7 @@
   "name": "@berrydisco/desktop",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "BerryDisco desktop client (Electron + React)",
   "author": "BerryDisco",
   "main": "out/main/index.js",
@@ -50,8 +51,8 @@
     "asar": true,
     "publish": {
       "provider": "github",
-      "owner": "berrydisco",
-      "repo": "berrydisco",
+      "owner": "ToguDV",
+      "repo": "BerryDisco",
       "releaseType": "draft"
     },
     "linux": {

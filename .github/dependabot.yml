@@ -1,0 +1,56 @@
+version: 2
+# Dependency updates only. Advisory and code-scanning alerts are enabled in the repository
+# settings; this file does not touch them.
+updates:
+  # Root workspace: server, worker, desktop, packages.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    # A minor bump can break an import pipeline (sharp, music-metadata) and a major one needs an
+    # ADR. Group them so the review is one decision, not twenty.
+    groups:
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+      production-patch:
+        dependency-type: production
+        update-types: [patch]
+    ignore:
+      # Pinned on purpose: the lockfile is the source, and a major bump is a migration.
+      - dependency-name: "electron"
+        update-types: [version-update:semver-major]
+      - dependency-name: "react-native"
+        update-types: [version-update:semver-major]
+      - dependency-name: "expo"
+        update-types: [version-update:semver-major]
+
+  # apps/mobile is a separate pnpm workspace with its own lockfile (ADR-0018), so it needs its own
+  # entry; the root install never sees it.
+  - package-ecosystem: npm
+    directory: /apps/mobile
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      mobile-patch:
+        update-types: [patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    # Postgres is pinned to a minor: a major is a migration, not a bump (DEPLOYMENT §8.4).
+    ignore:
+      - dependency-name: "postgres"
+        update-types: [version-update:semver-major]
