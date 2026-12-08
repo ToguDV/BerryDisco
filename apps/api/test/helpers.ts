@@ -66,17 +66,35 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   };
 
   const pendingTagWrites = new Set<Promise<void>>();
+  // Import and scan jobs are jobs, not request work: the harness starts them detached, so one can
+  // still be writing into `dataDir` when a test ends. Track them and settle before the temp dir is
+  // removed, or `rm` races with the write and the suite fails with ENOTEMPTY (seen on CI).
+  const pendingJobs = new Set<Promise<void>>();
+  const track = (job: Promise<void>): void => {
+    pendingJobs.add(job);
+    void job.finally(() => pendingJobs.delete(job));
+  };
 
   const enqueue: EnqueueFn = async (queue, data) => {
     if (queue === 'import.upload' && data.importId && data.uploadId) {
-      setTimeout(() => {
-        void importUpload(workerCtx, data.importId!, data.uploadId!, 0, 3).catch(() => undefined);
-      }, 0);
+      track(
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        })
+          .then(() => importUpload(workerCtx, data.importId!, data.uploadId!, 0, 3))
+          .then(() => undefined)
+          .catch(() => undefined),
+      );
     }
     if (queue === 'import.scan') {
-      setTimeout(() => {
-        void scanLibrary(workerCtx, data.scanRoot).catch(() => undefined);
-      }, 0);
+      track(
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 0);
+        })
+          .then(() => scanLibrary(workerCtx, data.scanRoot))
+          .then(() => undefined)
+          .catch(() => undefined),
+      );
     }
     if (queue === 'tags.write' && data.trackId) {
       // Same shape as the worker handler, but the harness can await it so the
@@ -122,6 +140,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     },
     close: async () => {
       await app.close();
+      // Every detached job writes under `dataDir`; let them finish before it is removed.
+      await Promise.allSettled([...pendingTagWrites, ...pendingJobs]);
       await sql.end({ timeout: 5 });
       await cleanup();
     },
