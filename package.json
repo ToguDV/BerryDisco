@@ -63,7 +63,7 @@
     "music-metadata": "^11.9.0",
     "pg-boss": "^12.5.1",
     "postgres": "^3.4.7",
-    "sharp": "^0.34.4",
+    "sharp": "^0.35.5",
     "zod": "^3.25.76"
   },
   "devDependencies": {
