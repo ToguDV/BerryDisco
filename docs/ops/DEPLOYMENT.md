@@ -27,7 +27,7 @@ time-validated with a ±60 s skew window).
 ## 2. Quick start
 
 ```bash
-git clone https://github.com/<owner>/berrydisco.git && cd berrydisco
+git clone https://github.com/ToguDV/BerryDisco.git && cd BerryDisco
 cp .env.example deploy/.env        # env_file and ./data resolve relative to deploy/
 cd deploy
 sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env
@@ -111,7 +111,7 @@ services:
     networks: [dbnet]                          # no ports: the DB is never externally reachable
 
   api:
-    image: ghcr.io/berrydisco/berrydisco:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 1.0.0}
+    image: ghcr.io/togudv/berrydisco:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 0.1.0}
     restart: unless-stopped
     init: true                                 # tini reaps ffmpeg children
     user: "${PUID:-1000}:${PGID:-1000}"
@@ -121,7 +121,6 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-berrydisco}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-berrydisco}
       DATA_DIR: /data                          # must equal the mount point
-      LIBRARY_SCAN_ROOTS: /data/library
       NODE_ENV: production
     volumes: ["./data:/data"]
     ports: ["127.0.0.1:8080:8080"]             # loopback; Caddy/nginx/Traefik in front
@@ -142,7 +141,7 @@ services:
     networks: [app, dbnet]
 
   worker:
-    image: ghcr.io/berrydisco/berrydisco:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 1.0.0}
+    image: ghcr.io/togudv/berrydisco:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 0.1.0}
     restart: unless-stopped
     init: true
     user: "${PUID:-1000}:${PGID:-1000}"
@@ -202,13 +201,15 @@ networks:
 ```
 
 The checked-in `deploy/docker-compose.yml` adds a `build:` stanza so `docker compose up --build`
-works from a checkout, and reads the image from `BERRYDISCO_IMAGE` (default `ghcr.io/berrydisco/berrydisco`)
+works from a checkout, and reads the image from `BERRYDISCO_IMAGE` (default `ghcr.io/togudv/berrydisco`)
 plus `BERRYDISCO_TAG`. Remove the `build:` stanza when deploying a published image; the name and tag
-still come from `.env`.
+still come from `.env`. The image is published by the `publish-image` job on a `v*` tag
+([`CI_CD.md`](CI_CD.md) §7); the GHCR package is created private on first push and has to be made
+public once, on the package settings page, for an anonymous `pull` to work.
 
-The checked-in file also passes `ACME_EMAIL` to the caddy container. Nothing reads it any more: the
-Caddyfile takes its issuer from `CADDY_TLS` (§4). It is harmless and left in place so an existing
-`.env` keeps working; the field to set is `CADDY_TLS`.
+`ACME_EMAIL` is not set by the checked-in file and nothing reads it: the Caddyfile takes its
+issuer from `CADDY_TLS` (§4). A leftover `ACME_EMAIL` in an existing `.env` is harmless and
+ignored; the field to set is `CADDY_TLS`.
 
 The compromise `security_opt` on postgres is deliberate: the official entrypoint `chown`s `PGDATA`
 as root on first init and needs `CAP_CHOWN`, so it gets `no-new-privileges` without `cap_drop`.
@@ -220,7 +221,9 @@ the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,
 (`info`), `CORS_ORIGINS` (empty; native clients do not need it), `METRICS_ENABLED` (`false`),
 `PUID`/`PGID` (`1000`). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
 mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
-only — the application never reads it.
+only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
+consumed by no code path in v1: the manual rescan takes an explicit path (`pnpm cli rescan --path`),
+so the empty default in `.env.example` changes nothing.
 
 `TRUST_PROXY` is a **boolean** (`packages/config/src/index.ts`), not a CIDR: `true` makes Fastify
 answer `request.ip` from the leftmost `X-Forwarded-For` entry, so it is correct only when exactly
@@ -594,6 +597,8 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | Caddy restarts every few seconds, log says `wrong argument count or unexpected line ending after 'email'` | the global `email` line has no value (`ACME_EMAIL` empty) | the shipped `Caddyfile` has no `email` line; put the address in `CADDY_TLS` instead (§4). If you added one, give it a literal value |
 | Caddy keeps serving the old config after you edited `deploy/Caddyfile` | the bind mount pins the inode an editor replaced | `docker compose up -d --force-recreate caddy` ([`RUNBOOK.md`](RUNBOOK.md) §9) |
 | API exits with `ADMIN_PASSWORD still contains the example placeholder` | `.env` still has the template value | §2: generate it before the first start |
+| API restart-loops, log says `Fatal: password authentication failed for user "berrydisco"` | `pgdata` was initialised with a different `POSTGRES_PASSWORD`. Postgres reads that variable only on first init; editing `.env` afterwards does not change the role's password | Fresh install (no data worth keeping): `docker compose down -v`, then `up -d` again. Existing database: `docker compose exec postgres psql -U berrydisco -d postgres -c "ALTER USER berrydisco WITH PASSWORD '…'"` with the value from `.env` |
+| `caddy` fails to start: `failed to bind host port 0.0.0.0:80/tcp: address already in use` | something else on the host owns port 80 or 443 | stop it, or publish Caddy on other ports and front it from whatever already owns 80/443 (§5) |
 | Worker up, imports never start, API log shows no `migrations applied` | API is crash-looping on a config error, so `worker` waits on `service_healthy` forever | `docker compose logs api \| head -20`, fix `.env` |
 
 ## 12. What has been verified, and with which numbers
@@ -605,6 +610,18 @@ Docker Engine 29.9.1, Docker Compose v5.6.0, `data/` on the same disk as everyth
 was built locally, so no registry pull is included in any number below.
 
 Numbers are one run unless the row says otherwise. "Median" means the middle of three runs.
+
+**Re-run on 2026-12-07** against the current tree, following §2 exactly on a fresh install
+(`down -v`, an empty `deploy/data`, `up -d --build`): image built and tagged
+`ghcr.io/togudv/berrydisco:0.1.0`, `api` and `postgres` healthy, `GET /health` 200, login 200,
+`/health/ready` 200 with `database`/`storage`/`jobs` all `up`, a 41 552 B FLAC imported through one
+chunk (`204`, `succeeded` in ~1.9 s), `Range: bytes=0-1023` answering `206` with the first 1024
+bytes sha256-identical to the source, and Caddy (`--profile tls`, `CADDY_TLS=internal`) serving
+HTTP/2 with `ssl_verify_result=0` against the exported local root and a `308` on plain HTTP. Two
+environment differences from the run below: the API was published on `127.0.0.1:8080` (not 18180)
+and Caddy on `18443`/`18080` (not 18183), because port 80 was already taken on this host — which is
+why §11 now lists that failure. The numbers in §12.1–§12.8 are the original run and were not
+re-measured.
 
 ### 12.1 Image and build context
 
@@ -674,7 +691,7 @@ Run with `CADDY_DOMAIN=berrydisco.lan`, `CADDY_TLS=internal`, `--profile tls`, C
 | Chain against the exported local root (`/data/caddy/pki/authorities/local/root.crt`) | `Verification: OK`, `curl --cacert` → `ssl_verify_result=0`, root valid to 2036-10-15 |
 | Plain HTTP | `308 Permanent Redirect` to `https://` |
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` on every response |
-| `Server` header | absent from the site block (`-Server`) |
+| `Server` header | absent from the site block (`-Server`); the automatic `308` HTTP→HTTPS redirect is answered before that block and does carry `Server: Caddy` |
 | API reachable directly | refused from the host's LAN address (`192.168.1.3:18180`, curl exit 7); loopback publish only (`docker port` → `127.0.0.1:18180`) |
 | 100.9 MiB upload through Caddy | 13 chunks in 0.90 s; multipart 100.9 MiB in 0.77 s; neither truncated |
 | `Range: bytes=0-1023` through Caddy | `206`, `content-range: bytes 0-1023/105840148`, first 1024 bytes `sha256`-identical to the source file |

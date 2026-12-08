@@ -6,8 +6,9 @@
 > Toolchain: [ADR-0001](../adr/0001-monorepo-and-toolchain.md).
 >
 > Everything runs on GitHub Actions. There is no other CI and no self-hosted runner. Images are
-> built, not pushed, and GHCR and Google Play are still *intended* targets reached by hand (§7,
-> §9); since 2026-12-07 the three Electron installers and their update feeds are built by
+> built and, on a `v*` tag, pushed to GHCR by `publish-image` (§7) — that is the image
+> `deploy/docker-compose.yml` pins with `BERRYDISCO_TAG`. Google Play is still reached by hand (§9).
+> Since 2026-12-07 the three Electron installers and their update feeds are built by
 > `desktop-package` and uploaded as workflow artefacts — nothing is published to a GitHub Release
 > (§8).
 > Where this file and [TESTING](../qa/TESTING.md) disagree, TESTING wins and this file is the bug.
@@ -20,16 +21,17 @@
 main ──●──────●─────────●──────────●────────●───────
         \    /          \          \        \
          PR (feat/x)     PR         PR       tag v1.1.0 ──► (manual) release
-                                                 ├─► GHCR image (by hand, §7)
+                                                 ├─► GHCR image, multi-arch + SBOM (§7)
                                                  ├─► desktop-package: AppImage, NSIS, dmg+zip
                                                  │   and their feeds, as workflow artefacts (§8)
                                                  ├─► GitHub Release (by hand, §8)
                                                  └─► Play internal track (by hand, §9)
 ```
 
-- **`main` is always releasable.** Every push and PR runs the eight jobs in §4 (a ninth, `desktop-package`, runs on `workflow_dispatch` and `v*` tags only); a `v*` tag adds the
-  ninth, `desktop-package`. Nothing is built into a registry and nothing is deployed
-  automatically.
+- **`main` is always releasable.** Every push and PR runs the four unconditional jobs in §4
+  (`changes`, `verify`, `image`, `desktop-e2e`) plus the client-gated `mobile` → `manifest` →
+  `apk` → `apk-release` chain; `desktop-package` runs on `workflow_dispatch` and `v*` tags only,
+  and a `v*` tag also triggers `publish-image`. Nothing is deployed automatically.
 - **Branches**: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`. Short-lived, squash
   merged, deleted. No `develop`, no release branches; a hotfix is a patch tag off `main`.
 - **Commits**: Conventional Commits **by convention, not by tooling** — there is no `commitlint`, no
@@ -78,14 +80,15 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Nine jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
+Ten jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
 is not:
 
 | Job | Trigger | What it runs | Gate |
 | --- | --- | --- | --- |
 | `changes` | every PR, every push to `main` and every `v*` tag | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, the two generator scripts, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
 | `verify` | every PR, every push to `main` and every `v*` tag, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm coverage` (the same suite instrumented; enforces the `coverage.thresholds` in `vitest.config.ts`, ~11 s), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
-| `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A build smoke only: single arch, no registry, no SBOM, no scan |
+| `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A single-arch build smoke: no registry, no SBOM, no scan |
+| `publish-image` | `v*` tags only, after `verify` and `image` | buildx multi-arch (`linux/amd64,linux/arm64`) `docker/build-push-action`, login with `GITHUB_TOKEN` (`packages: write`), `docker/metadata-action` tags: `sha-<short>`, `vX.Y.Z`, `X.Y`, and `latest` on every tag that is not an `-rc.`; `sbom: true`, `provenance: mode=max`, gha layer cache; `cosign sign --yes` on the pushed digest with `id-token: write` (keyless); the image reference is `ghcr.io/<owner>/<repo>` lower-cased from `github.repository` | Blocking on a tag. No Trivy. The package is created **private** on first push: make it public once on the package settings page, or an anonymous `docker compose pull` fails |
 | `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
 | `desktop-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR | A three-way matrix of the real packager, one runner per platform: `ubuntu-latest` → `electron-builder --linux AppImage`, `windows-latest` → `--win nsis`, `macos-latest` → `--mac dmg zip`, each with `--publish never`, then a `yaml` parse of the feed it wrote (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) asserting the version and that the named asset exists, then `actions/upload-artifact@v4` (`berrydisco-linux-appimage`, `berrydisco-windows-nsis`, `berrydisco-macos`, 14 days). `fail-fast: false`: one platform failing must not cancel the other two | Not a required check and not on PRs: minutes long per platform, and the correctness gate is `verify` + `desktop-e2e`. Advisory in practice, not by `continue-on-error`: a tag whose installer does not build is visible as red |
 | `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs |
@@ -117,12 +120,12 @@ Target state, not current state. Each row says what is missing:
 | `docs` (`lychee`, `mmdc`, `redocly lint`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency; mermaid rendering and OpenAPI lint need `mmdc`/`redocly` and a `redocly.yaml`, neither of which exists |
 | `lint`, `typecheck`, `unit`, `integration` as separate jobs | They run inside `verify`; splitting them buys parallelism and a second Postgres service, and that trade has not been made |
 | `contract` (`oasdiff` + a client regeneration diff) | `oasdiff` is not installed; the two regeneration diffs that do exist (`openapi.d.ts` + `schema.g.ts`) run in `verify`, and `mobile` never rewrites them |
-| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The real job is single-arch `docker build`; nothing is pushed, so there is no image for Trivy or cosign to look at |
-| `e2e` (nightly compose smoke) | No cron entry, no seeded compose stack, no `sha-` images to pull |
+| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The build half now exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy is still a human step |
+| `e2e` (nightly compose smoke) | No cron entry and no seeded compose stack. `publish-image` does produce `sha-` images to pull |
 | `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
 | `schemathesis` (nightly) | Not installed; no fixture database |
 | `audit` (weekly) | `pnpm audit` is not wired anywhere and there is no `audit-exceptions.json` |
-| `release` (image publish + cosign, Electron publish, AAB → Play) | No `release` workflow. `desktop-package` (§8) builds the three installers and uploads them as artefacts on a `v*` tag, but the publish half is missing: no `--publish always`, no `GH_TOKEN`, no release created, no image pushed, no Play upload. §11 is the manual path |
+| `release` (Electron publish, AAB → Play) | No `release` workflow. `publish-image` (§7) pushes and signs the image on a `v*` tag; `desktop-package` (§8) builds the three installers and uploads them as artefacts, but there is no `--publish always`, no `GH_TOKEN`, no GitHub Release and no Play upload. §11 is the manual path |
 
 ## 5. No task runner: how the workspace is driven
 
@@ -172,60 +175,36 @@ or `contract` would block every merge, because no job by those names exists.
 
 ## 7. Image publishing
 
-> **Not implemented.** The `image` job builds `deploy/Dockerfile` on one architecture and runs
-> `node --version` inside it. It does not log in to a registry, push, produce an SBOM, scan or sign.
-> The YAML below is the target state for the first tagged release; until it lands, publishing is a
-> human running these commands on a workstation ([`DEPLOYMENT.md`](DEPLOYMENT.md) has the local
-> build). The tags, `latest` rule and signing order are the policy; the pipeline is the gap.
+> **Implemented on `v*` tags.** `publish-image` runs after `verify` and `image`, pushes
+> `linux/amd64` and `linux/arm64` to `ghcr.io/<owner>/<repo>` (lower-cased, because a Docker
+> reference cannot carry an owner's capitals) with an SBOM and `provenance: mode=max`, and signs
+> the pushed digest with cosign, keyless over GitHub OIDC. It does **not** run Trivy. Two manual
+> steps remain: make the GHCR package public after the first push (it is created private, and an
+> anonymous `docker compose pull` fails until you do), and run Trivy on the pushed digest — a
+> HIGH/CRITICAL finding is a reason to fix and re-tag, and the job does not look for one.
 
 One image, two entrypoints ([ADR-0003](../adr/0003-postgres-only-state.md)). Published to
-`ghcr.io/berrydisco/berrydisco`.
+`ghcr.io/togudv/berrydisco`.
 
-```yaml
-- uses: docker/setup-buildx-action@v3
-- uses: docker/login-action@v3
-  with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
-- id: meta
-  uses: docker/metadata-action@v5
-  with:
-    images: ghcr.io/berrydisco/berrydisco
-    tags: |
-      type=sha,format=short,prefix=sha-
-      type=semver,pattern={{version}}
-      type=semver,pattern={{major}}.{{minor}}
-      type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-rc.') }}
-- uses: docker/build-push-action@v6
-  with:
-    context: .
-    file: deploy/Dockerfile
-    platforms: linux/amd64,linux/arm64
-    push: ${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' }}
-    tags: ${{ steps.meta.outputs.tags }}
-    labels: ${{ steps.meta.outputs.labels }}
-    sbom: true
-    provenance: mode=max
-    cache-from: type=gha
-    cache-to: type=gha,mode=max
-```
+Tags: `vX.Y.Z` and `X.Y` on a tag, the same `sha-<short>` for traceability, and `latest` on every
+tag that is not an `-rc.`. **Nothing is pushed from `main`**, so `latest` never points at an
+untagged commit — a floating tag that tracks `main` is a database migration waiting to happen on
+someone's NAS. The source of truth is the `publish-image` job in
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml); this section states the policy, not
+the YAML.
 
-Tags: `sha-<short>` on every `main` build (never deployed by anything), `vX.Y.Z` and `X.Y` on
-tags, `latest` only on stable tags. **`latest` never points at `main`** — a floating tag that
-tracks `main` is a database migration waiting to happen on someone's NAS.
-
-Scanning and signing, in this order, because you sign what you scanned:
+Scanning comes before signing, because you sign what you scanned. Trivy is a human step on the
+digest the job reported:
 
 ```bash
-trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ghcr.io/berrydisco/berrydisco:v1.0.0
-cosign sign --yes ghcr.io/berrydisco/berrydisco@${DIGEST}
-cosign verify --certificate-identity-regexp 'https://github.com/berrydisco/berrydisco/.*' \
+trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ghcr.io/togudv/berrydisco:v0.1.0
+cosign verify --certificate-identity-regexp 'https://github.com/ToguDV/BerryDisco/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/berrydisco/berrydisco@${DIGEST}
+  "ghcr.io/togudv/berrydisco@${DIGEST}"
 ```
 
-Cosign is **optional at M1 and required before the first public release**; keyless OIDC signing
-needs `permissions: id-token: write`. Trivy runs with `--exit-code 1` on tag builds and advisory
-on `main`. A CVE with no fixed version (`--ignore-unfixed`) does not block a release, because
-blocking on it means shipping nothing for weeks; it goes in the release notes instead.
+A CVE with no fixed version (`--ignore-unfixed`) does not block a release, because blocking on it
+means shipping nothing for weeks; it goes in the release notes instead.
 
 ## 8. Electron
 
@@ -245,7 +224,7 @@ The configuration is the `build` block of
 | `win.target` | `nsis` | `oneClick: false`, `allowToChangeInstallationDirectory: true` |
 | `mac.target` | `dmg`, `zip` | the DMG is what a human installs; the ZIP is the format Squirrel.Mac updates from, which is why both are targets |
 | `mac.identity`, `mac.notarize` | `null`, `false` | explicitly unsigned. `identity: null` is the documented opt-out from code signing (`scheme.json` types it `["null", "string"]`), so the build does not depend on which identities happen to be in a runner's keychain; `notarize: false` disables the `@electron/notarize` step, which could not run without Apple credentials anyway |
-| `publish` | `provider: github`, `owner: berrydisco`, `repo: berrydisco`, `releaseType: draft` | the repository that also publishes `ghcr.io/berrydisco/berrydisco` (§7). `draft` is the electron-builder default; it is written out so the intent does not rest on a default, and a publish never goes live without a human |
+| `publish` | `provider: github`, `owner: ToguDV`, `repo: BerryDisco`, `releaseType: draft` | the repository that also publishes `ghcr.io/togudv/berrydisco` (§7). `draft` is the electron-builder default; it is written out so the intent does not rest on a default, and a publish never goes live without a human |
 | `executableName` | `berrydisco` | the binary under `release/linux-unpacked/` is what the E2E suite launches |
 
 ### 8.1 The update feed
@@ -398,12 +377,12 @@ submitted AAB; the audit trail is the only defence in an appeal.
 
 | Secret | Used by | Rotation |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | `verify`, `image` (nothing is pushed today; the token is what a future push would use) | Automatic, per run |
+| `GITHUB_TOKEN` | `verify`, `image`, `publish-image` (package write on a tag; `id-token: write` is used by keyless cosign, not a stored secret) | Automatic, per run |
 | `ANDROID_KEYSTORE_BASE64` | Planned `release` (Android); no workflow uses it yet | Not rotatable. Losing it means a new app listing; Play *may* grant a key upgrade, do not rely on it |
 | `ANDROID_KEYSTORE_PASSWORD` | Planned `release` | Change only with a keystore re-export; old AABs must stay installable |
 | `ANDROID_KEY_PASSWORD` | Planned `release` | Same |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Planned `release` | GCP IAM key: rotate every 90 days, revoke then create, never overlap two live keys |
-| `COSIGN_*` | Planned `release` | Keyless: nothing to rotate. A pinned key would need an offline ceremony — not planned |
+| `COSIGN_*` | none: `publish-image` signs keyless over GitHub OIDC | Nothing to rotate. A pinned key would need an offline ceremony — not planned |
 | `RESTIC_PASSWORD` | operator only, never CI | `restic key add` then `restic key remove`; a lost password means an unreadable backup |
 
 The `ci.yml` file itself needs no repository secret: it installs from the lockfile, runs the suite
@@ -440,7 +419,30 @@ GitHub Release.
       built, §8)
 - [ ] Electron `-rc.1` installed on the maintainer machine for 24 h before the stable tag
 - [ ] Tag pushed: `git tag -a v1.1.0 -m "v1.1.0" && git push origin v1.1.0`
+- [ ] `publish-image` pushed the multi-arch image and signed its digest; the GHCR package is
+      **public** (it is created private on the first push) and `docker pull ghcr.io/togudv/berrydisco:v1.1.0`
+      works without credentials (on a fresh machine, not the one that is logged in)
 - [ ] Draft GitHub Release read end to end, then published (this is what feeds auto-update)
 - [ ] `cosign verify` on the published image digest succeeds
 - [ ] Post-release: `docker compose pull && up -d` on the reference host, `health/ready` green, one
       upload and one seek verified from each client
+
+## 12. Repository settings
+
+The parts of a public repository that live in GitHub's settings, not in this tree. They are one-time
+actions after the repository is created; each row says why it matters, not just what to click.
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Visibility | Public | The license ([ADR-0013](../adr/0013-license.md)) is chosen for publication |
+| Default branch, merges | `main`, squash only, delete head branches | One concern per commit; the squash message is the changelog entry (§3) |
+| Branch protection on `main` | Require `changes`, `verify`, `image`, `desktop-e2e` and `manifest` (skipped, not absent, when the client is unchanged §6); require branches to be up to date; no force-push | The names must be the ones the workflow actually produces (§6); requiring a name that never resolves blocks every merge. `desktop-package` is deliberately not required: it only runs on a tag |
+| Private vulnerability reporting | Enabled (Settings → Code security) | `SECURITY.md` and the issue-form config both send reports to `/security/advisories/new`; disabled, that link is a dead end |
+| Dependabot alerts and security updates | Enabled | `.github/dependabot.yml` only covers version updates |
+| Actions → Workflow permissions | Read-only by default, with `publish-image` requesting `packages: write` and `id-token: write` per job | A workflow that ever needs more says so in its job, not in a repository-wide toggle |
+| Actions → Allow GitHub Actions to create pull requests | Off | Nothing here opens PRs; the `desktop-package` job never publishes |
+| GHCR package visibility | Public, **after the first `v*` tag** | The first push creates it private and an anonymous `docker compose pull` fails until it is changed (§7) |
+| Topics / description | whatever the repository is; not enforced | Discoverability only |
+
+There is no `CODEOWNERS` and no review requirement: the project has one maintainer, and a required
+approval from someone who does not exist would block every merge.

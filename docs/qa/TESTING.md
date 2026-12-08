@@ -772,11 +772,11 @@ PR that relies on it is relying on nothing:
 | `docs` (`lychee`, `mmdc`, `redocly lint`) | `scripts/check-docs.mjs` covers links, anchors, ADR index and status lines with no dependency; mermaid and OpenAPI lint are not installed and `redocly.yaml` does not exist |
 | Separate `lint`, `typecheck`, `unit`, `integration` jobs | They run inside `verify`, one job, no task runner. Splitting them would buy parallelism and cost a second Postgres service |
 | `contract` job (`oasdiff` + client regeneration) | `oasdiff` is not a dependency; the contract checks that exist already run in `verify` (§5) |
-| `build-api-image` (buildx amd64+arm64, SBOM, provenance, Trivy) | The real `image` job is a single-arch `docker build` and a `node --version` run; nothing is pushed from CI |
+| `build-api-image` (buildx amd64+arm64, SBOM, provenance, Trivy) | The build half exists as `publish-image` (tag-only, multi-arch, SBOM, provenance, cosign); Trivy is still a human step and the single-arch `image` job stays as a PR-time smoke |
 | Nightly `e2e`, `perf`, `schemathesis` | No cron entry, no compose-stack smoke, no k6 script (§6 is one recorded local run) |
 | Weekly `audit` | `pnpm audit` is not wired anywhere; ADR-0011's exception file does not exist |
-| `release` (image publish + cosign, Electron publish, AAB → Play) | Tagging and publishing are still manual; there is no `v*` workflow |
-| Branch protection requiring `docs`, `lint`, `typecheck`, `unit`, `integration`, `contract` | Those check names are never produced by `ci.yml`, so requiring them would block every merge. What GitHub sees is `changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest`, `apk-release` |
+| `release` (Electron publish, AAB → Play, cosign) | `publish-image` pushes and signs the image on a `v*` tag; the Electron publish (`--publish always` + `GH_TOKEN`), the GitHub Release and the Play upload are still manual |
+| Branch protection requiring `docs`, `lint`, `typecheck`, `unit`, `integration`, `contract` | Those check names are never produced by `ci.yml`, so requiring them would block every merge. What GitHub sees is `changes`, `verify`, `image`, `desktop-e2e`, `publish-image`, `mobile`, `manifest`, `apk-release` |
 | Security suite in `integration` | Only 17 of the 27 §4 cases have files, and no job reports a security-specific result (§2, §4) |
 
 ## 10. Accessibility testing

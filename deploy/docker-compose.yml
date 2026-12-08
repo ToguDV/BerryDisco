@@ -51,7 +51,7 @@ services:
     networks: [dbnet]
 
   api:
-    image: ${BERRYDISCO_IMAGE:-ghcr.io/berrydisco/berrydisco}:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 0.1.0}
+    image: ${BERRYDISCO_IMAGE:-ghcr.io/togudv/berrydisco}:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 0.1.0}
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -86,7 +86,7 @@ services:
     networks: [app, dbnet]
 
   worker:
-    image: ${BERRYDISCO_IMAGE:-ghcr.io/berrydisco/berrydisco}:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 0.1.0}
+    image: ${BERRYDISCO_IMAGE:-ghcr.io/togudv/berrydisco}:${BERRYDISCO_TAG:?pin BERRYDISCO_TAG, e.g. 0.1.0}
     restart: unless-stopped
     init: true
     user: "${PUID:-1000}:${PGID:-1000}"
