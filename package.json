@@ -57,7 +57,7 @@
     "@node-rs/argon2": "^2.0.2",
     "commander": "^14.0.0",
     "dotenv": "^17.2.2",
-    "drizzle-orm": "^0.44.5",
+    "drizzle-orm": "^0.45.2",
     "fastify": "^5.6.1",
     "jose": "^6.1.0",
     "music-metadata": "^11.9.0",
