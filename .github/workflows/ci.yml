@@ -177,7 +177,7 @@ jobs:
           command -v xvfb-run >/dev/null || (sudo apt-get update && sudo apt-get install -y xvfb)
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - name: Cache the Electron binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/electron
           key: electron-45-${{ hashFiles('apps/desktop/package.json') }}
@@ -248,7 +248,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Cache the Electron binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           # One cache per platform: the layout of the cache directory differs.
           path: |
