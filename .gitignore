@@ -54,6 +54,11 @@ apps/mobile/ios/Flutter/Flutter.podspec
 # `apps/mobile/src/features/<name>/data/` source directory (the RN client's data layer).
 /data/
 !data/.gitkeep
+# `deploy/docker-compose.yml` mounts `./data` relative to `deploy/`, so a Compose
+# install writes the whole library to `deploy/data/` — which the root-anchored
+# rule above does not cover. This line is the one that keeps a real install's
+# audio out of a `git add -A`.
+/deploy/data/
 postgres-data/
 logs/
 *.log
