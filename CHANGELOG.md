@@ -702,9 +702,11 @@ are met (first `1.0.0`).
   - AppImage packaging and NSIS configuration; Windows packaging is configured but not tested
     on the Linux development host.
 
-M2 remains open on: the Android client, a scripted Playwright E2E for the packaged desktop app
-(the M2 verification was a manual end-to-end run against a real server), and Windows NSIS
-packaging validation.
+M2 remains open on a **physical-device pass**: the Android client ships and its Jest, manifest
+and APK gates run on CI, and the packaged desktop app has a Playwright E2E, but the upload
+foreground service, the media notification, the lock-screen session and the expo-sqlite driver are
+only proved on a phone (`docs/qa/TESTING.md` §8.4). The three desktop installers build on CI; they
+are unsigned and have not been installed by anyone but the maintainer.
 
 - **M1 backend (implementation of the frozen v1 contract):**
   - pnpm monorepo with `packages/contracts` (generated OpenAPI types + Zod request schemas),
