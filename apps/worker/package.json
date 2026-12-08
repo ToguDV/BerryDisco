@@ -16,7 +16,7 @@
     "music-metadata": "^11.9.0",
     "pg-boss": "^12.5.1",
     "pino": "^9.13.0",
-    "postgres": "^3.4.7",
+    "postgres": "^4.2.0",
     "sharp": "^0.34.4",
     "tsx": "^4.20.6"
   }

@@ -10,6 +10,6 @@
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/db": "workspace:*",
     "@berrydisco/fs": "workspace:*",
-    "postgres": "^3.4.7"
+    "postgres": "^4.2.0"
   }
 }

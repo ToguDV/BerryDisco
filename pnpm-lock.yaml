@@ -25,7 +25,7 @@ importers:
         version: 17.4.2
       drizzle-orm:
         specifier: ^0.44.5
-        version: 0.44.7(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@3.4.10)
+        version: 0.44.7(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@4.2.0)
       fastify:
         specifier: ^5.6.1
         version: 5.12.8
@@ -39,8 +39,8 @@ importers:
         specifier: ^12.5.1
         version: 12.41.0(@opentelemetry/api@1.10.0)
       postgres:
-        specifier: ^3.4.7
-        version: 3.4.10
+        specifier: ^4.2.0
+        version: 4.2.0
       sharp:
         specifier: ^0.34.4
         version: 0.34.5
@@ -127,8 +127,8 @@ importers:
         specifier: ^12.5.1
         version: 12.41.0(@opentelemetry/api@1.10.0)
       postgres:
-        specifier: ^3.4.7
-        version: 3.4.10
+        specifier: ^4.2.0
+        version: 4.2.0
       tsx:
         specifier: ^4.20.6
         version: 4.23.15
@@ -218,8 +218,8 @@ importers:
         specifier: ^9.13.0
         version: 9.14.0
       postgres:
-        specifier: ^3.4.7
-        version: 3.4.10
+        specifier: ^4.2.0
+        version: 4.2.0
       sharp:
         specifier: ^0.34.4
         version: 0.34.5
@@ -261,13 +261,13 @@ importers:
         version: 17.4.2
       drizzle-orm:
         specifier: ^0.44.5
-        version: 0.44.7(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@3.4.10)
+        version: 0.44.7(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@4.2.0)
       pg-boss:
         specifier: ^12.5.1
         version: 12.41.0(@opentelemetry/api@1.10.0)
       postgres:
-        specifier: ^3.4.7
-        version: 3.4.10
+        specifier: ^4.2.0
+        version: 4.2.0
 
   packages/design-tokens: {}
 
@@ -288,8 +288,8 @@ importers:
         specifier: workspace:*
         version: link:../fs
       postgres:
-        specifier: ^3.4.7
-        version: 3.4.10
+        specifier: ^4.2.0
+        version: 4.2.0
 
 packages:
 
@@ -2967,9 +2967,9 @@ packages:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
 
-  postgres@3.4.10:
-    resolution: {integrity: sha512-BqCyGqTstLoPKOVRaSRpMfxqyLo7vT0Emnj2w+qUBXoMotWHHj9Vau7+7zYkqaY6OgNAJHGxo59OrcUnOqqJnQ==}
-    engines: {node: '>=12'}
+  postgres@4.2.0:
+    resolution: {integrity: sha512-9/HKJPaDuY7bhg97y8aYcTaF9hNAXGu85Fo/TNGnPkVoTGZWLsJNcLmhjv291K4mxC4glRdsfsbV42986JbntQ==}
+    engines: {node: '>=18'}
 
   postject@1.0.0-alpha.6:
     resolution: {integrity: sha512-b9Eb8h2eVqNE8edvKdwqkrY6O7kAwmI8kcnBv1NScolYJbo59XUF0noFq+lxbC1yN20bmC0WBEbDC5H/7ASb0A==}
@@ -5136,11 +5136,11 @@ snapshots:
 
   dotenv@17.4.2: {}
 
-  drizzle-orm@0.44.7(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@3.4.10):
+  drizzle-orm@0.44.7(@opentelemetry/api@1.10.0)(pg@8.23.1)(postgres@4.2.0):
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       pg: 8.23.1
-      postgres: 3.4.10
+      postgres: 4.2.0
 
   dunder-proto@1.0.1:
     dependencies:
@@ -6192,7 +6192,7 @@ snapshots:
     dependencies:
       xtend: 4.0.2
 
-  postgres@3.4.10: {}
+  postgres@4.2.0: {}
 
   postject@1.0.0-alpha.6:
     dependencies:
