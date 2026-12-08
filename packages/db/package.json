@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@berrydisco/contracts": "workspace:*",
-    "drizzle-orm": "^0.44.5",
+    "drizzle-orm": "^0.45.4",
     "postgres": "^3.4.7",
     "dotenv": "^17.2.2",
     "pg-boss": "^12.5.1"
