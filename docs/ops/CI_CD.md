@@ -1,6 +1,6 @@
 # CI/CD
 
-> Status: **partly implemented (2026-12-07).** `.github/workflows/ci.yml` exists and is the truth
+> Status: **partly implemented (2026-12-09).** `.github/workflows/ci.yml` exists and is the truth
 > for §4, §5 and §6 below; everything not in that file is marked **Planned** with the reason.
 > Test strategy and the gate rationale: [ADR-0010](../adr/0010-testing-and-ci-gates.md).
 > Toolchain: [ADR-0001](../adr/0001-monorepo-and-toolchain.md).
@@ -8,9 +8,10 @@
 > Everything runs on GitHub Actions. There is no other CI and no self-hosted runner. Images are
 > built and, on a `v*` tag, pushed to GHCR by `publish-image` (§7) — that is the image
 > `deploy/docker-compose.yml` pins with `BERRYDISCO_TAG`. Google Play is still reached by hand (§9).
-> Since 2026-12-07 the three Electron installers and their update feeds are built by
-> `desktop-package` and uploaded as workflow artefacts — nothing is published to a GitHub Release
-> (§8).
+> Since 2026-12-07 the Electron installers and their update feeds are built by `desktop-package`
+> (Linux: AppImage **and** `.deb`) and the Android client by `android-package` (APK signed with
+> the upload keystore, §9); since 2026-12-09 the `release` job publishes the GitHub Release on a
+> `v*` tag with the `.deb`, the AppImage and the `.apk` among its assets (§8, §11).
 > Where this file and [TESTING](../qa/TESTING.md) disagree, TESTING wins and this file is the bug.
 
 ---
@@ -22,16 +23,21 @@ main ──●──────●─────────●─────
         \    /          \          \        \
          PR (feat/x)     PR         PR       tag v1.1.0 ──► (manual) release
                                                  ├─► GHCR image, multi-arch + SBOM (§7)
-                                                 ├─► desktop-package: AppImage, NSIS, dmg+zip
-                                                 │   and their feeds, as workflow artefacts (§8)
-                                                 ├─► GitHub Release (by hand, §8)
+                                                 ├─► desktop-package: AppImage + .deb, NSIS,
+                                                 │   dmg+zip and their feeds (§8)
+                                                 ├─► android-package: APK signed with the
+                                                 │   upload keystore (§9)
+                                                 ├─► release: GitHub Release with .deb,
+                                                 │   .AppImage and .apk assets (§8, §11)
                                                  └─► Play internal track (by hand, §9)
 ```
 
 - **`main` is always releasable.** Every push and PR runs the four unconditional jobs in §4
   (`changes`, `verify`, `image`, `desktop-e2e`) plus the client-gated `mobile` → `manifest` →
-  `apk` → `apk-release` chain; `desktop-package` runs on `workflow_dispatch` and `v*` tags only,
-  and a `v*` tag also triggers `publish-image`. Nothing is deployed automatically.
+  `apk` → `apk-release` chain; `desktop-package` and `android-package` run on
+  `workflow_dispatch` and `v*` tags only, and a `v*` tag also triggers `publish-image` and, once
+  those three are green, the `release` job that publishes the GitHub Release. Nothing is deployed
+  automatically beyond that release page.
 - **Branches**: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>`. Short-lived, squash
   merged, deleted. No `develop`, no release branches; a hotfix is a patch tag off `main`.
 - **Commits**: Conventional Commits **by convention, not by tooling** — there is no `commitlint`, no
@@ -42,8 +48,10 @@ main ──●──────●─────────●─────
   that changes `docs/api/openapi.yaml` must include the regenerated `openapi.d.ts` and
   `apps/mobile/src/api/schema.g.ts` in the same commit — `verify` checks it, it does not fix it.
 - **Releases**: annotated tag `vX.Y.Z` on `main`. Tagging is a human action, never a scheduled one,
-  and the steps after it are the checklist in §11 — there is no `release` workflow. The tag
-  re-runs the gate and runs `desktop-package`, which publishes nothing (§8).
+  and the steps after it are the checklist in §11. The tag re-runs the gate, publishes the image
+  and both package jobs, and finishes with the `release` job (§8): a published GitHub Release (a
+  prerelease for `-rc.`) carrying the `.deb`, the AppImage and the `.apk`. A `workflow_dispatch`
+  run packs the same artefacts without creating a release, which is the dry run before a tag.
 
 ## 2. Versioning
 
@@ -80,7 +88,7 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Ten jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
+Twelve jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
 is not:
 
 | Job | Trigger | What it runs | Gate |
@@ -90,11 +98,13 @@ is not:
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A single-arch build smoke: no registry, no SBOM, no scan |
 | `publish-image` | `v*` tags only, after `verify` and `image` | buildx multi-arch (`linux/amd64,linux/arm64`) `docker/build-push-action`, login with `GITHUB_TOKEN` (`packages: write`), `docker/metadata-action` tags: `sha-<short>`, `vX.Y.Z`, `X.Y`, and `latest` on every tag that is not an `-rc.`; `sbom: true`, `provenance: mode=max`, gha layer cache; `cosign sign --yes` on the pushed digest with `id-token: write` (keyless); the image reference is `ghcr.io/<owner>/<repo>` lower-cased from `github.repository` | Blocking on a tag. No Trivy. The package is created **private** on first push: make it public once on the package settings page, or an anonymous `docker compose pull` fails |
 | `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
-| `desktop-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR | A three-way matrix of the real packager, one runner per platform: `ubuntu-latest` → `electron-builder --linux AppImage`, `windows-latest` → `--win nsis`, `macos-latest` → `--mac dmg zip`, each with `--publish never`, then a `yaml` parse of the feed it wrote (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) asserting the version and that the named asset exists, then `actions/upload-artifact@v4` (`berrydisco-linux-appimage`, `berrydisco-windows-nsis`, `berrydisco-macos`, 14 days). `fail-fast: false`: one platform failing must not cancel the other two | Not a required check and not on PRs: minutes long per platform, and the correctness gate is `verify` + `desktop-e2e`. Advisory in practice, not by `continue-on-error`: a tag whose installer does not build is visible as red |
+| `desktop-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR | A three-way matrix of the real packager, one runner per platform: `ubuntu-latest` → `electron-builder --linux AppImage deb`, `windows-latest` → `--win nsis`, `macos-latest` → `--mac dmg zip`, each with `--publish never`, then a `yaml` parse of the feed it wrote (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) asserting the version and that **every** file the feed lists exists (on Linux that includes the `.deb`, listed second behind the AppImage), then `actions/upload-artifact@v4` (`berrydisco-linux`, `berrydisco-windows-nsis`, `berrydisco-macos`, 14 days). `fail-fast: false`: one platform failing must not cancel the other two | Not a required check and not on PRs: minutes long per platform, and the correctness gate is `verify` + `desktop-e2e`. Advisory in practice, not by `continue-on-error`: a tag whose installer does not build is visible as red |
 | `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs |
 | `manifest` | after `mobile` | JDK 21, then `expo prebuild --platform android --no-install`, `./gradlew :app:processReleaseManifest --no-daemon` (AGP's manifest merger, **release**: the debug source set Expo generates allows cleartext for Metro and is not shipped), then `pnpm run check:manifest` — `scripts/check-generated-manifest.mjs` reads the **merged** manifest under `android/app/build/intermediates/merged_manifests/` and asserts the SECURITY §4.2 controls: cleartext denied, backups off, the exact permission set, none of the blocked permissions granted, no `VIEW` filter, expo-audio's playback service present and unexported, and only the launcher plus the `DUMP`-guarded profile installer exported (M1–M4, M7, M10, M12). On failure the job prints the merged file to the log | **Blocking.** It named controls no other job can report, and an advisory gate on a security control is not a gate. Its first runner run (2026-12-08) failed while asserting the debug merge and was fixed to assert release |
 | `apk` | after `mobile` | `expo prebuild --platform android --no-install` (generates the project from `app.config.js`), then Gradle `assembleDebug`; artifact `berrydisco-debug-apk` | Advisory (`continue-on-error`). A compile gate only: the manifest assertions belong to `manifest`. Added with ADR-0018, first green on a runner on 2026-12-08; it is not the shipping artefact |
 | `apk-release` | after `apk` | Gradle `assembleRelease` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory: signed with the debug keystore, not the shipping build; skipped, not failed, when the client is unchanged |
+| `android-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR and never gated by `changes` | `expo prebuild`, then the merged-manifest assertion repeated (`processReleaseManifest` + `check:manifest`, §9: a tag must not skip the shipping assertion because the client did not change), then the upload keystore reconstructed from the `ANDROID_KEYSTORE_*` secrets (**fail closed**: any secret missing stops the job rather than debug-signing a release asset), `pnpm signing:release` wiring `signingConfigs.release` into the generated `build.gradle`, Gradle `assembleRelease`, and an `apksigner verify --print-certs` step asserting the certificate is `CN=BerryDisco` and not the debug key. The APK is uploaded as `berrydisco-android-apk` renamed to `BerryDisco-<version>.apk` (14 days) | Not a required check and not on PRs, like `desktop-package`. On a tag it is a hard prerequisite of `release`: no signed APK, no release |
+| `release` | `v*` tags only, after `publish-image`, `desktop-package` and `android-package`; `contents: write` | Downloads the three package jobs' artefacts, asserts the assets every release must deliver are present (`.deb`, `.AppImage`, `.apk` — a missing one fails the job), builds the notes from the `CHANGELOG.md` section for the tag's version plus an asset table, and creates the GitHub Release with `gh release create` (or `gh release upload --clobber` when re-running), uploading every artefact file including the update feeds and blockmaps. An `-rc.` tag is created as a prerelease | Blocking on a tag by construction: it needs the other three tag jobs, so a red installer or image build means no release page. Not required on PRs: `workflow_dispatch` never reaches it |
 
 `verify` runs one Postgres service for the integration half; there is no testcontainers layer and
 no Docker-in-Docker. The workflow sets
@@ -125,7 +135,7 @@ Target state, not current state. Each row says what is missing:
 | `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
 | `schemathesis` (nightly) | Not installed; no fixture database |
 | `audit` (weekly) | `pnpm audit` is not wired anywhere and there is no `audit-exceptions.json` |
-| `release` (Electron publish, AAB → Play) | No `release` workflow. `publish-image` (§7) pushes and signs the image on a `v*` tag; `desktop-package` (§8) builds the three installers and uploads them as artefacts, but there is no `--publish always`, no `GH_TOKEN`, no GitHub Release and no Play upload. §11 is the manual path |
+| `release` (Play upload) | The GitHub Release half now exists (`release` job, §8: `.deb`, AppImage, `.apk`, feeds and blockmaps on a `v*` tag). What is still missing is the Play upload of the signed AAB (§9) and any `--publish always` from electron-builder, which `gh release create` made unnecessary |
 
 ## 5. No task runner: how the workspace is driven
 
@@ -164,11 +174,13 @@ or `contract` would block every merge, because no job by those names exists.
   only job that reads the merged manifest, which is where a native module's declared permission or
   exported component first becomes visible (SECURITY §4.2).
 - `apk` and `apk-release` are deliberately not required: both are `continue-on-error`, they compile
-  the generated project rather than assert anything, and the release APK is signed with the debug
-  keystore. Their result is evidence for a human, not a merge gate.
-- `desktop-package` is not in the required list because it never runs on a PR (`if:` limits it to
-  `workflow_dispatch` and `v*` tags). Requiring it would leave every PR waiting for a check that
-  reports nothing until the tag exists.
+  the generated project rather than assert anything, and their APKs are signed with the debug
+  keystore. Their result is evidence for a human, not a merge gate. (The shipping APK is signed
+  with the upload key by `android-package`, a different and tag-only job.)
+- `desktop-package`, `android-package` and `release` are not in the required list because none of
+  them runs on a PR (`if:` limits the first two to `workflow_dispatch` and `v*` tags, the last to
+  `v*` tags). Requiring any of them would leave every PR waiting for a check that reports nothing
+  until the tag exists.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
   step is the docs check) and `desktop-e2e` (packaging plus six journeys). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
@@ -210,11 +222,13 @@ means shipping nothing for weeks; it goes in the release notes instead.
 
 ## 8. Electron
 
-**Built by CI, published by hand.** The `desktop-package` job (§4) is the only place the three
-installers exist: `ubuntu-latest` builds the AppImage, `windows-latest` the NSIS installer and
-`macos-latest` the DMG plus the mac ZIP. It runs on `workflow_dispatch` and on a `v*` tag, never on
-a PR, and every invocation ends in `--publish never`: a dispatch run uploads workflow artefacts and
-creates no release. Publishing a GitHub Release stays a human step in §11.
+**Built by CI, published by the `release` job.** The `desktop-package` job (§4) is the only place
+the installers exist: `ubuntu-latest` builds the AppImage and the `.deb`, `windows-latest` the
+NSIS installer and `macos-latest` the DMG plus the mac ZIP. It runs on `workflow_dispatch` and on
+a `v*` tag, never on a PR, and every invocation ends in `--publish never`: electron-builder never
+publishes by itself. On a tag, `release` downloads the artefacts and attaches them — binaries,
+`.deb`, update feeds and blockmaps — to the GitHub Release for that tag (§11); a dispatch run
+stops at workflow artefacts, which is what makes it the pre-tag dry run.
 
 The configuration is the `build` block of
 [`../../apps/desktop/package.json`](../../apps/desktop/package.json) (there is no
@@ -222,11 +236,13 @@ The configuration is the `build` block of
 
 | Key | Value | Why |
 | --- | --- | --- |
-| `linux.target` | `AppImage` | one file, no install step, no root |
+| `linux.target` | `AppImage`, `deb` | both are release assets since v0.1.1: the AppImage is the no-install download (and the only Linux format `electron-updater` consumes), the `.deb` is the package-manager install for Debian/Ubuntu |
+| `linux.artifactName` | `${productName}-${version}.${ext}` | one naming rule for both Linux targets; without it the `.deb` is named from the scoped package name (`@berrydisco/desktop_0.1.0_amd64.deb`). Asset names are API (§8.1) |
+| `deb.maintainer` (+ package `homepage`) | `BerryDisco <timeofgetup@gmail.com>` | fpm refuses to build a `.deb` with neither a maintainer nor a homepage; both land in the package control stanza (`Package: berrydisco`) |
 | `win.target` | `nsis` | `oneClick: false`, `allowToChangeInstallationDirectory: true` |
 | `mac.target` | `dmg`, `zip` | the DMG is what a human installs; the ZIP is the format Squirrel.Mac updates from, which is why both are targets |
 | `mac.identity`, `mac.notarize` | `null`, `false` | explicitly unsigned. `identity: null` is the documented opt-out from code signing (`scheme.json` types it `["null", "string"]`), so the build does not depend on which identities happen to be in a runner's keychain; `notarize: false` disables the `@electron/notarize` step, which could not run without Apple credentials anyway |
-| `publish` | `provider: github`, `owner: ToguDV`, `repo: BerryDisco`, `releaseType: draft` | the repository that also publishes `ghcr.io/togudv/berrydisco` (§7). `draft` is the electron-builder default; it is written out so the intent does not rest on a default, and a publish never goes live without a human |
+| `publish` | `provider: github`, `owner: ToguDV`, `repo: BerryDisco`, `releaseType: draft` | the repository that also publishes `ghcr.io/togudv/berrydisco` (§7) and, since v0.1.1, the GitHub Release the `release` job creates along with its assets. The provider's job today is only to make electron-builder write the update feeds in this directory; the release page itself is created by `gh release create` in `release`, never by a `--publish always` here, so a human-visible tag is what goes live |
 | `executableName` | `berrydisco` | the binary under `release/linux-unpacked/` is what the E2E suite launches |
 
 ### 8.1 The update feed
@@ -242,7 +258,9 @@ exists from M2 while nothing reads it until M3. One file per platform, named by
 | macOS | `release/latest-mac.yml` | measured on this host from the `zip` target, table below; the `dmg` target is not buildable here |
 
 The Linux feed is **not** `latest.yml`. `desktop-package` parses the file after packaging and fails
-when `version` does not match `apps/desktop/package.json`, or when the asset it names was not built.
+when `version` does not match `apps/desktop/package.json`, or when **any** file it lists was not
+built — with the `.deb` target the feed lists two files, the AppImage first and the `.deb` second,
+and `path` still names the AppImage, which is what keeps `electron-updater` on the AppImage.
 **Asset names are API**: `electron-updater` resolves `files[0].url` verbatim, so renaming an
 artefact breaks updates silently rather than loudly.
 
@@ -257,6 +275,7 @@ never`; electron-builder 26.18.0, Electron 45.6.1, x64:
 | `release/BerryDisco-0.1.0-mac.zip` | 127,864,832 bytes (121.9 MiB), from `electron-builder --mac zip --publish never`; electron-builder logged `skipped macOS application code signing reason=supported only on macOS` |
 | `release/latest-mac.yml` | 345 bytes: `version: 0.1.0`, `files[0].url: BerryDisco-0.1.0-mac.zip`, `size` and `sha512` matching that file |
 | Wall clock | 2.7 s renderer build; 26.6 s for the AppImage; 83.3 s for the mac ZIP |
+| `release/BerryDisco-0.1.0.deb` (measured 2026-12-09, `--linux AppImage deb`) | 104,274,836 bytes; `dpkg-deb -f` reports `Package: berrydisco`, the configured maintainer and homepage; the package installs the binary under `/opt/BerryDisco/` with hicolor icons and a desktop entry. In that build's `latest-linux.yml` the AppImage is `files[0]` and `path`, the `.deb` is `files[1]` |
 
 **Not verified on this host.** NSIS needs wine (`which wine` and `which wine64` are both empty), and
 the DMG needs `sips`, `codesign` and `hdiutil`: `electron-builder --mac dmg zip` stops here at
@@ -273,9 +292,9 @@ the feed is produced, nothing consumes it. What M3 has to add, in full: `electro
 dependency of `apps/desktop` and the wiring in the main process (`autoDownload: true`,
 `autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
 `-rc.` builds, the resolved feed URL logged, and the existing unsigned-build dialog shown before an
-install); the publish half, either `--publish always` with `GH_TOKEN` in `desktop-package` or the
-three feeds and their assets attached by hand to the release whose tag equals `version` in each
-feed, because a feed that points at a release with a different tag is silently never offered to
+install); the publish half already exists since v0.1.1 — the `release` job attaches the three
+feeds, their assets and blockmaps to the GitHub Release whose tag equals `version` in each feed,
+because a feed that points at a release with a different tag is silently never offered to
 clients; a Developer ID on macOS, because Squirrel.Mac refuses to install an unsigned update and an
 unnotarized arm64 build does not launch at all; and one executed run of the rollback procedure
 below on a real install, which is the gate the milestone already names.
@@ -291,7 +310,7 @@ Code signing status:
 | --- | --- | --- |
 | Windows | Unsigned; users see SmartScreen "unrecognised app" | EV/OV certificate via `CSC_LINK` + `CSC_KEY_PASSWORD` |
 | macOS | Unsigned **and unnotarized**, built by `desktop-package` on `macos-latest` — arm64 builds refuse to launch without a manual quarantine removal | Developer ID + `notarize` with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
-| Linux | Unsigned AppImage (normal) | unchanged |
+| Linux | Unsigned AppImage and `.deb` (normal) | unchanged |
 
 macOS signing is deferred until a Developer ID exists (no date); the deferral is recorded in
 [`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1.
@@ -322,12 +341,18 @@ and reinstall the previous version — write the exact path in the notes (`%APPD
 
 ## 9. Android
 
-> **Manually run.** The `manifest` job asserts the merged Android manifest and `apk` / `apk-release`
-> compile it, but nothing is signed with the upload key and nothing is uploaded to Play. The steps
-> below are the release procedure, performed by hand.
+> **The APK is built and signed by CI; Play is still reached by hand.** On a `v*` tag (or a manual
+> dispatch) `android-package` asserts the merged manifest, reconstructs the upload keystore from
+> secrets, signs `assembleRelease` with it, verifies the certificate with `apksigner`, and uploads
+> `BerryDisco-<version>.apk` as the release asset (§8). The `apk` / `apk-release` jobs remain
+> advisory compile gates on pushes and PRs, signed with the debug key and never shipped. What is
+> still performed by hand is the Play upload below.
 
-Keystore: generated once, stored in the password manager and as GitHub secrets. Never in the repo,
-never in an artifact.
+Keystore: generated once (2026-12-09, PKCS12, RSA 4096, 10 000 days, alias `upload`; in PKCS12 the
+key password is the store password), kept locally at `~/berrydisco-upload.jks` and in the
+maintainer's password manager, and uploaded as the `ANDROID_KEYSTORE_*` GitHub secrets. Never in
+the repo, never in an artifact. Losing it means a new Play listing — back it up before the first
+tag that ships it.
 
 ```bash
 keytool -genkeypair -v -keystore ~/berrydisco-upload.jks -keyalg RSA -keysize 4096 \
@@ -335,17 +360,30 @@ keytool -genkeypair -v -keystore ~/berrydisco-upload.jks -keyalg RSA -keysize 40
 base64 -w0 ~/berrydisco-upload.jks | pbcopy     # → ANDROID_KEYSTORE_BASE64
 ```
 
-CI reconstructs it at build time (the file is gitignored, along with `android/key.properties`):
+CI reconstructs it at build time (the file is gitignored, along with `android/key.properties`),
+then `pnpm signing:release` (`apps/mobile/scripts/apply-release-signing.mjs`) wires a
+`signingConfigs.release` into the **generated** `android/app/build.gradle` — the Expo template
+otherwise points the release build type at the debug config and never reads `key.properties` at
+all. The script asserts each anchor it rewrites occurs exactly once, so a template change fails
+the build instead of silently debug-signing the asset; with no `key.properties` present the
+release build type falls back to debug signing, which is the local-dev behaviour and the reason
+`android-package` refuses to run when any secret is empty:
 
 ```bash
 echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload.jks
 printf 'storeFile=../upload.jks\nstorePassword=%s\nkeyAlias=upload\nkeyPassword=%s\n' \
   "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" > android/key.properties
+pnpm signing:release   # apps/mobile; patches the generated android/app/build.gradle
 ```
 
-Version: `--build-name=$VERSION --build-number=$((major*10000 + minor*100 + patch))`. `1.0.0` →
-`10000`, `1.2.3` → `10203`. The formula is monotonic, readable, and leaves room for 99 patch
-releases per minor version.
+The produced APK's certificate is the check that counts: `apksigner verify --print-certs` must
+report the upload key's DN (`CN=BerryDisco, …`), not `CN=Android Debug`. `android-package`
+enforces exactly that before uploading.
+
+Version: the Expo config carries both halves — `version` is the name and `android.versionCode`
+the number, set to `major*10000 + minor*100 + patch` (`0.1.1` → `101`). The formula is monotonic,
+readable, and leaves room for 99 patch releases per minor version. `expo prebuild` copies both
+into the generated project, so a release is a config bump, not a Gradle flag.
 
 ```bash
 cd apps/mobile && pnpm exec expo prebuild --platform android --no-install
@@ -379,18 +417,19 @@ submitted AAB; the audit trail is the only defence in an appeal.
 
 | Secret | Used by | Rotation |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | `verify`, `image`, `publish-image` (package write on a tag; `id-token: write` is used by keyless cosign, not a stored secret) | Automatic, per run |
-| `ANDROID_KEYSTORE_BASE64` | Planned `release` (Android); no workflow uses it yet | Not rotatable. Losing it means a new app listing; Play *may* grant a key upgrade, do not rely on it |
-| `ANDROID_KEYSTORE_PASSWORD` | Planned `release` | Change only with a keystore re-export; old AABs must stay installable |
-| `ANDROID_KEY_PASSWORD` | Planned `release` | Same |
+| `GITHUB_TOKEN` | every job; `publish-image` (package write on a tag; `id-token: write` is used by keyless cosign, not a stored secret) and `release` (`contents: write` to create the GitHub Release and upload its assets) | Automatic, per run |
+| `ANDROID_KEYSTORE_BASE64` | `android-package` (§9): base64 of the PKCS12 upload keystore, reconstructed on the runner and never uploaded as an artefact | Not rotatable. Losing it means a new app listing; Play *may* grant a key upgrade, do not rely on it |
+| `ANDROID_KEYSTORE_PASSWORD` | `android-package` (§9) | Change only with a keystore re-export; old APKs must stay installable (equal to the key password in PKCS12) |
+| `ANDROID_KEY_PASSWORD` | `android-package` (§9) | Same |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Planned `release` | GCP IAM key: rotate every 90 days, revoke then create, never overlap two live keys |
 | `COSIGN_*` | none: `publish-image` signs keyless over GitHub OIDC | Nothing to rotate. A pinned key would need an offline ceremony — not planned |
 | `RESTIC_PASSWORD` | operator only, never CI | `restic key add` then `restic key remove`; a lost password means an unreadable backup |
 
-The `ci.yml` file itself needs no repository secret: it installs from the lockfile, runs the suite
-against a service container and builds an image it never pushes. Any secret added to a workflow
-(the Android keystore, the Play service account, `GH_TOKEN` for `electron-builder`) belongs here in
-the same commit.
+Most of `ci.yml` needs no repository secret: it installs from the lockfile, runs the suite against
+a service container and builds an image it never pushes. The exceptions are the three
+`ANDROID_KEYSTORE_*` secrets `android-package` consumes (§9) — the job fails closed without them —
+and the per-run `GITHUB_TOKEN`. Any further secret added to a workflow (the Play service account
+when that upload is automated) belongs here in the same commit.
 
 `POSTGRES_PASSWORD`, `JWT_SECRET` and `ADMIN_PASSWORD` are runtime secrets, not CI secrets: they
 live in `deploy/.env` on the host (mode `0600`) and are rotated per [`RUNBOOK.md`](RUNBOOK.md).
@@ -398,15 +437,21 @@ They must never appear in a workflow file, a log, or an issue.
 
 ## 11. Release checklist
 
-Run by hand: there is no `release` workflow. A `v*` tag re-runs the whole workflow and adds
-`desktop-package`, which builds the installers and uploads them as workflow artefacts with
-`--publish never`; every box below is still a human step, and nothing in this repository creates a
-GitHub Release.
+The tag does the publishing; the checklist is what a human verifies around it. A `v*` tag re-runs
+the whole workflow and adds `publish-image`, `desktop-package`, `android-package` and finally
+`release`, which creates the GitHub Release with its notes taken from the `CHANGELOG.md` section
+for the tag's version. Before tagging, a `workflow_dispatch` run packs the same artefacts
+(`desktop-package` + `android-package`) against `main` — the dry run that proves the three
+required assets build before a release depends on them.
 
 - [ ] `main` is green: `verify`, `image`, `desktop-e2e` and, when the client changed, `manifest`
-      passed on the exact commit being tagged
-- [ ] `CHANGELOG.md` Unreleased section rewritten in user language and dated
-- [ ] Version bumped in `package.json` (root), `apps/desktop/package.json`, `apps/mobile/package.json` and `apps/mobile/app.config.js`
+      passed on the exact commit being tagged; the dispatch dry run's `desktop-package` and
+      `android-package` are green too
+- [ ] `CHANGELOG.md` Unreleased section rewritten in user language and dated (the `release` job
+      extracts this section verbatim into the release notes, under a `## [X.Y.Z]` heading)
+- [ ] Version bumped in every `package.json`, in `packages/contracts/src/index.ts`
+      (`SERVER_VERSION`), in `apps/api/src/cli.ts`, in `apps/mobile/app.config.js` and in
+      `.env.example` (`BERRYDISCO_TAG`)
 - [ ] The Android `versionCode` matches `major*10000+minor*100+patch`
 - [ ] Contract diff reviewed by eye: `/api/v1` is frozen, so any breaking change is a new ADR
       (`oasdiff` is the planned check and is not installed)
@@ -416,16 +461,21 @@ GitHub Release.
 - [ ] Release notes include: upgrade order (`api` before `worker`), backup step, known issues
 - [ ] Unsigned-build warning text is accurate for this version (Electron)
 - [ ] Android release tested on a physical device on the internal track for 24 h
-- [ ] `desktop-package` uploaded the three installers and their feeds for the tag being released
-      (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`; the job asserts each one names a file it
-      built, §8)
+- [ ] `desktop-package` built the installers and their feeds for the tag being released
+      (`latest.yml`, `latest-mac.yml`, `latest-linux.yml`; the job asserts every file each feed
+      lists was built, including the `.deb`, §8), and `android-package` produced the signed APK
+      (`apksigner` reports the upload key, not the debug key, §9)
 - [ ] Electron `-rc.1` installed on the maintainer machine for 24 h before the stable tag
 - [ ] Tag pushed: `git tag -a v1.1.0 -m "v1.1.0" && git push origin v1.1.0`
 - [ ] `publish-image` pushed the multi-arch image and signed its digest; `docker pull
       ghcr.io/togudv/berrydisco:v1.1.0` works without credentials (on a machine that is not logged
       in to GHCR). A private package is the one thing this can hide; set it public on the package
       page.
-- [ ] Draft GitHub Release read end to end, then published (this is what feeds auto-update)
+- [ ] The GitHub Release the `release` job published is read end to end: notes are the dated
+      `CHANGELOG.md` section, and the assets include `BerryDisco-<version>.deb`,
+      `BerryDisco-<version>.AppImage` and `BerryDisco-<version>.apk` (the job asserts all three
+      before creating anything), the Windows/macOS installers, the three update feeds and their
+      blockmaps — the feeds pointing at this tag are what will feed auto-update (§8.2)
 - [ ] `cosign verify` on the published image digest succeeds
 - [ ] Post-release: `docker compose pull && up -d` on the reference host, `health/ready` green, one
       upload and one seek verified from each client
@@ -442,8 +492,8 @@ actions after the repository is created; each row says why it matters, not just 
 | Branch protection on `main` | Require `changes`, `verify`, `image`, `desktop-e2e` and `manifest` (skipped, not absent, when the client is unchanged §6); require branches to be up to date; no force-push | The names must be the ones the workflow actually produces (§6); requiring a name that never resolves blocks every merge. `desktop-package` is deliberately not required: it only runs on a tag |
 | Private vulnerability reporting | Enabled (Settings → Code security) | `SECURITY.md` and the issue-form config both send reports to `/security/advisories/new`; disabled, that link is a dead end |
 | Dependabot alerts and security updates | Enabled | `.github/dependabot.yml` only covers version updates |
-| Actions → Workflow permissions | Read-only by default, with `publish-image` requesting `packages: write` and `id-token: write` per job | A workflow that ever needs more says so in its job, not in a repository-wide toggle |
-| Actions → Allow GitHub Actions to create pull requests | Off | Nothing here opens PRs; the `desktop-package` job never publishes |
+| Actions → Workflow permissions | Read-only by default, with `publish-image` requesting `packages: write` and `id-token: write` per job and `release` requesting `contents: write` | A workflow that ever needs more says so in its job, not in a repository-wide toggle |
+| Actions → Allow GitHub Actions to create pull requests | Off | Nothing here opens PRs; electron-builder always runs `--publish never`, and the only publish is the `release` job's own `gh release` calls on a tag |
 | GHCR package visibility | Public — inherited from the public repository on the first `v*` tag | An anonymous `docker compose pull` is what an operator does first. On a private package (possible when the repository is private or an org policy says so) that pull is `unauthorized` (§7) |
 | Topics / description | whatever the repository is; not enforced | Discoverability only |
 

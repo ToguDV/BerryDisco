@@ -16,7 +16,8 @@
     "test:e2e:design": "expo export --platform web --output-dir dist-web && playwright test --config e2e/playwright.config.ts",
     "prebuild:android": "expo prebuild --platform android --no-install",
     "test:e2e:reference": "playwright test --config e2e/playwright.config.ts reference.spec.ts",
-    "check:manifest": "node scripts/check-generated-manifest.mjs"
+    "check:manifest": "node scripts/check-generated-manifest.mjs",
+    "signing:release": "node scripts/apply-release-signing.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.5",

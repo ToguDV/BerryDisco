@@ -197,7 +197,8 @@ jobs:
             .e2e/logs
           retention-days: 7
 
-  # The three installers, built by the three runners that can build them (docs/ops/CI_CD.md §8).
+  # The desktop installers, built by the three runners that can build them (docs/ops/CI_CD.md §8):
+  # Linux builds the AppImage **and** the .deb, and both are release assets from v0.1.1 on.
   # Never on a PR: electron-builder takes minutes, it is not the correctness gate, and two of the
   # three targets cannot be built on the Linux dev host at all (NSIS needs wine, DMG needs sips and
   # codesign). `--publish never` is not a default: without it electron-builder publishes by itself
@@ -217,11 +218,12 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: --linux AppImage
-            artifact: berrydisco-linux-appimage
+            target: --linux AppImage deb
+            artifact: berrydisco-linux
             feed: latest-linux.yml
             files: |
               apps/desktop/release/*.AppImage
+              apps/desktop/release/*.deb
               apps/desktop/release/latest-linux.yml
           - os: windows-latest
             target: --win nsis
@@ -278,9 +280,14 @@ jobs:
             const version = require('./apps/desktop/package.json').version;
             const meta = YAML.parse(fs.readFileSync(feed, 'utf8'));
             if (meta.version !== version) throw new Error(feed + ': version ' + meta.version + ', expected ' + version);
-            const asset = path.join(dir, meta.files[0].url);
-            if (!fs.existsSync(asset)) throw new Error(feed + ' names ' + meta.files[0].url + ', which was not built');
-            console.log(feed + ' -> ' + meta.files[0].url + ' (' + fs.statSync(asset).size + ' bytes)');
+            // Every file the feed lists must exist, not only the first: latest-linux.yml lists the
+            // .deb second (the AppImage stays files[0]/path, which is what electron-updater resolves),
+            // and a missing .deb must fail here rather than at the release-asset assertion.
+            for (const file of meta.files) {
+              const asset = path.join(dir, file.url);
+              if (!fs.existsSync(asset)) throw new Error(feed + ' names ' + file.url + ', which was not built');
+              console.log(feed + ' -> ' + file.url + ' (' + fs.statSync(asset).size + ' bytes)');
+            }
           "
       - name: Upload ${{ matrix.artifact }}
         uses: actions/upload-artifact@v4
@@ -434,9 +441,9 @@ jobs:
 
   # The release compile is the only step that runs R8/resource shrinking, so it catches a
   # keep-rule mistake that the debug APK cannot. It stays advisory (continue-on-error) because it
-  # is not the shipping artefact: signing and the Play upload belong to the `release` job
-  # (docs/ops/CI_CD.md §9). Depends on `apk`, so it is skipped, not failed, when the client is
-  # unchanged.
+  # is not the shipping artefact: the signed release APK is built by `android-package` below on
+  # a tag or dispatch, and the Play upload is still manual (docs/ops/CI_CD.md §9). Depends on
+  # `apk`, so it is skipped, not failed, when the client is unchanged.
   apk-release:
     runs-on: ubuntu-latest
     needs: apk
@@ -473,3 +480,164 @@ jobs:
           name: berrydisco-release-apk-unsigned
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
+
+  # The shipping APK: `assembleRelease` signed with the upload keystore, built only on a tag or a
+  # manual dispatch (docs/ops/CI_CD.md §9) and downloaded by the `release` job as the `.apk` asset.
+  # It deliberately does not depend on the `mobile` → `manifest` → `apk` chain: that chain is gated
+  # by the paths filter, which may skip on a tag whose client did not change, and a release must
+  # never be skipped for that reason. The merged-manifest assertion is therefore repeated here, so
+  # the artefact that ships is the artefact that was asserted. Signing fails closed: with any of
+  # the three ANDROID_KEYSTORE_* secrets missing the job stops instead of letting the template's
+  # debug fallback sign the release asset.
+  android-package:
+    runs-on: ubuntu-latest
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mobile/pnpm-lock.yaml
+      - name: JDK 21 (Android Gradle Plugin and Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Install
+        working-directory: apps/mobile
+        run: pnpm install --frozen-lockfile
+      - name: Generate the native project from app.config.js
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Merge the library manifest fragments (processReleaseManifest)
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:processReleaseManifest --no-daemon
+      - name: Assert the merged manifest (SECURITY §4.2)
+        working-directory: apps/mobile
+        run: pnpm run check:manifest
+      - name: Signing secrets are present (fail closed, never debug-sign a release asset)
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name secret is missing; refusing to ship a debug-signed APK as the release asset."
+              exit 1
+            fi
+          done
+      - name: Reconstruct the upload keystore (gitignored, never uploaded as an artefact)
+        working-directory: apps/mobile
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload.jks
+          printf 'storeFile=../upload.jks\nstorePassword=%s\nkeyAlias=upload\nkeyPassword=%s\n' \
+            "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" > android/key.properties
+      - name: Wire release signing into the generated project
+        working-directory: apps/mobile
+        run: pnpm run signing:release
+      - name: Release APK (signed with the upload key)
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Verify the signature is the upload key, not the debug key
+        run: |
+          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null)
+          echo "$CERTS"
+          grep -q "certificate DN: CN=BerryDisco" <<< "$CERTS"
+          if grep -qi "CN=Android Debug" <<< "$CERTS"; then
+            echo "::error::APK is signed with the debug key; the release asset must carry the upload key."
+            exit 1
+          fi
+      - name: Name the release asset BerryDisco-<version>.apk
+        run: |
+          VERSION=$(node -p "require('./apps/mobile/package.json').version")
+          mkdir -p release-assets
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "release-assets/BerryDisco-${VERSION}.apk"
+          ls -lh release-assets/
+      - name: Upload the signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: berrydisco-android-apk
+          path: release-assets/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  # The GitHub Release for a `v*` tag (docs/ops/CI_CD.md §8, §11). Runs only after the image is
+  # published and both package jobs are green, downloads their artefacts, asserts the three assets
+  # every release must deliver — `.deb`, `.AppImage`, `.apk` — and creates the release with the
+  # CHANGELOG section for this version plus a short asset table. Re-running the job uploads with
+  # `--clobber` instead of failing on assets that are already there. A `-rc.` tag is a prerelease.
+  # `workflow_dispatch` never reaches this job: it has no tag, and dispatch exists to prove the
+  # two package jobs before one is cut.
+  release:
+    runs-on: ubuntu-latest
+    needs: [publish-image, desktop-package, android-package]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the package artefacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: Assert the .deb, .AppImage and .apk assets are all present
+        run: |
+          find release-assets -type f | sort
+          missing=0
+          for pattern in 'release-assets/berrydisco-linux/*.deb' 'release-assets/berrydisco-linux/*.AppImage' 'release-assets/berrydisco-android-apk/*.apk'; do
+            # shellcheck disable=SC2086 # the glob must expand; the quoted form would test the pattern itself
+            set -- $pattern
+            if [ ! -e "$1" ]; then
+              echo "::error::required release asset missing: $pattern"
+              missing=1
+            fi
+          done
+          exit $missing
+      - name: Build the release notes from CHANGELOG.md
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { capture = 1; next }
+            /^## \[/ { capture = 0 }
+            capture { print }
+          ' CHANGELOG.md > release-section.md
+          test -s release-section.md || { echo "::error::no CHANGELOG.md section for $VERSION"; exit 1; }
+          {
+            cat release-section.md
+            echo
+            echo "## Assets"
+            echo
+            echo "- Linux: \`BerryDisco-${VERSION}.deb\` (Debian/Ubuntu) and \`BerryDisco-${VERSION}.AppImage\`"
+            echo "- Android: \`BerryDisco-${VERSION}.apk\` (signed with the BerryDisco upload key)"
+            echo "- Windows: \`BerryDisco-Setup-${VERSION}.exe\`, macOS: \`BerryDisco-${VERSION}.dmg\` (unsigned)"
+            echo "- Server: \`ghcr.io/togudv/berrydisco:${VERSION}\`"
+            echo
+            echo "The desktop builds are unsigned; the \`.apk\` is signed with the upload key, so updates install over the previous release."
+          } > release-notes.md
+          cat release-notes.md
+      - name: Create the GitHub Release and upload every asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          ASSETS=$(find release-assets -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.apk' -o -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.yml' -o -name '*.blockmap' \) | sort)
+          echo "Assets:"; echo "$ASSETS"
+          PRERELEASE=""
+          case "$TAG" in *-rc.*) PRERELEASE="--prerelease" ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Word-splitting is intentional: asset names carry no spaces (the NSIS name was
+            # hyphenated for exactly this, CI_CD.md §8).
+            gh release upload "$TAG" $ASSETS --clobber
+          else
+            gh release create "$TAG" --title "BerryDisco $TAG" --notes-file release-notes.md $PRERELEASE $ASSETS
+          fi

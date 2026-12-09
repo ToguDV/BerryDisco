@@ -723,7 +723,7 @@ Two gates also need a stack rather than a test runner, and are therefore run by 
 ## 9. CI gates and `pnpm verify`
 
 Job names and triggers mirror [CI_CD](../ops/CI_CD.md) §4; this table states what each job must
-assert. "Blocking" means the PR cannot merge. There are **ten** jobs, and that is the whole
+assert. "Blocking" means the PR cannot merge. There are **twelve** jobs, and that is the whole
 workflow (`.github/workflows/ci.yml`):
 
 | Job | Asserts | Blocking |
@@ -732,11 +732,13 @@ workflow (`.github/workflows/ci.yml`):
 | `verify` | The whole chain below: `pnpm verify`, then `pnpm coverage` (the same suite instrumented, enforcing `coverage.thresholds`), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the 9 §7.3 tests in 7 spec files against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
-| `desktop-package` | On `workflow_dispatch` and `v*` tags only, after `verify`: the three-OS matrix `electron-builder --linux AppImage` / `--win nsis` / `--mac dmg zip`, all `--publish never`, then a `yaml` parse asserting each feed names a file that exists with the right version ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR. Green on all three runners on the `v0.1.0` tag (2026-12-08), after the NSIS feed-name fix |
+| `desktop-package` | On `workflow_dispatch` and `v*` tags only, after `verify`: the three-OS matrix `electron-builder --linux AppImage deb` / `--win nsis` / `--mac dmg zip`, all `--publish never`, then a `yaml` parse asserting each feed's version and that **every** file it lists exists (on Linux the `.deb` is listed second, behind the AppImage) ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR. Green on all three runners on the `v0.1.0` tag (2026-12-08), after the NSIS feed-name fix; the Linux `.deb` target was measured on the dev host on 2026-12-09 |
 | `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes, when it runs |
 | `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processReleaseManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
 | `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug`. A compile gate; the manifest assertions belong to `manifest` above | No — `continue-on-error`; added with ADR-0018 and green on a runner since 2026-12-08 |
 | `apk-release` | Advisory, after `apk`: `expo prebuild --platform android` then Gradle `assembleRelease`: R8 and resource shrinking compile keep rules that typecheck, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
+| `android-package` | On `workflow_dispatch` and `v*` tags only, after `verify`, **not** gated by `changes`: `expo prebuild`, the merged-manifest assertion repeated (`processReleaseManifest` + `check:manifest`, so the shipped artefact is the asserted one even when `manifest` was skipped), the upload keystore reconstructed from the `ANDROID_KEYSTORE_*` secrets with a fail-closed presence check, `pnpm signing:release` wiring `signingConfigs.release` into the generated `build.gradle` (its anchors asserted; a template change fails here, covered by `releaseSigningScript.test.ts`), Gradle `assembleRelease`, and `apksigner verify --print-certs` asserting `CN=BerryDisco` and not the debug DN. Artefact `berrydisco-android-apk` as `BerryDisco-<version>.apk` | No — never runs on a PR. On a tag it gates `release` by `needs`, so an unsigned or missing APK means no release |
+| `release` | `v*` tags only, after `publish-image`, `desktop-package` and `android-package`: downloads their artefacts, asserts `.deb` + `.AppImage` + `.apk` are all present, extracts the `CHANGELOG.md` section for the tag version into the notes, and creates the GitHub Release (`gh release create`, `-rc.` as prerelease; `--clobber` upload on a re-run) with every artefact including feeds and blockmaps | No — tag-only; a dispatch dry run never reaches it. On a tag, red package jobs mean no release page |
 
 Before pushing, a developer runs one command:
 
@@ -775,7 +777,7 @@ PR that relies on it is relying on nothing:
 | `build-api-image` (buildx amd64+arm64, SBOM, provenance, Trivy) | The build half exists as `publish-image` (tag-only, multi-arch, SBOM, provenance, cosign); Trivy is still a human step and the single-arch `image` job stays as a PR-time smoke |
 | Nightly `e2e`, `perf`, `schemathesis` | No cron entry, no compose-stack smoke, no k6 script (§6 is one recorded local run) |
 | Weekly `audit` | `pnpm audit` is not wired anywhere; ADR-0011's exception file does not exist |
-| `release` (Electron publish, AAB → Play, cosign) | `publish-image` pushes and signs the image on a `v*` tag; the Electron publish (`--publish always` + `GH_TOKEN`), the GitHub Release and the Play upload are still manual |
+| `release` (AAB → Play) | The GitHub Release is automatic on a tag since 2026-12-09 (`release` job: signed `.apk` from `android-package`, `.deb`/AppImage/feeds from `desktop-package`, image from `publish-image`); the Play upload of the signed AAB is still manual (CI_CD §9) |
 | Branch protection requiring `docs`, `lint`, `typecheck`, `unit`, `integration`, `contract` | Those check names are never produced by `ci.yml`, so requiring them would block every merge. What GitHub sees is `changes`, `verify`, `image`, `desktop-e2e`, `publish-image`, `mobile`, `manifest`, `apk-release` |
 | Security suite in `integration` | Only 17 of the 27 §4 cases have files, and no job reports a security-specific result (§2, §4) |
 

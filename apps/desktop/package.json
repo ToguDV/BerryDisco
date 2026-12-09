@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "description": "BerryDisco desktop client (Electron + React)",
   "author": "BerryDisco",
+  "homepage": "https://github.com/ToguDV/BerryDisco",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -13,7 +14,7 @@
     "package": "electron-builder",
     "package:dir": "pnpm build && electron-builder --dir",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
-    "package:linux": "electron-builder --linux AppImage",
+    "package:linux": "electron-builder --linux AppImage deb",
     "package:win": "electron-builder --win nsis",
     "prebuild": "pnpm --filter @berrydisco/design-tokens build"
   },
@@ -57,10 +58,15 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
       "category": "AudioVideo",
+      "artifactName": "${productName}-${version}.${ext}",
       "syncDesktopName": true
+    },
+    "deb": {
+      "maintainer": "BerryDisco <timeofgetup@gmail.com>"
     },
     "win": {
       "target": [

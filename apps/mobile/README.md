@@ -85,8 +85,11 @@ security controls; [`src/design/appConfig.test.ts`](src/design/appConfig.test.ts
 config, and [`scripts/check-generated-manifest.mjs`](scripts/check-generated-manifest.mjs) (driven by
 [`src/design/manifestScript.test.ts`](src/design/manifestScript.test.ts)) asserts the merged output.
 In CI the `manifest` job is blocking and the two `assemble*` jobs are advisory
-(`.github/workflows/ci.yml`, [`docs/ops/CI_CD.md`](../../docs/ops/CI_CD.md) §4). The native build has **not** been run from a
-development host, so treat a local Gradle run as unproven until it reports green.
+(`.github/workflows/ci.yml`, [`docs/ops/CI_CD.md`](../../docs/ops/CI_CD.md) §4); the signed
+release APK is built by the tag-only `android-package` job. A signed `assembleRelease` has run
+green from a development host (2026-12-09, JDK 21), with `apksigner` reporting the upload
+certificate — but no emulator or device runs here, so on-device behaviour stays unverified
+([`docs/qa/TESTING.md`](../../docs/qa/TESTING.md) §8.4).
 
 ## Copy
 
@@ -107,7 +110,7 @@ translated folder ([`src/i18n/i18n.test.ts`](src/i18n/i18n.test.ts)).
 | `src/i18n/` | `en.json`, the one string table, and `t()` — see Copy above. |
 | `src/features/<name>/` | `data` (repository over `ApiClient`), `domain` (entities and pure logic), `presentation` (hooks, Zustand stores, screens). |
 | `e2e/` | Playwright config, the mocked server, the screenshot specs. |
-| `scripts/` | `check-generated-manifest.mjs` (the merged-manifest gate, `pnpm check:manifest`), its fixture under `scripts/__fixtures__/`, and `serve-web.mjs` (static SPA server for the exported web build: harness only, not shipped). |
+| `scripts/` | `check-generated-manifest.mjs` (the merged-manifest gate, `pnpm check:manifest`), `apply-release-signing.mjs` (`pnpm signing:release`: wires the upload keystore from `android/key.properties` into the generated `build.gradle` for the release APK CI ships), their fixtures under `scripts/__fixtures__/`, and `serve-web.mjs` (static SPA server for the exported web build: harness only, not shipped). |
 
 Features: `auth`, `library`, `player`, `playlists`, `settings`, `telemetry`, `upload`.
 
