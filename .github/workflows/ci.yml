@@ -586,10 +586,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # By name, never download-all: build-push-action uploads its own `*.dockerbuild` provenance
+      # artefact to the same run, and download-artifact tries to fetch that one too — and fails
+      # the step on it (observed on the v0.1.1 tag run, 2026-12-09).
       - name: Download the package artefacts
         uses: actions/download-artifact@v4
         with:
-          path: release-assets
+          name: berrydisco-linux
+          path: release-assets/berrydisco-linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: berrydisco-windows-nsis
+          path: release-assets/berrydisco-windows-nsis
+      - uses: actions/download-artifact@v4
+        with:
+          name: berrydisco-macos
+          path: release-assets/berrydisco-macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: berrydisco-android-apk
+          path: release-assets/berrydisco-android-apk
       - name: Assert the .deb, .AppImage and .apk assets are all present
         run: |
           find release-assets -type f | sort
