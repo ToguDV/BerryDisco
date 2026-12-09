@@ -22,7 +22,7 @@ export type Paginated<T> = { items: T[]; nextCursor: string | null; total?: numb
 export type ApiErrorBody = Schema['Error'];
 
 export const API_VERSION = 'v1';
-export const SERVER_VERSION = '0.1.0';
+export const SERVER_VERSION = '0.1.1';
 export const ACCESS_TOKEN_TTL_SECONDS = 900;
 export const REFRESH_TOKEN_TTL_SECONDS = 2_592_000;
 export const JWT_AUDIENCE = 'berrydisco-client';

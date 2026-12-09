@@ -44,7 +44,7 @@ async function readHidden(question: string): Promise<string> {
 }
 
 const program = new Command();
-program.name('berrydisco').description('BerryDisco recovery and maintenance CLI').version('0.1.0');
+program.name('berrydisco').description('BerryDisco recovery and maintenance CLI').version('0.1.1');
 
 program
   .command('reset-password')

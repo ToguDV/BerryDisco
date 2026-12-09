@@ -23,7 +23,7 @@ const SUNKEN = '#07060A';
 const config = {
   name: 'BerryDisco',
   slug: 'berrydisco',
-  version: '0.1.0',
+  version: '0.1.1',
   orientation: 'portrait',
   userInterfaceStyle: 'dark',
   backgroundColor: CANVAS,
@@ -34,7 +34,7 @@ const config = {
   },
   android: {
     package: 'dev.berrydisco.mobile',
-    versionCode: 1,
+    versionCode: 101,
     allowBackup: false,
     // No `usesCleartextTraffic` key here: it is not an `ExpoConfig` field, so prebuild would
     // ignore it and the assertion would be a tautology. `expo-build-properties` (below) is what

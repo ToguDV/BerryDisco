@@ -1,6 +1,6 @@
 {
   "name": "berrydisco",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Self-hosted music server with first-class clients: upload from the client, own your files.",

@@ -8,6 +8,29 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.1] - 2026-12-09
+
+### Added
+
+- **Every release now delivers its `.deb`, its AppImage and its signed `.apk` on a GitHub Release.**
+  A `v*` tag finishes with a new `release` job that downloads the package jobs' artefacts,
+  asserts the three assets are present, takes the notes from the dated `CHANGELOG.md` section
+  for the version, and publishes the release (a prerelease for `-rc.`) with the Windows and
+  macOS installers, the update feeds and their blockmaps alongside. Linux gains a `.deb` target
+  next to the AppImage (`deb.maintainer` and a package `homepage`, which fpm requires, and one
+  `linux.artifactName` so the package is `BerryDisco-<version>.deb` instead of the scoped
+  `@berrydisco/desktop_…` name; the feed keeps the AppImage first, which is what
+  `electron-updater` resolves). Android gains a tag-only `android-package` job that re-asserts
+  the merged manifest, reconstructs the upload keystore from the `ANDROID_KEYSTORE_*` secrets —
+  failing closed instead of debug-signing a release asset — and verifies with `apksigner` that
+  the certificate is the upload key's; `scripts/apply-release-signing.mjs`
+  (`pnpm signing:release` in `apps/mobile`) wires that keystore into the generated
+  `build.gradle`, which the Expo template otherwise leaves pointing at the debug config. A
+  `workflow_dispatch` run packs the same artefacts without creating a release, so the package
+  jobs can be proven before a tag depends on them (CI_CD §8, §9, §11; TESTING §2).
+
 ### Fixed
 
 - **The Android manifest gate asserted the wrong build.** `manifest` ran
