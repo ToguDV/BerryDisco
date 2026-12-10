@@ -116,7 +116,7 @@ Commits: Conventional Commits (`feat(api): resumable upload sessions`). One conc
 
 ```bash
 pnpm verify            # docs:check → contract:check → typecheck → lint → test → contract:types + git diff → tokens + git diff
-pnpm test:e2e          # alias for test:e2e:desktop: builds the desktop app, runs the seven Playwright journeys
+pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the twelve Playwright tests; no visible window (ADR-0020)
 pnpm docs:check        # broken relative links, missing anchors, ADR index, status lines
 ```
 

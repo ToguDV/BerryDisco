@@ -1,6 +1,6 @@
 # 0010 — Testing strategy and CI gates
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates)
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates) and 2026-12-07 (E2E window)
 - **Date:** 2026-12-05
 - **Affects:** `apps/*`, `packages/*`, `.github/workflows/`
 
@@ -12,7 +12,7 @@
 > | Layer below | Gate today |
 > | --- | --- |
 > | Contract (3) | `pnpm contract:check` (the document resolves, every operation has an id and a row in `API.md`, committed types are current) plus `apps/api/test/integration/contract.test.ts` (the route table matches the document in both directions, [ADR-0014](0014-contract-source.md)). No Schemathesis, Prism or `oasdiff` run |
-> | E2E (4) | The seven Playwright journeys against the packaged Electron app (`desktop-e2e` job). The mobile client has **no device or emulator run**: its gate is the design gate — `expo export --platform web` rendered through `react-native-web` in Playwright at 390 × 844 — plus the Android manifest asserted from Gradle's merged output in the blocking `manifest` job |
+> | E2E (4) | The twelve Playwright tests against the packaged Electron app in a hidden window, so the suite can run on a workstation without mapping one (the `desktop-e2e` job; [0020](0020-e2e-without-visible-windows.md)). The mobile client has **no device or emulator run**: its gate is the design gate — `expo export --platform web` rendered through `react-native-web` in Playwright at 390 × 844 — plus the Android manifest asserted from Gradle's merged output in the blocking `manifest` job |
 > | Goldens | No Flutter goldens and no committed pixel baselines on either client: the mobile screenshots are review artefacts, and the desktop visual snapshots were never written |
 >
 > Two command claims in the Follow-up are also wrong today: there is no `test:contract` script, and
@@ -22,6 +22,14 @@
 > because `pnpm test` runs both in one Vitest invocation. `docs/qa/TESTING.md` §9 is the current
 > table. Nothing else changed: fast feedback, a test with every bug fix, and coverage as a signal
 > rather than a gate.
+
+> **Amendment (2026-12-07):** **the desktop E2E suite no longer maps a window.** It is the same
+> twelve tests, launched by the same launcher against the same packaged binary, but
+> `apps/desktop/e2e/support/app.ts` passes `BERRYDISCO_E2E_WINDOW=hidden` and the main process
+> skips `show()` for that run ([0020](0020-e2e-without-visible-windows.md)). CI still runs
+> `xvfb-run -a pnpm test:e2e:desktop`: the GTK window object needs an X server even unmapped, and
+> the framebuffer is what makes the job independent of a desktop. The layer's purpose, its count
+> and its blocking status do not change.
 
 ## Context
 

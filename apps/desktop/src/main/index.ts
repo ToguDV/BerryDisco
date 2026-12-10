@@ -26,6 +26,13 @@ if (userDataOverride) {
   app.setPath('sessionData', userDataOverride);
 }
 
+// Second test seam for the same suite (docs/qa/TESTING.md §7.3): `hidden` keeps the window off
+// the machine running the journeys, which may be the maintainer's own desktop (ADR-0020). A
+// hidden window is backgrounded by Chromium, which would pause `requestAnimationFrame` and
+// throttle timers under Playwright's actionability checks, so throttling is switched off with
+// the window. Unset in normal use, where the window is shown once it is ready.
+const hiddenWindow = process.env.BERRYDISCO_E2E_WINDOW === 'hidden';
+
 const canvas = String(tokens['color.surface.canvas']);
 let window: BrowserWindow | null = null;
 let proxy: StreamProxy | null = null;
@@ -74,10 +81,13 @@ function createWindow(): void {
       spellcheck: false,
       // E14: devtools in a development build only; a packaged client exposes no inspector.
       devTools: !app.isPackaged,
+      // Same value as Electron's default in normal use; see `BERRYDISCO_E2E_WINDOW` above.
+      backgroundThrottling: !hiddenWindow,
     },
   });
 
-  window.once('ready-to-show', () => window?.show());
+  // See `BERRYDISCO_E2E_WINDOW` above: the E2E suite leaves the window unmapped.
+  if (!hiddenWindow) window.once('ready-to-show', () => window?.show());
   window.on('closed', () => {
     window = null;
   });

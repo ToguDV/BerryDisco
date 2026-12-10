@@ -24,6 +24,12 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The desktop E2E suite runs without a window on the machine running it.** The twelve tests
+  still launch the packaged binary, but the launcher now passes
+  `BERRYDISCO_E2E_WINDOW=hidden`, the main process skips `show()` for that run and disables
+  background throttling so the media and slider tests keep decoding; `wmctrl -l` stays empty on a
+  workstation and CI keeps `xvfb-run -a` (ADR-0020, TESTING §7.3).
+  `BERRYDISCO_E2E_WINDOW=visible` restores a window for debugging.
 - **The desktop delete dialog is covered end to end.** `apps/desktop/e2e/specs/delete.spec.ts`
   runs the three paths of AC-30 against the packaged app: the row action with the files deleted
   (the confirm button disabled until `DELETE` is typed, then the row, `GET /tracks/{id}` and the

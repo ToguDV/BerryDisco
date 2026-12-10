@@ -42,7 +42,7 @@ Copy [`0000-template.md`](0000-template.md).
 | [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted (amended by 0018) | Clients |
 | [0008](0008-contract-first-api.md) | Contract-first API | Superseded by 0014 | API |
 | [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted (amended by 0018) | Design |
-| [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted (amended by 0018) | Quality |
+| [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted (amended by 0018 and 0020) | Quality |
 | [0011](0011-observability-and-backups.md) | Observability and backups | Accepted | Ops |
 | [0012](0012-recommendations-approach.md) | Recommendations approach | Proposed | Domain |
 | [0013](0013-license.md) | License: AGPL-3.0-only, whole repository | Accepted | Legal |
@@ -52,3 +52,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0017](0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted | Clients |
 | [0018](0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted | Clients |
 | [0019](0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted | API |
+| [0020](0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows | Accepted | Quality |

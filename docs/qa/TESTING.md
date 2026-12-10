@@ -477,6 +477,15 @@ pnpm test:e2e:desktop   # electron-builder --dir, then playwright test
 pnpm test:e2e           # alias; the mobile half arrives with apps/mobile
 ```
 
+Every launch sets `BERRYDISCO_E2E_WINDOW=hidden`, the second test seam in
+`apps/desktop/src/main/index.ts`: the window is created and laid out but `show()` is never called,
+and background throttling is off so the media and slider tests keep decoding
+([ADR-0020](../adr/0020-e2e-without-visible-windows.md)). On a workstation no window appears in
+`wmctrl -l`; the X11 window object is still unmapped, so a display is still required. CI keeps
+`xvfb-run -a pnpm test:e2e:desktop`, which supplies that display without a desktop. To watch a
+test while debugging, `BERRYDISCO_E2E_WINDOW=visible pnpm test:e2e:desktop`; nothing else puts a
+window on screen.
+
 `apps/desktop/e2e/global-setup.ts` owns the stack: it recreates the `berrydisco_e2e` database on
 the Postgres container at `127.0.0.1:55432`, applies migrations through `pnpm db:migrate`, starts
 the real API and worker on port 18080 against a temp `DATA_DIR` (the API seeds the admin from env
@@ -518,10 +527,11 @@ AppImage (`latest-linux.yml`, 372 B, sha512 matching the 132 821 858 B artefact)
 ### 7.4 Packaging smoke
 
 Not written as a separate script. `pnpm test:e2e:desktop` **is** the packaging smoke in practice:
-it runs `electron-builder --dir` and then launches the unpacked binary under a virtual display
-(`xvfb-run` in CI; `DISPLAY=:99` against an Xvfb in a container on this host, since it has no
-`xvfb-run`), and the login journey already proves the window opens, `window.berry` is exposed and
-the API is reachable (`apps/desktop/e2e/specs/login.spec.ts`). What it does not assert specifically
+it runs `electron-builder --dir` and then launches the unpacked binary with the window hidden
+(`xvfb-run -a` in CI; the session's display on a workstation, where the window stays unmapped:
+[ADR-0020](../adr/0020-e2e-without-visible-windows.md)), and the login test already proves the
+renderer loads, `window.berry` is exposed and the API is reachable
+(`apps/desktop/e2e/specs/login.spec.ts`). What it does not assert specifically
 is that `node` and `require` are unreachable from the renderer, or a cold-start time (§6). A
 three-line addition to the login spec would cover the former; the latter needs a timing hook. The
 installer artefacts themselves are the `desktop-package` matrix, not this suite (§2).
@@ -731,7 +741,7 @@ Two gates also need a stack rather than a test runner, and are therefore run by 
 | Gate | What it needs | Where its evidence lives |
 | --- | --- | --- |
 | Load test | A running stack with api/worker/postgres capped at 1 CPU / 1 GB and a seeded catalogue; ~15 min wall clock | [`LOAD_TEST.md`](LOAD_TEST.md). `LOADTEST_FAIL_ON_MISS=1` makes it exit non-zero on a missed target; it is not part of `pnpm verify`, and `vitest` only collects `apps/**` and `packages/**`, so `scripts/` has no test-runner slot by design |
-| Desktop E2E | A display: `xvfb-run` on CI, and on this host an Xvfb in a container (`DISPLAY=:99`) because `xvfb-run` is not installed. Running it against the real `:0` display works but opens windows | §7.3, `pnpm test:e2e:desktop` |
+| Desktop E2E | A display: `xvfb-run -a` in CI, the session's display locally. The window is never mapped ([ADR-0020](../adr/0020-e2e-without-visible-windows.md)), so running against `:0` does not put a window on the desktop | §7.3, `pnpm test:e2e:desktop` |
 
 ## 9. CI gates and `pnpm verify`
 

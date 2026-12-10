@@ -28,6 +28,10 @@ export async function launchApp(): Promise<LaunchedApp> {
       ...process.env,
       TZ: 'UTC',
       BERRYDISCO_USER_DATA_DIR: userDataDir,
+      // The suite must not put a window on the machine running it (ADR-0020). `hidden` is the
+      // test seam in `apps/desktop/src/main/index.ts` that skips `show()`; set
+      // `BERRYDISCO_E2E_WINDOW=visible` in the shell to watch a journey while debugging.
+      BERRYDISCO_E2E_WINDOW: process.env.BERRYDISCO_E2E_WINDOW ?? 'hidden',
     },
     // GitHub's runner cannot install Chromium's setuid sandbox helper, so CI opts out of the
     // sandbox explicitly. Unset locally: the packaged binary launches sandboxed here.
@@ -36,6 +40,17 @@ export async function launchApp(): Promise<LaunchedApp> {
   });
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
+  // ADR-0020: when the suite asked for the hidden seam, prove it reached the app. The failure this
+  // guards is a window becoming visible on the machine running the suite, which is what the seam
+  // exists to prevent; `BERRYDISCO_E2E_WINDOW=visible` keeps the escape hatch honest.
+  if (process.env.BERRYDISCO_E2E_WINDOW !== 'visible') {
+    const shown = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().filter((candidate) => candidate.isVisible()).length,
+    );
+    if (shown > 0) {
+      throw new Error('the E2E window is visible: BERRYDISCO_E2E_WINDOW=hidden was not honoured');
+    }
+  }
   page.setDefaultTimeout(20_000);
   return {
     app,
