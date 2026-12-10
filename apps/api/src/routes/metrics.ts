@@ -64,9 +64,14 @@ export function registerMetricsRoute(app: FastifyInstance, ctx: AppContext): voi
   let inboxCache: { at: number; bytes: number } | null = null;
 
   app.get('/metrics', { config: { public: true } }, async (request, reply) => {
-    // Auth first: an unauthenticated caller must not be able to drain the
-    // scraper's rate-limit bucket for the IP.
-    if (!authorizedToken(ctx, request)) throw errors.unauthorized();
+    // Auth first: an unauthenticated caller must not be able to drain the scraper's rate-limit
+    // bucket for the IP. A failed comparison still spends from its own failure bucket, so
+    // guessing the token is not free; a correct token never touches that bucket, which is what
+    // keeps a noisy neighbour on the same IP from locking the real scraper out.
+    if (!authorizedToken(ctx, request)) {
+      consume(ctx, `metrics-fail:${clientIp(request)}`, 30, 60);
+      throw errors.unauthorized();
+    }
     consume(ctx, `metrics:${clientIp(request)}`, 120, 60);
 
     const metrics = ctx.metrics;

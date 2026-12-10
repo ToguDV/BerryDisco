@@ -54,6 +54,23 @@ describe('GET /metrics when enabled', () => {
     expect(wrong.status).toBe(401);
   });
 
+  it('gives failed guesses their own budget and still serves the real token', async () => {
+    // Without a failure bucket a wrong token answers 401 forever: a free oracle. With one, the
+    // 31st failure in the window answers 429 (the success bucket above is untouched either way).
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const response = await scrape(h.baseUrl, `Bearer wrong-token-${attempt}`);
+      statuses.push(response.status);
+      if (response.status === 429) break;
+    }
+    expect(statuses).toContain(401);
+    expect(statuses.at(-1)).toBe(429);
+
+    // The failure bucket is keyed separately: a correct token is never locked out by it.
+    const ok = await scrape(h.baseUrl, `Bearer ${TOKEN}`);
+    expect(ok.status).toBe(200);
+  });
+
   it('serves the documented families in Prometheus text format', async () => {
     const token = (await login(h.baseUrl)).accessToken;
     await fetch(`${h.baseUrl}/server/info`, {
