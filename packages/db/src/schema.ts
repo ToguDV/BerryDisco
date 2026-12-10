@@ -316,6 +316,7 @@ export const playEvents = pgTable(
       .references(() => tracks.id, { onDelete: 'cascade' }),
     startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull(),
     msPlayed: integer('ms_played').notNull(),
+    positionMs: integer('position_ms'),
     completed: boolean('completed').notNull(),
     source: text('source').notNull(),
     receivedAt: timestamp('received_at', { withTimezone: true, mode: 'date' })
@@ -325,6 +326,7 @@ export const playEvents = pgTable(
   (table) => [
     uniqueIndex('play_events_device_event_key').on(table.deviceId, table.eventId),
     index('play_events_track_idx').on(table.trackId, table.startedAt),
+    index('play_events_device_started_idx').on(table.deviceId, table.startedAt),
   ],
 );
 

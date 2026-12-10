@@ -381,8 +381,8 @@ setting.
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
 `capabilities`, never on `version` or `apiVersion`. The MVP advertises `playlists.reorder` and
-`collections.smart`; M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds
-`transcode.cache` and `recommendations`.
+`collections.smart`; `stats.detail` and `playback.resume` are served by current servers; M3 adds
+`search` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
 
 | Capability | Meaning |
 | --- | --- |
@@ -401,11 +401,23 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `collections.smart` | Rule-based collections with a closed field/operator enum. |
 | `playback.events` | Playback telemetry ingestion. |
 | `search` | `GET /search`: ranked, grouped, typo-tolerant full-text search (M3). |
-
+| `stats.detail` | Listening aggregates derived from play events: `GET /server/stats/tracks`, `/albums`, `/artists`, `/year-in-review`. |
+| `playback.resume` | `GET /server/playback`: latest position per device/track for multi-device resume. |
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
 `multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`) so a UI can hide a screen
 without parsing strings. Ignore unknown capabilities and feature keys.
+
+The `stats.detail` rankings aggregate `play_events` at read time over an optional `[from, to)`
+window on event starts, ranked by `playCount` (default), `lastPlayedAt` or `totalMsPlayed`
+descending. The artist identity is the credited performer (`track_artists`), falling back to
+the album artist when a track has no credit — the same identity `Track.artists` exposes — and a
+play on a twice-credited track counts once for each artist. `GET /server/stats/year-in-review`
+returns one UTC calendar year (current year by default) with monthly buckets and the ten most
+played tracks. `GET /server/playback` returns the latest event per `(deviceId, trackId)` pair
+(filterable by either), newest first; `positionMs` is the client-reported offset when the event
+carried one (an additive field on `POST /playback/events`), otherwise `msPlayed`. A `completed`
+row is a finished listen, not a resume offer.
 ## 10. Endpoint reference
 
 Every row links to its `operationId` in `openapi.yaml`. `Auth` = `Bearer` means the header is
@@ -422,7 +434,11 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Server | [`getHealth`](./openapi.yaml) | `GET /health` | None | Liveness only; no dependency checks. |
 | Server | [`getReadiness`](./openapi.yaml) | `GET /health/ready` | Bearer | Database, queue and storage checks; 503 when degraded. |
 | Server | [`getServerInfo`](./openapi.yaml) | `GET /server/info` | Bearer | Capabilities, limits and feature flags. |
-| Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters only; detail is M3. |
+| Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters only; detail is on the next four rows. |
+| Server | [`getTrackStats`](./openapi.yaml) | `GET /server/stats/tracks` | Bearer | Per-track play aggregates over a `[from, to)` window, ranked. |
+| Server | [`getAlbumStats`](./openapi.yaml) | `GET /server/stats/albums` | Bearer | Per-album play aggregates over the same window. |
+| Server | [`getArtistStats`](./openapi.yaml) | `GET /server/stats/artists` | Bearer | Per-artist aggregates (credited artist, album-artist fallback). |
+| Server | [`getYearInReviewStats`](./openapi.yaml) | `GET /server/stats/year-in-review` | Bearer | One UTC calendar year's totals, monthly buckets and top tracks. |
 | Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
 | Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |
@@ -458,7 +474,9 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Collections | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
 | Collections | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
 | Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
+| Playback | [`getPlaybackResume`](./openapi.yaml) | `GET /server/playback` | Bearer | Latest position per device/track for multi-device resume. |
 | Search | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Ranked full-text search over tracks, albums and artists; one cursor per group. |
+
 ## 11. Rate limits
 
 Limits apply per account, IP or session as noted. 429 responses carry `Retry-After` in seconds;
@@ -505,8 +523,6 @@ completes or `DELETE`s its session.
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Stats detail | M3 | Per-genre, per-year and top-track breakdowns; v1 only returns totals from `/server/stats`. |
-| Multi-device resume and device list | M3 | `GET /server/playback` does not exist; only `logout` with `allDevices` manages sessions. |
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
 | Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
@@ -527,5 +543,5 @@ Both clients must implement all of this before shipping.
 9. **ETag revalidation.** Store the ETag beside every cached page and detail row; send `If-None-Match` and keep the cached body on 304. ETags are opaque, per-URL and short-lived.
 10. **Cursor pagination.** Follow `nextCursor` until `null`; never construct a cursor, persist one across a filter change, or assume `total` exists. Use `limit=200` for bulk hydration.
 11. **Capability gating.** Fetch `/server/info` after login, cache for the session, ignore unknown capabilities and keys, and hide M3/M4 surfaces when the capability is absent. Never branch on `version`.
-12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry.
+12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry. Report `positionMs` (the playhead offset) with each event so `GET /server/playback` can offer a cross-device resume position; events without it resume at `msPlayed`.
 13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.
