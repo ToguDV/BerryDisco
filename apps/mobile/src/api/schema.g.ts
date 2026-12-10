@@ -866,6 +866,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/recommendations/radio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start radio from a track, album or artist
+         * @description Returns up to `limit` tracks in a deterministic order. Three signals fill the list, in this order: tracks resembling the seed (same album, album artist, genre or a nearby release year) carry `similar_to`; tracks the account plays often carry `because_you_play`; owned tracks that were never played, or not played for 30 days, fill the rest with `rediscover`. A `track` seed never appears in its own list; an `album` or `artist` seed is a similarity source, not a ban. Audio-feature similarity (ADR-0012) is not populated yet, so resemblance is derived from stored metadata; the response shape does not change when features land. An empty library answers 200 with `items: []`.
+         */
+        get: operations["startRadio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recommendations/forgotten": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracks you played often and have not played for 30 days
+         * @description Tracks with at least one play event whose last play is older than 30 days, ordered by play count descending and then by oldest last play. Every row carries `rediscover`. Unlike the other two surfaces this one never falls back to the whole library: a caller with no qualifying history gets `items: []`, because an unplayed track is not forgotten.
+         */
+        get: operations["getForgottenFavourites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recommendations/discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Never-played tracks from what you play most
+         * @description Tracks with no play event, ordered by how strongly their genre or album artist matches the account's most-played genres and album artists (recency-weighted play score), then by newest addition. Rows carry `because_you_play`. With no play history at all the same query degrades to the newest never-played tracks, and those rows carry `rediscover` because no listening signal chose them. When every track has been played the list is empty.
+         */
+        get: operations["getDiscoveryMix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -2126,11 +2186,11 @@ export interface components {
          *       "transcodeCache": false,
          *       "smartCollections": true,
          *       "playbackEvents": true,
-         *       "search": false,
+         *       "search": true,
          *       "statsDetail": true,
          *       "multiDeviceResume": true,
          *       "externalEnrichment": false,
-         *       "recommendations": false,
+         *       "recommendations": true,
          *       "totp": false
          *     }
          */
@@ -2184,9 +2244,11 @@ export interface components {
          *         "collections.smart",
          *         "tracks.filter.metadataConfidence",
          *         "playback.events",
+         *         "search",
          *         "stats.detail",
          *         "playback.resume",
-         *         "library.organise"
+         *         "library.organise",
+         *         "recommendations"
          *       ],
          *       "limits": {
          *         "maxUploadBytes": 2147483648,
@@ -2209,11 +2271,11 @@ export interface components {
          *         "transcodeCache": false,
          *         "smartCollections": true,
          *         "playbackEvents": true,
-         *         "search": false,
+         *         "search": true,
          *         "statsDetail": true,
          *         "multiDeviceResume": true,
          *         "externalEnrichment": false,
-         *         "recommendations": false,
+         *         "recommendations": true,
          *         "totp": false
          *       }
          *     }
@@ -2758,6 +2820,19 @@ export interface components {
             accepted: number;
             /** @description Events ignored as duplicates. */
             duplicates: number;
+        };
+        /** @description One recommended track and the explicit reason it is in the list. */
+        RecommendationItem: {
+            track: components["schemas"]["Track"];
+            /**
+             * @description Why the row is here: `similar_to` resembles the seed or a top-played genre/artist, `because_you_play` comes from the listening history, `rediscover` is owned but never played or not played for 30 days. Every row states one; there is no unlabelled row.
+             * @enum {string}
+             */
+            reason: "similar_to" | "because_you_play" | "rediscover";
+        };
+        /** @description Ordered recommendations; the order is stable for a given library and history. */
+        RecommendationList: {
+            items: components["schemas"]["RecommendationItem"][];
         };
         /**
          * @description Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
@@ -3310,6 +3385,11 @@ export interface components {
          * @example playCount
          */
         StatsSort: "playCount" | "lastPlayedAt" | "totalMsPlayed";
+        /**
+         * @description Maximum number of recommendations. Fewer are returned when the library or the play history cannot fill the list.
+         * @example 20
+         */
+        LimitRecommendations: number;
         /** @description Opaque cursor from the previous page's `nextCursor`. Operators are opaque and single-use per query: combining a cursor with a different `sort` or filter set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
         CursorParam: components["schemas"]["Cursor"];
         /**
@@ -6832,6 +6912,157 @@ export interface operations {
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    startRadio: {
+        parameters: {
+            query: {
+                /**
+                 * @description Entity kind the seed id refers to.
+                 * @example track
+                 */
+                seedType: "track" | "album" | "artist";
+                /**
+                 * @description Id of the seed track, album or artist.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                 */
+                seedId: string;
+                /**
+                 * @description Maximum number of recommendations. Fewer are returned when the library or the play history cannot fill the list.
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitRecommendations"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to `limit` recommendations, seed excluded when it is a track. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "track": {
+                     *             "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a13",
+                     *             "title": "Ptolemy",
+                     *             "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+                     *             "albumTitle": "Selected Ambient Works 85-92",
+                     *             "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *             "albumArtistName": "Aphex Twin",
+                     *             "artists": [
+                     *               {
+                     *                 "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *                 "name": "Aphex Twin"
+                     *               }
+                     *             ],
+                     *             "genreId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41",
+                     *             "genreSlug": "ambient",
+                     *             "genreName": "Ambient",
+                     *             "trackNo": 3,
+                     *             "discNo": 1,
+                     *             "year": 1992,
+                     *             "durationMs": 403000,
+                     *             "codec": "mp3",
+                     *             "container": "mp3",
+                     *             "bitrateKbps": 320,
+                     *             "bitrateMode": "lossy",
+                     *             "sampleRateHz": 44100,
+                     *             "channels": 2,
+                     *             "fileSizeBytes": 16128000,
+                     *             "sha256": "7c2e9f1a4b8d3c6e0f5a2b9d8c7e6f1a4b3c2d9e8f7a6b5c4d3e2f1a0b9c8d7e",
+                     *             "metadataConfidence": "high",
+                     *             "playCount": 9,
+                     *             "lastPlayedAt": "2026-12-01T20:11:03Z",
+                     *             "addedAt": "2026-10-01T09:15:00Z",
+                     *             "updatedAt": "2026-10-01T09:15:00Z",
+                     *             "hasCover": true
+                     *           },
+                     *           "reason": "similar_to"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RecommendationList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getForgottenFavourites: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum number of recommendations. Fewer are returned when the library or the play history cannot fill the list.
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitRecommendations"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to `limit` tracks, most-played first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getDiscoveryMix: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum number of recommendations. Fewer are returned when the library or the play history cannot fill the list.
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitRecommendations"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to `limit` never-played tracks. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
         };
     };
     searchLibrary: {

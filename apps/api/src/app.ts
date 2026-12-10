@@ -19,6 +19,7 @@ import { registerPlaybackRoutes } from './routes/playback.js';
 import { registerMetricsRoute } from './routes/metrics.js';
 import { registerOrganiseRoutes } from './routes/organise.js';
 import { registerPlaylistRoutes } from './routes/playlists.js';
+import { registerRecommendationRoutes } from './routes/recommendations.js';
 import { registerSearchRoutes } from './routes/search.js';
 import { registerServerRoutes } from './routes/server.js';
 import { registerStreamRoutes } from './routes/stream.js';
@@ -299,6 +300,7 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
       registerCollectionRoutes(api, ctx);
       registerOrganiseRoutes(api, ctx);
       registerPlaybackRoutes(api, ctx);
+      registerRecommendationRoutes(api, ctx);
       registerSearchRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
