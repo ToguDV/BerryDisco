@@ -713,8 +713,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Full-text search (reserved for M3)
-         * @description Reserved in the v1 contract for M3 and not implemented by any v1 server: clients must check the `search` capability from `GET /server/info` before calling it, and a v1 server answers 404. The shape below is the intended contract (Postgres full-text over title/artist/album with trigram typo tolerance) so generated clients do not need a breaking change when it ships.
+         * Full-text search
+         * @description Ranked search over the library, grouped by entity. Ranking is Postgres full-text (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm` similarity, so a misspelling or a missing accent still matches; the score itself is not exposed, only the order. Each group is capped by `limit` and paginated independently: the response carries one opaque cursor per requested group, and a cursor is only accepted together with a single value in `types`, because it belongs to that group. Clients must check the `search` capability from `GET /server/info` before calling it; a server built before M3 answers 404.
          */
         get: operations["searchLibrary"];
         put?: never;
@@ -1934,20 +1934,35 @@ export interface components {
             duplicates: number;
         };
         /**
-         * @description Grouped search results, reserved for M3. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models.
+         * @description Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
          * @example {
          *       "query": "aphex",
+         *       "nextCursors": {
+         *         "tracks": null,
+         *         "albums": null,
+         *         "artists": null
+         *       },
          *       "tracks": [],
          *       "albums": [],
          *       "artists": []
          *     }
          */
         SearchResults: {
-            /** @description Echo of the normalised query string. */
+            /** @description Echo of the normalised query (NFKC, lower-cased, whitespace collapsed). */
             query: string;
+            nextCursors?: components["schemas"]["SearchCursors"];
             tracks: components["schemas"]["Track"][];
             albums: components["schemas"]["Album"][];
             artists: components["schemas"]["Artist"][];
+        };
+        /** @description One opaque continuation token per requested group, or null when that group has no further page. Send one back as `cursor` with `types` restricted to the group it came from; combining a cursor with a different query, `limit` or group set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
+        SearchCursors: {
+            /** @description Cursor for the next page of tracks. */
+            tracks?: string | null;
+            /** @description Cursor for the next page of albums. */
+            albums?: string | null;
+            /** @description Cursor for the next page of artists. */
+            artists?: string | null;
         };
         /**
          * @description Liveness payload. It says nothing about dependencies; use readiness for that.
@@ -2785,11 +2800,13 @@ export interface operations {
                      *         "stream.etag",
                      *         "media.cover",
                      *         "library.patch",
+                     *         "library.patch.tag-writeback",
                      *         "library.delete",
                      *         "playlists.reorder",
                      *         "collections.smart",
                      *         "tracks.filter.metadataConfidence",
-                     *         "playback.events"
+                     *         "playback.events",
+                     *         "search"
                      *       ],
                      *       "limits": {
                      *         "maxUploadBytes": 2147483648,
@@ -2812,7 +2829,7 @@ export interface operations {
                      *         "transcodeCache": false,
                      *         "smartCollections": true,
                      *         "playbackEvents": true,
-                     *         "search": false,
+                     *         "search": true,
                      *         "statsDetail": false,
                      *         "multiDeviceResume": false,
                      *         "externalEnrichment": false,
@@ -5400,6 +5417,8 @@ export interface operations {
                  * @example 10
                  */
                 limit?: components["parameters"]["LimitSearch"];
+                /** @description Opaque cursor from the previous page's `nextCursor`. Operators are opaque and single-use per query: combining a cursor with a different `sort` or filter set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
+                cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;
             path?: never;
@@ -5407,7 +5426,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Grouped results; each group is capped by `limit`. */
+            /** @description Grouped results; each group is capped by `limit`. A group absent from `types` comes back as an empty array. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["XRequestId"];
@@ -5417,6 +5436,11 @@ export interface operations {
                     /**
                      * @example {
                      *       "query": "aphex",
+                     *       "nextCursors": {
+                     *         "tracks": "eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiN2YzYzlhMjFiODRkMGU1ZiJ9",
+                     *         "albums": null,
+                     *         "artists": null
+                     *       },
                      *       "tracks": [
                      *         {
                      *           "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
@@ -5471,7 +5495,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            /** @description Search is not implemented by this server (expected on v1). */
+            /** @description This server does not implement search (a v1 build older than M3). The `search` capability is absent or `features.search` is false. */
             404: {
                 headers: {
                     "X-Request-Id": components["headers"]["XRequestId"];

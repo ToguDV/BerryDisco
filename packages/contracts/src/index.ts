@@ -18,6 +18,7 @@ export type ImportJob = Schema['ImportJob'];
 export type ServerInfo = Schema['ServerInfo'];
 export type ServerStats = Schema['ServerStats'];
 export type PlaybackEvent = Schema['PlaybackEvent'];
+export type SearchResults = Schema['SearchResults'];
 export type Paginated<T> = { items: T[]; nextCursor: string | null; total?: number };
 export type ApiErrorBody = Schema['Error'];
 
@@ -29,6 +30,10 @@ export const JWT_AUDIENCE = 'berrydisco-client';
 export const CHUNK_SIZE_BYTES = 8_388_608;
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
+/** `GET /search`: the contract caps each result group at 50 (`LimitSearch`). */
+export const MAX_SEARCH_PAGE_SIZE = 50;
+export const DEFAULT_SEARCH_PAGE_SIZE = 10;
+export const SEARCH_TYPES = ['tracks', 'albums', 'artists'] as const;
 /** `GET /imports?ids=` ceiling: one poll covers at most this many import jobs. */
 export const MAX_IMPORT_BATCH = 100;
 
@@ -47,6 +52,7 @@ export const CAPABILITIES = [
   'collections.smart',
   'tracks.filter.metadataConfidence',
   'playback.events',
+  'search',
 ] as const;
 
 export type ErrorCode =
@@ -526,6 +532,41 @@ export const collectionTrackQuerySchema = trackQuerySchema.omit({
   addedBefore: true,
 });
 
+/**
+ * `GET /search` query string. `types` accepts the contract's `style: form, explode: true` form
+ * (`types=tracks&types=albums`) and the comma-joined form, because both appear in the wild once
+ * a client hand-writes a URL.
+ */
+const searchTypesSchema = z.preprocess((value) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  const raw = Array.isArray(value) ? value.map(String) : [String(value)];
+  return raw
+    .flatMap((part) => part.split(','))
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}, z.array(z.enum(SEARCH_TYPES)).min(1).max(SEARCH_TYPES.length).default([...SEARCH_TYPES]));
+
+export const searchQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(200),
+    types: searchTypesSchema,
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_SEARCH_PAGE_SIZE)
+      .default(DEFAULT_SEARCH_PAGE_SIZE),
+    cursor: cursorSchema,
+  })
+  .refine((value) => new Set(value.types).size === value.types.length, {
+    message: 'types must not contain duplicates',
+    path: ['types'],
+  })
+  .refine((value) => value.cursor === undefined || value.types.length === 1, {
+    message: 'cursor is only valid with exactly one value in types',
+    path: ['cursor'],
+  });
+
 export type PlaylistCreateInput = z.infer<typeof playlistCreateSchema>;
 export type PlaylistPatch = z.infer<typeof playlistPatchSchema>;
 export type PlaylistItemsAdd = z.infer<typeof playlistItemsAddSchema>;
@@ -544,6 +585,7 @@ export type PlaylistQuery = z.infer<typeof playlistQuerySchema>;
 export type PlaylistItemQuery = z.infer<typeof playlistItemQuerySchema>;
 export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
 export type ImportIdsQuery = z.infer<typeof importIdsQuerySchema>;
+export type SearchQuery = z.infer<typeof searchQuerySchema>;
 
 export function formatZodIssues(error: z.ZodError): { path: string; message: string }[] {
   return error.issues.map((issue) => ({
