@@ -5,15 +5,27 @@ import {
   API_VERSION,
   CAPABILITIES,
   SERVER_VERSION,
+  statsQuerySchema,
+  yearInReviewQuerySchema,
+  type AlbumStatsList,
+  type ArtistStatsList,
   type ServerInfo,
   type ServerStats,
+  type TrackStatsList,
+  type YearInReviewStats,
 } from '@berrydisco/contracts';
 import type { AppContext } from '../context.js';
-import { clientIp, consume, requireAuth } from '../context.js';
+import { clientIp, consume, parseQuery, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
 import { sendJson } from '../lib/etag.js';
 import { nowIso } from '../lib/time.js';
 import { statsForServer } from '../repositories/play-events.js';
+import {
+  albumStats,
+  artistStats,
+  trackStats,
+  yearInReviewStats,
+} from '../repositories/stats.js';
 
 export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/health', { config: { public: true } }, async (request, reply) => {
@@ -96,8 +108,8 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         smartCollections: true,
         playbackEvents: true,
         search: true,
-        statsDetail: false,
-        multiDeviceResume: false,
+        statsDetail: true,
+        multiDeviceResume: true,
         externalEnrichment: false,
         recommendations: false,
         totp: false,
@@ -112,5 +124,38 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
     const body: ServerStats = { ...stats, generatedAt: nowIso() };
     // generatedAt changes every request; the validator must not.
     return sendJson(request, reply, body, 200, stats);
+  });
+
+  app.get('/server/stats/tracks', async (request, reply) => {
+    requireAuth(request);
+    const query = parseQuery(statsQuerySchema, request.query);
+    const result = await trackStats(ctx.sql, query);
+    const body: TrackStatsList = { ...result, generatedAt: nowIso() };
+    return sendJson(request, reply, body, 200, result);
+  });
+
+  app.get('/server/stats/albums', async (request, reply) => {
+    requireAuth(request);
+    const query = parseQuery(statsQuerySchema, request.query);
+    const result = await albumStats(ctx.sql, query);
+    const body: AlbumStatsList = { ...result, generatedAt: nowIso() };
+    return sendJson(request, reply, body, 200, result);
+  });
+
+  app.get('/server/stats/artists', async (request, reply) => {
+    requireAuth(request);
+    const query = parseQuery(statsQuerySchema, request.query);
+    const result = await artistStats(ctx.sql, query);
+    const body: ArtistStatsList = { ...result, generatedAt: nowIso() };
+    return sendJson(request, reply, body, 200, result);
+  });
+
+  app.get('/server/stats/year-in-review', async (request, reply) => {
+    requireAuth(request);
+    const query = parseQuery(yearInReviewQuerySchema, request.query);
+    const year = query.year ?? new Date().getUTCFullYear();
+    const result = await yearInReviewStats(ctx.sql, year);
+    const body: YearInReviewStats = { ...result, generatedAt: nowIso() };
+    return sendJson(request, reply, body, 200, result);
   });
 }

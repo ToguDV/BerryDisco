@@ -20,10 +20,10 @@ export async function recordPlaybackEvents(
     }
     const inserted = await sql<{ id: string }[]>`
       INSERT INTO play_events
-        (id, event_id, device_id, track_id, started_at, ms_played, completed, source)
+        (id, event_id, device_id, track_id, started_at, ms_played, position_ms, completed, source)
       VALUES (
         ${uuidv7()}, ${event.eventId}, ${event.deviceId}, ${event.trackId},
-        ${new Date(event.startedAt)}, ${event.msPlayed}, ${event.completed}, ${event.source}
+        ${new Date(event.startedAt)}, ${event.msPlayed}, ${event.positionMs ?? null}, ${event.completed}, ${event.source}
       )
       ON CONFLICT (device_id, event_id) DO NOTHING
       RETURNING id
