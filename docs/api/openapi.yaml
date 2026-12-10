@@ -5427,7 +5427,8 @@ components:
             `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
             `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`,
             `stats.detail`, `playback.resume` and `library.organise`. M3 adds
-            `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server
+            `enrichment.musicbrainz`; M4 adds `transcode.cache`. Current servers also
+            advertise `recommendations` (the `/recommendations/*` surfaces). A server
             implementing the offline playlist queue also advertises `playlists.mutations.replay`.
           items: {type: string}
         limits:
@@ -5927,7 +5928,7 @@ components:
         Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as
         `GET /tracks`, so clients reuse the existing models. A group not requested in `types`
         is an empty array.
-      required: [query, tracks, albums, artists]
+      required: [query, tracks, albums, artists, nextCursors]
       properties:
         query:
           type: string

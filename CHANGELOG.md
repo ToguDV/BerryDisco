@@ -177,6 +177,20 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **API/contract audit corrections (search, stats, playback, organise, metrics).**
+  Year-in-review monthly buckets now bucket by UTC (`started_at AT TIME ZONE 'UTC'`)
+  instead of the session `TimeZone`, so the twelve buckets always sum to `playCount`.
+  The `albums` and `artists` search groups use stored, trigger-maintained `search_doc`
+  vectors with GIN indexes (migration `0007_search_group_docs.sql`) and UNION candidate
+  generation like `tracks`, instead of computing a `tsvector` per row (two sequential
+  scans per query); `GET /server/playback` gains the index matching its `DISTINCT ON`
+  order (migration `0007_playback_resume_index.sql`). `POST /library/organise/apply` no
+  longer sends `Retry-After` on its `202`, and `berrydisco_db_pool_connections{state}`
+  sums raw `pg_stat_activity` states that collapse into the same bucket instead of
+  overwriting them. `openapi.yaml` now lists `nextCursors` as required on
+  `SearchResults` (the server always sends it; generated types regenerated) and no
+  longer describes `recommendations` as a future M4 addition. The security sweep
+  covers every registered `/api/v1` route, asserted against the route table.
 - **Grouped search paging, organise suffix bound and ten phantom contract properties.**
   The search cursor fingerprint hashed the whole `types` set, so a token from a default
   grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented

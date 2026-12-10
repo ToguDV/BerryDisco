@@ -317,12 +317,12 @@ export async function yearInReviewStats(sql: Sql, year: number): Promise<YearInR
     FROM generate_series(1, 12) AS m(month)
     LEFT JOIN (
       SELECT
-        extract(month FROM pe.started_at)::int AS month,
+        extract(month FROM (pe.started_at AT TIME ZONE 'UTC'))::int AS month,
         count(*)::int AS play_count,
         sum(pe.ms_played)::bigint AS total_ms_played
       FROM play_events pe
       WHERE ${windowCondition(sql, window)}
-      GROUP BY extract(month FROM pe.started_at)
+      GROUP BY extract(month FROM (pe.started_at AT TIME ZONE 'UTC'))
     ) a ON a.month = m.month
     ORDER BY m.month ASC
   `;

@@ -168,6 +168,24 @@ describe('GET /search', () => {
     return { status: response.status, body: response.body };
   }
 
+  it('keeps stored search docs for albums and artists so candidate generation stays index-driven', async () => {
+    // The catalogue seed inserts albums/artists without a vector: the
+    // trigger-maintained `search_doc` (migration 0007) must fill them, or the
+    // albums/artists groups fall back to computing a tsvector per row (a
+    // sequential scan) instead of using the GIN indexes.
+    const missing = await h.sql<{ missing_albums: number; missing_artists: number }[]>`
+      SELECT (SELECT count(*)::int FROM albums WHERE search_doc IS NULL) AS missing_albums,
+             (SELECT count(*)::int FROM artists WHERE search_doc IS NULL) AS missing_artists
+    `;
+    expect(missing[0]).toEqual({ missing_albums: 0, missing_artists: 0 });
+    const indexes = await h.sql<{ indexname: string }[]>`
+      SELECT indexname FROM pg_indexes WHERE tablename IN ('albums', 'artists')
+    `;
+    const names = indexes.map((row) => row.indexname);
+    expect(names).toContain('albums_search_idx');
+    expect(names).toContain('artists_search_idx');
+  });
+
   it('returns the expected track in the top 3 for 50 hand-written queries', async () => {
     expect(QUERIES).toHaveLength(50);
     const failures: string[] = [];

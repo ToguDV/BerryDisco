@@ -185,24 +185,26 @@ async function searchAlbums(
       SELECT unaccent(${term})::text AS term,
              websearch_to_tsquery('simple', unaccent(${term})) AS tsq
     ),
+    candidate AS (
+      SELECT al.id FROM albums al CROSS JOIN q WHERE al.search_doc @@ q.tsq
+      UNION
+      SELECT al.id FROM albums al CROSS JOIN q WHERE al.title_key % q.term
+      UNION
+      SELECT al.id FROM albums al JOIN artists aa ON aa.id = al.album_artist_id CROSS JOIN q
+      WHERE aa.name_key % q.term
+    ),
     scored AS (
       SELECT al.id,
              round((
-               (CASE WHEN d.doc @@ q.tsq THEN ts_rank(d.doc, q.tsq) ELSE 0 END) * 4
+               (CASE WHEN al.search_doc @@ q.tsq THEN ts_rank(al.search_doc, q.tsq) ELSE 0 END) * 4
                + similarity(unaccent(al.title), q.term)
                + similarity(unaccent(aa.name), q.term) * 0.5
              )::numeric, 6)::float8 AS score
-      FROM albums al
+      FROM candidate c
+      JOIN albums al ON al.id = c.id
       JOIN artists aa ON aa.id = al.album_artist_id
       CROSS JOIN q
-      CROSS JOIN LATERAL (
-        SELECT to_tsvector(
-          'simple',
-          unaccent(coalesce(al.title, '') || ' ' || coalesce(aa.name, ''))
-        ) AS doc
-      ) d
-      WHERE (d.doc @@ q.tsq OR al.title_key % q.term OR aa.name_key % q.term)
-        AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = al.id)
+      WHERE EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = al.id)
     ),
     page AS (
       SELECT s.id, s.score FROM scored s
@@ -256,22 +258,24 @@ async function searchArtists(
       SELECT unaccent(${term})::text AS term,
              websearch_to_tsquery('simple', unaccent(${term})) AS tsq
     ),
+    candidate AS (
+      SELECT a.id FROM artists a CROSS JOIN q WHERE a.search_doc @@ q.tsq
+      UNION
+      SELECT a.id FROM artists a CROSS JOIN q WHERE a.name_key % q.term
+    ),
     scored AS (
       SELECT a.id,
              round((
-               (CASE WHEN d.doc @@ q.tsq THEN ts_rank(d.doc, q.tsq) ELSE 0 END) * 4
+               (CASE WHEN a.search_doc @@ q.tsq THEN ts_rank(a.search_doc, q.tsq) ELSE 0 END) * 4
                + similarity(unaccent(a.name), q.term)
              )::numeric, 6)::float8 AS score
-      FROM artists a
+      FROM candidate c
+      JOIN artists a ON a.id = c.id
       CROSS JOIN q
-      CROSS JOIN LATERAL (
-        SELECT to_tsvector('simple', unaccent(coalesce(a.name, ''))) AS doc
-      ) d
-      WHERE (d.doc @@ q.tsq OR a.name_key % q.term)
-        AND (
-          EXISTS (SELECT 1 FROM albums al WHERE al.album_artist_id = a.id)
-          OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.artist_id = a.id)
-        )
+      WHERE (
+        EXISTS (SELECT 1 FROM albums al WHERE al.album_artist_id = a.id)
+        OR EXISTS (SELECT 1 FROM track_artists ta WHERE ta.artist_id = a.id)
+      )
     ),
     page AS (
       SELECT s.id, s.score FROM scored s

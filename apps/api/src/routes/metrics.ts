@@ -60,6 +60,23 @@ function poolState(state: string): 'active' | 'idle' | 'waiting' {
   return 'waiting';
 }
 
+/**
+ * Sums raw `pg_stat_activity` states into the three published buckets.
+ * `setGauge` assigns, so collapsing per-row in the handler would let a later
+ * `idle in transaction (aborted)` row overwrite an earlier `idle in
+ * transaction` count instead of adding to it.
+ */
+export function aggregatePoolStates(
+  rows: { state: string; count: number }[],
+): Map<'active' | 'idle' | 'waiting', number> {
+  const totals = new Map<'active' | 'idle' | 'waiting', number>();
+  for (const row of rows) {
+    const state = poolState(row.state);
+    totals.set(state, (totals.get(state) ?? 0) + Number(row.count));
+  }
+  return totals;
+}
+
 export function registerMetricsRoute(app: FastifyInstance, ctx: AppContext): void {
   let inboxCache: { at: number; bytes: number } | null = null;
 
@@ -99,12 +116,8 @@ export function registerMetricsRoute(app: FastifyInstance, ctx: AppContext): voi
     metrics.setGauge('berrydisco_inbox_bytes', {}, inboxCache.bytes);
 
     metrics.clearSeries('berrydisco_db_pool_connections');
-    for (const row of pool) {
-      metrics.setGauge(
-        'berrydisco_db_pool_connections',
-        { state: poolState(row.state) },
-        Number(row.count),
-      );
+    for (const [state, count] of aggregatePoolStates(pool)) {
+      metrics.setGauge('berrydisco_db_pool_connections', { state }, count);
     }
 
     let ready = 1;

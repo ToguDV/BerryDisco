@@ -68,6 +68,9 @@ export const artists = pgTable(
     name: text('name').notNull(),
     nameKey: text('name_key').notNull(),
     sortName: text('sort_name').notNull(),
+    // Stored accent-folded vector for `GET /search`, trigger-maintained
+    // (migration 0007_search_group_docs.sql), GIN-indexed as `artists_search_idx`.
+    searchDoc: tsvector('search_doc'),
     createdAt: timestamps.createdAt,
   },
   (table) => [uniqueIndex('artists_name_key_key').on(table.nameKey)],
@@ -84,6 +87,9 @@ export const albums = pgTable(
     titleKey: text('title_key').notNull(),
     year: integer('year'),
     coverSha256: text('cover_sha256'),
+    // Stored accent-folded vector for `GET /search`, trigger-maintained
+    // (migration 0007_search_group_docs.sql), GIN-indexed as `albums_search_idx`.
+    searchDoc: tsvector('search_doc'),
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   },
@@ -364,6 +370,9 @@ export const playEvents = pgTable(
     uniqueIndex('play_events_device_event_key').on(table.deviceId, table.eventId),
     index('play_events_track_idx').on(table.trackId, table.startedAt),
     index('play_events_device_started_idx').on(table.deviceId, table.startedAt),
+    // Order of the `DISTINCT ON (device_id, track_id)` resume read
+    // (migration 0007_playback_resume_index.sql; started/received/id DESC).
+    index('play_events_device_track_started_idx').on(table.deviceId, table.trackId, table.startedAt),
   ],
 );
 
