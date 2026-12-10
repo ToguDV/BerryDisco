@@ -13,10 +13,13 @@
  *  1. Code signing for macOS and Windows is deferred by the owner (2026-12-10; a procurement
  *     problem, not an engineering one). Today's builds are therefore unsigned, so the default is
  *     `unsignedBuild: true`: a downloaded update is installed only after the user confirms in a
- *     dialog, and declining also turns `autoInstallOnAppQuit` off, because electron-updater would
- *     otherwise install it silently at the next quit — the exact outcome the dialog exists to
- *     prevent. `docs/ops/CI_CD.md` §8 calls this the "existing unsigned-build dialog"; no such
- *     dialog was in the tree, so it is implemented here, injected by `index.ts`.
+ *     dialog. `autoInstallOnAppQuit` is turned off synchronously before the dialog opens, because
+ *     electron-updater registers its quit installer in the same tick as the download event and
+ *     that installer would otherwise install the update silently if the app were closed while
+ *     the question was still on screen — the exact outcome the dialog exists to prevent. Only an
+ *     explicit confirmation reaches `quitAndInstall()`. `docs/ops/CI_CD.md` §8 calls this the
+ *     "existing unsigned-build dialog"; no such dialog was in the tree, so it is implemented
+ *     here, injected by `index.ts`.
  *  2. Nothing here has been executed against a real install. Squirrel.Mac refuses unsigned
  *     updates and an unnotarized arm64 build does not launch (`docs/ops/CI_CD.md` §8.2), so the
  *     real-install run of the rollback procedure stays pending until signing exists. The unit
@@ -40,6 +43,19 @@ export interface UpdateLike {
 }
 
 /**
+ * The slice of the object `checkForUpdates()` resolves with that the policy needs.
+ *
+ * With `autoDownload: true` the check resolves before the download finishes and carries the
+ * in-flight `downloadPromise` (`UpdateCheckResult.downloadPromise` in electron-updater 6.8.11).
+ * A failed download (asset 404, bad checksum, connection dropped mid-transfer) rejects it; the
+ * failure is also dispatched through `onError`. The rejection is unobserved unless it is handled
+ * here, and Node's default unhandled-rejection mode terminates the main process.
+ */
+export interface CheckForUpdatesResult {
+  downloadPromise?: Promise<unknown> | null;
+}
+
+/**
  * `allowPrerelease` is true only for `-rc.` builds: a release-candidate install follows the
  * prerelease channel, a stable install never does. `-rc` without the dot, `-beta.` and `-alpha.`
  * are not the channel this repository publishes (`vX.Y.Z-rc.N`, `docs/ops/CI_CD.md` §8.2 staged
@@ -54,7 +70,7 @@ export interface AutoUpdaterPort {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
   allowPrerelease: boolean;
-  checkForUpdates(): Promise<unknown>;
+  checkForUpdates(): Promise<CheckForUpdatesResult | null | undefined>;
   quitAndInstall(): void;
   getFeedURL?: () => string | null | undefined;
   onCheckingForUpdate(listener: () => void): void;
@@ -170,7 +186,11 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
     const pending = (async (): Promise<boolean> => {
       emit({ status: 'checking', version: current.version });
       try {
-        await deps.updater.checkForUpdates();
+        const result = await deps.updater.checkForUpdates();
+        // An autoDownload check resolves with the download still in flight. Its rejection is
+        // already reported through `onError`, but leaving it unobserved would stop main under
+        // Node's default unhandled-rejection mode; this catch is the observer, not the report.
+        result?.downloadPromise?.catch(() => undefined);
         return true;
       } catch (error) {
         emit({ status: 'error', version: current.version });
@@ -206,6 +226,23 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
   });
   updater.onUpdateDownloaded((info: UpdateLike) => {
     void (async (): Promise<void> => {
+      // Disarm before the first `await`, so it happens before this event returns to
+      // electron-updater: `BaseUpdater.executeDownload` calls `dispatchUpdateDownloaded()` and
+      // then `addQuitHandler()` in the same tick, and that handler installs at quit whenever the
+      // flag is true. The dialog can stay open indefinitely and the user can quit the app (menu,
+      // dock, OS session end) without answering it, so the quit installer must not exist while
+      // the question is unanswered. An explicit confirmation calls `quitAndInstall()`; declining
+      // — or failing to ask — leaves install-on-quit off for the rest of the session.
+      if (unsignedBuild) {
+        updater.autoInstallOnAppQuit = false;
+        if (stopped) {
+          // An unsigned download that completes during the quit sequence must not open the
+          // dialog or install; the disarm above also keeps electron-updater from registering
+          // its quit installer for this event.
+          deps.log?.info('autoupdate.install.skipped', { reason: 'stopped', version: info.version });
+          return;
+        }
+      }
       try {
         emit({ status: 'downloaded', version: info.version });
         if (!unsignedBuild) {
@@ -217,9 +254,13 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
         const confirmed = deps.confirmUnsignedInstall
           ? await deps.confirmUnsignedInstall(info)
           : false;
+        if (stopped) {
+          // The quit began while the dialog was open: answering it now must not install.
+          deps.log?.info('autoupdate.install.deferred', { reason: 'stopped', version: info.version });
+          return;
+        }
         if (!confirmed) {
-          // Declined (or no dialog available): never let the quit path install it silently.
-          updater.autoInstallOnAppQuit = false;
+          // Declined (or no dialog available): install-on-quit stays off, so no silent install.
           deps.log?.info('autoupdate.install.deferred', { version: info.version });
           return;
         }
@@ -282,7 +323,7 @@ export function electronAutoUpdaterPort(updater: AppUpdater): AutoUpdaterPort {
     set allowPrerelease(value: boolean) {
       updater.allowPrerelease = value;
     },
-    checkForUpdates: (): Promise<unknown> => updater.checkForUpdates(),
+    checkForUpdates: (): Promise<CheckForUpdatesResult | null | undefined> => updater.checkForUpdates(),
     quitAndInstall: (): void => {
       updater.quitAndInstall();
     },

@@ -196,7 +196,7 @@ new BrowserWindow({ webPreferences: {
 | E10 | When no real keyring is available the token is **not persisted at all**: session-only login, and Settings reports `Memory only` instead of `Encrypted` (see below) | `main/token-store.ts`, `renderer/src/pages/SettingsPage.tsx` |
 | E11 | No token in renderer storage or a URL: the access token is a main-process variable and the refresh token is the sealed file above; the renderer's `localStorage`/`sessionStorage` stay empty, which `rendererStorage()` asserts in the E2E suite | `main/token-store.ts`, `main/api-client.ts`, `e2e/support/app.ts` |
 | E12 | Streaming: no token in a query string. Main runs a loopback-only media proxy with a per-session secret path segment and attaches `Authorization` upstream, so `<audio>` and the cover `<img>` fetch `http://127.0.0.1:<port>/<secret>/…` | `main/stream-proxy.ts` |
-| E13 | Auto-update: `electron-updater` (^6.8.11) in main (`src/main/auto-update.ts`, ADR-0022). Checks the GitHub Releases feed on launch and every 6 h, `autoDownload`/`autoInstallOnAppQuit` on, `allowPrerelease` only for `-rc.` builds. Today's builds are unsigned (signing deferred by the owner, 2026-12-10), so a downloaded update installs only after an explicit unsigned-build dialog confirms — declining also disarms install-on-quit. Policy unit-tested against a fake updater; **no real-install execution is claimed** (Squirrel.Mac refuses unsigned updates until a Developer ID exists) | `main/auto-update.ts`, `main/index.ts` |
+| E13 | Auto-update: `electron-updater` (^6.8.11) in main (`src/main/auto-update.ts`, ADR-0022). Checks the GitHub Releases feed on launch and every 6 h, `autoDownload` on, `allowPrerelease` only for `-rc.` builds. Today's builds are unsigned (signing deferred by the owner, 2026-12-10), so a downloaded update installs only after an explicit unsigned-build dialog confirms — install-on-quit is disarmed before the dialog opens (a quit with the dialog open installs nothing) and declining leaves it off. Policy unit-tested against a fake updater; **no real-install execution is claimed** (Squirrel.Mac refuses unsigned updates until a Developer ID exists) | `main/auto-update.ts`, `main/index.ts` |
 | E14 | `app.enableSandbox()` before ready, so every renderer is sandboxed regardless of any future preference; devtools only when `!app.isPackaged`. CI's `--no-sandbox` (GH runners cannot install Chromium's setuid helper) is the only opt-out | `main/index.ts` |
 | E15 | `dangerouslySetInnerHTML`, `eval` and `new Function` are ESLint errors in the renderer | `eslint.config.js` (`apps/desktop/src/renderer/**`) |
 
@@ -223,11 +223,14 @@ by the `release` job (ADR-0022): electron-updater verifies the downloaded asset 
 SHA-512 in the feed, which is only as trustworthy as the release page itself — there is no
 signature check on the update while builds are unsigned, and that is exactly why an unsigned
 update is never installed silently. The confirmation dialog defaults to `Later`, and refusing
-(or a dialog that fails) sets `autoInstallOnAppQuit: false`, closing the quit-to-install path
-behind the user's back. Prerelease gating is by build version (`-rc.` only), so a stable
+(or a dialog that fails) leaves `autoInstallOnAppQuit: false`. The flag is turned off before the
+dialog opens, not only after a refusal: electron-updater registers its quit installer in the same
+tick as the download event, so closing the app while the question is still on screen must not
+find the install path armed. Prerelease gating is by build version (`-rc.` only), so a stable
 install cannot be offered a prerelease. Checks run only in a packaged app,
 `BERRYDISCO_AUTO_UPDATE=off` disables them (the E2E seam), failures are logged through the
-redacting logger and never block startup, and the feed URL in the log is scheme-less so it
+redacting logger and never block startup (a failed in-flight download is observed so its
+rejection cannot become an unhandled rejection), and the feed URL in the log is scheme-less so it
 survives path redaction without exposing a credential. The residual risks are the deferred
 ones: feed/release compromise before signing, and macOS installs that cannot complete until a
 Developer ID exists — both recorded in ADR-0022, neither claimed as tested.

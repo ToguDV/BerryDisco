@@ -112,11 +112,12 @@ are met (first `1.0.0`).
   `autoDownload` and `autoInstallOnAppQuit` on, a check at launch and every 6 h,
   `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged on every check.
   Builds are still unsigned (macOS/Windows signing deferred by the owner, 2026-12-10), so a
-  downloaded update installs only after an explicit unsigned-build dialog — declining it also
-  disarms install-on-quit. Settings → Updates shows the phase main pushes over
-  `berry:auto-update:changed`. Scheduling, prerelease gating, feed logging and dialog policy
-  are unit-tested against a fake updater (18 cases); no real-install execution is claimed and
-  the rollback procedure (RUNBOOK §15) is documented but unexecuted until signing exists.
+  downloaded update installs only after an explicit unsigned-build dialog — install-on-quit is
+  disarmed before the dialog opens, and declining leaves it off. Settings → Updates shows the
+  phase main pushes over `berry:auto-update:changed`. Scheduling, prerelease gating, feed
+  logging and dialog policy are unit-tested against a fake updater (22 cases); no real-install
+  execution is claimed and the rollback procedure (RUNBOOK §15) is documented but unexecuted
+  until signing exists.
 
 - **Both clients can delete tracks, and the delete deletes the audio file (ADR-0019).**
   `POST /tracks/delete` carries up to 200 ids with `{trackIds, deleteFiles}` in and
@@ -138,8 +139,8 @@ are met (first `1.0.0`).
   annotations, TESTING §10), the IPC surface has a contract test (18 channels, untrusted
   sender refused, unknown path refused), and four visual baselines are opt-in via
   `pnpm test:e2e:visual` (host-bound: the renderer ships no fonts, TESTING §7.3). Measured
-  after the integration merge: `pnpm test` 72 files / 595 cases, desktop unit subset 21
-  files / 191 cases, desktop journeys 16/16. Schemathesis and a Trivy CI step stay deferred,
+  after the integration merge: `pnpm test` 72 files / 599 cases, desktop unit subset 21
+  files / 195 cases, desktop journeys 16/16. Schemathesis and a Trivy CI step stay deferred,
   reasons in TESTING §5 and CI_CD §4.1/§7.
 
 ### Changed
@@ -228,6 +229,22 @@ are met (first `1.0.0`).
   `analyzeTrack` passes the detected container and codec. Regression tests run a hung and a
   runaway stand-in binary and assert both are killed and the call rejects; a corrupt file now
   fails the attempt (retryable) instead of hanging it.
+- **The unsigned-build dialog could be skipped by quitting with it open.** `electron-updater`
+  registers its quit installer in the same tick as `update-downloaded`
+  (`BaseUpdater.executeDownload`: dispatch, then `addQuitHandler`), and that installer ran at
+  quit whenever `autoInstallOnAppQuit` was still true. The flag was disarmed only after the
+  dialog declined, so closing the app while the question was on screen installed the unsigned
+  update without an answer. `auto-update.ts` now disarms it synchronously before the dialog
+  opens, ignores a download that finishes during shutdown, and never re-arms the quit path;
+  only the explicit `Install update` button reaches `quitAndInstall()`. Three unit tests cover
+  the pending dialog, quit-during-dialog and download-after-stop paths (22 cases in the file).
+- **A failed auto-update download could stop the main process.** With `autoDownload: true`,
+  `checkForUpdates()` resolves with the download still in flight; a failed asset (404, bad
+  checksum, a connection dropped mid-transfer) rejected that `downloadPromise` with no observer,
+  and Node's default unhandled-rejection mode terminates main. The policy now attaches a no-op
+  `catch` — electron-updater still reports the error through `autoupdate.error` — and a unit test
+  emits the rejection and asserts no `unhandledRejection` fires.
+
 - **Grouped search paging, organise suffix bound and ten phantom contract properties.**
   The search cursor fingerprint hashed the whole `types` set, so a token from a default
   grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented
