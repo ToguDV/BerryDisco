@@ -3,7 +3,8 @@
  * the unsigned-install dialog ([ADR-0022](../../../../docs/adr/0022-desktop-auto-update.md)).
  *
  * These tests would fail without `auto-update.ts`: the module is the only place the 6 h interval,
- * the `-rc.` rule and the "declining also disables `autoInstallOnAppQuit`" rule exist. They prove
+ * the `-rc.` rule, the "disarm `autoInstallOnAppQuit` before the unsigned dialog" rule (a quit
+ * while the question is on screen must not install) and the decline rule exist. They prove
  * the policy, not an install — a real packaged install has not been run (signing is deferred,
  * owner 2026-12-10), and no test here claims otherwise.
  */
@@ -14,6 +15,7 @@ import {
   startAutoUpdate,
   UPDATE_CHECK_INTERVAL_MS,
   type AutoUpdaterPort,
+  type CheckForUpdatesResult,
   type UpdateLike,
 } from './auto-update.js';
 
@@ -69,9 +71,9 @@ class FakeUpdater implements AutoUpdaterPort {
   checkCalls = 0;
   quitAndInstallCalls = 0;
   feedUrl: string | null = 'https://github.com/ToguDV/BerryDisco/releases/download/v0.2.0/latest-linux.yml';
-  checkImpl: () => Promise<unknown> = () => Promise.resolve(null);
+  checkImpl: () => Promise<CheckForUpdatesResult | null | undefined> = () => Promise.resolve(null);
 
-  checkForUpdates(): Promise<unknown> {
+  checkForUpdates(): Promise<CheckForUpdatesResult | null | undefined> {
     this.checkCalls += 1;
     return this.checkImpl();
   }
@@ -208,9 +210,9 @@ describe('startAutoUpdate scheduling', () => {
     expect(harness.updater.checkCalls).toBe(1);
 
     // A check that never settles: ticks and a manual check must not start another.
-    let release: (value: unknown) => void = () => undefined;
+    let release: (value: CheckForUpdatesResult | null) => void = () => undefined;
     harness.updater.checkImpl = () =>
-      new Promise<unknown>((resolve) => {
+      new Promise<CheckForUpdatesResult | null>((resolve) => {
         release = resolve;
       });
     const pending = harness.checkNow();
@@ -314,6 +316,32 @@ describe('startAutoUpdate configuration', () => {
     expect(harness.log.find('autoupdate.error')?.level).toBe('error');
     harness.stop();
   });
+
+  it('observes the auto-download rejection, so a failed download cannot stop main', async () => {
+    const harness = start();
+    await flush();
+
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', record);
+    try {
+      // `autoDownload: true` makes the check resolve while the download is in flight. This is the
+      // promise electron-updater returns (and also reports through `error` when it rejects); if
+      // nobody observes it, Node's default mode terminates the main process.
+      const failedDownload = Promise.reject(new Error('asset 404'));
+      harness.updater.checkImpl = () => Promise.resolve({ downloadPromise: failedDownload });
+      expect(await harness.checkNow()).toBe(true);
+      // Give Node a macrotask to report any rejection nobody observed.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+
+    expect(unhandled).toEqual([]);
+    harness.stop();
+  });
 });
 
 describe('startAutoUpdate install policy', () => {
@@ -327,8 +355,74 @@ describe('startAutoUpdate install policy', () => {
 
     expect(confirm).toHaveBeenCalledWith({ version: '0.3.0' });
     expect(harness.updater.quitAndInstallCalls).toBe(1);
-    expect(harness.updater.autoInstallOnAppQuit).toBe(true);
+    // It stays disarmed after an explicit install: `quitAndInstall()` is the install, and the
+    // flag must not re-arm the silent quit path for the rest of the session.
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
     harness.stop();
+  });
+
+  it('disarms install-on-quit before the dialog is answered, so a quit cannot install it', async () => {
+    let answer: (confirmed: boolean) => void = () => undefined;
+    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const harness = start({ unsignedBuild: true, confirmUnsignedInstall: confirm });
+    await flush();
+    expect(harness.updater.autoInstallOnAppQuit).toBe(true);
+
+    harness.updater.emitDownloaded({ version: '0.3.0' });
+    // Listeners run synchronously. This is the exact point where electron-updater's
+    // `addQuitHandler()` reads the flag (BaseUpdater.executeDownload: dispatch, then add), with
+    // the dialog still pending; it must already be off or closing the app installs.
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
+
+    answer(true);
+    await flush();
+    expect(harness.updater.quitAndInstallCalls).toBe(1);
+    harness.stop();
+  });
+
+  it('a quit while the dialog is open never installs, even if the dialog is later confirmed', async () => {
+    let answer: (confirmed: boolean) => void = () => undefined;
+    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const harness = start({ unsignedBuild: true, confirmUnsignedInstall: confirm });
+    await flush();
+
+    harness.updater.emitDownloaded({ version: '0.3.0' });
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
+
+    // The quit sequence starts while the dialog is still on screen (`before-quit` → stop()).
+    harness.stop();
+    answer(true);
+    await flush();
+
+    expect(harness.updater.quitAndInstallCalls).toBe(0);
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
+    expect(harness.log.find('autoupdate.install.deferred')?.fields?.reason).toBe('stopped');
+  });
+
+  it('a download that finishes after stop() opens no dialog and installs nothing', async () => {
+    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(async () => true);
+    const harness = start({ unsignedBuild: true, confirmUnsignedInstall: confirm });
+    await flush();
+
+    harness.stop();
+    harness.updater.emitDownloaded({ version: '0.3.0' });
+    await flush();
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(harness.updater.quitAndInstallCalls).toBe(0);
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
+    expect(harness.log.find('autoupdate.install.skipped')?.fields?.reason).toBe('stopped');
   });
 
   it('declining the dialog also disables install-on-quit, so the update is not installed silently', async () => {

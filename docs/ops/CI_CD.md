@@ -332,9 +332,12 @@ Auto-update is wired in the main process ([ADR-0022](../adr/0022-desktop-auto-up
 so it survives the logger's path redaction), and a native unsigned-build dialog shown before an
 install. That dialog was described below as already existing; it was not in the tree (the only
 `dialog` uses were the file-open dialogs), so it is implemented with this slice in
-`main/index.ts`, injected into the policy module. Declining it — the default button is `Later` —
-lands in `autoupdate.install.deferred` and also sets `autoInstallOnAppQuit: false`, so an
-unsigned update can never install silently at the next quit. The policy (6 h scheduling,
+`main/index.ts`, injected into the policy module. For an unsigned build
+`autoInstallOnAppQuit` is turned off before the dialog opens — electron-updater registers its
+quit installer in the same tick as the download event — so closing the app while the question is
+still on screen installs nothing. Declining it — the default button is `Later` — lands in
+`autoupdate.install.deferred` and leaves install-on-quit off; only the explicit `Install update`
+button reaches `quitAndInstall()`. The policy (6 h scheduling,
 single-flight checks, `-rc.` gating, dialog outcomes, error logging) is unit-tested against a
 fake updater in `auto-update.test.ts`; nothing runs unpackaged, and
 `BERRYDISCO_AUTO_UPDATE=off` disables it for the E2E journeys. The publish half already exists
