@@ -95,7 +95,7 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         transcodeCache: false,
         smartCollections: true,
         playbackEvents: true,
-        search: false,
+        search: true,
         statsDetail: false,
         multiDeviceResume: false,
         externalEnrichment: false,

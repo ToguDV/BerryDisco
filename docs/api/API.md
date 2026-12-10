@@ -206,6 +206,15 @@ Filtering uses explicit query parameters, never a query language; all filters co
 Tracks accept `albumId`, `artistId`, `albumArtistId`, `genreId`, `codec`, `metadataConfidence`,
 `year`, `fromYear`, `toYear`, `addedAfter`, `addedBefore`; albums accept `artistId`, `year`,
 `addedAfter`. `metadataConfidence=low` backs the seeded "Needs review" collection.
+
+`GET /search` is the one endpoint whose page is grouped: `limit` caps each group (1–50, default
+10) and the response carries `nextCursors` with one token per requested group instead of a
+single `nextCursor`. Send a token back as `cursor` **with `types` restricted to its group** —
+`types=tracks&cursor=…` — because the cursor is a position in that group's ranking; combining it
+with two groups is 400 `invalid_request`. Ranking is Postgres `tsvector` over title, album and
+artist names, accent-folded with `unaccent`, plus `pg_trgm` similarity, so a misspelling or a
+missing accent still matches; the score is not exposed, only the order, and ties break on id.
+The response echoes the normalised query (NFKC, lower-cased, inner whitespace collapsed).
 ## 7. Upload protocol
 ### 7.1 Two-step and resumable
 
@@ -391,6 +400,7 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `playlists.reorder` | Playlist CRUD, item reorder by full permutation. |
 | `collections.smart` | Rule-based collections with a closed field/operator enum. |
 | `playback.events` | Playback telemetry ingestion. |
+| `search` | `GET /search`: ranked, grouped, typo-tolerant full-text search (M3). |
 
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
@@ -399,9 +409,9 @@ without parsing strings. Ignore unknown capabilities and feature keys.
 ## 10. Endpoint reference
 
 Every row links to its `operationId` in `openapi.yaml`. `Auth` = `Bearer` means the header is
-required. The one `M3` operation (`GET /search`) is reserved in the contract but **not implemented
-by a v1 server** (`x-berry-milestone: M3`); a v1 server returns 404 and clients gate on
-capabilities.
+required. `x-berry-milestone` names the milestone an operation belongs to; a server built before
+that milestone answers 404 for it, so clients gate the call on the matching capability instead of
+on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by this server.
 
 | Tag | operationId | Method and path | Auth | Purpose |
 | --- | --- | --- | --- | --- |
@@ -448,7 +458,7 @@ capabilities.
 | Collections | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
 | Collections | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
 | Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
-| Search (M3) | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Full-text search; 404 on a v1 server. |
+| Search | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Ranked full-text search over tracks, albums and artists; one cursor per group. |
 ## 11. Rate limits
 
 Limits apply per account, IP or session as noted. 429 responses carry `Retry-After` in seconds;
@@ -467,7 +477,7 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | Stream, download, cover | 600 | 1 min | account |
 | `POST /playback/events` | 60 batches | 1 min | device |
 | `/health`, `/health/ready` | 60 | 1 min | IP |
-| `GET /search` (M3) | 120 | 1 min | account |
+| `GET /search` | 120 | 1 min | account |
 
 Chunk `PUT`s and `GET /imports/{id}` are budgeted per session or per job and do **not** consume the
 600/min read window, so a long import does not starve the reads the interface needs. The batch poll
@@ -488,12 +498,13 @@ completes or `DELETE`s its session.
 - Deprecations carry `Deprecation: true` and a `Sunset` HTTP date, are marked `deprecated: true`
   in `openapi.yaml`, and get at least 90 days or one client release, whichever is longer. Removal
   happens in v2, never inside v1, and v1 stays supported for at least 12 months after v2 ships.
-- `x-berry-milestone` marks reserved operations; a v1 server returns 404 for them.
+- `x-berry-milestone` names the milestone an operation belongs to, not a promise that every
+  server serves it: a server built before that milestone returns 404, and clients gate on the
+  capability.
 ## 13. What is not in v1
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Search (`GET /search`) | M3, reserved | Full-text search with trigram tolerance; 404 on v1, gated by capability `search`. |
 | Stats detail | M3 | Per-genre, per-year and top-track breakdowns; v1 only returns totals from `/server/stats`. |
 | Multi-device resume and device list | M3 | `GET /server/playback` does not exist; only `logout` with `allDevices` manages sessions. |
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |

@@ -10,6 +10,20 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
+  v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
+  `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
+  default 10), and ranked in Postgres by `tsvector` over title/album/artist names, accent-folded
+  with `unaccent`, plus `pg_trgm` similarity for misspellings — no external search engine. The
+  contract change is additive: the response gains `nextCursors` (one opaque cursor per requested
+  group) and the request gains `cursor`, which is only valid together with a single `types` value
+  because a cursor is a position in that group's ranking. Migration `0006_search_tuning.sql` adds
+  the two trigram indexes the fuzzy branches need (`albums.title_key`, `artists.name_key`) and
+  backfills `tracks.search_doc` with `unaccent`, which the import and tag-edit writers now apply
+  as well. `apps/api/test/integration/search.test.ts` asserts the M3 acceptance case (expected
+  track in the top 3 for 50 hand-written queries) plus auth, validation, cursor and capability
+  behaviour.
+
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per

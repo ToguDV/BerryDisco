@@ -17,6 +17,7 @@ import { registerBrowseRoutes } from './routes/browse.js';
 import { registerCollectionRoutes } from './routes/collections.js';
 import { registerPlaybackRoutes } from './routes/playback.js';
 import { registerPlaylistRoutes } from './routes/playlists.js';
+import { registerSearchRoutes } from './routes/search.js';
 import { registerServerRoutes } from './routes/server.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import { registerTrackRoutes } from './routes/tracks.js';
@@ -259,17 +260,7 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
       registerPlaylistRoutes(api, ctx);
       registerCollectionRoutes(api, ctx);
       registerPlaybackRoutes(api, ctx);
-
-
-      api.get('/search', async (request, reply) => {
-        return reply
-          .code(404)
-          .send(
-            errorEnvelope(request, 'not_found', 'Search is reserved for M3 and not implemented by this server.', {
-              reason: 'search_not_implemented',
-            }),
-          );
-      });
+      registerSearchRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
   );
