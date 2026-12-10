@@ -711,7 +711,7 @@ capabilities in `/server/info`.
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
 | [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
-| [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
+| [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Accepted |
 | [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Superseded by 0018 |
 | [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
 | [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted |

@@ -115,3 +115,17 @@ decision: the accepted half (signal 2 plus the three surfaces) is in the tree an
 `apps/api/test/integration/recommendations.test.ts`, and the half that is not (signal 1,
 `track_features`/`track_embeddings`) is recorded above as the remaining work. This ADR is therefore
 `Accepted` as of this note; populating signal 1 is an additive migration under it, not a new one.
+
+## Implementation note (2026-12-10) — status at documentary closure
+
+All three M4 pieces named for this ADR are implemented in the tree: the three recommendation
+surfaces (above), the `track_features` backfill (`features.analyze`, migration
+`0006_track_features.sql`, essentia.js with a recorded `signal-fallback`), and — under
+[ADR-0021](0021-transcode-cache.md) — the opt-in transcode cache the milestone also carried. The
+ADR therefore stands as `Accepted`.
+
+One gap remains open and is stated plainly so nobody reads `similar_to` as audio similarity: no
+surface ranks on the stored embedding yet. The backfill populates `track_features`; the ranking
+still orders `similar_to` by metadata (album, album artist, genre, year ±10). Making the ranking
+read the embedding is additive work under this ADR — it changes the order inside `similar_to`,
+not the response shape — and until it lands, "sounds like" is not a claim any surface makes.

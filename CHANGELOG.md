@@ -10,433 +10,192 @@ are met (first `1.0.0`).
 
 ### Added
 
-- **The desktop playback/recommendation slice and the Android playback/offline/recommendation
-  slice are integrated into one tree.** The merge resolutions keep both sides' behaviour: the
-  `contract:lint` step in the `verify` chain alongside the current suite counts, the Android
-  player's download-aware stream resolver together with its cross-device resume lookup, both
-  Settings rows (pending playlist edits and the capability-gated Stats/Downloads entries), the
-  merged `en.json` (twelve namespaces, 189 leaves), the desktop's capability-gated Search, Stats,
-  Organise and Recommendations surfaces, and both players' shuffle/repeat, cross-device resume
-  and recommendation surfaces. The desktop branch's migration renumbering (0006 → 0007/0008) is
-  not taken: `schema_migrations` keys rows by filename, so the files keep the names an applied
-  database already knows (`0006_playback_position.sql`, `0006_search_tuning.sql`,
-  `0006_track_features.sql`, the last with the retryable-failure semantics the integrated worker
-  implements) and no instance re-runs a migration under a new name. Generated contract types are regenerated from
-  the merged `openapi.yaml`. No physical-device or signing claim is made: Android on a physical
-  device and macOS/Windows signing/notarisation remain owner-deferred (TESTING §12.1).
+- **Search, stats, resume, offline queue, organise and metrics (M3) are implemented on the
+  server and in both clients.** The slices landed as separate branches and are integrated into
+  one tree with both sides' behaviour kept (the merged `en.json` carries twelve namespaces, 189
+  leaves; generated contract types are regenerated from the merged `openapi.yaml`). Per area:
+  - *Search.* `GET /search` ships ranked (`tsvector` over title/album/artist, accent-folded with
+    `unaccent`, plus `pg_trgm` for misspellings — no external engine), grouped by entity with
+    one opaque cursor per group (`nextCursors`; a cursor is valid only with a single `types`
+    value). Migration `0006_search_tuning.sql` adds the trigram indexes and backfills
+    `search_doc`; import and tag-edit writers apply `unaccent` too. `/server/info` advertises
+    the `search` capability. Both clients gate on it: desktop route and Android tab, silent
+    under two characters, an older server degrades by absence. Acceptance (expected track in
+    the top 3 for 50 hand-written queries) is asserted in
+    `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture,
+    and no `/search` phase exists in the load test, so the p95 half of the M3 exit criterion is
+    unmeasured (TESTING §12.1).
+  - *Stats and multi-device resume.* Capabilities `stats.detail` and `playback.resume`
+    (`features.statsDetail` / `features.multiDeviceResume: true`). `GET /server/stats/tracks`,
+    `/albums` and `/artists` rank aggregates derived from `play_events` at read time over an
+    optional `[from, to)` window; `/year-in-review` returns one UTC year's totals and monthly
+    buckets. Artist identity is the credited performer with the album-artist fallback.
+    `GET /server/playback` returns the latest event per `(deviceId, trackId)`; clients report
+    the additive `positionMs` (migration `0006`); older events resume at `msPlayed`. Both
+    clients render the stats surfaces (Android behind the thirty-play threshold,
+    `Not enough plays yet`; desktop capability-gated) and offer another device's position as
+    one non-blocking action.
+  - *Offline playlist queue.* Server: `POST /playlists/mutations` applies 1–100 queued edits
+    in one transaction under one required `Idempotency-Key` — a duplicate delivery returns the
+    stored response with `Idempotent-Replay: true`, a failure rolls the batch back, and a
+    create may carry a `clientId` later operations reference (capability
+    `playlists.mutations.replay`). Android sends the four void writes (reorder, add, remove,
+    delete) from its SQLite `playlist_mutations` table, one stored batch key, replay at launch
+    and on foreground, rows discarded only on a 200; a create and a rename stay online-only.
+    Settings → Diagnostics shows `Pending edits` while non-empty. **A replay from a physical
+    Android device is deferred by the owner (2026-12-10) and is not claimed as tested.**
+  - *Organise library.* `GET /library/organise/plan` returns the dry-run rename diff into the
+    canonical `{AlbumArtist}/{Album}/{NN} {Title}.{ext}` tree, case-insensitively, with
+    `collision`/`blocked` reporting; `POST /library/organise/apply` requires
+    `{"confirm": true}`, answers `202` and enqueues `library.organise`, so the worker renames
+    and updates `tracks.file_path` (destination reserved by exclusive create; import shares the
+    one canonical-path definition in `packages/fs/src/organise.ts`). Desktop exposes it in
+    Settings → Library behind a typed `ORGANISE` confirmation; the mobile client does not.
+    Covered on a 300-track fixture; the 20k wall clock is not measured.
+  - *Metrics.* Prometheus `/metrics`, off by default and never anonymous: while
+    `METRICS_ENABLED` is off the route is not registered; on, `METRICS_TOKEN` (≥ 32 bytes) is
+    mandatory or the server refuses to boot. Templated-route request count/duration/bytes,
+    stream Range/byte counters, `import_jobs` counts, queue depth, library size, inbox bytes,
+    pool connections and the readiness gauge. An ops surface, not part of the JSON contract.
 
-- **The Android client ships M3 playback and M4 recommendations: shuffle and repeat, resume from
-  another device, an offline playlist queue, and the three recommendation surfaces.**
-  - *Shuffle and repeat.* `PlayerState` carries a play order over the queue's indexes: the identity
-    permutation or a seeded Fisher-Yates permutation with the playing row pinned first
-    (`domain/playOrder.ts`). Next and Previous walk that order, so Previous after a shuffle plays
-    the row the user actually heard; removing a track remaps the order instead of reshuffling the
-    rest; repeat is `off`, `all` (wraps the order) or `one` (replays the row that ended without
-    reloading it). Both controls are real now, with state in the accessible name and
-    `aria-selected`, never in colour alone (`DESIGN.md` §5.6).
-  - *Multi-device resume.* Every telemetry record carries `positionMs`, and the player asks
-    `GET /server/playback?trackId=` after playback starts. `domain/resume.ts` keeps the answer
-    honest: this device's own rows and finished listens are ignored, and only a position past five
-    seconds and before 95 % of the track is offered. The offer is one button above the seek
-    (`Continue from 3:03`) that seeks when pressed; nothing blocks audio and nothing is a dialog.
-  - *Offline playlist queue.* The four playlist writes that return no body (reorder, add, remove,
-    delete) queue in the app's one SQLite database (`playlist_mutations`, schema version 2, next to
-    `upload_tasks`), one `Idempotency-Key` per batch stored with the rows, and replay once at launch
-    and on every foreground against `POST /playlists/mutations`. Rows are discarded only on a 200,
-    so a lost response replays the same bytes and the server answers with its stored result: a
-    second attempt cannot duplicate a reorder, an add or a delete. A create and a rename stay
-    online-only, because a create has no server id yet and a rename returns the playlist the screen
-    renders. Settings → Diagnostics shows `Pending edits` while the queue is not empty.
-  - *Recommendations.* A `For you` chip on the Library tab lists Forgotten favourites and Discovery,
-    and a track's detail screen starts radio from that row. Every row shows its reason as a badge
-    (`Similar`, `You play`, `Rediscover`) — a name, not a sentence — and plays its own list.
-    Unknown reasons from a newer server keep their row. The ranking is the API's (metadata plus play
-    history); no surface reads `track_features` yet.
-  - *Verification, and its limits.* Jest covers the order arithmetic, the resume rule, the batch
-    key and the replay (including a lost response and a duplicate delivery), the repository paths
-    and both screens, and the design gate renders the two new surfaces at 390 × 844. **Not proven:
-    anything on a physical Android device.** The owner deferred device testing on 2026-12-10, so
-    the queue's SQLite statements, a replay from a phone and the resume offer on a real device are
-    unproven; the 30-day dogfood does not cover them. No lyrics work was done: the now-playing tab
-    keeps its `Arrives in M4` placeholder, which is where `DESIGN.md` §11.5 and the M4 scope leave it.
-- **The Android client ships the M3 surfaces: search, stats and offline downloads.**
-  `SearchPlaceholderScreen` is gone; the Search tab is a real field against `GET /search`,
-  grouped by entity, normalised the way the server normalises it, silent under two characters,
-  and gated on the `search` capability — a server that lacks it shows `Search unavailable` and
-  opens no field. A new `/stats` screen renders the three `stats.detail` rankings as independent
-  sections (own skeleton, own one-line failure with Retry, `Not enough plays yet` under the
-  design's thirty plays) and is gated on `stats.detail`; it is reached from a Settings row, as is
-  the new offline manager. Offline audio is the `queued|downloading|ready|failed` machine of
-  ADR-0007 implemented for real: explicit `Keep offline` on an album, one serial attempt at a
-  time, a failure recorded as a row with a retry, least-recently-used eviction with the playing
-  track pinned, a `download_tracks` SQLite table, and a player resolver that prefers a `ready`
-  local file over the stream — so a downloaded album plays with the server stopped, its metadata
-  marked stale and no track it never had. Jest covers the machine, the eviction order, the
-  offline album projection and the server-stopped playback through the engine over an in-memory
-  store; the Android device behaviour (real `expo-sqlite`, real document-directory writes) stays
-  **unproven** and deferred by the owner (2026-12-10, `docs/qa/TESTING.md` §8.2). The design gate
-  grew three states (a real search query, the capability gate, the stats rankings and the empty
-  offline manager) and its mock now advertises the real capability strings.
+- **Offline downloads (Android, M3).** Explicit `Keep offline` on an album drives the
+  `queued|downloading|ready|failed` machine (ADR-0007): one serial attempt at a time, a
+  recorded failure with retry, least-recently-used eviction with the playing track pinned, a
+  `download_tracks` SQLite table, and a player resolver that prefers a `ready` local file over
+  the stream — a downloaded album plays with the server stopped, metadata marked stale, no
+  track the server never had. Jest covers the machine, eviction, projection and
+  server-stopped playback over in-memory ports; the real `expo-sqlite` driver and
+  document-directory writes are **unproven** (owner-deferred device pass, TESTING §8.2/§8.4).
 
-- **Desktop gained the M3 search, stats and organise surfaces.** Search is a capability-gated
-  route (`search` / `features.search`) with grouped track, album and artist results from
-  `GET /search`; Stats is gated on `stats.detail` and renders the per-track, per-album and
-  per-artist play aggregates; Organise library (Settings → Library, gated on `library.organise`)
-  shows the dry-run `from` → `to` diff and applies only from a typed `ORGANISE` confirmation —
-  the plan alone moves nothing. All three are TanStack Query reads (no `useEffect` fetching) over
-  the existing token-only styles, and `search-stats-organise.spec.ts` covers the journeys end to
-  end against the packaged app, including a file that moves only after the typed word. The desktop
-  i18n table follow-up is not in this change: renderer copy still lives in components and pure
-  `lib/` modules, as before.
-- **Desktop playback modes, cross-device resume and recommendation surfaces.** The player bar's
-  shuffle and repeat controls are live: shuffle is a permutation of queue slots with the current
-  track first (previous walks it backwards; adds, play-next, removals and reorders remap it),
-  repeat cycles off → all → one (repeat-one restarts at a natural end; manual next still
-  advances), and telemetry now reports `positionMs`. When the server advertises
-  `playback.resume`, another device's mid-track stop is offered once per session as a
-  persistent toast (never a modal) and resumes through a pending seek. The capability-gated Recommendations screen lists
-  forgotten favourites and the discovery mix with each row's server `reason` visible, the track
-  panel gains `Play radio` seeded by that track, and the queue keeps the reason while a radio
-  queue plays. Settings → Updates shows the auto-update phase main pushes over
-  `berry:auto-update:changed` (no signing change: macOS/Windows signing stays deferred by the
-  owner, 2026-12-10, and no physical-device or signed-build run is claimed). Semantics are covered
-  by `store/player.test.ts`, `lib/resume.test.ts` and `lib/recommendations.test.ts`; bandwidth
-  cap was not built — no server setting backs it.
-- **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
-  v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
-  `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
-  default 10), and ranked in Postgres by `tsvector` over title/album/artist names, accent-folded
-  with `unaccent`, plus `pg_trgm` similarity for misspellings — no external search engine. The
-  contract change is additive: the response gains `nextCursors` (one opaque cursor per requested
-  group) and the request gains `cursor`, which is only valid together with a single `types` value
-  because a cursor is a position in that group's ranking. Migration `0006_search_tuning.sql` adds
-  the two trigram indexes the fuzzy branches need (`albums.title_key`, `artists.name_key`) and
-  backfills `tracks.search_doc` with `unaccent`, which the import and tag-edit writers now apply
-  as well. `apps/api/test/integration/search.test.ts` asserts the M3 acceptance case (expected
-  track in the top 3 for 50 hand-written queries) plus auth, validation, cursor and capability
-  behaviour.
-- **Listening stats and multi-device resume are served by the API** (capabilities `stats.detail`
-  and `playback.resume`; `features.statsDetail` / `features.multiDeviceResume` now `true`).
-  `GET /server/stats/tracks`, `/albums` and `/artists` rank aggregates derived from `play_events`
-  at read time (`playCount`, `lastPlayedAt`, `totalMsPlayed`, `completedCount`) over an optional
-  `[from, to)` window; `GET /server/stats/year-in-review` returns one UTC calendar year's totals,
-  monthly buckets and top tracks. The artist identity is the credited performer with the
-  album-artist fallback, matching `Track.artists`. `GET /server/playback` returns the latest
-  event per `(deviceId, trackId)` pair, so a client on another device can resume where playback
-  stopped; clients report the playhead as the additive `positionMs` field on
-  `POST /playback/events` (migration `0006` adds the nullable `play_events.position_ms` column,
-  and older events resume at `msPlayed`).
-- **`organise library` is an explicit, two-step action.** `GET /library/organise/plan` returns the
-  rename diff into the canonical `{AlbumArtist}/{Album}/{NN} {Title}.{ext}` tree without touching
-  anything, with `from`/`to` per track and a `collision` when a ` (2)` suffix was needed; names are
-  compared case-insensitively over the whole path because SMB, NTFS and default APFS volumes fold
-  case. `POST /library/organise/apply` requires `{"confirm": true}`, answers `202` and enqueues a new
-  `library.organise` pg-boss queue, so the worker — not the request — does the renaming and updates
-  `tracks.file_path`; the destination is reserved with an exclusive create, so a sibling the index
-  does not know about is never overwritten. Import and organise now share one definition of the
-  canonical path (`packages/fs/src/organise.ts`), and the dry-run is deterministic and covered by a
-  unit test; apply is covered end to end on a 300-track fixture. The 20k-track wall clock is not
-  measured, and no client exposes the action yet (ADR-0005, API.md §8.3).
-- **Prometheus `/metrics`, off by default and never anonymous.** With `METRICS_ENABLED=true` the
-  API serves the families in `docs/ops/OBSERVABILITY.md` §6 in text format; `METRICS_TOKEN`
-  (≥ 32 bytes) is mandatory and the server refuses to boot without it, so an enabled endpoint is
-  never open. While the flag is off the route is not registered at all. HTTP request count,
-  duration histogram and response bytes are recorded per templated route (never a raw path), plus
-  stream Range/byte counters, `import_jobs` status counts, queue depth, library size, inbox bytes,
-  this process's pool connections and the readiness gauge. `/metrics` is an ops surface, not part
-  of the JSON contract in `openapi.yaml`.
-- **The server can replay an offline playlist queue exactly once.** `POST /playlists/mutations`
-  (API §8.3, capability `playlists.mutations.replay`) takes 1–100 queued playlist edits
-  (`create_playlist`, `patch_playlist`, `add_items`, `replace_items`, `remove_item`,
-  `delete_playlist`) and applies them in request order inside one transaction under one
-  required `Idempotency-Key`: a duplicate delivery returns the stored response with
-  `Idempotent-Replay: true` and changes nothing, a failed operation rolls the whole batch
-  back, and a create may carry a client-generated `clientId` that later operations in the
-  batch reference until the server id comes back in the result. This is the server side of
-  ADR-0007's M3 queue; the Android client sends batches from 2026-12-10 (see below), and replay
-  from a physical Android device is deferred by the owner (2026-12-10) and not claimed as tested.
-  Proven by `apps/api/test/integration/playlist-mutations.test.ts` (9 cases, including concurrent
-  duplicate delivery).
-- **The transcode cache is implemented: ALAC, APE, WMA and DSD play when `TRANSCODE_ENABLED` is
-  on.** A new pg-boss queue, `media.derivative`, is drained by the worker at one job in flight; it
-  spawns `ffmpeg` (bundled in the image, `MEDIA_THREADS` threads) and writes
-  `derived/transcode/{sha256}/aac-160.m4a`, the content-addressed path ADR-0005 reserved. The API
-  serves that file from `GET /tracks/{id}/stream` (and `HEAD`) with the existing Range/ETag/416
-  machinery, adds `X-Berry-Audio-Source` and `X-Berry-Transcode-Profile`, and enqueues the job with
-  a pg-boss singleton key when a play finds no derivative, so the play itself never waits for an
-  encoder. `GET /tracks/{id}/download` keeps returning the original. The cache is capped by
-  `TRANSCODE_CACHE_MAX_MB` (default 4096) with least-recently-used eviction by mtime; `library.gc`
-  reaps derivatives whose digest no track owns. Tests cover the job, the cache hit (ffmpeg not
-  invoked twice), LRU eviction and the HTTP behaviour end to end (ADR-0021, TESTING §3.7).
-- **M4 audio analysis: `track_features` backfilled by the worker.** Migration
-  `0006_track_features.sql` adds one
-  row per analysed track (bpm, key/scale, energy, valence, loudness, danceability, a 512-dim
-  embedding as `double precision[]` — the shipped Postgres images carry no pgvector). The new
-  low-priority `features.analyze` queue (`apps/worker/src/features/`) decodes each track with
-  ffmpeg and computes features with essentia.js (WASM, external to the production bundle so
-  its `.wasm` stays resolvable); when the WASM analyser cannot run, deterministic signal
-  estimators produce the row instead, recorded as `signal-fallback` — never as essentia.
-  Valence is BerryDisco's documented heuristic in both paths (essentia core has no valence
-  algorithm). The backfill is resumable: only terminal rows are stored, the sweep re-sends
-  tracks without a `done` row, and a restart recomputes none of them. Progress is visible in
-  `GET /server/stats` (`featuresAnalyzedCount`, `featuresPendingCount`,
-  `featuresFailedCount`). The runtime image now ships ffmpeg, which M4 decoding requires.
-- **Recommendations exist, and every row explains itself.** M4's three surfaces are served from
-  the track index and play history with no new table, no model and no external service:
-  `GET /recommendations/radio?seedType=track|album|artist&seedId=…` returns 20 rows by default,
-  never the track seed (an album or artist seed is a similarity source, not a ban), ordering
-  metadata similarity (album, album artist, genre, year ±10) before the recency-weighted play
-  score and then untouched tracks; `GET /recommendations/forgotten` lists tracks played at least
-  once and silent for 30 days, most-played first; `GET /recommendations/discovery` lists
-  never-played tracks nearest the account's most-played genres and album artists. Each row carries
-  `reason` (`similar_to`, `because_you_play`, `rediscover`), the order is deterministic, and
-  `GET /server/info` now advertises the `recommendations` capability and
-  `features.recommendations: true`. Cold start degrades honestly: with no play history radio
-  fills from metadata and labels the fill `rediscover`, Discovery returns the newest never-played
-  tracks, and Forgotten favourites is empty. In an empty library Forgotten favourites and
-  Discovery answer `200 {items: []}`; radio answers `404` instead, because its seed id is required
-  input and an empty library contains no seed to name (API.md §15).
-  Contract-first: the three paths and the `RecommendationList`/`RecommendationItem` schemas went
-  into `docs/api/openapi.yaml` before the Zod query schemas and the generated types (API.md §15,
-  ARCHITECTURE §6/§7). Audio-feature similarity (ADR-0012 signal 1) is not populated yet, so
-  `similar_to` means metadata resemblance, not "sounds like".
-- **The planned contract and coverage gates now run.** `parseRange` moves from an unexported
-  inline function in the stream route to `apps/api/src/lib/ranges.ts` — the module ADR-0010
-  names at 100% — with unit tests for the malformed, open-ended, multi-range, suffix and
-  unsatisfiable cases, and the file is gated at 100% on every coverage axis (measured
-  2026-12-10; `domain/` branches at 64.81% remain the one documented ADR-0010 deviation, and
-  the global floors were re-measured to 48/71/74/48). `pnpm contract:lint` (Redocly, new
-  `redocly.yaml`) runs inside `pnpm verify` and caught two stale spots in the contract
-  document on its first run — the license object now carries the AGPL-3.0-only SPDX
-  identifier ADR-0013 accepted, and the `ImportIds` example conforms to its array schema
-  (generated types regenerated). Breaking changes against the PR base are checked by a new
-  `contract-breaking` CI job (pinned, checksum-verified oasdiff 1.42.0 via
-  `scripts/check-contract-breaking.sh`; exercised 2026-12-10 with a deliberate breaking
-  change on a scratch copy, which it caught). A separate weekly `audit` workflow runs
-  `pnpm audit` over both workspaces, non-blocking while findings are non-zero (36 measured
-  2026-12-10). Schemathesis and a Trivy CI step stay deferred, with the reasons recorded in
-  TESTING §5 and CI_CD §4.1/§7.
+- **Shuffle, repeat and cross-device resume in both players.** Android: a play order over
+  queue indexes (identity, or seeded Fisher-Yates with the playing row pinned first);
+  Previous after a shuffle plays what was actually heard, removals remap instead of
+  reshuffling; repeat `off|all|one` (`one` replays without reloading). Desktop: the same
+  semantics in the renderer store, with queue mutations remapping the permutation. Both report
+  `positionMs` per telemetry segment; the resume offer is one button/toast, never a modal
+  (Android ignores its own device and finished listens; desktop offers once per session under
+  `playback.resume`). No bandwidth cap shipped — no server setting backs it.
 
-### Fixed
+- **Recommendations (M4) in the API and both clients.** `GET /recommendations/radio`
+  (seed required; unknown seed → `404`), `/forgotten` and `/discovery` rank stored metadata
+  and play history in bounded SQL with no new table and no model; every row carries its
+  `reason` (`similar_to`, `because_you_play`, `rediscover`) and the order is deterministic.
+  `/server/info` advertises the `recommendations` capability. Desktop `/for-you` plus track
+  radio; Android `For you` chip and track-detail radio; every row shows its reason. Cold
+  start degrades honestly (Forgotten favourites is empty with no history; in an empty
+  library Forgotten favourites and Discovery answer `200 {items: []}`, radio `404`).
+  `similar_to` currently means metadata resemblance: **no surface ranks on `track_features`
+  yet** (next bullet).
 
-- **M4 track-features review corrections.** The `featuresPendingCount` description in
-  `openapi.yaml` is now quoted (the unquoted comma split the flow mapping and dropped the
-  pending/failed formula from the contract and both generated artefacts) and the
-  `GET /server/stats` response example carries the three counters. Stats now count only
-  terminal failures (`failed` with `attempts >= 3`) as `featuresFailedCount`; a retryable
-  `failed` row counts as pending, matching the sweep. Analysis decoding uses the validated
-  `FFMPEG_PATH`/`config.ffmpegPath` instead of an undocumented `BERRYDISCO_FFMPEG` env var.
-  The backfill sweep pages until the backlog is enqueued (bounded at 10,000 jobs per run)
-  instead of 500 tracks per 6-hourly GC. ADR-0012 records the `double precision[]`
-  embedding decision in place of pgvector.
-- **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
-  existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
-  remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per
-  selection, up to 200 ids, `{trackIds, deleteFiles}` in and `{deleted, missing, deleteFiles}`
-  out, idempotent by key, with ids the server no longer had reported in `missing` instead of a
-  404 (ADR-0019, API.md §8.2) — and the UI that uses it. Desktop: a `Remove from library` row
-  action, a track-detail button, `Ctrl/Cmd+click` selection with `Ctrl/Cmd+A`, and `Delete` for
-  the selection, all behind one confirm dialog. Android: the track detail screen gets the action
-  and rows get a long-press sheet. `deleteFiles` defaults to `true` and requires typing `DELETE`;
-  keeping the file is the alternative in the same dialog. The player queue drops deleted tracks on
-  both clients, and stops when the playhead itself is deleted.
-- **The desktop client now consumes its update feed.** `electron-updater` (^6.8.11) and the
-  main-process wiring (`src/main/auto-update.ts`, ADR-0022): `autoDownload` and
-  `autoInstallOnAppQuit` on, a check on launch and every 6 h, `allowPrerelease` only for
-  `-rc.` builds, the resolved feed URL logged on every check. Builds are still unsigned
-  (macOS/Windows signing deferred by the owner, 2026-12-10), so a downloaded update installs
-  only after an explicit unsigned-build dialog — declining it also disarms install-on-quit, so
-  nothing installs silently. The 6 h scheduling, prerelease gating, feed logging and dialog
-  policy are unit-tested against a fake updater (15 cases); no real-install execution is
-  claimed, and the rollback procedure is documented but unexecuted in `docs/ops/RUNBOOK.md` §15
-  until signing exists. The feed itself has been published since v0.1.1 (CI_CD §8.2).
-- **The desktop journeys now fail on an accessibility regression.** `@axe-core/playwright` scans
-  fourteen stable states (connect, library, the upload drawer, the player before and after a seek,
-  the playback-modes player, the offline library, track details, the remove dialog, search results,
-  the stats lists, the organise plan and dialog, and the connect screen again under the shipped
-  CSP) with `wcag2a`, `wcag2aa` and `wcag21aa`; critical and serious violations fail the test and
-  moderate ones are attached to the report as `axe:advisory` annotations
-  (`apps/desktop/e2e/support/axe.ts`, TESTING §10). The first run found one serious violation —
-  `aria-prohibited-attr` on the playing mark, a generic span that a label may not name — fixed by
-  giving it `role="img"` in `TrackTable.tsx` and `QueuePanel.tsx`. axe runs in legacy mode because
-  Playwright's Electron context cannot open the blank page `axe.finishRun` needs, and legacy mode
-  loses only cross-origin frame analysis, of which the renderer has none.
-- **The IPC surface has a contract test.** `apps/desktop/src/main/ipc.test.ts` keeps Electron out of
-  it — a fake IpcMain captures `.handle` and refuses a duplicate channel, and the real preload
-  module is imported — and asserts that all 18 request/response channels are registered once and
-  reached through the bridge (counted per channel: `uploads.list()` and `uploads.snapshot()` share
-  `uploadList`, every other method invokes one channel once), that the preload subscribes to
-  exactly the three main → renderer channels,
-  that an untrusted sender is refused on every channel before parsing, that an invalid payload is
-  `invalid_request` (or, for `telemetry.enqueue`, a rejected invoke), and that `apiRequest` refuses
-  a path the document does not define and forwards the idempotency key (TESTING §7.2).
-- **Four committed visual baselines, opt-in.** `apps/desktop/e2e/specs/visual.spec.ts` resets the
-  library to three fixtures and captures `library` and `upload-drawer` at 1280 × 800 and 1440 × 900
-  with animations disabled; `pnpm test:e2e:visual` runs it as its own Playwright project. It stays
-  out of `pnpm test:e2e:desktop` for two measured reasons: the hidden-window seam never composites,
-  so a screenshot needs a visible window, and the renderer ships no font files, so text follows the
-  host's fontconfig and a baseline is valid only on the image that produced it (TESTING §7.3).
+- **Audio feature extraction (M4).** Migration `0006_track_features.sql` adds one row per
+  analysed track (bpm, key/scale, energy, valence, loudness, danceability, a 512-dim
+  embedding as `double precision[]` with a cardinality check — the shipped Postgres images
+  carry no pgvector). The low-priority `features.analyze` queue decodes with ffmpeg and runs
+  essentia.js (WASM); where it cannot run, deterministic signal estimators produce the row
+  recorded as `signal-fallback`, never as essentia. Valence is BerryDisco's heuristic in both
+  paths. The backfill is resumable (only terminal rows stored; a restart recomputes none),
+  the sweep pages to a 10,000-job bound per run, and progress is in `GET /server/stats`
+  (`features*Count`; a retryable `failed` row counts as pending, terminal only at
+  `attempts >= 3`). The runtime image ships ffmpeg.
+
+- **Transcode cache (M4): ALAC, APE, WMA and DSD play when `TRANSCODE_ENABLED` is on.** The
+  `media.derivative` queue (one job in flight, ffmpeg) writes
+  `derived/transcode/{sha256}/aac-160.m4a`; `GET /tracks/{id}/stream` serves it with the usual
+  Range/ETag machinery plus `X-Berry-Audio-Source`/`X-Berry-Transcode-Profile`, enqueues the
+  job (singleton key) when missing so a play never waits for an encoder, and falls back to the
+  original bytes. `/download` always returns the original. Capped by `TRANSCODE_CACHE_MAX_MB`
+  (default 4096, LRU by mtime); `library.gc` reaps orphan derivatives (ADR-0021). Derivative
+  playback on a physical Android device is **not** verified (owner-deferred); the client
+  pickers do not yet offer `.wma`/`.ape`/`.dsf` (`.m4a` ALAC is selectable).
+
+- **Desktop auto-update consumes its feed (ADR-0022).** `electron-updater` with
+  `autoDownload` and `autoInstallOnAppQuit` on, a check at launch and every 6 h,
+  `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged on every check.
+  Builds are still unsigned (macOS/Windows signing deferred by the owner, 2026-12-10), so a
+  downloaded update installs only after an explicit unsigned-build dialog — declining it also
+  disarms install-on-quit. Settings → Updates shows the phase main pushes over
+  `berry:auto-update:changed`. Scheduling, prerelease gating, feed logging and dialog policy
+  are unit-tested against a fake updater (18 cases); no real-install execution is claimed and
+  the rollback procedure (RUNBOOK §15) is documented but unexecuted until signing exists.
+
+- **Both clients can delete tracks, and the delete deletes the audio file (ADR-0019).**
+  `POST /tracks/delete` carries up to 200 ids with `{trackIds, deleteFiles}` in and
+  `{deleted, missing, deleteFiles}` out, idempotent by key, unknown ids in `missing` instead
+  of a 404. Desktop: row action, track-detail button, `Ctrl/Cmd+click` selection and `Delete`,
+  behind one confirm dialog (`deleteFiles` defaults to `true` and requires typing `DELETE`).
+  Android: track-detail action and long-press sheet. Player queues drop deleted tracks on
+  both clients. AC-30 covers the client path end to end.
+
+- **QA gates that now run.** `parseRange` lives in `apps/api/src/lib/ranges.ts` at 100 %
+  coverage on every axis (the ADR-0010 floor; `domain/` branches at 64.81 % remain the one
+  documented deviation, global floors re-measured to 48/71/74/48). `pnpm contract:lint`
+  (Redocly, `redocly.yaml`) runs inside `pnpm verify` — eight steps, matching `package.json` —
+  and a `contract-breaking` CI job checks oasdiff against the PR base (pinned, checksum-
+  verified 1.42.0; exercised 2026-12-10 with a deliberate breaking change). A weekly `audit`
+  workflow runs `pnpm audit` over both workspaces, non-blocking while findings are non-zero
+  (36 measured 2026-12-10). The desktop journeys fail on axe regressions (fourteen scanned
+  states across ten spec files; critical/serious fail, moderate are `axe:advisory`
+  annotations, TESTING §10), the IPC surface has a contract test (18 channels, untrusted
+  sender refused, unknown path refused), and four visual baselines are opt-in via
+  `pnpm test:e2e:visual` (host-bound: the renderer ships no fonts, TESTING §7.3). Measured
+  after the integration merge: `pnpm test` 72 files / 595 cases, desktop unit subset 21
+  files / 191 cases, desktop journeys 16/16. Schemathesis and a Trivy CI step stay deferred,
+  reasons in TESTING §5 and CI_CD §4.1/§7.
 
 ### Changed
 
 - **The transcode cache is off by default, so v1 behaviour does not move.** With
-  `TRANSCODE_ENABLED=false` (the default) AC-21's import rejection stands for ALAC, APE, WMA and
-  DSD, and `/server/info` advertises neither `transcode.cache` nor the extra extensions. Turning it
-  on adds `wma`, `ape` and `dsf` to `limits.allowedCodecs` and `features.transcodeCache`, and the
-  rejection message now names the switch instead of saying transcoding "arrives in M4". The
-  runtime image installs `ffmpeg`; `.env.example`, `DEPLOYMENT.md` §5/§7, `ARCHITECTURE.md`
-  §5.2/§5.4/§6/§10, `API.md` §7.3/§8/§9/§13 and `openapi.yaml` describe the switch. Derivative
-  playback on a physical Android device is **not** verified: the owner deferred physical-device
-  testing on 2026-12-10, and the evidence here is HTTP plus desktop-side byte checks. The client
-  pickers do not offer `.wma`, `.ape` or `.dsf` yet (their codec tables map neither id); `.m4a`
-  (ALAC) is selectable today, and the mapping is named as client follow-up in ADR-0021.
-
-- **The desktop E2E suite runs without a window on the machine running it.** The sixteen tests
-  still launch the packaged binary, but the launcher now passes
-  `BERRYDISCO_E2E_WINDOW=hidden`, the main process skips `show()` for that run and disables
-  background throttling so the media and slider tests keep decoding; `wmctrl -l` stays empty on a
-  workstation and CI keeps `xvfb-run -a` (ADR-0020, TESTING §7.3).
-  `BERRYDISCO_E2E_WINDOW=visible` restores a window for debugging.
-- **The desktop delete dialog is covered end to end.** `apps/desktop/e2e/specs/delete.spec.ts`
-  runs the three paths of AC-30 against the packaged app: the row action with the files deleted
-  (the confirm button disabled until `DELETE` is typed, then the row, `GET /tracks/{id}` and the
-  file on disk all gone), `deleteFiles` switched off (the row leaves the index, the bytes stay,
-  and a `pnpm cli rescan` indexes them again under a new id), and a `Ctrl+click` selection of two
-  rows pressed `Delete` (one batch, both ids 404, both files gone). The suite is now sixteen tests
-  in ten spec files; `waitForImport` treats `partial` as terminal, which the contract already said it
-  was, and the fixtures the journey imports avoid the ones the upload scenario owns (TESTING
-  §7.3).
-- **`design/DESIGN.md` §6.4 and §7.1 now say what the product does**: track removal deletes the
-  file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
-  deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
-  path.
+  `TRANSCODE_ENABLED=false` (the default) AC-21's `unsupported_codec` rejection stands and
+  `/server/info` advertises neither `transcode.cache` nor the extra extensions; turning it on
+  adds `wma`, `ape`, `dsf` to `limits.allowedCodecs`, and the rejection message names the
+  switch. The runtime image installs ffmpeg; `.env.example` and DEPLOYMENT §5/§7 document it.
+- **The desktop E2E suite runs hidden by default** (`BERRYDISCO_E2E_WINDOW=hidden`; main skips
+  `show()` and disables background throttling; `=visible` restores a window; CI keeps
+  `xvfb-run -a`, ADR-0020).
+- **`DESIGN.md` §6.4/§7.1 now describe file-deleting removal** behind a typed confirmation
+  instead of index-only removal deferred to M3; PRODUCT_SPEC gains AC-30.
+- **Migration filenames from the merged branches keep the names an applied database already
+  knows** (`0006_playback_position.sql`, `0006_search_tuning.sql`,
+  `0006_track_features.sql`): `schema_migrations` keys rows by filename, so renumbering would
+  re-run migrations under new names.
 
 ### Fixed
 
-- **M4 track-features review corrections.** The `featuresPendingCount` description in
-  `openapi.yaml` is now quoted (the unquoted comma split the flow mapping and dropped the
-  pending/failed formula from the contract and both generated artefacts) and the
-  `GET /server/stats` response example carries the three counters. Stats now count only
-  terminal failures (`failed` with `attempts >= 3`) as `featuresFailedCount`; a retryable
-  `failed` row counts as pending, matching the sweep. Analysis decoding uses the validated
-  `FFMPEG_PATH`/`config.ffmpegPath` instead of an undocumented `BERRYDISCO_FFMPEG` env var.
-  The backfill sweep pages until the backlog is enqueued (bounded at 10,000 jobs per run)
-  instead of 500 tracks per 6-hourly GC. ADR-0012 records the `double precision[]`
-  embedding decision in place of pgvector.
-- **A grouped `GET /search` page can be continued, which is what the contract always said.**
-  The cursor fingerprint hashed the whole `types` set of the request, so a token issued by a
-  default grouped request (`types` = all three groups, the only shape a first page has) was never
-  accepted by the documented continuation (`types=tracks&cursor=…`, API.md §6
-  and `SearchCursors` in `openapi.yaml`): every grouped page failed `decodeCursor` with 400
-  `cursor_query_mismatch`, and the paging test passed only because it started from a
-  single-group request. The fingerprint is now `{q, limit, page}` — the group the cursor belongs
-  to, not the set it was issued under — with `page` still rejecting a token used for another
-  group, and a limit or query change still returning `cursor_query_mismatch`.
-  `apps/api/test/integration/search.test.ts` takes `nextCursors.tracks` from a grouped
-  `?q=…&limit=1` response and pages with `types=tracks&cursor=…` to completion, asserting no
-  repeats. Non-normative `ServerInfo`/`ServerFeatures` examples in `openapi.yaml` also stop
-  advertising `features.search: false` and the pre-search capability list.
-- **The organise planner stays inside the suffix range the contract declares.** The loop in
-  `packages/fs/src/organise.ts` treated `MAX_ORGANISE_SUFFIX` as inclusive, so a destination whose
-  ` (2)`..` (50)` names were all taken emitted ` (51)` with `collision.suffix: 51` — a plan the
-  `OrganiseCollision` schema rejects (`minimum: 2`, `maximum: 50`), instead of reporting the track
-  as `blocked`. The bound is now exclusive, the last legal suffix is ` (50)`, and the boundary is
-  tested in both directions (` (2)`..` (49)` occupied → ` (50)`; ` (2)`..` (50)` occupied →
-  `blocked: 1`), so the previous
-  test that occupied up to ` (51)` cannot mask the off-by-one again. `openapi.yaml` and `API.md`
-  §8.3 now say ` (50)` rather than "up to 50 attempts".
-- **Ten flow-mapping descriptions in `openapi.yaml` are quoted, so they stop creating phantom
-  properties.** An unquoted flow mapping (`{type: integer, description: Entries in the plan,
-  before limit truncation.}`) ends its value at the first comma, so YAML read the rest as a
-  new key: `OrganisePlan.summary.moves` carried a property literally named
-  `before limit truncation.`, and the five `playlistId` variants in `PlaylistMutation*`,
-  `OrganiseApplyAccepted.jobId`, `ServerFeatures.transcodeCache`, `ServerStats.featuresPendingCount`
-  and `YearInReviewStats.uniqueArtistCount` lost their descriptions the same way. `pnpm
-  contract:lint` reported all ten as `struct` errors and exited 1, so `pnpm verify` was red on
-  this branch before the change. The descriptions are now double-quoted, which is the only edit:
-  no schema, route or example semantics changed, and the regenerated types
-  (`openapi.d.ts`, `schema.g.ts`) drop the phantom keys and carry the full sentences as doc
-  comments. Two obsolete examples were corrected in the same pass, both of which lint flagged:
-  `GET /server/stats` now shows the three `features*` counters the schema requires (and they sum
-  with `trackCount`), and `GET /server/stats/year-in-review` shows the twelve `byMonth` buckets
-  `minItems: 12` requires, their `playCount` summing to the example's `playCount` and their
-  `totalMsPlayed` to its `totalMsPlayed`. `pnpm contract:lint` exits 0 with the single deliberate
-  `no-server-example-com` warning the config documents.
-- **The contract's own examples agreed with the code again.** `GET /server/info`'s response
-  example in `docs/api/openapi.yaml` still advertised `recommendations: false` and a
-  `capabilities` list without `recommendations`, while the `ServerFeatures`/`ServerInfo` schema
-  examples in the same document, `apps/api/src/routes/server.ts` and
-  `packages/contracts/src/index.ts` all say `true`; the operation example now matches, so a
-  client reading either example gates the M4 surfaces the same way.
-- **The empty-library promise now names the surface it belongs to.** The radio description and
-  API.md §15, ARCHITECTURE §7 and the entry above claimed `200 {items: []}` for all three
-  surfaces. Radio takes its seed id as required input, and a seed id the library does not contain
-  is `404 not_found` (its own documented response), so an empty library has no radio answer at
-  all — only Forgotten favourites and Discovery answer `200 {items: []}` there. The wording was
-  corrected rather than the behaviour: `404` for a seed that does not exist is the useful answer.
-  The integration suite asserts the scoped claim per surface.
-- **The accessibility scope is stated as measured, not as intended.** TESTING §1, §2 and §7.3 said
-  every desktop journey ends in an axe scan; the committed suite makes fourteen `expectAccessible`
-  calls over ten spec files, and `delete.spec.ts` (one of three tests) and `hardening.spec.ts`
-  (one of three) leave four of the sixteen tests unscanned. The three passages now say fourteen
-  states across ten files and name the four tests, which is what §10 and the §12.1 gap list already
-  said. The same pass deletes a verbatim duplicate `Mobile, automated` bullet in §10, separates
-  the visual tolerance (`threshold: 0.2` is per-pixel colour distance, `maxDiffPixelRatio: 0.002`
-  is the 0.2 % of pixels) and makes `pnpm test:e2e:visual` package the app first, as
-  `test:e2e:desktop` does, instead of failing on a clean tree for a missing
-  `release/linux-unpacked/berrydisco`.
-- **The recommendations, auto-update and desktop-QA slices are integrated, and the counts they
-  carried are restated against the merged tree.** `GET /server/info`'s response example in
-  `openapi.yaml` now lists the `recommendations` capability *after* the M3 capabilities
-  (`search`, `stats.detail`, `playback.resume`, `library.organise`) instead of in place of them;
-  ADR-0012 keeps the track-features implementation note and gains a second one for the three
-  recommendation surfaces, because the analysis pass exists while no surface ranks on it yet;
-  and the generated contract types are regenerated from the merged document rather than picked
-  from one side. Measured after the merge: `pnpm test` reports 72 files / 595 cases, and the
-  desktop unit subset is twenty-one files / 191 cases, which is what AGENTS.md §7 and TESTING.md
-  §2 now say.
-- **The gate-chain and Redocly documentation now say what runs.** `AGENTS.md`, `README.md` and
-  `CONTRIBUTING.md` list `contract:lint` as a step of `pnpm verify` (eight steps, matching
-  `package.json`), ADR-0010 gains a 2026-12-10 amendment recording that layer 3 now includes
-  Redocly lint and the `oasdiff` breaking-change job, and `redocly.yaml` / TESTING §5 no longer
-  claim that per-rule severity overrides do not work under `@redocly/cli` 2.88.0 — verified
-  2026-12-10 on a scratch config (`off` removes the warning, `error` fails the lint), so none
-  is configured and the deliberate localhost-server warning stays visible. `ByteRange` in
-  `apps/api/src/lib/ranges.ts` is no longer exported; only `parseRange` is imported anywhere.
-- **`Keep offline` could not have reached `ready` on a device, and a download queued during a
-  running pass could be stranded in `queued`.** `SqliteDownloadStore.save()` built its upsert with
-  a second list of anonymous placeholders in `ON CONFLICT(track_id) DO UPDATE SET` but bound only
-  the `VALUES` list; SQLite numbers every `?` in one sequence, so each save was sixteen bindings
-  short and the `queued → downloading` write either failed the bind count or wrote NULL into the
-  `NOT NULL` columns, which is where the engine flow stopped. The `DO UPDATE` half now reads
-  `excluded.<column>` and binds nothing extra, and `sqliteDownloadStore.test.ts` runs the
-  statements through a stand-in driver that binds the way SQLite does, so the insert-then-update
-  round-trip is asserted on this host — the real driver round-trip stays a device check
-  (`docs/qa/TESTING.md` §8.4). `DownloadEngine.drain()` also returned immediately while a pass was
-  running: a second `Keep offline` or `Retry downloads` saved its rows, resolved, and left them
-  `queued` with nothing to pick them up, invisible to the offline manager, which draws only
-  `ready` and `failed` rows. Passes are now chained, so every caller's rows are downloaded before
-  its `keepOffline` resolves (`downloadEngine.test.ts`).
-- **Desktop search/stats/organise gate and documentation drift.** The three new journeys in
-  `search-stats-organise.spec.ts` now scan the search results, the stats lists and the organise
-  plan and dialog (§10 of `docs/qa/TESTING.md`); the auto-update ADR is
-  renumbered from the duplicated 0021 to 0022 (transcode cache keeps 0021) and its cross-references
-  updated; `track_features` migration references point at 0008; `DESIGN.md` §3.1 and `mockup.html`
-  describe the implemented capability-gated Search/Stats/Organise shell instead of the M3 preview;
-  and the `verify` table in `AGENTS.md` lists `contract:lint` as step 3. No physical-device or
-  code-signing claim is made: Android on a physical device and macOS/Windows signing/notarisation
-  remain owner-deferred exceptions (TESTING §12.1).
-- **The desktop playback/recommendations slice is merged with the Android one, and two renderer
-  states are corrected.** The desktop player's shuffle/repeat, the cross-device resume toast and
-  the `/for-you` and radio surfaces now sit beside the Android ones in a single tree, and both
-  clients appear in the screen inventory (`DESIGN.md` §3.1, §4, §5.6). Measured after the merge:
-  the journey suite is **sixteen tests in ten spec files**, axe scans **fourteen states** over
-  twelve of them (the kept-file and selection cases in `delete.spec.ts` and the navigation and
-  external-link cases in `hardening.spec.ts` reach no scan), and the desktop unit subset is
-  **twenty-one files / 191 cases**. `ResumePrompt` no longer loses its offer when another toast is
-  on screen when the track fetch resolves (the toast is now an effect dependency; the offer is
-  settled only once shown), and Settings → Updates reads `Unknown`, not `Current`, before main
-  reports a phase. No physical-device or signed-build run is claimed.
+- **Grouped search paging, organise suffix bound and ten phantom contract properties.**
+  The search cursor fingerprint hashed the whole `types` set, so a token from a default
+  grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented
+  continuation; it is now `{q, limit, page}`. The organise planner treated
+  `MAX_ORGANISE_SUFFIX` as inclusive and could emit ` (51)`, outside the schema's `maximum:
+  50`; the bound is exclusive and `blocked` reports the overflow. Ten unquoted flow-mapping
+  descriptions in `openapi.yaml` split at the first comma and created phantom properties
+  (`contract:lint` exited 1, so `verify` was red); they are quoted, the two flagged examples
+  (`GET /server/stats`, year-in-review `byMonth`) now conform, generated types regenerated.
+  `GET /server/info`'s example also stops advertising `recommendations: false` /
+  `features.search: false`, and the empty-library `200 {items: []}` promise is scoped to
+  Forgotten favourites and Discovery (radio's seed `404` is the documented behaviour).
+- **M4 track-features review corrections.** `featuresPendingCount`'s description is quoted
+  (the unquoted comma dropped the pending/failed formula from contract and artefacts);
+  stats count only terminal failures (`attempts >= 3`) as failed; decoding uses the validated
+  `FFMPEG_PATH`/`config.ffmpegPath`; the sweep pages until the backlog is enqueued instead of
+  500 tracks per GC. ADR-0012 records the `double precision[]` decision in place of pgvector.
+- **`Keep offline` could not have reached `ready`, and a download queued mid-pass could be
+  stranded.** `SqliteDownloadStore.save()` bound only the `VALUES` placeholders while SQLite
+  numbers every `?` in one sequence, so the `DO UPDATE` half was sixteen bindings short; it
+  now reads `excluded.<column>`, asserted over a stand-in driver by
+  `sqliteDownloadStore.test.ts` (the real driver round-trip stays a device check).
+  `DownloadEngine.drain()` also returned while a pass was running, leaving new rows `queued`
+  and invisible; passes are now chained (`downloadEngine.test.ts`).
+- **Desktop renderer states corrected in the merge.** `ResumePrompt` no longer loses its
+  offer when another toast is on screen at fetch resolve (offer settled only once shown);
+  Settings → Updates reads `Unknown`, not `Current`, before main reports a phase. The
+  accessibility scope is stated as measured (fourteen states, four of sixteen tests reach no
+  scan) in TESTING §1/§2/§7.3/§10/§12.1, and `ByteRange` is no longer exported from
+  `ranges.ts` (only `parseRange` is imported anywhere).
+
+No version is tagged here: the tag decision is the owner's. The 30-day M2 dogfood is complete
+and was satisfactory (owner, 2026-12-10); Android on a physical device and macOS/Windows
+signing/notarisation remain **owner-deferred exceptions** (TESTING §12.1) and nothing in this
+section claims either is tested or signed.
 
 ## [0.1.1] - 2026-12-09
 

@@ -83,7 +83,7 @@ schema applied to a real database.
   retries and a dead-letter table. M4 adds `media.derivative` (ADR-0021): the queue is created and
   worked only when `TRANSCODE_ENABLED` is true, so a v1 deployment still runs four consumers and
   nothing declares a queue it does not fill.
-- Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Proposed): `PATCH /tracks/{id}` rewrites
+- Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Accepted 2026-12-10): `PATCH /tracks/{id}` rewrites
   MP3/FLAC/M4A tags so the edit survives a rescan; other containers report `unsupported` instead of
   pretending the file changed.
 - CLI: reset a password, rescan `data/library` (the account itself is seeded from env at first

@@ -144,7 +144,7 @@ Every deferral names where the item went and why. "Later" is not a reason.
 | Text search (`GET /search`) | M1 → M3 | Browse + cursor pagination + trigram filters cover 20k tracks. Search ranking needs tuning time that does not gate upload/play. The path is reserved in the contract so M3 is additive. |
 | Playlists and smart collections | **In the MVP** (promoted 2026-12-05) | Owner decision: a library without playlists is not a music app, and the schema was already designed for it. Cost accepted: ~1 week across M1/M2. Offline *editing* of playlists stays M3. |
 | Play history surfaces and stats | Surfaces M1 → M3; capture from M2 | Stats screens with < 100 plays are noise, so the UI waits. But the *events* are cheap and idempotent (one batched endpoint, deduped on `(deviceId, eventId)` — [ADR-0007](../adr/0007-client-state-and-offline.md)), and waiting would throw away the M2 dogfood month — the exact data that should rank M3 work and seed M4 recommendations. Decision: capture from M2, surface in M3. If the M2 client slips, capture slips with it; no backfill is invented. |
-| Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), accepted 2026-12-10; the metadata and behavioural half shipped, the audio-feature half is still open). |
+| Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), accepted 2026-12-10; the three surfaces and the `track_features` backfill shipped, and the one open half is ranking on the stored embedding — no surface does that yet). |
 | Transcode cache (ALAC, APE, WMA, DSD) | → M4 | Live transcoding costs CPU on a Pi and adds TTFB. Until then, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
 | Offline downloads (Android) | → M3 | MVP is online streaming with a read-through cache. Downloads add storage management, eviction, and sync-state UI. |
 | Offline mutation queue | → M3, **shipped in the Android client** (2026-12-10) | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits were the first write worth queueing; the four void writes (reorder, add, remove, delete) now queue in SQLite and replay once per batch key. A create and a rename stay online-only, and no replay has run from a physical Android device (owner exception). |
@@ -157,7 +157,7 @@ Every deferral names where the item went and why. "Later" is not a reason.
 | Prometheus `/metrics` | → M3 | Env-flagged and off by default. Logs plus `/health/ready` are enough to operate one instance ([ADR-0011](../adr/0011-observability-and-backups.md)). |
 | Read-only web player (PWA) | → beyond M4 | Competes for maintenance with two native clients for a use case the desktop client already covers. Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
 | Code signing and notarisation (macOS Developer ID, Windows certificate) | **deferred by the owner** (2026-12-10), M2 packaging | An acquisition problem, not an engineering one: there is no certificate for either platform, so every artefact ships unsigned (`mac.identity: null`, `notarize: false`). The status table lives in [`../ops/CI_CD.md`](../ops/CI_CD.md) §8.2 and the artefact rows in [`../qa/TESTING.md`](../qa/TESTING.md) §2 — no document may describe a build as signed, notarised or accepted by an OS installer until one is. |
-| Android on a physical device | **deferred by the owner** (2026-12-10), M2 exit criterion 4 in [`ROADMAP.md`](ROADMAP.md) | The 30-day dogfood ran on the desktop and on the Android app without a device pass, so §8.4 of [`../qa/TESTING.md`](../qa/TESTING.md) — the foreground upload service under Doze, the media notification, the lock-screen session and the real `expo-sqlite` driver — stays **unproved**. The dogfood being satisfactory (owner, 2026-12-10) is not evidence for it. |
+| Android on a physical device | **deferred by the owner** (2026-12-10), M2 exit criterion 4 in [`ROADMAP.md`](ROADMAP.md) | The 30-day dogfood is complete and was satisfactory (owner, 2026-12-10), but no physical Android device has run the app, so §8.4 of [`../qa/TESTING.md`](../qa/TESTING.md) — the foreground upload service under Doze, the media notification, the lock-screen session and the real `expo-sqlite` driver — stays **unproved**. The dogfood being satisfactory is not evidence for it. |
 
 **Promotions** (owner decisions, recorded here because they change the acceptance surface, not just
 a date): on 2026-12-05, **playlists and smart collections were promoted from M3 into the MVP**
@@ -165,9 +165,10 @@ a date): on 2026-12-05, **playlists and smart collections were promoted from M3 
 item that remains is offline *editing* of playlists, which needs the idempotent mutation queue.
 
 **Tag write-back** was scheduled as M3 work because it changes the bytes and therefore the dedupe
-identity. [ADR-0015](../adr/0015-tag-writeback.md) (Proposed) implements it in M1 for MP3, FLAC and
+identity. [ADR-0015](../adr/0015-tag-writeback.md) (Accepted, 2026-12-10, confirmed by the owner
+through the M2 dogfood) implements it in M1 for MP3, FLAC and
 M4A/MP4 with a superseded-digest history, which keeps P1 true without a second copy of the file.
-Until the ADR is accepted, treat it as an early implementation of an M3 item, not as M1 scope.
+It is M1 scope, not an early M3 item.
 
 ## 7. MVP feature set and acceptance criteria
 
@@ -388,7 +389,7 @@ must not be assumed to hold — measure it, do not extrapolate.
 | **Library browse latency** | p95 < 150 ms @ 20k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library at the documented ceiling of 600 authenticated reads per minute per account (10 rps — API §11 enforces it; 50 rps is 3 000 requests per window of `429`), 60 s measured after 10 s of warmup discarded, server-side timing from logs. Measured 2026-12-07: p95 27.9 ms at 8 rps under 1 CPU / 1 GB per container (`qa/LOAD_TEST.md`). Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
 | **Stream start latency** | TTFB < 300 ms on LAN | Time from request to first byte of `206 Partial Content` | Server log timing on 20 random tracks, median and p95 | M1 exit |
 | **Import throughput** | > 40 tracks/min on Pi 5 | Files reaching `done` per minute in a 100-file batch | Timed batch on the secondary reference host | M1 exit |
-| **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. | M2 exit |
+| **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. **Completed satisfactorily (owner, 2026-12-10); the figures are not recorded in this repository.** | M2 exit |
 
 Why these and not "engagement": with one user, the only honest leading indicators are **does the
 upload loop get used after week two** (count uploads per week; if it drops to zero, the

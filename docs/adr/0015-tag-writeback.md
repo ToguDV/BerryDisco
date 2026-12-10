@@ -1,14 +1,18 @@
 # 0015 — Tag write-back to audio files
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-10)
 - **Date:** 2026-12-05
 - **Affects:** `apps/worker` (`tags.write`), `apps/api/src/repositories/tracks.ts`,
   `packages/db` (migration 0005), `packages/contracts`, `docs/api`. **Not** `deploy/`: the writer
   is plain JavaScript, so the image and its dependencies are unchanged.
 - **Amends:** [0005](0005-audio-storage-and-streaming.md) — the "M1 limitation" bullet that makes
   `PATCH /tracks` index-only.
-- **Open question for the owner:** whether the amended text is accepted as M1 scope or stays an
-  M3 feature that is implemented early.
+- **Resolved:** the owner confirmed the behaviour through the 30-day dogfood, completed
+  satisfactorily and recorded on 2026-12-10 (ROADMAP M2 owner record). The implementation and its
+  tests are in the tree: `apps/worker/src/tags/` (ID3, FLAC and MP4 writers plus the atomic
+  temp-file `write.ts`), `apps/worker/src/tag-write.ts`, `apps/api/test/integration/tags.test.ts`
+  and `apps/worker/test/integration/tag-reaper.test.ts`. Tag write-back is therefore M1 scope as
+  decided here, not an early M3 item.
 
 ## Context
 

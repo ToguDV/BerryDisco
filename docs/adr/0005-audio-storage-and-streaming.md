@@ -61,7 +61,7 @@ file with `Range`, `ETag`, `Accept-Ranges: bytes`.**
   "organise library" action in M3, off by default). We accept a mismatch between tags and
   filenames in exchange for never silently moving a user's files.
 - ~~**M1 limitation:** `PATCH /tracks` updates the index only.~~ **Amended by
-  [ADR-0015](0015-tag-writeback.md) (Proposed, 2026-12-05):** `PATCH /tracks` now writes the tags
+  [ADR-0015](0015-tag-writeback.md) (Proposed 2026-12-05, Accepted 2026-12-10):** `PATCH /tracks` now writes the tags
   into the file through a `tags.write` job, and the superseded `sha256` moves to
   `track_content_hashes` so dedupe identity survives the changed bytes. The rest of this ADR is
   unchanged: an edit still never renames or moves the file.
