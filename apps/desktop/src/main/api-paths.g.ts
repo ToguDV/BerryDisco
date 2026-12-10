@@ -56,6 +56,7 @@ export const API_PATHS = {
   refreshToken: '/api/v1/auth/refresh',
   removePlaylistItem: '/api/v1/playlists/{playlistId}/items/{itemId}',
   replacePlaylistItems: '/api/v1/playlists/{playlistId}/items',
+  replayPlaylistMutations: '/api/v1/playlists/mutations',
   searchLibrary: '/api/v1/search',
   streamTrack: '/api/v1/tracks/{trackId}/stream',
   uploadChunk: '/api/v1/uploads/{uploadId}/chunks/{index}',

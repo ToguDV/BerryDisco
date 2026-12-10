@@ -420,7 +420,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
 | Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
-| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
+| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `POST /playlists/mutations` (offline queue replay, M3) — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Organise | `GET /library/organise/plan` (dry-run diff, nothing moves), `POST /library/organise/apply` (explicit `confirm`, enqueues `library.organise`; the worker renames and updates `tracks.file_path`) |
 | Playback | `POST /playback/events`, `GET /server/playback` |
@@ -532,7 +532,9 @@ Therefore:
 - Writes (upload, tag edit, playlist edit, delete): **online-only** for the MVP. If the server
   is unreachable the UI says so and offers retry; nothing is silently queued. M3 adds a
   persisted, idempotent mutation queue for playlist edits only (replay-safe thanks to
-  `Idempotency-Key`).
+  `Idempotency-Key`). The server side of that queue ships as `POST /playlists/mutations`
+  (API §8.3): one atomic, ordered batch per key, so a duplicate delivery applies nothing
+  twice. No client persists or sends such a queue yet.
 - Playback telemetry is the one high-frequency write. Events are batched client-side (10 events
   or 30 s), retried with backoff, and de-duplicated server-side on
   `(deviceId, eventId)`. Losing a few events is acceptable; a blocked player is not.

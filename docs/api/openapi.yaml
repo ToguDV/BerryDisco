@@ -172,6 +172,7 @@ paths:
                   - library.patch.tag-writeback
                   - library.delete
                   - playlists.reorder
+                  - playlists.mutations.replay
                   - collections.smart
                   - tracks.filter.metadataConfidence
                   - playback.events
@@ -2603,6 +2604,93 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /playlists/mutations:
+    post:
+      operationId: replayPlaylistMutations
+      summary: Replay a queued batch of playlist mutations
+      description: >-
+        The server side of the offline playlist queue (M3, ADR-0007): a client that edited
+        playlists while unreachable sends its queued operations once, in order, and the server
+        applies them exactly once. The batch is atomic: one transaction applies every operation
+        in array order or none, and any failure (unknown playlist or track, smart-playlist
+        mutation, non-permutation reorder) rolls the whole batch back and answers with the
+        failing operation's error. `Idempotency-Key` is required: replaying the same key with
+        the same body returns the original response with `Idempotent-Replay: true` and applies
+        nothing twice; the same key with a different body returns 409 `conflict`
+        (`details.reason: idempotency_key_payload_mismatch`). A `create_playlist` operation may
+        carry a client-generated `clientId`; later operations in the same batch may use that
+        id in place of `playlistId` and the server resolves it to the created playlist. Each
+        result echoes the resolved `playlistId` and, for creates, the `clientId`, so the client
+        can replace its temporary ids. `replace_items` lists server item ids, so it can only
+        reorder items that existed before the batch; items added earlier in the same batch are
+        known to the client only after the replay answers. Clients gate on the
+        `playlists.mutations.replay` capability.
+      tags: [Playlists]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistMutationReplay'
+            example:
+              operations:
+                - type: create_playlist
+                  clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+                  playlist: {name: Late night}
+                - type: add_items
+                  playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+                  trackIds:
+                    - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12
+      responses:
+        "200":
+          description: Batch applied, or the original response replayed for this key.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotent-Replay:
+              $ref: '#/components/headers/IdempotentReplay'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistMutationReplayResult'
+              example:
+                appliedCount: 2
+                results:
+                  - index: 0
+                    type: create_playlist
+                    playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+                    clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+                    itemCount: 0
+                    items: []
+                  - index: 1
+                    type: add_items
+                    playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+                    clientId: null
+                    itemCount: 2
+                    items:
+                      - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61
+                        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+                        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                        position: 0
+                        addedAt: "2026-12-05T10:34:00Z"
+                        track: null
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /collections:
     get:
       operationId: listCollections
@@ -4557,6 +4645,185 @@ components:
             position: 0
             addedAt: "2026-11-02T21:13:05Z"
             track: null
+    PlaylistMutationCreatePlaylist:
+      type: object
+      additionalProperties: false
+      required: [type, playlist]
+      description: >-
+        Create a playlist queued offline. `clientId` is a client-generated UUIDv7 aliasing the
+        new playlist for later operations in the same batch; the server answers with the real
+        playlist id in the matching result.
+      properties:
+        type: {type: string, enum: [create_playlist]}
+        clientId: {type: string, format: uuid, description: Client-generated alias for the playlist being created.}
+        playlist:
+          $ref: '#/components/schemas/PlaylistCreate'
+      example:
+        type: create_playlist
+        clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+        playlist: {name: Late night}
+    PlaylistMutationPatchPlaylist:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, playlist]
+      description: Rename a playlist or change its smart rules; same body as `PATCH /playlists/{playlistId}`.
+      properties:
+        type: {type: string, enum: [patch_playlist]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlist:
+          $ref: '#/components/schemas/PlaylistPatch'
+      example:
+        type: patch_playlist
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        playlist: {name: Late night (v2)}
+    PlaylistMutationAddItems:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, trackIds]
+      description: Append or insert tracks; same body as `POST /playlists/{playlistId}/items`.
+      properties:
+        type: {type: string, enum: [add_items]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        trackIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: {type: string, format: uuid}
+        position: {type: integer, minimum: 0}
+      example:
+        type: add_items
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        trackIds:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+    PlaylistMutationReplaceItems:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, itemIds]
+      description: >-
+        Replace the item order with a full permutation of the current server item ids; same
+        body as `PATCH /playlists/{playlistId}/items`. Item ids created earlier in the same
+        batch are not known to the client until the replay answers.
+      properties:
+        type: {type: string, enum: [replace_items]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        itemIds:
+          type: array
+          minItems: 1
+          maxItems: 5000
+          uniqueItems: true
+          items: {type: string, format: uuid}
+      example:
+        type: replace_items
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        itemIds:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a62
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61
+    PlaylistMutationRemoveItem:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, itemId]
+      description: Remove one item by its server item id. Removing an absent item is a no-op, as on the item endpoint.
+      properties:
+        type: {type: string, enum: [remove_item]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        itemId: {type: string, format: uuid, description: Playlist item UUIDv7.}
+      example:
+        type: remove_item
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        itemId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61
+    PlaylistMutationDeletePlaylist:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId]
+      description: Delete the playlist and its items; tracks are never deleted.
+      properties:
+        type: {type: string, enum: [delete_playlist]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+      example:
+        type: delete_playlist
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+    PlaylistMutation:
+      description: >-
+        One queued playlist edit. Operations apply in array order inside one transaction; see
+        `POST /playlists/mutations`.
+      oneOf:
+        - $ref: '#/components/schemas/PlaylistMutationCreatePlaylist'
+        - $ref: '#/components/schemas/PlaylistMutationPatchPlaylist'
+        - $ref: '#/components/schemas/PlaylistMutationAddItems'
+        - $ref: '#/components/schemas/PlaylistMutationReplaceItems'
+        - $ref: '#/components/schemas/PlaylistMutationRemoveItem'
+        - $ref: '#/components/schemas/PlaylistMutationDeletePlaylist'
+    PlaylistMutationReplay:
+      type: object
+      additionalProperties: false
+      required: [operations]
+      description: >-
+        A queued batch of playlist edits to replay once. The batch is atomic and is keyed by
+        the request `Idempotency-Key` for 24 hours.
+      properties:
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PlaylistMutation'
+      example:
+        operations:
+          - type: patch_playlist
+            playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+            playlist: {name: Late night (v2)}
+    PlaylistMutationResult:
+      type: object
+      description: >-
+        Outcome of one applied operation, in request order. `playlistId` is always the resolved
+        server id (the `clientId` alias of an earlier create is replaced); `clientId` echoes
+        the alias a create carried, and is null for every other operation. `itemCount` is the
+        playlist's item count after the operation (0 after a delete). `items` carries the
+        affected items for add and reorder operations and is empty otherwise.
+      required: [index, type, playlistId, clientId, itemCount, items]
+      properties:
+        index: {type: integer, minimum: 0, description: Zero-based position of the operation in the batch.}
+        type:
+          type: string
+          enum: [create_playlist, patch_playlist, add_items, replace_items, remove_item, delete_playlist]
+        playlistId: {type: string, format: uuid, description: Resolved server playlist UUIDv7.}
+        clientId:
+          type: [string, "null"]
+          format: uuid
+          description: Client alias supplied by a create operation, or null.
+        itemCount: {type: integer, minimum: 0, description: Items in the playlist after this operation.}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaylistItem'
+      example:
+        index: 0
+        type: create_playlist
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+        itemCount: 0
+        items: []
+    PlaylistMutationReplayResult:
+      type: object
+      required: [appliedCount, results]
+      description: >-
+        One result per operation, in request order. A replayed delivery returns this body
+        unchanged with `Idempotent-Replay: true` and applies nothing again.
+      properties:
+        appliedCount: {type: integer, minimum: 1, description: Number of operations applied.}
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaylistMutationResult'
+      example:
+        appliedCount: 1
+        results:
+          - index: 0
+            type: create_playlist
+            playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+            clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+            itemCount: 0
+            items: []
     Collection:
       type: object
       description: >-
@@ -4925,7 +5192,8 @@ components:
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
             `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
             `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`,
-            `stats.detail`, `playback.resume` and `library.organise`. M3 adds
+            `stats.detail`, `playback.resume` and `library.organise`. A server implementing the
+            offline playlist queue also advertises `playlists.mutations.replay`. M3 adds
             `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
           items: {type: string}
         limits:
@@ -4948,6 +5216,7 @@ components:
           - library.patch.tag-writeback
           - library.delete
           - playlists.reorder
+          - playlists.mutations.replay
           - collections.smart
           - tracks.filter.metadataConfidence
           - playback.events
