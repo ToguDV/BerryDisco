@@ -76,8 +76,10 @@ export function derivativeProfileFor(codec: string): DerivativeProfile | null {
 }
 
 export function derivativeProfileByName(name: string): DerivativeProfile | null {
-  const profile = (DERIVATIVE_PROFILES as Record<string, DerivativeProfile>)[name];
-  return profile ?? null;
+  // `hasOwn`, not `in`: indexing the table with `__proto__`/`constructor`/`toString` would
+  // otherwise resolve an inherited property and hand the caller an object that is not a profile.
+  if (!Object.hasOwn(DERIVATIVE_PROFILES, name)) return null;
+  return (DERIVATIVE_PROFILES as Record<string, DerivativeProfile>)[name] ?? null;
 }
 
 /**

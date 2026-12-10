@@ -218,6 +218,16 @@ are met (first `1.0.0`).
   `SearchResults` (the server always sends it; generated types regenerated) and no
   longer describes `recommendations` as a future M4 addition. The security sweep
   covers every registered `/api/v1` route, asserted against the route table.
+- **The analysis decode runs under the same ffmpeg contract as `media.derivative`
+  (SECURITY §6.5).** `decodeToPcm` spawned ffmpeg with no timeout or kill signal, no minimal
+  environment, no `-protocol_whitelist` and no forced demuxer, so a corrupt or crafted file
+  whose decode never returned left the `batchSize: 1` `features.analyze` consumer awaiting a
+  child forever — pg-boss expired the job, but the handler never returned. The spawn now uses
+  the §6.5 options, takes its `-f` demuxer from the track's own container
+  (`analysisInputFormat()`), SIGKILLs on the 120 s wall clock and on the PCM byte ceiling, and
+  `analyzeTrack` passes the detected container and codec. Regression tests run a hung and a
+  runaway stand-in binary and assert both are killed and the call rejects; a corrupt file now
+  fails the attempt (retryable) instead of hanging it.
 - **Grouped search paging, organise suffix bound and ten phantom contract properties.**
   The search cursor fingerprint hashed the whole `types` set, so a token from a default
   grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented

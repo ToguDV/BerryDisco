@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  analysisInputFormat,
   cleanDisplayName,
   detectAudio,
   isAllowedExtension,
@@ -91,6 +92,30 @@ describe('detectAudio', () => {
   it('checks the allow-list by extension', () => {
     expect(isAllowedExtension('a.FLAC', ['flac'])).toBe(true);
     expect(isAllowedExtension('a.wma', ['flac'])).toBe(false);
+  });
+});
+
+describe('analysisInputFormat', () => {
+  it('names the ffmpeg demuxer from the detected container, never from the file', () => {
+    expect(analysisInputFormat('flac', 'flac')).toBe('flac');
+    expect(analysisInputFormat('mp3', 'mp3')).toBe('mp3');
+    expect(analysisInputFormat('mp4', 'aac')).toBe('mov');
+    expect(analysisInputFormat('mp4', 'alac')).toBe('mov');
+    expect(analysisInputFormat('ogg', 'vorbis')).toBe('ogg');
+    expect(analysisInputFormat('ogg', 'opus')).toBe('ogg');
+    expect(analysisInputFormat('wav', 'pcm')).toBe('wav');
+    expect(analysisInputFormat('aiff', 'aiff')).toBe('aiff');
+    expect(analysisInputFormat('wma', 'wma')).toBe('asf');
+    expect(analysisInputFormat('ape', 'ape')).toBe('ape');
+    expect(analysisInputFormat('dsf', 'dsd')).toBe('dsf');
+    // `.aac` is the one extension detection stores without a container: its codec names the demuxer.
+    expect(analysisInputFormat('unknown', 'aac')).toBe('aac');
+  });
+
+  it('returns null for a pair detection never writes, so the caller refuses to spawn', () => {
+    expect(analysisInputFormat('unknown', 'unknown')).toBeNull();
+    expect(analysisInputFormat('zip', 'zip')).toBeNull();
+    expect(analysisInputFormat('', '')).toBeNull();
   });
 });
 

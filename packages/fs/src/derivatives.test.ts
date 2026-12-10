@@ -57,6 +57,15 @@ describe('derivative profiles', () => {
     expect(derivativeProfileByName('flac-16')).toBeNull();
   });
 
+  it('never resolves an inherited property as a profile', () => {
+    // A job payload naming one of these used to hand back `Object.prototype`/a function, whose
+    // missing `codecArgs` blew up the ffmpeg argv spread and burned the job's retries.
+    expect(derivativeProfileByName('__proto__')).toBeNull();
+    expect(derivativeProfileByName('constructor')).toBeNull();
+    expect(derivativeProfileByName('toString')).toBeNull();
+    expect(derivativeProfileByName('hasOwnProperty')).toBeNull();
+  });
+
   it('builds the documented cache path and refuses a digest that is not hex', () => {
     const profile = derivativeProfileFor('alac')!;
     expect(derivativeRelativePath(SHA, profile)).toBe(`transcode/${SHA}/aac-160.m4a`);

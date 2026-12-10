@@ -127,11 +127,12 @@ interface FeatureRow {
   embedding: number[] | null;
   source: string;
   attempts: number;
+  error: string | null;
 }
 
 async function featureRow(trackId: string): Promise<FeatureRow | undefined> {
   const rows = await sql<FeatureRow[]>`
-    SELECT status, bpm, key, energy, valence, loudness, danceability, embedding, source, attempts
+    SELECT status, bpm, key, energy, valence, loudness, danceability, embedding, source, attempts, error
     FROM track_features WHERE track_id = ${trackId}
   `;
   return rows[0];
@@ -271,6 +272,30 @@ describe('features.analyze', () => {
     const capped = await enqueueMissingFeatures(bounded.sender, ctx, 1, 2);
     expect(capped.enqueued).toBe(2);
     expect(bounded.sent).toHaveLength(2);
+  });
+
+  it('fails a corrupt file instead of leaving the job in flight', async () => {
+    const trackId = await seedTrack('Corrupt Track');
+    await writeFile(
+      join(ctx.libraryRoot, 'Corrupt Track.flac'),
+      Buffer.from('this is not a FLAC stream'.repeat(64)),
+    );
+
+    // A retryable round rejects, which hands the job back to pg-boss instead of blocking the
+    // batchSize 1 consumer on a child that never exits (SECURITY §6.5 applies to this spawn).
+    const startedAt = Date.now();
+    await expect(analyzeTrack(ctx, trackId, 0, 3)).rejects.toThrow(/ffmpeg failed to decode/);
+    expect(Date.now() - startedAt).toBeLessThan(15_000);
+    // The attempt is retryable, so it leaves no row: the sweep re-enqueues it.
+    expect(await featureRow(trackId)).toBeUndefined();
+
+    // The exhausted round records the terminal failure with ffmpeg's own reason.
+    const outcome = await analyzeTrack(ctx, trackId, 99, 3);
+    expect(outcome).toMatchObject({ outcome: 'failed' });
+    const row = await featureRow(trackId);
+    expect(row?.status).toBe('failed');
+    expect(row?.source).toBe('none');
+    expect(row?.error).toMatch(/ffmpeg failed to decode/);
   });
 
   it('decodes with the ffmpeg binary from config, not from PATH or a side env var', async () => {
