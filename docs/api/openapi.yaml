@@ -3341,7 +3341,6 @@ components:
         maximum: 50
         default: 20
       example: 20
-      example: 10
     StatsFrom:
       name: from
       in: query
