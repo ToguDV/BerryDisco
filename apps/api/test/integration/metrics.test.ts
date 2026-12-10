@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHarness, login, type Harness } from '../helpers.js';
+import { call, createHarness, login, uploadFixture, type Harness } from '../helpers.js';
 
 const TOKEN = 'metrics-token-0123456789-abcdefghij';
 
@@ -81,11 +81,34 @@ describe('GET /metrics when enabled', () => {
     expect(text).toMatch(/berrydisco_db_pool_connections\{state="(active|idle|waiting)"\} \d+/);
   });
 
-  it('counts stream requests by Range kind without inventing a raw path label', async () => {
+  it('counts stream requests and bytes by Range kind, with no raw path label', async () => {
+    // The families always render HELP/TYPE, so asserting the TYPE lines alone
+    // proves nothing about `routes/stream.ts`. Move real bytes and read the
+    // series back.
+    const token = (await login(h.baseUrl)).accessToken;
+    await uploadFixture(h.baseUrl, token, '01-test-track.flac');
+    const tracks = await call<{ items: { id: string }[] }>(h.baseUrl, 'GET', '/tracks', { token });
+    const trackId = tracks.body.items[0]!.id;
+
+    const full = await fetch(`${h.baseUrl}/tracks/${trackId}/stream`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(full.status).toBe(200);
+    const size = Number(full.headers.get('content-length'));
+    await full.arrayBuffer();
+
+    const partial = await fetch(`${h.baseUrl}/tracks/${trackId}/stream`, {
+      headers: { authorization: `Bearer ${token}`, range: 'bytes=0-1023' },
+    });
+    expect(partial.status).toBe(206);
+    await partial.arrayBuffer();
+
     const response = await scrape(h.baseUrl, `Bearer ${TOKEN}`);
     const text = await response.text();
-    expect(text).toContain('# TYPE berrydisco_stream_range_requests_total counter');
-    expect(text).toContain('# TYPE berrydisco_stream_bytes_total counter');
+    expect(text).toContain('berrydisco_stream_range_requests_total{kind="full"} 1');
+    expect(text).toContain('berrydisco_stream_range_requests_total{kind="range"} 1');
+    expect(text).toContain(`berrydisco_stream_bytes_total{partial="false"} ${size}`);
+    expect(text).toContain('berrydisco_stream_bytes_total{partial="true"} 1024');
     expect(text).not.toMatch(/route="\/api\/v1\/tracks\/[0-9a-f-]{36}/);
   });
 });
