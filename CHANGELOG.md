@@ -174,9 +174,36 @@ are met (first `1.0.0`).
   knows** (`0006_playback_position.sql`, `0006_search_tuning.sql`,
   `0006_track_features.sql`): `schema_migrations` keys rows by filename, so renumbering would
   re-run migrations under new names.
+- **Migration `0007_play_events_indexes.sql` replaces the unused `play_events` index and adds
+  the one the stats windows need.** `play_events_device_started_idx` (0006) could not serve
+  `GET /server/playback`'s `DISTINCT ON (device_id, track_id)` — its prefix lacked `track_id` —
+  so the reduction was a sequential scan plus an external merge sort on disk (98 ms at 50k
+  events); the composite `(device_id, track_id, started_at DESC, received_at DESC, id DESC)`
+  turns it into an index scan (37 ms, no disk sort) and the old index is dropped. Every stats
+  endpoint filters `started_at`, which no index led with (26 ms for a seven-day window and
+  8 ms for `max(started_at)`); `play_events_started_idx` brings those to 0.9 ms and 0.05 ms.
+  Both additive; `schema.ts` mirrors them.
 
 ### Fixed
 
+- **The migration runner could crash a second process at boot and skipped two mistakes
+  silently.** `CREATE TABLE IF NOT EXISTS schema_migrations` ran before the advisory lock, and
+  PostgreSQL's `IF NOT EXISTS` is not atomic against a concurrent creator: two processes booting
+  together lost one to `duplicate key value violates unique constraint
+  "pg_type_typname_nsp_index"` (reproduced with ten clients; the winning process left the
+  database correct). The registry now lives inside the locked transaction, before the pending
+  files are read. A `*.sql` file whose name is not `NNNN_lower_snake_case.sql` (a dash,
+  camelCase) failed open — it was skipped, never recorded, and `assertSchemaCurrent` still said
+  OK — and is now a hard error; an empty migration file was listed but never recorded, so
+  `assertSchemaCurrent` reported `Database schema is behind` forever and the worker would not
+  boot; it is now recorded like any other. `packages/db/src/migrate.test.ts` covers all four.
+- **Two playlist writers could share a position.** `requirePlaylistRow` read the playlist
+  without a row lock while `add`, `remove` and `replace` used `count(*)` and `±1` shifts
+  against a `playlist_items` table that has no unique `(playlist_id, position)`; two concurrent
+  writers could persist duplicate positions (the next reorder renumbers around them). The
+  mutating transactions now take `FOR UPDATE` on the playlist row first — the same lock their
+  final `UPDATE playlists SET updated_at` already took — and the mutation response sorts by
+  `position, id` like every other list (`apps/api/test/integration/playlists-lock.test.ts`).
 - **Grouped search paging, organise suffix bound and ten phantom contract properties.**
   The search cursor fingerprint hashed the whole `types` set, so a token from a default
   grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented
