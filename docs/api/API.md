@@ -457,9 +457,10 @@ and roll the batch back.
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
 `capabilities`, never on `version` or `apiVersion`. The MVP advertises `playlists.reorder` and
 `collections.smart`; `library.organise`, `stats.detail` and `playback.resume` are served by current
-servers (the organise dry-run is safe, so a client may offer the action); M3 adds `search`,
-`stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A
-server implementing the offline queue also advertises `playlists.mutations.replay` (§8.4).
+servers (the organise dry-run is safe, so a client may offer the action); M3 adds `search` and
+`enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server implementing
+the offline queue also advertises `playlists.mutations.replay` (§8.4). A server implements
+`recommendations` and `transcode.cache` independently, so gate each on its own capability.
 
 | Capability | Meaning |
 | --- | --- |
@@ -483,6 +484,7 @@ server implementing the offline queue also advertises `playlists.mutations.repla
 | `playback.resume` | `GET /server/playback`: latest position per device/track for multi-device resume. |
 | `library.organise` | `GET /library/organise/plan` and `POST /library/organise/apply` exist; the apply moves files. Absent on a server without the action. |
 | `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
+| `recommendations` | `GET /recommendations/radio`, `/forgotten` and `/discovery`; every row carries a `reason` (see §15). |
 
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
@@ -552,15 +554,17 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Playlists | [`addPlaylistItems`](./openapi.yaml) | `POST /playlists/{playlistId}/items` | Bearer | Append or insert tracks. |
 | Playlists | [`replacePlaylistItems`](./openapi.yaml) | `PATCH /playlists/{playlistId}/items` | Bearer | Reorder by a full permutation of item ids. |
 | Playlists | [`removePlaylistItem`](./openapi.yaml) | `DELETE /playlists/{playlistId}/items/{itemId}` | Bearer | Remove one item and close the gap. |
-| Playlists | [`replayPlaylistMutations`](./openapi.yaml) | `POST /playlists/mutations` | Bearer | Replay a queued batch of playlist edits once, in order, atomically (§8.3). |
+| Playlists | [`replayPlaylistMutations`](./openapi.yaml) | `POST /playlists/mutations` | Bearer | Replay a queued batch of playlist edits once, in order, atomically (§8.4). |
 | Collections | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
 | Collections | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
 | Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
 | Playback | [`getPlaybackResume`](./openapi.yaml) | `GET /server/playback` | Bearer | Latest position per device/track for multi-device resume. |
 | Organise | [`planLibraryOrganise`](./openapi.yaml) | `GET /library/organise/plan` | Bearer | Dry-run rename diff; moves nothing (see §8.3). |
 | Organise | [`applyLibraryOrganise`](./openapi.yaml) | `POST /library/organise/apply` | Bearer | Explicit `confirm`, enqueues the worker; 202. |
+| Recommendations | [`startRadio`](./openapi.yaml) | `GET /recommendations/radio` | Bearer | Up to `limit` rows from a track, album or artist seed; a track seed never appears (see §15). |
+| Recommendations | [`getForgottenFavourites`](./openapi.yaml) | `GET /recommendations/forgotten` | Bearer | Played at least once, untouched for 30 days, most-played first. |
+| Recommendations | [`getDiscoveryMix`](./openapi.yaml) | `GET /recommendations/discovery` | Bearer | Never-played tracks near the genres and album artists you play most. |
 | Search | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Ranked full-text search over tracks, albums and artists; one cursor per group. |
-
 ## 11. Rate limits
 
 Limits apply per account, IP or session as noted. 429 responses carry `Retry-After` in seconds;
@@ -608,7 +612,7 @@ completes or `DELETE`s its session.
 | Area | Status | Notes |
 | --- | --- | --- |
 | No device list | M3 | Only `logout` with `allDevices` manages sessions; there is no per-device revoke endpoint yet. |
-| Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
+| Recommendation audio features | M4 | The three `/recommendations/*` surfaces rank from stored metadata and play history and state a `reason` on every row (§15). The `track_features`/embedding half of ADR-0012 is populated by the worker (`features.analyze`), but no surface ranks on it yet, so `similar_to` never means "sounds like" yet. |
 | Transcode cache | M4, opt-in | `features.transcodeCache` gates it (ADR-0021). Off by default: those codecs are rejected at import. On: the worker produces `derived/transcode/{sha256}/{profile}.{ext}` and `/stream` serves it; `/download` stays original. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
 | Prometheus `/metrics` | ops, off by default | Not part of this JSON contract: Prometheus text on the same port, `METRICS_ENABLED=true` plus `METRICS_TOKEN` (401 without it), route absent while off. Metric names: [`OBSERVABILITY.md`](../ops/OBSERVABILITY.md) §6. |
@@ -622,7 +626,7 @@ Both clients must implement all of this before shipping.
 2. **Refresh single-flight.** One mutex per process, shared by every request path including the Electron upload worker and all windows. Concurrent 401s wait for the in-flight refresh; never issue parallel refreshes, which look like reuse.
 3. **401 policy.** Only `token_expired` triggers refresh-and-retry, exactly once. Any refresh 401 (`invalid_grant`) wipes both tokens and routes to login. Never retry or queue a refresh.
 4. **Error envelope.** Parse `code` before `message`, render translated copy per code, attach `requestId` to bug reports, and hide raw server messages in production UI.
-5. **Idempotency.** Generate a UUIDv7 key per logical create and keep it until success or app restart; treat 409 `conflict` on replay as a state-resync signal. For the offline playlist queue, generate one key per batch, keep the batch byte-identical until it is acknowledged, and only then discard it (§8.3).
+5. **Idempotency.** Generate a UUIDv7 key per logical create and keep it until success or app restart; treat 409 `conflict` on replay as a state-resync signal. For the offline playlist queue, generate one key per batch, keep the batch byte-identical until it is acknowledged, and only then discard it (§8.4).
 6. **Resumable upload.** Persist `uploadId`, `filename`, `sizeBytes` and `sha256` before the first chunk. On startup, `GET /uploads/{uploadId}` and upload only indexes missing from `receivedChunks`; retry a chunk with the same `Content-Range`. Honour `alreadyExists` and `duplicate_track`.
 7. **Upload progress.** Derive progress from acknowledged chunks (204), not bytes written to the socket. Show import progress from `GET /imports/{id}` — or `GET /imports?ids=` when more than one file is importing — and honour `Retry-After`.
 8. **Range playback.** Seek with `Range`, expect 206 and `Content-Range`, clamp on 416, and use `HEAD` to probe length and type. Never download a whole file to start playback and never assume `audio/mpeg`.
@@ -631,5 +635,38 @@ Both clients must implement all of this before shipping.
 11. **Capability gating.** Fetch `/server/info` after login, cache for the session, ignore unknown capabilities and keys, and hide M3/M4 surfaces when the capability is absent. Never branch on `version`.
 12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry. Report `positionMs` (the playhead offset) with each event so `GET /server/playback` can offer a cross-device resume position; events without it resume at `msPlayed`.
 13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.
-12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry.
-13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1 except playlist edits queued and replayed through `POST /playlists/mutations` (§8.3).
+
+## 15. Recommendations
+
+The M4 surfaces. They are additive to v1, gated by the `recommendations` capability and
+`features.recommendations`, and derived on read: no table, no model, no external service. Sections
+1–14 keep their numbering because other documents link to them by number.
+
+| Surface | Request | Rows |
+| --- | --- | --- |
+| Radio | `GET /recommendations/radio?seedType=track\|album\|artist&seedId=…` | Up to `limit` (default 20, maximum 50). A `track` seed never appears; an `album` or `artist` seed is a similarity source, not a ban. |
+| Forgotten favourites | `GET /recommendations/forgotten` | Played at least once, last play older than 30 days, most-played first, oldest play breaking ties. |
+| Discovery | `GET /recommendations/discovery` | Never played, nearest the genres and album artists the account plays most (recency-weighted), newest addition first within a match. |
+
+Every row is `{track, reason}`. `reason` is one of `similar_to`, `because_you_play` and
+`rediscover`, and the client states it: a list that cannot explain its order is a list the owner
+will not trust with the library ([ADR-0012](../adr/0012-recommendations-approach.md)).
+
+Ranking is deterministic for a given library and history:
+
+1. **Metadata similarity** (`similar_to`) — same album, then same album artist, then same genre,
+   then release year within ±10. This is the content signal in the sense of ADR-0012 as long as
+   audio features are not populated; the row shape does not change when they are.
+2. **Listening history** (`because_you_play`) — the recency-weighted play score
+   `Σ exp(-Δt / 30 days)`, highest first.
+3. **Untouched** (`rediscover`) — never played, or not played for 30 days, least recently played
+   first.
+
+Each stage is queried with its own `LIMIT` and the rows are merged and de-duplicated in memory, so
+answering 20 rows never scans a whole play history into the response.
+
+Cold start degrades instead of failing. With no play history, radio fills from metadata and labels
+the fill `rediscover`, Discovery returns the newest never-played tracks as `rediscover`, and
+Forgotten favourites returns an empty list — an unplayed track is not forgotten. An empty library
+answers `200` with `{items: []}`. A seed id the library does not contain answers `404 not_found`;
+an unknown `seedType` or missing `seedId` answers `400 invalid_request`.

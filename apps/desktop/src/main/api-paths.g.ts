@@ -23,6 +23,8 @@ export const API_PATHS = {
   getArtist: '/api/v1/artists/{artistId}',
   getArtistStats: '/api/v1/server/stats/artists',
   getCurrentUser: '/api/v1/auth/me',
+  getDiscoveryMix: '/api/v1/recommendations/discovery',
+  getForgottenFavourites: '/api/v1/recommendations/forgotten',
   getHealth: '/api/v1/health',
   getImport: '/api/v1/imports/{importId}',
   getPlaybackResume: '/api/v1/server/playback',
@@ -58,6 +60,7 @@ export const API_PATHS = {
   replacePlaylistItems: '/api/v1/playlists/{playlistId}/items',
   replayPlaylistMutations: '/api/v1/playlists/mutations',
   searchLibrary: '/api/v1/search',
+  startRadio: '/api/v1/recommendations/radio',
   streamTrack: '/api/v1/tracks/{trackId}/stream',
   uploadChunk: '/api/v1/uploads/{uploadId}/chunks/{index}',
 } as const;
