@@ -49,6 +49,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     JOB_RETENTION_HOURS: 72,
     MIGRATIONS_DIR,
     METRICS_ENABLED: false,
+    METRICS_TOKEN: undefined,
     CRASH_REPORTING_URL: undefined,
     dataDir,
     allowedCodecs: ['flac', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'aiff'],

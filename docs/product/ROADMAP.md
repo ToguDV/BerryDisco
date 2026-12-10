@@ -175,7 +175,10 @@ web UI.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
   bandwidth cap.
-- Organise library: dry-run diff, collision policy, apply as an explicit action.
+- Organise library: dry-run diff, collision policy, apply as an explicit action. Implemented in
+  v1: `GET /library/organise/plan`, `POST /library/organise/apply` and the `library.organise`
+  worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2); the
+  20k-track wall clock is not measured on this host.
 - Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
 
 **Exit criteria**

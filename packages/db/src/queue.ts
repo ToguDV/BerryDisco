@@ -5,6 +5,8 @@ export const QUEUES = {
   importScan: 'import.scan',
   tagsWrite: 'tags.write',
   libraryGc: 'library.gc',
+  /** `organise library` apply. Computed in the worker, never on the request path. */
+  libraryOrganise: 'library.organise',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
