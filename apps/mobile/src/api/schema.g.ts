@@ -978,7 +978,7 @@ export interface components {
             summary: {
                 /** @description Tracks considered. */
                 tracks: number;
-                /** @description Entries in the plan */
+                /** @description Entries in the plan, before `limit` truncation. */
                 moves: number;
                 /** @description Already canonical (case-only differences count as unchanged). */
                 unchanged: number;
@@ -1003,7 +1003,7 @@ export interface components {
             status: "queued";
             /**
              * Format: uuid
-             * @description pg-boss job id
+             * @description pg-boss job id, for log correlation.
              */
             jobId: string;
             /** Format: date-time */
@@ -1730,7 +1730,7 @@ export interface components {
             type: "patch_playlist";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             playlist: components["schemas"]["PlaylistPatch"];
@@ -1750,7 +1750,7 @@ export interface components {
             type: "add_items";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             trackIds: string[];
@@ -1772,7 +1772,7 @@ export interface components {
             type: "replace_items";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             itemIds: string[];
@@ -1790,7 +1790,7 @@ export interface components {
             type: "remove_item";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             /**
@@ -1811,7 +1811,7 @@ export interface components {
             type: "delete_playlist";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
         };
@@ -2201,7 +2201,7 @@ export interface components {
             dedupeBySha256: boolean;
             /** @description HTTP Range and 206 responses are supported. */
             rangeStreaming: boolean;
-            /** @description Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false */
+            /** @description Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false, those codecs are rejected at import with `unsupported_codec`. */
             transcodeCache: boolean;
             /** @description Rule-based playlists and collections are available. */
             smartCollections: boolean;
@@ -2328,7 +2328,7 @@ export interface components {
             totalFileSizeBytes: number;
             /** @description Tracks with completed audio features (`track_features.status = done`). */
             featuresAnalyzedCount: number;
-            /** @description Tracks still awaiting analysis */
+            /** @description Tracks still awaiting analysis, including retryable failures. `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs. */
             featuresPendingCount: number;
             /** @description Tracks whose analysis exhausted its attempts without producing features. */
             featuresFailedCount: number;
@@ -2659,7 +2659,7 @@ export interface components {
             completedCount: number;
             uniqueTrackCount: number;
             uniqueAlbumCount: number;
-            /** @description Distinct credited artists */
+            /** @description Distinct credited artists, with the album-artist fallback. */
             uniqueArtistCount: number;
             /**
              * Format: date-time

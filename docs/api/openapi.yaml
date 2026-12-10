@@ -4127,7 +4127,7 @@ components:
           required: [tracks, moves, unchanged, collisions, blocked]
           properties:
             tracks: {type: integer, description: Tracks considered.}
-            moves: {type: integer, description: Entries in the plan, before `limit` truncation.}
+            moves: {type: integer, description: 'Entries in the plan, before `limit` truncation.'}
             unchanged: {type: integer, description: Already canonical (case-only differences count as unchanged).}
             collisions: {type: integer, description: Entries that needed a suffix.}
             blocked: {type: integer, description: Entries abandoned after 50 suffixes; always zero on a sane library.}
@@ -4152,7 +4152,7 @@ components:
       required: [status, jobId, queuedAt]
       properties:
         status: {type: string, enum: [queued]}
-        jobId: {type: string, format: uuid, description: pg-boss job id, for log correlation.}
+        jobId: {type: string, format: uuid, description: 'pg-boss job id, for log correlation.'}
         queuedAt: {type: string, format: date-time}
     Cursor:
       type: string
@@ -4880,7 +4880,7 @@ components:
       description: Rename a playlist or change its smart rules; same body as `PATCH /playlists/{playlistId}`.
       properties:
         type: {type: string, enum: [patch_playlist]}
-        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlistId: {type: string, format: uuid, description: 'Server playlist id, or the `clientId` of an earlier create in this batch.'}
         playlist:
           $ref: '#/components/schemas/PlaylistPatch'
       example:
@@ -4894,7 +4894,7 @@ components:
       description: Append or insert tracks; same body as `POST /playlists/{playlistId}/items`.
       properties:
         type: {type: string, enum: [add_items]}
-        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlistId: {type: string, format: uuid, description: 'Server playlist id, or the `clientId` of an earlier create in this batch.'}
         trackIds:
           type: array
           minItems: 1
@@ -4916,7 +4916,7 @@ components:
         batch are not known to the client until the replay answers.
       properties:
         type: {type: string, enum: [replace_items]}
-        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlistId: {type: string, format: uuid, description: 'Server playlist id, or the `clientId` of an earlier create in this batch.'}
         itemIds:
           type: array
           minItems: 1
@@ -4936,7 +4936,7 @@ components:
       description: Remove one item by its server item id. Removing an absent item is a no-op, as on the item endpoint.
       properties:
         type: {type: string, enum: [remove_item]}
-        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlistId: {type: string, format: uuid, description: 'Server playlist id, or the `clientId` of an earlier create in this batch.'}
         itemId: {type: string, format: uuid, description: Playlist item UUIDv7.}
       example:
         type: remove_item
@@ -4949,7 +4949,7 @@ components:
       description: Delete the playlist and its items; tracks are never deleted.
       properties:
         type: {type: string, enum: [delete_playlist]}
-        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlistId: {type: string, format: uuid, description: 'Server playlist id, or the `clientId` of an earlier create in this batch.'}
       example:
         type: delete_playlist
         playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
@@ -5365,7 +5365,7 @@ components:
         uploadResume: {type: boolean, description: Chunked resumable uploads are available.}
         dedupeBySha256: {type: boolean, description: Duplicate detection by content digest.}
         rangeStreaming: {type: boolean, description: HTTP Range and 206 responses are supported.}
-        transcodeCache: {type: boolean, description: Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false, those codecs are rejected at import with `unsupported_codec`.}
+        transcodeCache: {type: boolean, description: 'Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false, those codecs are rejected at import with `unsupported_codec`.'}
         smartCollections: {type: boolean, description: Rule-based playlists and collections are available.}
         playbackEvents: {type: boolean, description: Playback telemetry ingestion.}
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
@@ -5492,7 +5492,7 @@ components:
         totalDurationMs: {type: integer, minimum: 0}
         totalFileSizeBytes: {type: integer, minimum: 0}
         featuresAnalyzedCount: {type: integer, minimum: 0, description: Tracks with completed audio features (`track_features.status = done`).}
-        featuresPendingCount: {type: integer, minimum: 0, description: Tracks still awaiting analysis, including retryable failures. `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs.}
+        featuresPendingCount: {type: integer, minimum: 0, description: 'Tracks still awaiting analysis, including retryable failures. `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs.'}
         featuresFailedCount: {type: integer, minimum: 0, description: Tracks whose analysis exhausted its attempts without producing features.}
         lastPlaybackAt:
           type: [string, "null"]
@@ -5700,7 +5700,7 @@ components:
         completedCount: {type: integer, minimum: 0}
         uniqueTrackCount: {type: integer, minimum: 0}
         uniqueAlbumCount: {type: integer, minimum: 0}
-        uniqueArtistCount: {type: integer, minimum: 0, description: Distinct credited artists, with the album-artist fallback.}
+        uniqueArtistCount: {type: integer, minimum: 0, description: 'Distinct credited artists, with the album-artist fallback.'}
         firstPlayedAt:
           type: [string, "null"]
           format: date-time
