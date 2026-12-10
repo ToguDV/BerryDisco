@@ -1,7 +1,8 @@
-import { mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { open, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { listOrganiseTrackRows, setTrackFilePath, type OrganiseTrackRow } from '@berrydisco/db';
 import {
+  ensureLibraryDirectory,
   libraryExtension,
   planOrganise,
   resolveLibraryPath,
@@ -117,7 +118,9 @@ export async function organiseLibrary(ctx: WorkerContext): Promise<OrganiseOutco
   for (const entry of plan.entries) {
     try {
       const source = await resolveLibraryPath(ctx.libraryRoot, entry.from);
-      await mkdir(join(ctx.libraryRoot, dirname(entry.to)), { recursive: true });
+      // One level at a time, so a symlinked component is rejected before anything is created
+      // through it; `resolveLibraryPath(entry.to)` alone can only run once the parent exists.
+      await ensureLibraryDirectory(ctx.libraryRoot, dirname(entry.to));
       const target = await resolveLibraryPath(ctx.libraryRoot, entry.to);
       await moveIntoPlace(source, target);
       await setTrackFilePath(ctx.sql, entry.trackId, entry.to);

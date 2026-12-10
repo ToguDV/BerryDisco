@@ -1,17 +1,28 @@
 /**
  * The analysis decode is the second ffmpeg spawn in the worker and SECURITY §6.5 applies to it
- * "with no exceptions": fixed prefix, demuxer from our own detection, a wall clock and a byte
- * ceiling. These tests pin the argv and prove a hung or runaway decoder is killed and the call
- * rejects (so `features.analyze` fails the job instead of blocking the batchSize 1 consumer),
- * using shell stand-ins for the binary so they test our contract, not ffmpeg's build.
+ * "with no exceptions": no shell, minimal env, private cwd, fixed prefix, demuxer from our own
+ * detection, a SIGKILL wall clock and a PCM byte ceiling — and a failure names the file's
+ * basename, never its absolute path. These tests pin the argv and prove a hung or runaway
+ * decoder is killed and the call rejects (so `features.analyze` fails the job instead of
+ * blocking the batchSize 1 consumer), using shell stand-ins for the binary so they test our
+ * contract, not ffmpeg's build. The real decode of the repository fixture is covered end to end
+ * by `apps/worker/test/integration/features.test.ts`.
  */
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { analysisInputFormat } from '@berrydisco/fs';
-import { decodeArgs, decodeToPcm, DECODE_TIMEOUT_MS } from './decode.js';
+import {
+  ANALYSIS_DECODE_TIMEOUT_MS,
+  ANALYSIS_MAX_SECONDS,
+  decodeArgs,
+  decodeToPcm,
+  DECODE_TIMEOUT_MS,
+} from './decode.js';
 
+const darwinOrLinux = process.platform !== 'win32';
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
@@ -23,14 +34,20 @@ async function tempDir(): Promise<string> {
   return dir;
 }
 
+interface FakeBinary {
+  dir: string;
+  binary: string;
+  pidFile: string;
+}
+
 /** A stand-in `ffmpeg`: a shell script whose pid is readable by the test, then `body`. */
-async function fakeBinary(body: string): Promise<{ binary: string; pidFile: string }> {
+async function fakeBinary(body: string): Promise<FakeBinary> {
   const dir = await tempDir();
   const pidFile = join(dir, 'pid');
-  const binary = join(dir, 'ffmpeg');
-  await writeFile(binary, `#!/bin/sh\necho $$ > '${pidFile}'\n${body}\n`);
+  const binary = join(dir, 'fake-ffmpeg');
+  await writeFile(binary, `#!/bin/sh\necho $$ > '${pidFile}'\n${body}\n`, 'utf8');
   await chmod(binary, 0o755);
-  return { binary, pidFile };
+  return { dir, binary, pidFile };
 }
 
 async function pidOf(pidFile: string): Promise<number> {
@@ -47,6 +64,10 @@ function isDead(pid: number): boolean {
   } catch {
     return true;
   }
+}
+
+async function readDump(dir: string, name: string): Promise<string> {
+  return readFile(join(dir, name), 'utf8');
 }
 
 describe('decodeArgs', () => {
@@ -71,6 +92,8 @@ describe('decodeArgs', () => {
       '44100',
       '-t',
       '300',
+      '-threads',
+      '1',
       '-f',
       'f32le',
       '-',
@@ -90,9 +113,14 @@ describe('decodeArgs', () => {
       decodeToPcm('/x.bin', { binary: '/nonexistent/ffmpeg', container: 'zip', codec: 'zip' }),
     ).rejects.toThrow(/no_analysis_demuxer/);
   });
+
+  it('has a timeout that matches SECURITY §6.5 (120 s)', () => {
+    expect(ANALYSIS_DECODE_TIMEOUT_MS).toBe(120_000);
+    expect(DECODE_TIMEOUT_MS).toBe(ANALYSIS_DECODE_TIMEOUT_MS);
+  });
 });
 
-describe('decodeToPcm', () => {
+describe.skipIf(!darwinOrLinux)('decodeToPcm', () => {
   it('returns the f32le samples ffmpeg writes', async () => {
     const { binary } = await fakeBinary(
       `exec node -e 'const b=Buffer.alloc(8); b.writeFloatLE(0.5,0); b.writeFloatLE(-0.25,4); process.stdout.write(b)'`,
@@ -118,7 +146,7 @@ describe('decodeToPcm', () => {
         codec: 'flac',
         timeoutMs: 300,
       }),
-    ).rejects.toThrow(/decode_timeout after 300 ms/);
+    ).rejects.toThrow(/decode_timeout.*timed out after 300 ms/);
 
     expect(Date.now() - startedAt).toBeLessThan(5_000);
     expect(isDead(await pidOf(pidFile))).toBe(true);
@@ -132,11 +160,18 @@ describe('decodeToPcm', () => {
         binary,
         container: 'flac',
         codec: 'flac',
-        maxBytes: 1_024,
+        maxPcmBytes: 1_024,
       }),
-    ).rejects.toThrow(/decode_output_limit/);
+    ).rejects.toThrow(/decode_output_limit.*PCM ceiling/);
 
     expect(isDead(await pidOf(pidFile))).toBe(true);
+  });
+
+  it('kills a decoder that exceeds the PCM ceiling even when it respects -t', async () => {
+    const { binary } = await fakeBinary('dd if=/dev/zero bs=4096 count=1 2>/dev/null\nexit 0');
+    await expect(
+      decodeToPcm('/library/loud.flac', { binary, container: 'flac', codec: 'flac', maxPcmBytes: 1_024 }),
+    ).rejects.toThrow(/PCM ceiling/);
   });
 
   it('rejects a corrupt input with ffmpeg stderr instead of hanging', async () => {
@@ -147,17 +182,107 @@ describe('decodeToPcm', () => {
     ).rejects.toThrow(/Invalid data found when processing input/);
   });
 
-  it('rejects when the binary cannot be started', async () => {
-    await expect(
-      decodeToPcm('/library/track.flac', {
-        binary: '/nonexistent/berrydisco-ffmpeg',
-        container: 'flac',
-        codec: 'flac',
-      }),
-    ).rejects.toThrow(/ffmpeg could not be started/);
+  it('reports an unstartable binary by name and errno, without the absolute path', async () => {
+    const fixture = await fakeBinary('exit 0');
+    const missing = join(fixture.dir, 'no-such-ffmpeg');
+    const message = await decodeToPcm('/library/x.flac', missing).catch((error: Error) => error.message);
+    expect(message).toContain('ffmpeg could not be started');
+    expect(message).toContain('ENOENT');
+    expect(message).not.toContain(fixture.dir);
   });
 
-  it('has a timeout that matches SECURITY §6.5 (120 s)', () => {
-    expect(DECODE_TIMEOUT_MS).toBe(120_000);
+  it('names the file, not its absolute path, in the failure it reports', async () => {
+    const { binary } = await fakeBinary(
+      [
+        'prev=""',
+        'for a in "$@"; do',
+        '  if [ "$prev" = "-i" ]; then echo "[flac @ 0x1] Error opening input file $a" >&2; fi',
+        '  prev="$a"',
+        'done',
+        'exit 1',
+      ].join('\n'),
+    );
+
+    const message = await decodeToPcm('/srv/secret-place/library/01 Song.flac', {
+      binary,
+      container: 'flac',
+      codec: 'flac',
+    }).catch((error: Error) => error.message);
+    expect(message).toContain('01 Song.flac');
+    // SECURITY invariant 3: `analyzeTrack` writes this string to `track_features.error`.
+    expect(message).not.toContain('/srv/secret-place');
+  });
+});
+
+describe.skipIf(!darwinOrLinux)('decodeToPcm invocation', () => {
+  it('spawns with a minimal environment, a private cwd and the hardened fixed prefix', async () => {
+    const fixture = await fakeBinary(
+      [
+        'printf "%s\\n" "$@" > "$(dirname "$0")/args"',
+        'printf "%s\\n" "$PWD" > "$(dirname "$0")/cwd"',
+        'env > "$(dirname "$0")/env"',
+        'exit 1',
+      ].join('\n'),
+    );
+    const previousSecret = process.env.JWT_SECRET;
+    const previousDatabase = process.env.DATABASE_URL;
+    process.env.JWT_SECRET = 'worker-secret-must-not-reach-a-child';
+    process.env.DATABASE_URL = 'postgres://worker-secret-must-not-reach-a-child';
+
+    try {
+      // String-binary form: the demuxer then comes from the validated extension table.
+      await expect(
+        decodeToPcm('/library/Artist/Album/01 Song.flac', fixture.binary),
+      ).rejects.toThrow(/ffmpeg failed to decode/);
+    } finally {
+      if (previousSecret === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = previousSecret;
+      if (previousDatabase === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabase;
+    }
+
+    const args = (await readDump(fixture.dir, 'args')).split('\n');
+    expect(args).toContain('-nostdin');
+    expect(args).toContain('-hide_banner');
+    expect(args).toContain('-nostats');
+    // No http/tcp/concat: a crafted container cannot make ffmpeg open a URL.
+    expect(args[args.indexOf('-protocol_whitelist') + 1]).toBe('file');
+    // Demuxer from the extension, not from whatever the bytes claim.
+    expect(args[args.indexOf('-f') + 1]).toBe('flac');
+    expect(args[args.indexOf('-i') + 1]).toBe('/library/Artist/Album/01 Song.flac');
+    expect(args[args.indexOf('-t') + 1]).toBe(String(ANALYSIS_MAX_SECONDS));
+    expect(args[args.indexOf('-threads') + 1]).toBe('1');
+
+    // The worker's own environment carries JWT_SECRET and DATABASE_URL; the child gets PATH only.
+    const childEnv = await readDump(fixture.dir, 'env');
+    expect(childEnv).toContain('PATH=');
+    expect(childEnv).not.toContain('JWT_SECRET');
+    expect(childEnv).not.toContain('worker-secret-must-not-reach-a-child');
+    expect(childEnv).not.toContain('DATABASE_URL');
+
+    const cwd = (await readDump(fixture.dir, 'cwd')).trim();
+    expect([tmpdir(), realpathSync(tmpdir())]).toContain(cwd);
+  });
+
+  it('pins the demuxer from the extension when no detection is supplied, and refuses an unknown one', async () => {
+    const fixture = await fakeBinary('printf "%s\\n" "$@" > "$(dirname "$0")/args"\nexit 1');
+
+    await expect(decodeToPcm('/library/x.m4a', fixture.binary)).rejects.toThrow();
+    const m4a = (await readDump(fixture.dir, 'args')).split('\n');
+    expect(m4a[m4a.indexOf('-f') + 1]).toBe('mov');
+
+    // Stronger than the security audit's fall-back to probing: an extension outside the table
+    // is not our detection either, so the decode refuses to spawn (the worker hardening's rule).
+    await expect(decodeToPcm('/library/x.bin', fixture.binary)).rejects.toThrow(/no_analysis_demuxer/);
+  });
+
+  it('prefers the supplied container/codec detection over the file extension', async () => {
+    const fixture = await fakeBinary('printf "%s\\n" "$@" > "$(dirname "$0")/args"\nexit 1');
+
+    await expect(
+      decodeToPcm('/library/x.flac', { binary: fixture.binary, container: 'ogg', codec: 'vorbis' }),
+    ).rejects.toThrow();
+    const args = (await readDump(fixture.dir, 'args')).split('\n');
+    expect(args[args.indexOf('-f') + 1]).toBe('ogg');
   });
 });

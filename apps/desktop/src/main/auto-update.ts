@@ -4,8 +4,8 @@
  * The feed and publication half already exists since v0.1.1 (`docs/ops/CI_CD.md` §8.1): the
  * `release` job attaches `latest-linux.yml`, `latest.yml` and `latest-mac.yml` to the GitHub
  * Release whose tag equals the feed `version`. This module is the consuming half §8.2 specifies:
- * `autoDownload: true`, `autoInstallOnAppQuit: true`, a check on launch and every 6 h,
- * `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged, and an unsigned-build
+ * `autoDownload: true`, `autoInstallOnAppQuit` only for a signed build, a check on launch and every
+ * 6 h, `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged, and an unsigned-build
  * dialog before an install. ([ADR-0022](../../../../docs/adr/0022-desktop-auto-update.md))
  *
  * Two honesty constraints shape the code:
@@ -13,13 +13,16 @@
  *  1. Code signing for macOS and Windows is deferred by the owner (2026-12-10; a procurement
  *     problem, not an engineering one). Today's builds are therefore unsigned, so the default is
  *     `unsignedBuild: true`: a downloaded update is installed only after the user confirms in a
- *     dialog. `autoInstallOnAppQuit` is turned off synchronously before the dialog opens, because
- *     electron-updater registers its quit installer in the same tick as the download event and
- *     that installer would otherwise install the update silently if the app were closed while
- *     the question was still on screen — the exact outcome the dialog exists to prevent. Only an
- *     explicit confirmation reaches `quitAndInstall()`. `docs/ops/CI_CD.md` §8 calls this the
- *     "existing unsigned-build dialog"; no such dialog was in the tree, so it is implemented
- *     here, injected by `index.ts`.
+ *     dialog, and `autoInstallOnAppQuit` is never armed in an unsigned build: electron-updater
+ *     installs at the next quit whenever that flag is on, and the window between
+ *     `update-downloaded` and the dialog's answer is exactly when a quit would install silently —
+ *     the outcome the dialog exists to prevent. As defence in depth the flag is also turned off
+ *     synchronously before the dialog opens, because electron-updater registers its quit
+ *     installer in the same tick as the download event (`dispatchUpdateDownloaded()`, then
+ *     `addQuitHandler()`), reading the flag at that moment. The confirmed path calls
+ *     `quitAndInstall()` itself, so the flag is not needed there. `docs/ops/CI_CD.md` §8 calls
+ *     this the "existing unsigned-build dialog"; no such dialog was in the tree, so it is
+ *     implemented here, injected by `index.ts`.
  *  2. Nothing here has been executed against a real install. Squirrel.Mac refuses unsigned
  *     updates and an unnotarized arm64 build does not launch (`docs/ops/CI_CD.md` §8.2), so the
  *     real-install run of the rollback procedure stays pending until signing exists. The unit
@@ -211,7 +214,10 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
 
   const { updater } = deps;
   updater.autoDownload = true;
-  updater.autoInstallOnAppQuit = true;
+  // Signed builds install at the next quit as §8.2 specifies. An unsigned build never arms that
+  // path: a quit while the confirmation dialog is still open would install without an answer, and
+  // the version declined in one session would be installed by the next quit after a restart.
+  updater.autoInstallOnAppQuit = !unsignedBuild;
   updater.allowPrerelease = allowsPrerelease(deps.version);
 
   updater.onCheckingForUpdate(() => {
@@ -246,8 +252,8 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
       try {
         emit({ status: 'downloaded', version: info.version });
         if (!unsignedBuild) {
-          // Signed build: `autoInstallOnAppQuit` installs at the next quit, which is the
-          // behaviour §8.2 specifies. No dialog, no immediate quit.
+          // Signed build: `autoInstallOnAppQuit` (armed above) installs at the next quit, which is
+          // the behaviour §8.2 specifies. No dialog, no immediate quit.
           deps.log?.info('autoupdate.downloaded', { version: info.version });
           return;
         }
@@ -260,7 +266,8 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
           return;
         }
         if (!confirmed) {
-          // Declined (or no dialog available): install-on-quit stays off, so no silent install.
+          // Declined (or no dialog available): never let the quit path install it silently.
+          updater.autoInstallOnAppQuit = false;
           deps.log?.info('autoupdate.install.deferred', { version: info.version });
           return;
         }

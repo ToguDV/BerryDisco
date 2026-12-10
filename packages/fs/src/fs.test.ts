@@ -6,6 +6,7 @@ import {
   analysisInputFormat,
   cleanDisplayName,
   detectAudio,
+  ensureLibraryDirectory,
   isAllowedExtension,
   normalizeGenreKey,
   normalizeNameKey,
@@ -143,6 +144,31 @@ describe('resolveLibraryPath', () => {
     cleanups.push(() => rm(outside, { recursive: true, force: true }));
     await symlink(outside, join(root, 'link'));
     await expect(resolveLibraryPath(root, 'link/track.flac')).rejects.toBeInstanceOf(PathRejected);
+  });
+});
+
+describe('ensureLibraryDirectory', () => {
+  it('creates a new album directory inside the root', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'berry-path-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    const resolved = await ensureLibraryDirectory(root, 'Aphex Twin/Selected Ambient Works');
+    expect(resolved.endsWith('Aphex Twin/Selected Ambient Works')).toBe(true);
+    await expect(writeFile(join(resolved, 'probe'), 'x')).resolves.toBeUndefined();
+  });
+
+  it('rejects a symlinked component before creating anything through it', async () => {
+    // SECURITY §6.1 regression: `mkdir -p` first and `resolveLibraryPath` second created
+    // `outside/Album` before the escape was noticed. The top-down walk must stop at the link.
+    const root = await mkdtemp(join(tmpdir(), 'berry-path-'));
+    const outside = await mkdtemp(join(tmpdir(), 'berry-outside-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    cleanups.push(() => rm(outside, { recursive: true, force: true }));
+    await symlink(outside, join(root, 'Artist'));
+
+    await expect(ensureLibraryDirectory(root, 'Artist/Album')).rejects.toBeInstanceOf(PathRejected);
+    await expect(writeFile(join(outside, 'Album', 'probe'), 'x')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });
 

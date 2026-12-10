@@ -45,11 +45,11 @@ Option A. `electron-updater` (^6.8.11, the 6.x line electron-builder 26.18 write
 runtime dependency of `apps/desktop`. The wiring in `src/main/auto-update.ts`, started from
 `index.ts` after the window exists:
 
-- `autoDownload: true` and `autoInstallOnAppQuit: true` for signed builds (the quit path §8.2
-  specifies); an unsigned build turns `autoInstallOnAppQuit` off synchronously before the
-  dialog opens, because electron-updater registers its quit installer in the same tick as the
-  download event; without that, quitting with the dialog still on screen would install the
-  update without an answer;
+- `autoDownload: true`, and `autoInstallOnAppQuit: true` only for a signed build (the quit path
+  §8.2 specifies). An unsigned build never arms the quit path — the confirmation dialog would
+  otherwise be bypassable by quitting while it is open — and, as defence in depth, turns
+  `autoInstallOnAppQuit` off synchronously before the dialog opens, because electron-updater
+  registers its quit installer in the same tick as the download event and reads the flag then;
 - one check on launch, then every 6 h (`UPDATE_CHECK_INTERVAL_MS` = 21,600,000 ms), never two
   checks in flight, and a failed check is logged (`autoupdate.*`), never fatal to startup; the
   in-flight `downloadPromise` the check resolves with is observed so a failed download is an
@@ -60,10 +60,12 @@ runtime dependency of `apps/desktop`. The wiring in `src/main/auto-update.ts`, s
   release tag survive the desktop logger's absolute-path redaction (`logger.ts` rule 4);
 - an unsigned-build dialog (`autoupdate.ts` injected `confirmUnsignedInstall`, a native
   `dialog.showMessageBox` in `index.ts` with `Later` as the default button) before any install.
-  The flag is already off while the question is open, so closing the app (menu, dock, OS session
-  end) with the dialog unanswered installs nothing; declining — or a dialog that throws, or no
-  dialog wired — leaves it off. Confirming calls `quitAndInstall()` explicitly and never re-arms
-  the quit path in that session.
+  The flag was never on in an unsigned build and is already off while the question is open, so
+  closing the app (menu, dock, OS session end) with the dialog unanswered installs nothing;
+  declining — or a dialog that throws, or no dialog wired — installs nothing, leaves it off and
+  leaves the update for a later session, so electron-updater cannot install the downloaded
+  update silently at the next quit. Confirming calls `quitAndInstall()` explicitly and never
+  re-arms the quit path in that session.
 
 The updater reaches the policy through the `AutoUpdaterPort` interface; `electronAutoUpdaterPort`
 is the single adapter and imports `electron-updater` types only, so `auto-update.test.ts` drives
@@ -86,9 +88,10 @@ execution itself remains unproven and unclaimed until signing exists (owner defe
   remaining work is flipping `unsignedBuild` in `index.ts` and executing the rollback runbook,
   not building the channel under time pressure.
 - Scheduling (launch + 6 h, single-flight, stop), the `-rc.` rule and the
-  disarm-before-the-dialog / decline rules are covered by 22 unit tests that fail without the
-  module, including a quit while the dialog is open, a download that finishes after `stop()` and
-  a rejected in-flight download that must not become an unhandled rejection.
+  never-arm-in-an-unsigned-build / disarm-before-the-dialog / decline rules are covered by 22
+  unit tests that fail without the module, including a quit while the dialog is open, a download
+  that finishes after `stop()` and a rejected in-flight download that must not become an
+  unhandled rejection.
 - A support log now names the feed (`autoupdate.checking`, `feedPath` …) and every failure mode
   (`autoupdate.check.failed`, `autoupdate.error`, `autoupdate.install.deferred`) without a
   credential or a library path (the existing logger redaction applies).

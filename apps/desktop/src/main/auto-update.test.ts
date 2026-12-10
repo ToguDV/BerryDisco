@@ -3,8 +3,9 @@
  * the unsigned-install dialog ([ADR-0022](../../../../docs/adr/0022-desktop-auto-update.md)).
  *
  * These tests would fail without `auto-update.ts`: the module is the only place the 6 h interval,
- * the `-rc.` rule, the "disarm `autoInstallOnAppQuit` before the unsigned dialog" rule (a quit
- * while the question is on screen must not install) and the decline rule exist. They prove
+ * the `-rc.` rule, the "an unsigned build never arms `autoInstallOnAppQuit` (and it is disarmed
+ * synchronously before the dialog)" rule (a quit while the question is on screen must not
+ * install), the decline rule and the observed `downloadPromise` rejection rule exist. They prove
  * the policy, not an install — a real packaged install has not been run (signing is deferred,
  * owner 2026-12-10), and no test here claims otherwise.
  */
@@ -260,12 +261,17 @@ describe('startAutoUpdate scheduling', () => {
 });
 
 describe('startAutoUpdate configuration', () => {
-  it('sets autoDownload and autoInstallOnAppQuit, and allowPrerelease only for an -rc. build', () => {
+  it('sets autoDownload, arms install-on-quit only for a signed build, and allowPrerelease only for an -rc. build', () => {
     const stable = start({ version: '0.2.0' });
     expect(stable.updater.autoDownload).toBe(true);
-    expect(stable.updater.autoInstallOnAppQuit).toBe(true);
+    // Unsigned is the default: install-on-quit stays disarmed until the dialog confirms.
+    expect(stable.updater.autoInstallOnAppQuit).toBe(false);
     expect(stable.updater.allowPrerelease).toBe(false);
     stable.stop();
+
+    const signed = start({ version: '0.2.0', unsignedBuild: false });
+    expect(signed.updater.autoInstallOnAppQuit).toBe(true);
+    signed.stop();
 
     const rc = start({ version: '0.2.0-rc.1' });
     expect(rc.updater.allowPrerelease).toBe(true);
@@ -345,8 +351,14 @@ describe('startAutoUpdate configuration', () => {
 });
 
 describe('startAutoUpdate install policy', () => {
-  it('an unsigned build installs only after the dialog confirms', async () => {
-    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(async () => true);
+  it('an unsigned build installs only after the dialog confirms, and never arms the quit path', async () => {
+    let answer: (value: boolean) => void = () => undefined;
+    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
     const harness = start({ unsignedBuild: true, confirmUnsignedInstall: confirm });
     await flush();
 
@@ -354,6 +366,15 @@ describe('startAutoUpdate install policy', () => {
     await flush();
 
     expect(confirm).toHaveBeenCalledWith({ version: '0.3.0' });
+    // The window the dialog exists to close: while the answer is pending, a quit (closing the
+    // window, Cmd+Q, a crash-restart) must not install the build silently.
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
+    expect(harness.updater.quitAndInstallCalls).toBe(0);
+
+    answer(true);
+    await flush();
+
+    // The confirmed path installs explicitly; it does not depend on the quit flag.
     expect(harness.updater.quitAndInstallCalls).toBe(1);
     // It stays disarmed after an explicit install: `quitAndInstall()` is the install, and the
     // flag must not re-arm the silent quit path for the rest of the session.
@@ -371,12 +392,14 @@ describe('startAutoUpdate install policy', () => {
     );
     const harness = start({ unsignedBuild: true, confirmUnsignedInstall: confirm });
     await flush();
-    expect(harness.updater.autoInstallOnAppQuit).toBe(true);
+    // Stronger than a mere disarm at download time: an unsigned build never arms the flag at all.
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
 
     harness.updater.emitDownloaded({ version: '0.3.0' });
     // Listeners run synchronously. This is the exact point where electron-updater's
     // `addQuitHandler()` reads the flag (BaseUpdater.executeDownload: dispatch, then add), with
-    // the dialog still pending; it must already be off or closing the app installs.
+    // the dialog still pending; it must already be off (never armed, and disarmed synchronously
+    // before the first `await`) or closing the app installs.
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(harness.updater.autoInstallOnAppQuit).toBe(false);
 

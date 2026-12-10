@@ -7,7 +7,8 @@
  * The ffmpeg runner is injected on top of the real binary so the assertions can count invocations
  * without reading worker output.
  */
-import { mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { uuidv7, type Sql } from '@berrydisco/db';
@@ -179,6 +180,37 @@ describe('ffmpeg invocation (SECURITY §6.5)', () => {
   it('never runs the configured binary through a shell', async () => {
     const runner = createFfmpegRunner({ binary: '/nonexistent/ffmpeg-for-test', timeoutMs: 1_000 });
     await expect(runner(['-version'])).rejects.toThrow(/ENOENT/);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the absolute input path out of the failure it reports', async () => {
+    // SECURITY invariant 3: ffmpeg names the input file in its own errors, and this message
+    // reaches the worker log and the job's failure record.
+    const dir = await mkdtemp(join(tmpdir(), 'berrydisco-transcode-'));
+    const binary = join(dir, 'fake-ffmpeg');
+    await writeFile(
+      binary,
+      [
+        '#!/bin/sh',
+        'prev=""',
+        'for a in "$@"; do',
+        '  if [ "$prev" = "-i" ]; then echo "[asf @ 0x1] Error opening input file $a" >&2; fi',
+        '  prev="$a"',
+        'done',
+        'exit 1',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await chmod(binary, 0o755);
+    try {
+      const source = join(dir, '..', 'library-private', '01 Track.wma');
+      const message = await createFfmpegRunner({ binary, timeoutMs: 5_000 })(['-f', 'asf', '-i', source])
+        .catch((error: Error) => error.message);
+      expect(message).toContain('01 Track.wma');
+      expect(message).not.toContain('library-private');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -109,11 +109,12 @@ are met (first `1.0.0`).
   pickers do not yet offer `.wma`/`.ape`/`.dsf` (`.m4a` ALAC is selectable).
 
 - **Desktop auto-update consumes its feed (ADR-0022).** `electron-updater` with
-  `autoDownload` and `autoInstallOnAppQuit` on, a check at launch and every 6 h,
-  `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged on every check.
-  Builds are still unsigned (macOS/Windows signing deferred by the owner, 2026-12-10), so a
-  downloaded update installs only after an explicit unsigned-build dialog — install-on-quit is
-  disarmed before the dialog opens, and declining leaves it off. Settings → Updates shows the
+  `autoDownload` on and `autoInstallOnAppQuit` on only for a signed build, a check at launch
+  and every 6 h, `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged on
+  every check. Builds are still unsigned (macOS/Windows signing deferred by the owner,
+  2026-12-10), so install-on-quit is never armed in an unsigned build and a downloaded update
+  installs only after an explicit unsigned-build dialog — the flag is also disarmed before the
+  dialog opens, and declining leaves it off. Settings → Updates shows the
   phase main pushes over `berry:auto-update:changed`. Scheduling, prerelease gating, feed
   logging and dialog policy are unit-tested against a fake updater (22 cases); no real-install
   execution is claimed and the rollback procedure (RUNBOOK §15) is documented but unexecuted
@@ -223,21 +224,29 @@ are met (first `1.0.0`).
   (SECURITY §6.5).** `decodeToPcm` spawned ffmpeg with no timeout or kill signal, no minimal
   environment, no `-protocol_whitelist` and no forced demuxer, so a corrupt or crafted file
   whose decode never returned left the `batchSize: 1` `features.analyze` consumer awaiting a
-  child forever — pg-boss expired the job, but the handler never returned. The spawn now uses
-  the §6.5 options, takes its `-f` demuxer from the track's own container
-  (`analysisInputFormat()`), SIGKILLs on the 120 s wall clock and on the PCM byte ceiling, and
-  `analyzeTrack` passes the detected container and codec. Regression tests run a hung and a
-  runaway stand-in binary and assert both are killed and the call rejects; a corrupt file now
-  fails the attempt (retryable) instead of hanging it.
+  child forever — pg-boss expired the job, but the handler never returned. The spawn now follows
+  the §6.5 contract — no shell, `PATH`-only environment (the worker's `JWT_SECRET`/
+  `DATABASE_URL` no longer reach ffmpeg), private `cwd`, the fixed prefix with
+  `-protocol_whitelist file` and `-threads 1` — takes its `-f` demuxer from our own detection
+  (the track's container/codec via `analysisInputFormat()` in production, the validated
+  extension table when no detection is supplied; an unknown pair or extension refuses to spawn
+  rather than letting ffmpeg sniff), SIGKILLs on the 120 s wall clock and on the ~54 MB PCM
+  byte ceiling on stdout (`ANALYSIS_MAX_PCM_BYTES`, on top of `-t 300`), and `analyzeTrack`
+  passes the detected container and codec. Error messages name the file's basename, never its
+  absolute path. Regression tests run a hung and a runaway stand-in binary and assert both are
+  killed and the call rejects; a corrupt file now fails the attempt (retryable) instead of
+  hanging it.
 - **The unsigned-build dialog could be skipped by quitting with it open.** `electron-updater`
   registers its quit installer in the same tick as `update-downloaded`
   (`BaseUpdater.executeDownload`: dispatch, then `addQuitHandler`), and that installer ran at
-  quit whenever `autoInstallOnAppQuit` was still true. The flag was disarmed only after the
+  quit whenever `autoInstallOnAppQuit` was still on. The flag was disarmed only after the
   dialog declined, so closing the app while the question was on screen installed the unsigned
-  update without an answer. `auto-update.ts` now disarms it synchronously before the dialog
-  opens, ignores a download that finishes during shutdown, and never re-arms the quit path;
-  only the explicit `Install update` button reaches `quitAndInstall()`. Three unit tests cover
-  the pending dialog, quit-during-dialog and download-after-stop paths (22 cases in the file).
+  update without an answer. `auto-update.ts` now never arms `autoInstallOnAppQuit` in an
+  unsigned build (only a signed build arms it, per §8.2) and also disarms it synchronously
+  before the dialog opens, ignores a download that finishes during shutdown, and never re-arms
+  the quit path; only the explicit `Install update` button reaches `quitAndInstall()`. Unit
+  tests cover the pending dialog, quit-during-dialog and download-after-stop paths (22 cases in
+  the file).
 - **A failed auto-update download could stop the main process.** With `autoDownload: true`,
   `checkForUpdates()` resolves with the download still in flight; a failed asset (404, bad
   checksum, a connection dropped mid-transfer) rejected that `downloadPromise` with no observer,
@@ -245,6 +254,16 @@ are met (first `1.0.0`).
   `catch` — electron-updater still reports the error through `autoupdate.error` — and a unit test
   emits the rejection and asserts no `unhandledRejection` fires.
 
+- **Security-audit findings closed, each with the regression test that fails on the old
+  code** (the analysis-decode and desktop-auto-update items above are the merged hardening of
+  the same two paths). *Organise:* destination directories are created top-down
+  (`ensureLibraryDirectory`) so a symlinked component is rejected before `mkdir` creates
+  anything outside `library/`. *`GET /metrics`:* failed bearer guesses spend their own 30/min
+  per-IP bucket (the 31st answers `429`) while a valid token never touches it. *Logs:* ffmpeg
+  failures name the file's basename, not its absolute path (`track_features.error` and the
+  derivative job's error included). `SECURITY.md`, ADR-0022 and `CI_CD.md` describe the code
+  that shipped: the transcode cache is opt-in (§6.4), the derivative temporary is
+  `.part-<uuid>`, the metrics flag is `METRICS_ENABLED`, and the weekly audit is non-blocking.
 - **Grouped search paging, organise suffix bound and ten phantom contract properties.**
   The search cursor fingerprint hashed the whole `types` set, so a token from a default
   grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented

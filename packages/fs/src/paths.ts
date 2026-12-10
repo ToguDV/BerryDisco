@@ -1,6 +1,6 @@
 /* eslint-disable no-control-regex */
 import { constants } from 'node:fs';
-import { open, realpath, statfs } from 'node:fs/promises';
+import { mkdir, open, realpath, statfs } from 'node:fs/promises';
 import { basename, isAbsolute, join, normalize, sep } from 'node:path';
 
 export class PathRejected extends Error {
@@ -84,6 +84,34 @@ export async function resolveLibraryPath(root: string, relative: string): Promis
 /** Opens a library file without following a final-component symlink. */
 export async function openLibraryFileReadOnly(path: string): Promise<Awaited<ReturnType<typeof open>>> {
   return open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+}
+
+/**
+ * SECURITY §6.1: creates `relativeDir` under `root` one segment at a time, so a component that
+ * is a symlink out of `root` is rejected *before* anything is created through it.
+ *
+ * `resolveLibraryPath` validates the parent of a target, which means it can only run once that
+ * parent exists: a new album directory has no parent to `realpath` yet. Creating the directory
+ * first and resolving afterwards (what the organise worker used to do) let a symlink planted in
+ * the library (`Artist → /elsewhere`) carry `mkdir -p` outside the root; the target resolve then
+ * failed, but the directory had already been created. Walking top-down keeps both properties:
+ * each prefix validates its parent, and the child is created only after that.
+ */
+export async function ensureLibraryDirectory(root: string, relativeDir: string): Promise<string> {
+  const segments = relativeDir.split('/').filter((segment) => segment !== '');
+  let current = '';
+  for (const segment of segments) {
+    current = current === '' ? segment : `${current}/${segment}`;
+    const resolved = await resolveLibraryPath(root, current);
+    await mkdir(resolved).catch((error: NodeJS.ErrnoException) => {
+      // An existing entry (directory, file or symlink) is not this function's business; the
+      // resolve of the next prefix rejects a symlink that leaves the root, and a file component
+      // fails the following mkdir with ENOTDIR, which the caller reports as one failed entry.
+      if (error.code !== 'EEXIST') throw error;
+    });
+  }
+  if (current === '') return realpath(root);
+  return resolveLibraryPath(root, current);
 }
 
 export async function freeBytes(path: string): Promise<number> {
