@@ -62,14 +62,14 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
   from the measurement, not from ambition: five gates now sit at their measured values and
   `apps/api/src/lib/ranges.ts` — the module ADR-0010 names at 100% — meets it on every axis
   (extracted from `routes/stream.ts` on 2026-12-10, with edge-case unit tests). One ADR-0010
-  floor is still **not** met and the gap is named rather than hidden: `domain/` branches are
+  floor is still **not** met and the gap is named rather than hidden: `domain/rules.ts` branches are
   64.81% against the requested 100% (§2).
 
 ## 2. Test matrix
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 122 files / 15 025 lines: global lines 49.40 %, branches 71.15 %, functions 74.91 %, statements 49.40 %, floors 48/71/74/48. Per-glob floors: `apps/api/src/domain/**` 77/64/100/77 (measured 77.88/64.81/100/77.88), `apps/api/src/routes/stream.ts` 80/83/100/80 (measured 2026-12-10: 80.99/83.72/100/80.99 — lowered only because the `parseRange` lines moved out of this file) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 77.07 % (80.89 % excluding `cli.ts`, 157 lines at 0 %), `domain/` branches 64.81 % |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 158 files / 18 833 lines: global lines 56.36–56.48 %, branches 74.19–74.27 %, functions 80.49 %, statements = lines, floors 56/74/80/56. Per-glob floors: `apps/api/src/domain/**` 82/71/100/82 (measured aggregate 82.31/71.21/100/82.31 over `rules.ts` plus `recommendations.ts`), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 83.39 % (86.42 % excluding `cli.ts`, 161 lines at 0 %), `domain/rules.ts` branches 64.81 % |
 | Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (17 files, 118 cases: auth, library, playlists, playlist mutations, playback, tags, track deletion, upload edges, upload throughput, batch import status, organise, metrics, search, stats/resume, recommendations, transcode, contract) and `apps/worker/test/integration/**` (3 files, 19 cases: batch runner and the artist link, `import.upload` over real pg-boss, the worker process (SIGTERM), `features.analyze`, the `tags.write` reaper). 20 files, 137 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases, before `tracks-delete.test.ts`): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
@@ -113,10 +113,10 @@ coverage: {
   provider: 'v8', enabled: false,          // `pnpm coverage` turns it on
   reporter: ['text', 'json-summary', 'lcov'],
   thresholds: {
-    lines: 48, branches: 71, functions: 74, statements: 48,
-    'apps/api/src/domain/**': { lines: 77, branches: 64, functions: 100, statements: 77 },
+    lines: 56, branches: 74, functions: 80, statements: 56,
+    'apps/api/src/domain/**': { lines: 82, branches: 71, functions: 100, statements: 82 },
     'apps/api/src/lib/ranges.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
-    'apps/api/src/routes/stream.ts': { lines: 80, branches: 83, functions: 100, statements: 80 },
+    'apps/api/src/routes/stream.ts': { lines: 86, branches: 87, functions: 100, statements: 86 },
   },
 }
 ```
@@ -128,14 +128,15 @@ per-file schema, no transaction rollback and no migration step in a global hook.
 **Coverage is v8** (`@vitest/coverage-v8` 3.2.4), off unless asked for: a plain `pnpm test`
 instruments nothing and writes no `coverage/`. `pnpm coverage` (`vitest run --coverage`) writes
 `coverage/` (text, json-summary, lcov; gitignored) and enforces the thresholds above. The floors
-are the measurement, rounded down: on 2026-12-10 the suite covered 126 files / 15 316 lines at
-48.86–49.00 % lines and 71.48 % branches across two runs (the higher figure on a freshly
-created test database, the lower on a reused one), 74.88 % functions. `apps/api/src/server.ts`
+are the measurement, rounded down: on 2026-12-10 the suite covered 158 files / 18 833 lines at
+56.36–56.48 % lines and 74.19–74.27 % branches across two runs (the higher figure on a freshly
+created test database, the lower on a reused one), 80.49 % functions. `apps/api/src/server.ts`
 is the only source exclusion (50 lines of `listen()`/signal boot, exercised indirectly through
 `createHarness()`); `apps/mobile` is a separate Jest workspace and is not in this map. The
 `lib/ranges.ts` per-glob floor is ADR-0010's requested 100 %, met in full since the parser was
 extracted from `routes/stream.ts` (2026-12-10); the remaining ADR-0010 deviation is
-`domain/` branches at 64.81 % against the requested 100 %, gated at its measurement (64).
+`domain/rules.ts` branches at 64.81 % against the requested 100 % (the `domain/**` glob is
+gated at its 71.21 % aggregate measurement, floor 71, which includes `recommendations.ts` at 100 %).
 
 Commands, from the workspace root (names from `package.json`, all of them real):
 
@@ -901,8 +902,8 @@ assert. "Blocking" means the PR cannot merge. There are **thirteen** jobs in
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
 | `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the 16 §7.3 tests in 10 spec files against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
 | `desktop-package` | On `workflow_dispatch` and `v*` tags only, after `verify`: the three-OS matrix `electron-builder --linux AppImage deb` / `--win nsis` / `--mac dmg zip`, all `--publish never`, then a `yaml` parse asserting each feed's version and that **every** file it lists exists (on Linux the `.deb` is listed second, behind the AppImage) ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR. Green on all three runners on the `v0.1.0` tag (2026-12-08), after the NSIS feed-name fix; the Linux `.deb` target was measured on the dev host on 2026-12-09 |
-| `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes, when it runs |
-| `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processReleaseManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
+| `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes — a failure propagates to the required `manifest` check, which fails instead of skipping (CI_CD §6); when `changes` skips `mobile`, both report skipped |
+| `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processReleaseManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs; also fails when `mobile` fails, by propagation (CI_CD §6) |
 | `apk` | Advisory, after `mobile`: `expo prebuild --platform android`, then Gradle `assembleDebug`. A compile gate; the manifest assertions belong to `manifest` above | No — `continue-on-error`; added with ADR-0018 and green on a runner since 2026-12-08 |
 | `apk-release` | Advisory, after `apk`: `expo prebuild --platform android` then Gradle `assembleRelease`: R8 and resource shrinking compile keep rules that typecheck, tests and the debug APK never touch; artefact `berrydisco-release-apk-unsigned` | No — advisory (`continue-on-error`), signed with the debug keystore |
 | `android-package` | On `workflow_dispatch` and `v*` tags only, after `verify`, **not** gated by `changes`: `expo prebuild`, the merged-manifest assertion repeated (`processReleaseManifest` + `check:manifest`, so the shipped artefact is the asserted one even when `manifest` was skipped), the upload keystore reconstructed from the `ANDROID_KEYSTORE_*` secrets with a fail-closed presence check, `pnpm signing:release` wiring `signingConfigs.release` into the generated `build.gradle` (its anchors asserted; a template change fails here, covered by `releaseSigningScript.test.ts`), Gradle `assembleRelease`, and `apksigner verify --print-certs` asserting `CN=BerryDisco` and not the debug DN. Artefact `berrydisco-android-apk` as `BerryDisco-<version>.apk` | No — never runs on a PR. On a tag it gates `release` by `needs`, so an unsigned or missing APK means no release |
@@ -1061,7 +1062,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | Gap | Criterion it blocks | What would close it |
 | --- | --- | --- |
 | All 27 §4 cases have a file in `apps/api/test/security/**` (SEC-01 … SEC-27, §4 names the case per id); the F1–F4 defects §4 recorded are fixed in the tree (multipart content-type → 415 in `app.ts`, truncated part → 413 in `routes/uploads.ts`, query-string credentials redacted by `redactUrl`, non-string path → `PathRejected`) | M1 "all 27 SEC-* cases pass" | Keep the suite green; the remaining §4 notes are wording drift between a row and the contract, not missing cases |
-| Coverage is enforced (`@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts`, §3.1), with `apps/api/src/lib/ranges.ts` at the ADR-0010 100 % floor; the one shortfall left is `apps/api/src/domain/**` branches at 64.81 % measured against the requested 100 % | M1 "branch floors in §2 are enforced" | Raise `domain/` branch coverage or amend ADR-0010 with the measured value as the floor |
+| Coverage is enforced (`@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts`, §3.1), with `apps/api/src/lib/ranges.ts` at the ADR-0010 100 % floor; the one shortfall left is `apps/api/src/domain/rules.ts` branches at 64.81 % measured against the requested 100 % (the `domain/**` glob gates at its 71.21 % aggregate) | M1 "branch floors in §2 are enforced" | Raise `domain/` branch coverage or amend ADR-0010 with the measured value as the floor |
 | No migration test (idempotent double-run, snapshot, advisory-lock race, `503` while pending) | M1 integration completeness | `packages/db/test/migrations.test.ts`, which does not exist (§3.3) |
 | Desktop: the renderer tests are pure functions and one Zustand store suite; there is no React Testing Library and no jsdom, so no component renders in Vitest, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the sixteen Playwright tests are outside the coverage map) | M2 desktop half, and §1's "coverage is measured and gated" | `@testing-library/react` + jsdom, a store test for the delete dialog and the selection bar, and a per-glob floor in `vitest.config.ts` taken from the measurement |
 | Desktop: the axe scan covers the fourteen states the journeys reach — four of the sixteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
