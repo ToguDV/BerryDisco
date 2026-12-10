@@ -33,6 +33,39 @@ const EXTENSIONS: Record<string, DetectedAudio> = {
   aiff: { container: 'aiff', codec: 'aiff', mime: 'audio/aiff', extension: 'aiff', lossless: true },
 };
 
+/**
+ * Codec families served only through the transcode cache (ADR-0021). They are not in
+ * `EXTENSIONS` because the decision to accept them is a server setting, not a property of the
+ * container: the same bytes are rejected on a v1 server and accepted on one with
+ * `TRANSCODE_ENABLED=true`.
+ */
+const TRANSCODE_EXTENSIONS: Record<string, DetectedAudio> = {
+  wma: { container: 'wma', codec: 'wma', mime: 'audio/x-ms-wma', extension: 'wma', lossless: false },
+  ape: { container: 'ape', codec: 'ape', mime: 'audio/x-ape', extension: 'ape', lossless: true },
+  dsf: { container: 'dsf', codec: 'dsd', mime: 'audio/x-dsf', extension: 'dsf', lossless: true },
+};
+
+/** Content signatures that announce a codec the extension allow-list may not name (SECURITY §6.4). */
+const TRANSCODE_MAGIC: Record<string, (header: Buffer) => boolean> = {
+  // ASF header GUID 30 26 B2 75 8E 66 CF 11
+  wma: (header) =>
+    header.length >= 4 &&
+    header[0] === 0x30 &&
+    header[1] === 0x26 &&
+    header[2] === 0xb2 &&
+    header[3] === 0x75,
+  ape: (header) => header.subarray(0, 4).toString('latin1') === 'MAC ',
+  dsf: (header) => header.subarray(0, 4).toString('latin1') === 'DSD ',
+};
+
+export interface DetectOptions {
+  /**
+   * Accept WMA, APE and DSD, i.e. a server whose transcode cache is enabled. Default `false`,
+   * which keeps AC-21 intact: those files are rejected before any bytes are indexed.
+   */
+  allowTranscodeCodecs?: boolean;
+}
+
 export function extensionOf(filename: string): string {
   return extname(filename).slice(1).toLowerCase();
 }
@@ -76,17 +109,41 @@ export function mimeForContainer(container: string): string {
  * check catches a renamed archive or a container the extension lies about;
  * music-metadata later verifies the codec itself.
  */
-export function detectAudio(filename: string, header: Buffer): DetectedAudio {
+export function detectAudio(
+  filename: string,
+  header: Buffer,
+  options: DetectOptions = {},
+): DetectedAudio {
   const ext = extensionOf(filename);
 
-  if (ext === 'wma' || header.subarray(0, 4).toString('latin1') === '0&\u00b2\u0075') {
-    throw new UnsupportedCodecError('wma', ext, 'WMA is not supported in v1; transcoding arrives in M4.');
-  }
-  if (ext === 'ape' || header.subarray(0, 4).toString('latin1') === 'MAC ') {
-    throw new UnsupportedCodecError('ape', ext, 'APE is not supported in v1; transcoding arrives in M4.');
-  }
-  if (ext === 'dsf' || header.subarray(0, 4).toString('latin1') === 'DSD ') {
-    throw new UnsupportedCodecError('dsd', ext, 'DSD is not supported in v1; transcoding arrives in M4.');
+  for (const [canonicalExtension, audio] of Object.entries(TRANSCODE_EXTENSIONS)) {
+    const byExtension = ext === canonicalExtension;
+    const byMagic = TRANSCODE_MAGIC[canonicalExtension]!(header);
+    if (!byExtension && !byMagic) continue;
+    if (!options.allowTranscodeCodecs) {
+      throw new UnsupportedCodecError(
+        audio.codec,
+        ext,
+        `${audio.codec.toUpperCase()} is not supported by this server; the transcode cache is disabled (TRANSCODE_ENABLED).`,
+      );
+    }
+    // SECURITY §6.4: content first, extension second, both must agree. A `.flac` that is really
+    // an ASF container is a renamed file, not a track to index.
+    if (!byExtension) {
+      throw new UnsupportedCodecError(
+        audio.codec,
+        ext,
+        `file content is ${audio.codec.toUpperCase()} but the extension is .${ext || 'none'}`,
+      );
+    }
+    if (!byMagic) {
+      throw new UnsupportedCodecError(
+        audio.codec,
+        ext,
+        `file content does not match the .${ext} container`,
+      );
+    }
+    return { ...audio };
   }
 
   const base = EXTENSIONS[ext];

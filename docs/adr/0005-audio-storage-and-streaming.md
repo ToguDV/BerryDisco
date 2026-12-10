@@ -3,6 +3,9 @@
 - **Status:** Accepted
 - **Date:** 2026-12-05
 - **Affects:** `apps/api/src/routes/stream`, `apps/worker`, `deploy/`
+- **Amended by:** [0021](0021-transcode-cache.md) (2026-12-10) — the transcode cache has a
+  `media.derivative` job, a served derivative and an opt-in switch. The storage layout, the
+  "cache, not a proxy path" rule and "originals never move" are unchanged.
 
 ## Context
 
@@ -40,6 +43,7 @@ file with `Range`, `ETag`, `Accept-Ranges: bytes`.**
   re-importing the same album does not duplicate artwork.
 - Transcoding is a **cache, not a proxy path** (M4): the worker produces
   `derived/transcode/{sha256}/{profile}.{ext}`, then the API either serves it or 302s to it.
+  The implemented choice is "serves it" ([ADR-0021](0021-transcode-cache.md)).
   Until M4, unsupported codecs are rejected at import with `unsupported_codec` and the client
   shows a clear explanation — better than a silent failure at play time.
 - Downloads (`/download`) and streams share the same path resolution but differ in

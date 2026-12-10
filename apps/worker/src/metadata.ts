@@ -182,25 +182,36 @@ export function coverSkipMessage(rejection: CoverRejection): string {
   }
 }
 
+export interface ParseOptions {
+  /**
+   * Accept the transcode-only families (ALAC, APE, WMA, DSD). `false` keeps AC-21: the import
+   * fails with `unsupported_codec` because there is no way to play the file (ADR-0021).
+   */
+  allowTranscodeCodecs?: boolean;
+}
+
 export async function parseTrack(
   path: string,
   filename: string,
   header: Buffer,
   derivedRoot: string,
   hint: AlbumHint = {},
+  options: ParseOptions = {},
 ): Promise<ParsedTrack> {
-  const detected = detectAudio(filename, header);
+  const detected = detectAudio(filename, header, {
+    allowTranscodeCodecs: options.allowTranscodeCodecs === true,
+  });
   const metadata = await parseWithTimeout(path);
   const common = metadata.common;
   const format = metadata.format;
 
   const codec = normalizeCodec(format.codec, detected.container, detected.codec);
-  if (codec === 'alac' || codec === 'wma' || codec === 'ape' || codec === 'dsd') {
-    throw new Error(`unsupported_codec:${codec}`);
-  }
-  const decodable = new Set(['flac', 'mp3', 'aac', 'vorbis', 'opus', 'pcm', 'aiff']);
-  if (!decodable.has(codec)) {
-    throw new Error(`unsupported_codec:${codec}`);
+  const transcodeOnly = new Set(['alac', 'ape', 'wma', 'dsd']);
+  if (transcodeOnly.has(codec)) {
+    if (!options.allowTranscodeCodecs) throw new Error(`unsupported_codec:${codec}`);
+  } else {
+    const decodable = new Set(['flac', 'mp3', 'aac', 'vorbis', 'opus', 'pcm', 'aiff']);
+    if (!decodable.has(codec)) throw new Error(`unsupported_codec:${codec}`);
   }
 
   const durationSec = format.duration ?? 0;

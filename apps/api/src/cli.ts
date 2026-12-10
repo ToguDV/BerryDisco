@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { resolve, sep } from 'node:path';
 import { Command } from 'commander';
 import { loadConfig, libraryDir } from '@berrydisco/config';
-import { createSql, migrate, QUEUES, startBoss } from '@berrydisco/db';
+import { createSql, enabledQueues, migrate, QUEUES, startBoss } from '@berrydisco/db';
 import { hashPassword, loginEmailHash, validatePasswordPolicy } from './lib/auth.js';
 
 async function readHidden(question: string): Promise<string> {
@@ -141,7 +141,9 @@ program
     if (target !== root && !target.startsWith(root + sep)) {
       throw new Error('--path must stay inside data/library');
     }
-    const boss = await startBoss(config.DATABASE_URL);
+    const boss = await startBoss(config.DATABASE_URL, undefined, {
+      queues: enabledQueues(config.TRANSCODE_ENABLED),
+    });
     try {
       const jobId = await boss.send(QUEUES.importScan, { scanRoot: target }, { retryLimit: 1 });
       console.log(`Enqueued rescan job ${jobId ?? '(not stored)'} for ${target}`);
@@ -156,7 +158,9 @@ program
   .action(async () => {
     const config = loadConfig();
     assertCliEnabled(config.BERRYDISCO_CLI_DISABLED);
-    const boss = await startBoss(config.DATABASE_URL);
+    const boss = await startBoss(config.DATABASE_URL, undefined, {
+      queues: enabledQueues(config.TRANSCODE_ENABLED),
+    });
     try {
       const jobId = await boss.send(QUEUES.libraryGc, {}, { retryLimit: 1 });
       console.log(`Enqueued library.gc job ${jobId ?? '(not stored)'}`);
