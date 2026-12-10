@@ -714,7 +714,7 @@ export interface paths {
         };
         /**
          * Start radio from a track, album or artist
-         * @description Returns up to `limit` tracks in a deterministic order. Three signals fill the list, in this order: tracks resembling the seed (same album, album artist, genre or a nearby release year) carry `similar_to`; tracks the account plays often carry `because_you_play`; owned tracks that were never played, or not played for 30 days, fill the rest with `rediscover`. A `track` seed never appears in its own list; an `album` or `artist` seed is a similarity source, not a ban. Audio-feature similarity (ADR-0012) is not populated yet, so resemblance is derived from stored metadata; the response shape does not change when features land. An empty library answers 200 with `items: []`.
+         * @description Returns up to `limit` tracks in a deterministic order. Three signals fill the list, in this order: tracks resembling the seed (same album, album artist, genre or a nearby release year) carry `similar_to`; tracks the account plays often carry `because_you_play`; owned tracks that were never played, or not played for 30 days, fill the rest with `rediscover`. A `track` seed never appears in its own list; an `album` or `artist` seed is a similarity source, not a ban. Audio-feature similarity (ADR-0012) is not populated yet, so resemblance is derived from stored metadata; the response shape does not change when features land. The seed is required input, so a seed id the library does not contain answers `404` and a library with no tracks has no radio answer at all; with an existing seed the surface never fails for lack of history, it just returns fewer rows (possibly none, when the library holds nothing else to rank).
          */
         get: operations["startRadio"];
         put?: never;
@@ -1998,7 +1998,7 @@ export interface components {
         RecommendationItem: {
             track: components["schemas"]["Track"];
             /**
-             * @description Why the row is here: `similar_to` resembles the seed or a top-played genre/artist, `because_you_play` comes from the listening history, `rediscover` is owned but never played or not played for 30 days. Every row states one; there is no unlabelled row.
+             * @description Why the row is here. `similar_to` resembles the radio seed and only `GET /recommendations/radio` emits it; `because_you_play` comes from the listening history, on radio's fill and on discovery; `rediscover` is owned but never played, not played for 30 days, or the fill radio and discovery fall back to when there is no play history. Every row states one; there is no unlabelled row.
              * @enum {string}
              */
             reason: "similar_to" | "because_you_play" | "rediscover";
@@ -2868,7 +2868,8 @@ export interface operations {
                      *         "playlists.reorder",
                      *         "collections.smart",
                      *         "tracks.filter.metadataConfidence",
-                     *         "playback.events"
+                     *         "playback.events",
+                     *         "recommendations"
                      *       ],
                      *       "limits": {
                      *         "maxUploadBytes": 2147483648,
@@ -2895,7 +2896,7 @@ export interface operations {
                      *         "statsDetail": false,
                      *         "multiDeviceResume": false,
                      *         "externalEnrichment": false,
-                     *         "recommendations": false,
+                     *         "recommendations": true,
                      *         "totp": false
                      *       }
                      *     }

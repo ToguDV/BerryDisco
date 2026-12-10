@@ -22,7 +22,9 @@ are met (first `1.0.0`).
   `GET /server/info` now advertises the `recommendations` capability and
   `features.recommendations: true`. Cold start degrades honestly: with no play history radio
   fills from metadata and labels the fill `rediscover`, Discovery returns the newest never-played
-  tracks, and Forgotten favourites is empty; an empty library answers `200 {items: []}`.
+  tracks, and Forgotten favourites is empty. In an empty library Forgotten favourites and
+  Discovery answer `200 {items: []}`; radio answers `404` instead, because its seed id is required
+  input and an empty library contains no seed to name (API.md §15).
   Contract-first: the three paths and the `RecommendationList`/`RecommendationItem` schemas went
   into `docs/api/openapi.yaml` before the Zod query schemas and the generated types (API.md §15,
   ARCHITECTURE §6/§7). Audio-feature similarity (ADR-0012 signal 1) is not populated yet, so
@@ -60,6 +62,22 @@ are met (first `1.0.0`).
   file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
+
+### Fixed
+
+- **The contract's own examples agreed with the code again.** `GET /server/info`'s response
+  example in `docs/api/openapi.yaml` still advertised `recommendations: false` and a
+  `capabilities` list without `recommendations`, while the `ServerFeatures`/`ServerInfo` schema
+  examples in the same document, `apps/api/src/routes/server.ts` and
+  `packages/contracts/src/index.ts` all say `true`; the operation example now matches, so a
+  client reading either example gates the M4 surfaces the same way.
+- **The empty-library promise now names the surface it belongs to.** The radio description and
+  API.md §15, ARCHITECTURE §7 and the entry above claimed `200 {items: []}` for all three
+  surfaces. Radio takes its seed id as required input, and a seed id the library does not contain
+  is `404 not_found` (its own documented response), so an empty library has no radio answer at
+  all — only Forgotten favourites and Discovery answer `200 {items: []}` there. The wording was
+  corrected rather than the behaviour: `404` for a seed that does not exist is the useful answer.
+  The integration suite asserts the scoped claim per surface.
 
 ## [0.1.1] - 2026-12-09
 

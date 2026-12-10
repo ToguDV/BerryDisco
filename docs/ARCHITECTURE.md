@@ -433,10 +433,12 @@ endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, 
 
 Recommendations are the one read surface whose answer depends on history rather than only on the
 index, so they state their basis instead of hiding it: every row carries `similar_to`,
-`because_you_play` or `rediscover`, the ordering is deterministic, and an empty library or a
-library with no plays is a 200 with fewer (or zero) rows, never an error. The ranking is
-metadata-first until ADR-0012's audio features land, which is why the same endpoint can ship in
-M4 before the analysis pass exists.
+`because_you_play` or `rediscover`, the ordering is deterministic, and a library with no plays is a
+200 with fewer (or zero) rows, never an error. Radio is the exception to "never an error": its
+seed id is required input, so a seed the library does not contain is a `404`, and an empty library
+has no seed to offer — Forgotten favourites and Discovery are the two surfaces that answer
+`200 {items: []}` on an empty library (API.md §15). The ranking is metadata-first until ADR-0012's
+audio features land, which is why the same endpoint can ship in M4 before the analysis pass exists.
 
 ---
 
