@@ -19,10 +19,10 @@ info:
     operation belongs to; a server built before it answers 404 for it, so clients gate the
     call on the corresponding capability instead of on `version`.
 
-    License: not yet chosen (ADR-0013). Do not redistribute this document under a license
-    until that ADR is accepted.
+    Licensed under AGPL-3.0-only (ADR-0013).
   license:
-    name: Not yet chosen (ADR-0013)
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
 servers:
   - url: http://localhost:8080/api/v1
     description: Local development, or a LAN install without a reverse proxy.
@@ -3508,7 +3508,9 @@ components:
         items:
           type: string
           format: uuid
-      example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91,0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92
+      example:
+        - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91
+        - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92
     ChunkIndex:
       name: index
       in: path

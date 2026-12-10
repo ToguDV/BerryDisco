@@ -2793,7 +2793,10 @@ export interface components {
         ImportId: string;
         /**
          * @description Import job UUIDv7s, comma-separated (`?ids=<id>,<id>`). One to 100, no duplicates; a request that breaks either rule is 400 `invalid_request` with `details.fields`.
-         * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91,0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92
+         * @example [
+         *       "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91",
+         *       "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92"
+         *     ]
          */
         ImportIds: string[];
         /**
@@ -4735,7 +4738,10 @@ export interface operations {
             query: {
                 /**
                  * @description Import job UUIDv7s, comma-separated (`?ids=<id>,<id>`). One to 100, no duplicates; a request that breaks either rule is 400 `invalid_request` with `details.fields`.
-                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91,0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92
+                 * @example [
+                 *       "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91",
+                 *       "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a92"
+                 *     ]
                  */
                 ids: components["parameters"]["ImportIds"];
             };

@@ -1,0 +1,23 @@
+# Redocly lint for the hand-maintained contract (docs/api/openapi.yaml, ADR-0014).
+# Runs as `pnpm contract:lint`, inside `pnpm verify` (docs/qa/TESTING.md §5).
+#
+# The `recommended` ruleset is the gate ADR-0010 layer 3 asks for: a document
+# that does not resolve, or that violates an error-level rule, fails the lint
+# (exit 1); warnings do not. The one warning the current document produces is
+# deliberate and stays visible in the output: `oas/no-server-example-com` on
+# the first server, `http://localhost:8080/api/v1`, which is the local
+# development entry the second (templated production) server sits beside.
+# Per-rule severity overrides were tried against @redocly/cli 2.88.0 and did
+# not change the outcome for this document, so none is configured here rather
+# than claim a tuning that is not in effect; revisit on a CLI upgrade.
+#
+# Two findings this gate produced on first run were fixed in the document
+# instead of configured away (2026-12-10): the license object now carries the
+# AGPL-3.0-only SPDX identifier ADR-0013 accepted, and the `ImportIds`
+# parameter example is an array conforming to its schema.
+extends:
+  - recommended
+
+apis:
+  berrydisco:
+    root: docs/api/openapi.yaml

@@ -16,6 +16,12 @@ import type { AppContext } from '../context.js';
 import { consume, parseUuidParam, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
 import { ifNoneMatch } from '../lib/etag.js';
+<<<<<<< HEAD
+=======
+import { parseRange } from '../lib/ranges.js';
+import { mimeForContainer } from '@berrydisco/fs';
+import { openLibraryFileReadOnly, resolveLibraryPath } from '@berrydisco/fs';
+>>>>>>> feat/contract-gates-coverage
 
 interface TrackMediaRow {
   id: string;
@@ -27,6 +33,7 @@ interface TrackMediaRow {
   cover_sha256: string | null;
 }
 
+<<<<<<< HEAD
 interface ByteRange {
   start: number;
   end: number;
@@ -73,6 +80,8 @@ function parseRange(header: string | undefined, size: number): ByteRange | null 
   return { start, end: Math.min(end, size - 1) };
 }
 
+=======
+>>>>>>> feat/contract-gates-coverage
 async function loadMedia(ctx: AppContext, id: string): Promise<TrackMediaRow> {
   const rows = await ctx.sql<TrackMediaRow[]>`
     SELECT t.id, t.title, t.container, t.codec, t.sha256, t.file_path, al.cover_sha256
