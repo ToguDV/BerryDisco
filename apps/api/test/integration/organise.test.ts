@@ -1,8 +1,9 @@
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidv7 } from '@berrydisco/db';
 import { canonicalRelativePath, foldLibraryPath } from '@berrydisco/fs';
+import { organiseLibrary } from '../../../worker/src/organise.js';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
 /**
@@ -302,5 +303,54 @@ describe('organise library', () => {
     expect(again.status).toBe(202);
     await h.awaitOrganise();
     expect(await indexedPaths()).toEqual(settledPaths);
+  });
+
+  it('refuses a symlinked artist directory without creating anything outside the library', async () => {
+    // SECURITY §6.1 regression: the worker used to `mkdir -p` the destination before
+    // `resolveLibraryPath` checked it, so a symlink planted in `library/` carried the mkdir
+    // outside the root (the rename itself was already refused). The top-down walk must stop
+    // at the link, and the track must stay where it is.
+    const outside = join(h.config.dataDir, 'outside-library');
+    await mkdir(outside, { recursive: true });
+    await symlink(outside, join(h.config.dataDir, 'library', 'Link Artist'));
+
+    const artistId = uuidv7();
+    const albumId = uuidv7();
+    const trackId = uuidv7();
+    await h.sql`
+      INSERT INTO artists (id, name, name_key, sort_name)
+      VALUES (${artistId}, 'Link Artist', 'link artist', 'Link Artist')
+    `;
+    await h.sql`
+      INSERT INTO albums (id, album_artist_id, title, title_key)
+      VALUES (${albumId}, ${artistId}, 'Escape Album', 'escape album')
+    `;
+    await h.sql`
+      INSERT INTO tracks (
+        id, album_id, title, title_key, track_no, disc_no, duration_ms, codec, container,
+        bitrate_kbps, bitrate_mode, sample_rate_hz, channels, metadata_confidence,
+        file_path, sha256, file_size
+      ) VALUES (
+        ${trackId}, ${albumId}, 'Escape', 'escape', 1, 1, 180000, 'flac', 'flac',
+        900, 'lossless', 44100, 2, 'high', 'Unsorted/link.flac', ${'e'.repeat(64)}, 4096
+      )
+    `;
+    await mkdir(join(h.config.dataDir, 'library', 'Unsorted'), { recursive: true });
+    await writeFile(join(h.config.dataDir, 'library', 'Unsorted', 'link.flac'), 'link-track');
+
+    // Applied through the worker function, not `POST /apply`: the route's 6/min budget is already
+    // spent by the journeys above, and the control under test lives in the worker.
+    const outcome = await organiseLibrary(h.workerCtx);
+    expect(outcome.moved).toBe(0);
+    expect(outcome.failed).toBeGreaterThanOrEqual(1);
+
+    // Nothing was created through the link...
+    await expect(stat(join(outside, 'Escape Album'))).rejects.toMatchObject({ code: 'ENOENT' });
+    // ...and the track did not move: the failure is one entry, not a lost file.
+    const row = await h.sql<{ file_path: string }[]>`
+      SELECT file_path FROM tracks WHERE id = ${trackId}
+    `;
+    expect(row[0]?.file_path).toBe('Unsorted/link.flac');
+    await expect(stat(join(h.config.dataDir, 'library', 'Unsorted', 'link.flac'))).resolves.toBeTruthy();
   });
 });
