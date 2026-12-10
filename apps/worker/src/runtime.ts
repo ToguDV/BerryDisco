@@ -5,6 +5,7 @@
 import { JOB_RETRY_LIMIT, QUEUES } from '@berrydisco/db';
 import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
+import { analyzeTrack, enqueueMissingFeatures } from './features/analyze.js';
 import { runGc } from './gc.js';
 import { importUpload, scanLibrary, type WorkerContext } from './import.js';
 import { organiseLibrary } from './organise.js';
@@ -94,6 +95,14 @@ export async function registerQueues(
       logger.info({ jobId: job.id }, 'library.organise');
       const outcome = await organiseLibrary(ctx);
       logger.info({ jobId: job.id, ...outcome }, 'library.organise finished');
+  // Audio analysis is CPU-bound WASM work: one track at a time, whatever the import
+  // concurrency is, and its jobs travel below priority 0 (sent with priority -1). The handler
+  // itself is idempotent — a finished track is skipped before any decoding — so the sweep and
+  // a restart may both re-send without recomputing anything.
+  await boss.work<{ trackId: string }>(QUEUES.featuresAnalyze, { batchSize: 1 }, async (jobs) => {
+    for (const job of jobs) {
+      const outcome = await analyzeTrack(ctx, job.data.trackId, job.retryCount, JOB_RETRY_LIMIT);
+      logger.info({ jobId: job.id, trackId: job.data.trackId, outcome }, 'features.analyze');
     }
   });
 
@@ -104,6 +113,11 @@ export async function registerQueues(
       // Lost `tags.write` jobs (enqueue failure, worker crash, the window between
       // rename() and the digest update) are re-sent from the row state.
       await requeueStaleTagWrites(boss, ctx);
+      // The feature backfill resumes the same way: the sweep enqueues whatever has no
+      // `done` row yet, so a worker restart never recomputes a finished track.
+      await enqueueMissingFeatures(boss, ctx).catch((error: unknown) => {
+        logger.warn({ err: error }, 'features backfill sweep failed');
+      });
     }
   });
 

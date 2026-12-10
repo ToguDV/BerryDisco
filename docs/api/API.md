@@ -522,6 +522,7 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Server | [`getAlbumStats`](./openapi.yaml) | `GET /server/stats/albums` | Bearer | Per-album play aggregates over the same window. |
 | Server | [`getArtistStats`](./openapi.yaml) | `GET /server/stats/artists` | Bearer | Per-artist aggregates (credited artist, album-artist fallback). |
 | Server | [`getYearInReviewStats`](./openapi.yaml) | `GET /server/stats/year-in-review` | Bearer | One UTC calendar year's totals, monthly buckets and top tracks. |
+| Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters plus M4 audio-analysis progress (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`); detail breakdowns are M3. |
 | Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
 | Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |

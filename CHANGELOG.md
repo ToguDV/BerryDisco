@@ -75,6 +75,18 @@ are met (first `1.0.0`).
   `TRANSCODE_CACHE_MAX_MB` (default 4096) with least-recently-used eviction by mtime; `library.gc`
   reaps derivatives whose digest no track owns. Tests cover the job, the cache hit (ffmpeg not
   invoked twice), LRU eviction and the HTTP behaviour end to end (ADR-0021, TESTING §3.7).
+- **M4 audio analysis: `track_features` backfilled by the worker.** Migration 0006 adds one
+  row per analysed track (bpm, key/scale, energy, valence, loudness, danceability, a 512-dim
+  embedding as `double precision[]` — the shipped Postgres images carry no pgvector). The new
+  low-priority `features.analyze` queue (`apps/worker/src/features/`) decodes each track with
+  ffmpeg and computes features with essentia.js (WASM, external to the production bundle so
+  its `.wasm` stays resolvable); when the WASM analyser cannot run, deterministic signal
+  estimators produce the row instead, recorded as `signal-fallback` — never as essentia.
+  Valence is BerryDisco's documented heuristic in both paths (essentia core has no valence
+  algorithm). The backfill is resumable: only terminal rows are stored, the sweep re-sends
+  tracks without a `done` row, and a restart recomputes none of them. Progress is visible in
+  `GET /server/stats` (`featuresAnalyzedCount`, `featuresPendingCount`,
+  `featuresFailedCount`). The runtime image now ships ffmpeg, which M4 decoding requires.
 
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to

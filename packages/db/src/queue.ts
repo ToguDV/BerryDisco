@@ -9,6 +9,8 @@ export const QUEUES = {
   libraryOrganise: 'library.organise',
   /** Transcode cache producer (ADR-0021). Registered by the worker only when enabled. */
   mediaDerivative: 'media.derivative',
+  /** M4 audio analysis (ADR-0012): low-priority, resumable backfill; priority -1 at send. */
+  featuresAnalyze: 'features.analyze',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
