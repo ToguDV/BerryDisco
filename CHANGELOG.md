@@ -257,6 +257,23 @@ are met (first `1.0.0`).
   `blocked: 1`), so the previous
   test that occupied up to ` (51)` cannot mask the off-by-one again. `openapi.yaml` and `API.md`
   §8.3 now say ` (50)` rather than "up to 50 attempts".
+- **Ten flow-mapping descriptions in `openapi.yaml` are quoted, so they stop creating phantom
+  properties.** An unquoted flow mapping (`{type: integer, description: Entries in the plan,
+  before limit truncation.}`) ends its value at the first comma, so YAML read the rest as a
+  new key: `OrganisePlan.summary.moves` carried a property literally named
+  `before limit truncation.`, and the five `playlistId` variants in `PlaylistMutation*`,
+  `OrganiseApplyAccepted.jobId`, `ServerFeatures.transcodeCache`, `ServerStats.featuresPendingCount`
+  and `YearInReviewStats.uniqueArtistCount` lost their descriptions the same way. `pnpm
+  contract:lint` reported all ten as `struct` errors and exited 1, so `pnpm verify` was red on
+  this branch before the change. The descriptions are now double-quoted, which is the only edit:
+  no schema, route or example semantics changed, and the regenerated types
+  (`openapi.d.ts`, `schema.g.ts`) drop the phantom keys and carry the full sentences as doc
+  comments. Two obsolete examples were corrected in the same pass, both of which lint flagged:
+  `GET /server/stats` now shows the three `features*` counters the schema requires (and they sum
+  with `trackCount`), and `GET /server/stats/year-in-review` shows the twelve `byMonth` buckets
+  `minItems: 12` requires, their `playCount` summing to the example's `playCount` and their
+  `totalMsPlayed` to its `totalMsPlayed`. `pnpm contract:lint` exits 0 with the single deliberate
+  `no-server-example-com` warning the config documents.
 
 ## [0.1.1] - 2026-12-09
 
