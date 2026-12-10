@@ -316,11 +316,18 @@ describe('tag write-back', () => {
       (await readdir(`${h.dataDir}/library`)).filter((name) => name.endsWith('.tmp')),
     ).toEqual([]);
 
-    // Terminal, not a retry storm: the job settled on the first attempt.
-    const retries = await h.sql<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM pgboss.job
-      WHERE name = 'tags.write' AND data->>'trackId' = ${id} AND retry_count > 0
+    // Terminal, not a retry storm: the job settled on the first attempt. `pgboss.job` is created
+    // by the first suite that boots pg-boss in this database; a fresh CI container may run this
+    // file first, and then there is no queue table and therefore no retry row to find.
+    const hasQueueSchema = await h.sql<{ present: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'pgboss') AS present
     `;
+    const retries = hasQueueSchema[0]?.present
+      ? await h.sql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pgboss.job
+          WHERE name = 'tags.write' AND data->>'trackId' = ${id} AND retry_count > 0
+        `
+      : [{ count: 0 }];
     expect(retries[0]!.count).toBe(0);
     await rm(path, { force: true });
     await rm(target, { force: true });

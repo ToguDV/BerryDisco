@@ -45,6 +45,10 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     DATA_DIR: dataDir,
     MAX_UPLOAD_MB: 8,
     MAX_TRACK_DURATION_SEC: 14_400,
+    TRANSCODE_ENABLED: false,
+    TRANSCODE_CACHE_MAX_MB: 4096,
+    MEDIA_THREADS: 1,
+    FFMPEG_PATH: '',
     WORKER_CONCURRENCY: 2,
     JOB_RETENTION_HOURS: 72,
     MIGRATIONS_DIR,
@@ -57,9 +61,17 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     libraryScanRoots: [],
     maxUploadBytes: 8 * 1024 * 1024,
     maxTrackDurationSec: 14_400,
+    ffmpegPath: 'ffmpeg',
+    transcodeCacheMaxBytes: 4096 * 1024 * 1024,
     isProduction: false,
     ...overrides,
   };
+  // Mirror `effectiveAllowedCodecs()` in packages/config: a test that turns the cache on also
+  // accepts the three containers it exists for. Kept inline so this helper needs no value import
+  // from the config package (its only dependency there is the AppConfig type).
+  if (config.TRANSCODE_ENABLED) {
+    config.allowedCodecs = [...new Set([...config.allowedCodecs, 'wma', 'ape', 'dsf'])];
+  }
   return {
     config,
     dataDir,

@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { loadConfig } from './config.js';
-import { createSql, migrate, startBoss } from '@berrydisco/db';
+import { createSql, enabledQueues, migrate, startBoss } from '@berrydisco/db';
 import { ensureAdminUser } from './lib/auth.js';
 import { buildApp } from './app.js';
 
@@ -21,9 +21,22 @@ try {
   if (applied.length) log.info({ applied }, 'migrations applied');
   await ensureAdminUser(sql, config);
 
-  const boss = await startBoss(config.DATABASE_URL, log);
-  const enqueue = async (queue: string, data: object) =>
-    boss.send(queue, data, { retryLimit: 3, retryDelay: 30, retryBackoff: true });
+  const boss = await startBoss(config.DATABASE_URL, log, {
+    // The API enqueues `media.derivative` on a cache miss; the queue must exist only when the
+    // cache is enabled, the same rule the worker uses (ADR-0021).
+    queues: enabledQueues(config.TRANSCODE_ENABLED),
+  });
+  const enqueue = async (
+    queue: string,
+    data: object,
+    options?: { singletonKey?: string },
+  ) =>
+    boss.send(queue, data, {
+      retryLimit: 3,
+      retryDelay: 30,
+      retryBackoff: true,
+      ...(options?.singletonKey ? { singletonKey: options.singletonKey } : {}),
+    });
 
   const app = await buildApp({
     sql,
