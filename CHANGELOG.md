@@ -10,6 +10,18 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Listening stats and multi-device resume are served by the API** (capabilities `stats.detail`
+  and `playback.resume`; `features.statsDetail` / `features.multiDeviceResume` now `true`).
+  `GET /server/stats/tracks`, `/albums` and `/artists` rank aggregates derived from `play_events`
+  at read time (`playCount`, `lastPlayedAt`, `totalMsPlayed`, `completedCount`) over an optional
+  `[from, to)` window; `GET /server/stats/year-in-review` returns one UTC calendar year's totals,
+  monthly buckets and top tracks. The artist identity is the credited performer with the
+  album-artist fallback, matching `Track.artists`. `GET /server/playback` returns the latest
+  event per `(deviceId, trackId)` pair, so a client on another device can resume where playback
+  stopped; clients report the playhead as the additive `positionMs` field on
+  `POST /playback/events` (migration `0006` adds the nullable `play_events.position_ms` column,
+  and older events resume at `msPlayed`).
+
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per

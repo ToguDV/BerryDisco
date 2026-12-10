@@ -348,6 +348,7 @@ erDiagram
                 uuid track_id FK
                 timestamptz started_at
                 int ms_played
+                int position_ms
                 bool completed
                 text source }
   uploads { uuid id PK
@@ -394,6 +395,9 @@ Non-obvious choices:
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
+  `position_ms` is nullable and additive (migration `0006`): it records the playhead offset a
+  client reported with the event, which `ms_played` alone cannot express after a seek; events
+  ingested before it existed report `ms_played` as their resume position.
 - **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
@@ -411,14 +415,14 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Area | Endpoints (MVP) |
 | --- | --- |
 | Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
-| Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats` |
+| Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats`, `GET /server/stats/tracks`, `GET /server/stats/albums`, `GET /server/stats/artists`, `GET /server/stats/year-in-review` |
 | Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}` |
 | Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
 | Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
 | Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
-| Playback | `POST /playback/events` |
+| Playback | `POST /playback/events`, `GET /server/playback` |
 | Search | `GET /search` (M3, reserved in the contract) |
 
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
@@ -534,8 +538,13 @@ Therefore:
 - Clock: the server stamps `startedAt`; the client sends its monotonic offset so a resumed
   session can be reconciled.
 
-Multi-device resume ("continue on your phone") is M3: `GET /server/playback` returns the last
-event per device; no synchronisation protocol needed.
+Multi-device resume ("continue on your phone") is served by `GET /server/playback`: the latest
+event per `(deviceId, trackId)` pair, filtered by either id, newest first — no synchronisation
+protocol needed, because the append-only event log is already the shared state. The
+`stats.detail` endpoints (`/server/stats/tracks|albums|artists|year-in-review`) aggregate the
+same log at read time; the artist identity is the credited performer with the album-artist
+fallback, matching `Track.artists`. Both are gated by the `stats.detail` / `playback.resume`
+capabilities in `/server/info`.
 
 ---
 

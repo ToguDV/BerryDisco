@@ -17,6 +17,16 @@ export type UploadSession = Schema['UploadSession'];
 export type ImportJob = Schema['ImportJob'];
 export type ServerInfo = Schema['ServerInfo'];
 export type ServerStats = Schema['ServerStats'];
+export type TrackStat = Schema['TrackStat'];
+export type TrackStatsList = Schema['TrackStatsList'];
+export type AlbumStat = Schema['AlbumStat'];
+export type AlbumStatsList = Schema['AlbumStatsList'];
+export type ArtistStat = Schema['ArtistStat'];
+export type ArtistStatsList = Schema['ArtistStatsList'];
+export type YearMonthStat = Schema['YearMonthStat'];
+export type YearInReviewStats = Schema['YearInReviewStats'];
+export type PlaybackResume = Schema['PlaybackResume'];
+export type PlaybackResumeList = Schema['PlaybackResumeList'];
 export type PlaybackEvent = Schema['PlaybackEvent'];
 export type Paginated<T> = { items: T[]; nextCursor: string | null; total?: number };
 export type ApiErrorBody = Schema['Error'];
@@ -47,6 +57,8 @@ export const CAPABILITIES = [
   'collections.smart',
   'tracks.filter.metadataConfidence',
   'playback.events',
+  'stats.detail',
+  'playback.resume',
 ] as const;
 
 export type ErrorCode =
@@ -412,6 +424,7 @@ export const playbackEventSchema = z
     trackId: uuid,
     startedAt: isoUtc,
     msPlayed: z.number().int().min(0).max(14_400_000),
+    positionMs: z.number().int().min(0).max(14_400_000).optional(),
     completed: z.boolean(),
     source: z.enum(PLAYBACK_SOURCES),
   })
@@ -494,6 +507,41 @@ export const playlistItemQuerySchema = z.object({
 });
 
 /**
+ * Window shared by the `stats.detail` rankings (`openapi.yaml` `StatsFrom`/`StatsTo`/
+ * `StatsSort`): `[from, to)` over play-event starts, ranked by one metric descending.
+ * An inverted or empty window is a query error (400 on GETs), never an empty page.
+ */
+export const STATS_SORT_FIELDS = ['playCount', 'lastPlayedAt', 'totalMsPlayed'] as const;
+export type StatsSortField = (typeof STATS_SORT_FIELDS)[number];
+
+export const statsQuerySchema = z
+  .object({
+    from: isoUtc.optional(),
+    to: isoUtc.optional(),
+    sort: z.enum(STATS_SORT_FIELDS).default('playCount'),
+    limit: limitSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (value.from !== undefined && value.to !== undefined && Date.parse(value.to) <= Date.parse(value.from)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['to'],
+        message: 'to must be after from',
+      });
+    }
+  });
+
+export const yearInReviewQuerySchema = z.object({
+  year: z.coerce.number().int().min(1000).max(9999).optional(),
+});
+
+export const playbackResumeQuerySchema = z.object({
+  deviceId: uuid.optional(),
+  trackId: uuid.optional(),
+  limit: limitSchema,
+});
+
+/**
  * `GET /imports?ids=` — the batch poll the upload engine uses instead of one
  * request per importing row. The wire form is one comma-separated value
  * (`style: form`, `explode: false` in `openapi.yaml`), which is what the query
@@ -542,6 +590,9 @@ export type ArtistQuery = z.infer<typeof artistQuerySchema>;
 export type GenreQuery = z.infer<typeof genreQuerySchema>;
 export type PlaylistQuery = z.infer<typeof playlistQuerySchema>;
 export type PlaylistItemQuery = z.infer<typeof playlistItemQuerySchema>;
+export type StatsQuery = z.infer<typeof statsQuerySchema>;
+export type YearInReviewQuery = z.infer<typeof yearInReviewQuerySchema>;
+export type PlaybackResumeQuery = z.infer<typeof playbackResumeQuerySchema>;
 export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
 export type ImportIdsQuery = z.infer<typeof importIdsQuerySchema>;
 
