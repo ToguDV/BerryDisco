@@ -16,6 +16,7 @@ import type { AppContext } from '../context.js';
 import { consume, parseUuidParam, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
 import { ifNoneMatch } from '../lib/etag.js';
+import { parseRange } from '../lib/ranges.js';
 
 interface TrackMediaRow {
   id: string;
@@ -25,11 +26,6 @@ interface TrackMediaRow {
   sha256: string;
   file_path: string;
   cover_sha256: string | null;
-}
-
-interface ByteRange {
-  start: number;
-  end: number;
 }
 
 /**
@@ -46,31 +42,6 @@ interface ServedAudio {
   etag: string;
   source: 'original' | 'derivative';
   profile: string | null;
-}
-
-function parseRange(header: string | undefined, size: number): ByteRange | null | 'unsatisfiable' {
-  if (!header) return null;
-  if (!header.startsWith('bytes=')) return null;
-  if (header.includes(',')) return null; // multi-range: serve the whole file, as documented.
-
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header);
-  if (!match) return null;
-  const startRaw = match[1] ?? '';
-  const endRaw = match[2] ?? '';
-  if (!startRaw && !endRaw) return null;
-
-  if (!startRaw) {
-    const suffix = Number(endRaw);
-    if (!Number.isFinite(suffix) || suffix <= 0) return 'unsatisfiable';
-    const start = Math.max(0, size - suffix);
-    return { start, end: size - 1 };
-  }
-
-  const start = Number(startRaw);
-  if (!Number.isFinite(start) || start >= size) return 'unsatisfiable';
-  const end = endRaw ? Number(endRaw) : size - 1;
-  if (!Number.isFinite(end) || end < start) return 'unsatisfiable';
-  return { start, end: Math.min(end, size - 1) };
 }
 
 async function loadMedia(ctx: AppContext, id: string): Promise<TrackMediaRow> {
