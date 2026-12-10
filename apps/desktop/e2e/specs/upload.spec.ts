@@ -11,6 +11,7 @@ import {
   waitForTracks,
 } from '../support/app';
 import { FIXTURES } from '../support/env';
+import { expectAccessible } from '../support/axe';
 import {
   apiRequest,
   login,
@@ -65,6 +66,7 @@ test('upload: three paths, one byte-identical duplicate, imports polled to succe
     await expect
       .poll(async () => (await uploadRows(page)).filter((row) => SETTLED.has(row.status)).length)
       .toBe(3);
+    await expectAccessible(page, 'upload drawer');
 
     const rows = await uploadRows(page);
     const done = rows.filter((row) => row.status === 'done');
