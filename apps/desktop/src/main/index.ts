@@ -1,9 +1,11 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, Menu, session as electronSession } from 'electron';
+import { app, BrowserWindow, dialog, Menu, session as electronSession } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import tokens from '@berrydisco/design-tokens/tokens.json';
 import { ipcChannels, type UploadsDelta } from '@berrydisco/contracts';
 import { APP_URL, rendererOrigins } from '../shared/app-scheme.js';
 import { DEFAULT_ALLOWED_CODECS } from '../shared/codecs.js';
+import { electronAutoUpdaterPort, startAutoUpdate, type AutoUpdateHandle } from './auto-update.js';
 import { ApiClient } from './api-client.js';
 import { ConfigStore } from './config-store.js';
 import { registerIpc } from './ipc.js';
@@ -39,6 +41,7 @@ let proxy: StreamProxy | null = null;
 let uploads: UploadEngine | null = null;
 let telemetry: TelemetryQueue | null = null;
 let sessionManager: SessionManager | null = null;
+let autoUpdate: AutoUpdateHandle | null = null;
 let quitting = false;
 
 // E14: full sandbox for every renderer, regardless of any future `sandbox` preference. CI runs
@@ -158,6 +161,36 @@ async function bootstrap(): Promise<void> {
   if (sessionManager.signedIn) uploads.pump();
   serveRenderer(join(__dirname, '../renderer'));
   createWindow();
+
+  // Desktop auto-update (ADR-0022, docs/ops/CI_CD.md §8.2). The dialog is the unsigned-build
+  // confirmation §8.2 requires before an install: today's builds are unsigned (macOS signing
+  // and Windows signing are deferred by the owner, 2026-12-10), so `unsignedBuild` stays true
+  // and declining also disarms install-on-quit inside `auto-update.ts` — no silent install.
+  // `BERRYDISCO_AUTO_UPDATE=off` is a test seam beside the two above: the E2E journeys launch
+  // the packaged binary and must not phone the update feed.
+  autoUpdate = startAutoUpdate({
+    updater: electronAutoUpdaterPort(autoUpdater),
+    version: app.getVersion(),
+    packaged: app.isPackaged && process.env.BERRYDISCO_AUTO_UPDATE !== 'off',
+    unsignedBuild: true,
+    log: logger,
+    confirmUnsignedInstall: async (info) => {
+      const options = {
+        type: 'warning' as const,
+        buttons: ['Install update', 'Later'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Update ready',
+        message: `BerryDisco ${info.version} is ready to install.`,
+        detail: 'This build is unsigned.',
+      };
+      const result =
+        window && !window.isDestroyed()
+          ? await dialog.showMessageBox(window, options)
+          : await dialog.showMessageBox(options);
+      return result.response === 0;
+    },
+  });
   // One line at the end of boot, so a support log shows which build started, whether the vault was
   // available and whether a session was restored — the three facts every desktop bug report asks.
   logger.info('desktop.ready', {
@@ -204,6 +237,7 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   void (async () => {
     try {
+      autoUpdate?.stop();
       await telemetry?.flushWithTimeout(2_000);
       await uploads?.close();
       await proxy?.close();

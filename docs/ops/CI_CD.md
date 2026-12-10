@@ -320,17 +320,28 @@ The "never built" half of that sentence stays true until a `workflow_dispatch` r
 
 ### 8.2 Auto-update (M3)
 
-Auto-update is not implemented and `electron-updater` is **not** a dependency of `apps/desktop`:
-the feed is produced, nothing consumes it. What M3 has to add, in full: `electron-updater` as a
-dependency of `apps/desktop` and the wiring in the main process (`autoDownload: true`,
+Auto-update is wired in the main process ([ADR-0021](../adr/0022-desktop-auto-update.md),
+2026-12-10): `electron-updater` (^6.8.11) is a runtime dependency of `apps/desktop`, and
+`src/main/auto-update.ts` implements the full §8.2 list — `autoDownload: true`,
 `autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
-`-rc.` builds, the resolved feed URL logged, and the existing unsigned-build dialog shown before an
-install); the publish half already exists since v0.1.1 — the `release` job attaches the three
-feeds, their assets and blockmaps to the GitHub Release whose tag equals `version` in each feed,
-because a feed that points at a release with a different tag is silently never offered to
-clients; a Developer ID on macOS, because Squirrel.Mac refuses to install an unsigned update and an
-unnotarized arm64 build does not launch at all; and one executed run of the rollback procedure
-below on a real install, which is the gate the milestone already names.
+`-rc.` builds, the resolved feed URL logged (`autoupdate.checking`, as a scheme-less `feedPath`
+so it survives the logger's path redaction), and a native unsigned-build dialog shown before an
+install. That dialog was described below as already existing; it was not in the tree (the only
+`dialog` uses were the file-open dialogs), so it is implemented with this slice in
+`main/index.ts`, injected into the policy module. Declining it — the default button is `Later` —
+lands in `autoupdate.install.deferred` and also sets `autoInstallOnAppQuit: false`, so an
+unsigned update can never install silently at the next quit. The policy (6 h scheduling,
+single-flight checks, `-rc.` gating, dialog outcomes, error logging) is unit-tested against a
+fake updater in `auto-update.test.ts`; nothing runs unpackaged, and
+`BERRYDISCO_AUTO_UPDATE=off` disables it for the E2E journeys. The publish half already exists
+since v0.1.1 — the `release` job attaches the three feeds, their assets and blockmaps to the
+GitHub Release whose tag equals `version` in each feed, because a feed that points at a release
+with a different tag is silently never offered to clients. Still missing, both deferred by the
+owner on 2026-12-10 as a procurement problem rather than engineering work: a Developer ID on
+macOS, because Squirrel.Mac refuses to install an unsigned update and an unnotarized arm64
+build does not launch at all; and one executed run of the rollback procedure below on a real
+install, which is the gate the milestone already names. Until signing exists the wiring is
+unexecuted against a real install, and no doc here claims otherwise.
 
 **Timing (authoritative: [`../product/ROADMAP.md`](../product/ROADMAP.md)).** Auto-update ships in
 **M3**, not at `1.0.0`: M2 produces the feed and the packaging matrix exercises it, M3 consumes it.
@@ -353,9 +364,13 @@ unsigned arm64 binaries do not start, a DMG that is ever published must be label
 manual approval" in the release notes, and the artefact is evidence that the target builds, not a
 supported download. Signing and notarisation wait for a Developer ID to exist, which is a
 procurement problem, not an engineering one. The mitigation humans see is an explicit dialog, not a
-silent install experience: on first launch of an unsigned build the main process shows a modal
-naming the build as unsigned, states the SHA-256 of the running executable and links to the release
-page, and the About panel permanently shows `unsigned build`. No security theatre, no hiding it.
+silent install experience: before a downloaded unsigned update is installed, the main process
+shows a modal naming the build as unsigned (`This build is unsigned.`, `Install update` /
+`Later`, default `Later`), and declining also disarms install-on-quit so the update is not
+installed silently at the next quit (ADR-0022). This replaced an earlier version of this
+paragraph that described a first-launch modal and a permanent About-panel `unsigned build`
+label: neither was in the tree, and this paragraph no longer claims them. No security theatre,
+no hiding it.
 
 Staged rollout: `electron-updater` has no first-party percentage rollout (verify against the
 version pinned in `apps/desktop`; do not assume `stagedRollout` exists — it is not a

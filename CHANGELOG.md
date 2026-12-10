@@ -115,6 +115,16 @@ are met (first `1.0.0`).
   and rows get a long-press sheet. `deleteFiles` defaults to `true` and requires typing `DELETE`;
   keeping the file is the alternative in the same dialog. The player queue drops deleted tracks on
   both clients, and stops when the playhead itself is deleted.
+- **The desktop client now consumes its update feed.** `electron-updater` (^6.8.11) and the
+  main-process wiring (`src/main/auto-update.ts`, ADR-0022): `autoDownload` and
+  `autoInstallOnAppQuit` on, a check on launch and every 6 h, `allowPrerelease` only for
+  `-rc.` builds, the resolved feed URL logged on every check. Builds are still unsigned
+  (macOS/Windows signing deferred by the owner, 2026-12-10), so a downloaded update installs
+  only after an explicit unsigned-build dialog — declining it also disarms install-on-quit, so
+  nothing installs silently. The 6 h scheduling, prerelease gating, feed logging and dialog
+  policy are unit-tested against a fake updater (15 cases); no real-install execution is
+  claimed, and the rollback procedure is documented but unexecuted in `docs/ops/RUNBOOK.md` §15
+  until signing exists. The feed itself has been published since v0.1.1 (CI_CD §8.2).
 
 ### Changed
 
