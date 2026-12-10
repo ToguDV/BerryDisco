@@ -78,9 +78,9 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 | Desktop packaging | `electron-builder` per OS in the `desktop-package` CI matrix, then a `yaml` parse of the feed each run writes | Linux `AppImage`, Windows `nsis`, macOS `dmg` + `zip`, all `--publish never`; the job asserts the feed names a file that exists and carries the right version | `desktop-package` job, `workflow_dispatch` and `v*` tags only ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR | Three artefacts and three coherent feeds. Measured on Linux here: AppImage 132 821 858 B in 26.56 s with `latest-linux.yml` (372 B, sha512 matches); macOS `zip` 127 864 832 B with `latest-mac.yml` (345 B). The DMG and the NSIS installer are built only on their runners (`--mac dmg` stops at `spawn sips ENOENT` here; there is no wine), and no run of the job has been observed yet. The macOS and Windows artefacts are **unsigned** (`identity: null`, `notarize: false`): signing and notarisation are deferred by the owner (2026-12-10, a certificate-acquisition problem), so nothing here is evidence that a signed or notarised build works |
 | Desktop visual | Playwright `toHaveScreenshot`, the `visual` project, `pnpm test:e2e:visual` | Four committed baselines in `apps/desktop/e2e/specs/__screenshots__/visual.spec.ts/`, taken over a catalogue reset to three fixtures: `library` and `upload-drawer` at 1280 × 800 and 1440 × 900, animations disabled, 0.2 % pixel tolerance | By hand, and only on the host that produced them | No | Stable, measured 2026-12-10 on Linux: two consecutive runs over the committed baselines diffed at 0 px. Deliberately **not** in `desktop-e2e`, nor in `pnpm test:e2e:desktop`: the renderer ships no font files, so text is drawn from the host's fontconfig substitution and a baseline from another image reports a false failure (§7.3) |
 | Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
-| Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 56 suites (`pnpm exec jest --listTests`): API client, errors/copy, player machine, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
+| Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 61 suites (`pnpm exec jest --listTests`), 840 cases on 2026-12-10: API client, errors/copy, player machine, play order (seeded shuffle, repeat, "previous" after a shuffle), resume-point selection, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the offline playlist queue (batch key, replay, duplicate delivery), recommendations (paths, reasons, screens), the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
 | Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts`, `manifestScript.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls read from `app.config.js`; the merged-manifest script's own rules (§8.3) | Same job | Yes | Zero findings |
-| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 17 screenshots at 390 × 844 and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
+| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 19 screenshots at 390 × 844 (the seventeen MVP screens plus *For you* and *radio*) and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
 | Mobile merged manifest | `expo prebuild` + `./gradlew :app:processReleaseManifest` + `pnpm --dir apps/mobile check:manifest` | `scripts/check-generated-manifest.mjs` reads AGP's **merged** `AndroidManifest.xml` and asserts the SECURITY §4.2 controls (§8.3) | `manifest` job, blocking, gated by `changes` ([CI_CD](../ops/CI_CD.md) §4) | Yes, when it runs | M1–M4, M7, M10, M12 pass on the file the platform receives |
 | Mobile native compile | `expo prebuild` + Gradle `assembleDebug` / `assembleRelease` | The generated Android project from `app.config.js` | `apk` and `apk-release` jobs, both advisory | No — `continue-on-error` | Compiles; APK uploaded |
 | Mobile device behaviour | **not run** | No emulator, no device and no `integration_test/` on this host: the foreground upload service, media notification, lock-screen session and the real `expo-sqlite` driver (§8.4) | — | No | A physical-phone pass (§8.4), deferred by the owner on 2026-12-10. The 30-day dogfood was completed and judged satisfactory, and it is not evidence for §8.4 |
@@ -731,18 +731,25 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 
 ### 8.1 What the three headless gates cover
 
-**Jest (`jest-expo`, colocated `*.test.ts(x)`, 53 suites).** Every domain rule has a headless test:
+**Jest (`jest-expo`, colocated `*.test.ts(x)`, 61 suites).** Every domain rule has a headless test:
 the API client (bearer header, query construction, single refresh on `token_expired`, no retry on
 any other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
 server-origin parsing, UUIDv7 and base64, the player state machine on a fake engine and a fake
-clock, the telemetry buffer and service, the upload engine and queue contract, the audit of the
-queue across a process kill (`upload_queue_resume.test.ts`: the second engine resumes at the
-persisted offset, not byte 0), the controller that drains the queue without a second tap
-(`uploadsController.test.ts`), the smart-rule vocabulary, album ordering, cursor paging/dedupe, the
-row formatters, the auth repository (single-flight rotation, persistence rules), the i18n table
-(`src/i18n/i18n.test.ts`: resolution, substitution, no empty leaf, and no literal copy left in the
-folders the translation pass owns), and the screens themselves through
-`@testing-library/react-native` with an injected repository or a stubbed store.
+clock, the play order (seeded shuffle pinned to the playing row, "previous" after a shuffle, repeat
+`one`/`all`/`off`, order remapping after a removal — `playOrder.test.ts`), the resume rule (own
+device and finished listens excluded, five seconds in and 95 % out — `resumeApiRepository.test.ts`
+and the machine's offer tests), the telemetry buffer and service (including the `positionMs` the
+next device resumes from), the upload engine and queue contract, the audit of the queue across a
+process kill (`upload_queue_resume.test.ts`: the second engine resumes at the persisted offset, not
+byte 0), the controller that drains the queue without a second tap (`uploadsController.test.ts`),
+the offline playlist queue (`offlineQueue.test.ts`: one key per batch, the head batch only, a lost
+response replayed byte-identically, a rejection kept queued, one send at a time), the smart-rule
+vocabulary, album ordering, cursor paging/dedupe, the row formatters, the auth repository
+(single-flight rotation, persistence rules), the i18n table (`src/i18n/i18n.test.ts`: resolution,
+substitution, no empty leaf, and no literal copy left in the folders the translation pass owns), the
+recommendation repository and its two surfaces (`forYou.test.tsx`: both lists render, every row
+carries its reason, a row plays its own list, failure is one line), and the screens themselves
+through `@testing-library/react-native` with an injected repository or a stubbed store.
 
 One file sits outside `src/`: `__tests__/rootLayout.test.tsx` covers the shell (tab ownership,
 `navigate` instead of `replace`, the signed-in launch pump, sign-out teardown). It is beside the
@@ -845,7 +852,7 @@ concern, not a missing test to write here:
 | --- | --- | --- |
 | Upload foreground service | A native service: Android keeps the process alive while the screen is off and a 500 MB upload runs. `NoopUploadKeepAlive` is the shipped seam, so the engine's `begin`/`update`/`end` calls are asserted and the service is not. | A physical device, screen off, one large file |
 | Lock screen and notification | `setActiveForLockScreen` / `clearLockScreenControls` are asserted against a fake plugin, which proves the calls and not the session. | A device: transport buttons, artwork, and playback continuing past three minutes in the background |
-| `expo-sqlite` round-trip | The driver has no Node implementation. The queue is covered through its row mapping plus `MemoryUploadQueue`, which implements the same contract. | A device or emulator, with the real `upload_tasks` table |
+| `expo-sqlite` round-trip | The driver has no Node implementation. The queues are covered through their row mappings plus `MemoryUploadQueue` / `MemoryMutationQueue`, which implement the same contracts. This includes the offline playlist queue added on 2026-12-10: its statements (`playlist_mutations`, schema version 2 in the app's one database) are the shipping SQL and have not run on a device. | A device or emulator, with the real `upload_tasks` and `playlist_mutations` tables |
 | Audio decoder behaviour | `expo-audio` needs a native decoder; the state machine is covered on a fake engine. | A device: buffering, audio focus, interruption handling |
 
 Two gates also need a stack rather than a test runner, and are therefore run by hand:
@@ -1036,7 +1043,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | Desktop: the axe scan covers the nine states the journeys reach, not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
 | Desktop: the 1280/1440 snapshots are opt-in (`pnpm test:e2e:visual`) and host-bound — the renderer ships no font files, so text follows the host's fontconfig and a baseline from another image fails | M2 "visual snapshots stable" | Ship the display font as a file (`font-src 'self'` already allows it), then add `--project=visual` to `desktop-e2e` once two images agree |
 | Desktop: no packaging smoke script of its own (the e2e suite is the smoke, §7.4) and no cold-start measurement (§6); the installers are unsigned and only built on `workflow_dispatch`/tags | M2 "packaging smoke green" | A timing hook for cold start, and certificates for the two platforms (owner exception above) |
-| Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, copy, shell and route-tree suites exist and all run in `pnpm test` (§8.1) | M2 mobile half | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |
+| Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, play-order, resume, offline-queue, recommendations, copy, shell and route-tree suites exist and all run in `pnpm test` (§8.1). The M3 items added on 2026-12-10 (shuffle/repeat, the resume offer, the offline playlist queue) are covered as far as Jest reaches and no further: a queued playlist edit has never replayed from a phone, and the queue's SQLite statements have never run on a device. | M2 mobile half, M3 exit 2 | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |
 | `schemathesis`/`prism` not installed (the `redocly`/`oasdiff` half of this row closed 2026-12-10: `pnpm contract:lint` runs in `verify`, and the `contract-breaking` job runs oasdiff on PRs, exercised locally with a deliberate breaking change, §5; the job had not yet run on a hosted runner at the time of writing) | M3 "the `oasdiff` gate has been exercised" | A nightly seeded-stack job to host schemathesis (seeded fixture DB, auth, stateful sequences) plus its Python toolchain (§5, §9.1) |
 | `pnpm audit` wired weekly but non-blocking (the "no nightly or release workflow" half of the original row is stale: the tag-only `release` job exists, CI_CD §8; `audit.yml` runs Mondays, `continue-on-error` while findings are non-zero — 36 at 2026-12-10, §2) | M2/M3 §9 rows | Zero findings or an `audit-exceptions.json`, then drop `continue-on-error` |
 | No nightly or release workflow; `pnpm audit` unwired | M2/M3 §9 rows | The jobs listed in §9.1 |

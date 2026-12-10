@@ -10,6 +10,40 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **The Android client ships M3 playback and M4 recommendations: shuffle and repeat, resume from
+  another device, an offline playlist queue, and the three recommendation surfaces.**
+  - *Shuffle and repeat.* `PlayerState` carries a play order over the queue's indexes: the identity
+    permutation or a seeded Fisher-Yates permutation with the playing row pinned first
+    (`domain/playOrder.ts`). Next and Previous walk that order, so Previous after a shuffle plays
+    the row the user actually heard; removing a track remaps the order instead of reshuffling the
+    rest; repeat is `off`, `all` (wraps the order) or `one` (replays the row that ended without
+    reloading it). Both controls are real now, with state in the accessible name and
+    `aria-selected`, never in colour alone (`DESIGN.md` §5.6).
+  - *Multi-device resume.* Every telemetry record carries `positionMs`, and the player asks
+    `GET /server/playback?trackId=` after playback starts. `domain/resume.ts` keeps the answer
+    honest: this device's own rows and finished listens are ignored, and only a position past five
+    seconds and before 95 % of the track is offered. The offer is one button above the seek
+    (`Continue from 3:03`) that seeks when pressed; nothing blocks audio and nothing is a dialog.
+  - *Offline playlist queue.* The four playlist writes that return no body (reorder, add, remove,
+    delete) queue in the app's one SQLite database (`playlist_mutations`, schema version 2, next to
+    `upload_tasks`), one `Idempotency-Key` per batch stored with the rows, and replay once at launch
+    and on every foreground against `POST /playlists/mutations`. Rows are discarded only on a 200,
+    so a lost response replays the same bytes and the server answers with its stored result: a
+    second attempt cannot duplicate a reorder, an add or a delete. A create and a rename stay
+    online-only, because a create has no server id yet and a rename returns the playlist the screen
+    renders. Settings → Diagnostics shows `Pending edits` while the queue is not empty.
+  - *Recommendations.* A `For you` chip on the Library tab lists Forgotten favourites and Discovery,
+    and a track's detail screen starts radio from that row. Every row shows its reason as a badge
+    (`Similar`, `You play`, `Rediscover`) — a name, not a sentence — and plays its own list.
+    Unknown reasons from a newer server keep their row. The ranking is the API's (metadata plus play
+    history); no surface reads `track_features` yet.
+  - *Verification, and its limits.* Jest covers the order arithmetic, the resume rule, the batch
+    key and the replay (including a lost response and a duplicate delivery), the repository paths
+    and both screens, and the design gate renders the two new surfaces at 390 × 844. **Not proven:
+    anything on a physical Android device.** The owner deferred device testing on 2026-12-10, so
+    the queue's SQLite statements, a replay from a phone and the resume offer on a real device are
+    unproven; the 30-day dogfood does not cover them. No lyrics work was done: the now-playing tab
+    keeps its `Arrives in M4` placeholder, which is where `DESIGN.md` §11.5 and the M4 scope leave it.
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
@@ -61,9 +95,9 @@ are met (first `1.0.0`).
   `Idempotent-Replay: true` and changes nothing, a failed operation rolls the whole batch
   back, and a create may carry a client-generated `clientId` that later operations in the
   batch reference until the server id comes back in the result. This is the server side of
-  ADR-0007's M3 queue; no client sends a batch yet, and replay from a physical Android device
-  is deferred by the owner (2026-12-10) and not claimed as tested. Proven by
-  `apps/api/test/integration/playlist-mutations.test.ts` (7 cases).
+  ADR-0007's M3 queue; the Android client sends batches from 2026-12-10 (see below), and replay
+  from a physical Android device is deferred by the owner (2026-12-10) and not claimed as tested.
+  Proven by `apps/api/test/integration/playlist-mutations.test.ts` (7 cases).
 - **The transcode cache is implemented: ALAC, APE, WMA and DSD play when `TRANSCODE_ENABLED` is
   on.** A new pg-boss queue, `media.derivative`, is drained by the worker at one job in flight; it
   spawns `ffmpeg` (bundled in the image, `MEDIA_THREADS` threads) and writes

@@ -514,20 +514,21 @@ Layered by feature (`src/features/{library,auth,settings,player,playlists,upload
 with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query owns
 server state, Zustand owns ephemeral state (the same split as the desktop renderer, AGENTS.md §5),
 expo-router owns navigation, `expo-audio` is the only audio module and sits behind the
-`AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the upload
-queue. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native-client.md).
+`AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the two durable
+queues (uploads and, from M3, playlist edits) in one database file. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native-client.md).
 
 | Folder | Owns |
 | --- | --- |
 | `app/**` | expo-router routes. `(tabs)` is the shell (failure banner, screen, mini player, 72 dp bottom nav); detail routes and the player are outside it so they render full-screen. Every route is a URL, which is what the screenshot harness navigates by. |
 | `src/api/{client,schema.g,smartRule}.ts` | `schema.g.ts` is generated from the contract and never edited; `client.ts` is the one HTTP client (bearer, single-flight refresh on `token_expired`, timeout, failure mapping); `smartRule.ts` is the hand-written codec for the one schema whose operand is a union. |
-| `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. |
+| `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. `storage/appDatabase.ts` is the one SQLite database and the migrations for every durable queue in it. |
 | `src/design/` | `tokens.g.ts` (generated), `theme.ts` (the only adapter from tokens to React Native units and platform font families), and the shared components: text, button, icon button, field, chip, app bar, nav, rows, skeleton, empty state, banners, badges, sheet, waveform seek, artwork. |
-| `src/i18n/` | `en.json`, the one string table (eight namespaces, 140 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
+| `src/i18n/` | `en.json`, the one string table (nine namespaces, 165 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
 | `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
 | `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
-| `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `presentation/playback.ts` (the one machine per process). |
-| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, and the screens for manual and smart collections. |
+| `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `domain/playOrder.ts` (the seeded shuffle order, the repeat rule and what "previous" means after a shuffle), `domain/resume.ts` (which `GET /server/playback` row is worth offering), `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `data/resumeApiRepository.ts`, `presentation/playback.ts` (the one machine per process). |
+| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, the screens for manual and smart collections, and the offline queue: `domain/mutations.ts` (the operation set, the head batch, when a failure is queueable), `data/sqliteMutationQueue.ts` (the durable rows), `data/mutationReplay.ts` (one batch, one key, discard only on 200) and `presentation/mutationReplayRuntime.ts` (replay at launch and on foreground, plus the depth Settings shows). |
+| `src/features/recommendations` | The three M4 surfaces (`GET /recommendations/{radio,forgotten,discovery}`), the reason's visible name, and the two screens: the "For you" chip's two labelled lists and radio from a seed. |
 | `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
 | `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
 | `src/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
@@ -543,6 +544,15 @@ fresh token, and the 900 s access lifetime bounds the exposure.
 mirrors into a Zustand store, so navigation and rebuilds cannot restart a track. Every listen
 produces exactly one telemetry record — on pause, on track change, on completion and on stop — and
 nothing else records a play.
+
+**Shuffle, repeat and resume.** `PlayerState` carries a play order over the queue's indexes: the
+identity permutation, or a seeded Fisher-Yates permutation with the playing row pinned first
+(`domain/playOrder.ts`). Next, Previous, end-of-track and removal all work on the order, so
+"previous" after a shuffle plays the row the user actually heard, and removing a track remaps the
+order instead of reshuffling the rest. Repeat is a transport rule (`off`, `all` wraps the order,
+`one` replays the row that ended without reloading it). A resume point is an offer, not an action:
+`GET /server/playback?trackId=` is asked after playback starts, the client ignores its own device and
+finished listens, and the offer is one button that seeks when pressed.
 
 **Generated artefacts.** `src/api/schema.g.ts` comes from `pnpm contract:types` and
 `src/design/tokens.g.ts` from `pnpm tokens`; both are committed and diffed by `pnpm verify`
@@ -569,7 +579,7 @@ normative and generated into both stacks — CSS for the desktop, TypeScript for
 
 ## 9. State, sync and consistency
 
-**The server is authoritative. There is no offline mutation queue and no CRDT.**
+**The server is authoritative. The only offline write is the playlist queue, and there is no CRDT.**
 
 Justification: one user, one library, one source of truth. Two clients writing the same track
 concurrently is not a scenario worth engineering for; a lost write from an offline phone is.
@@ -577,12 +587,18 @@ Therefore:
 
 - Reads: clients cache (HTTP cache headers + local SQLite), revalidate, and may serve stale
   metadata when offline — clearly marked (`staleSince`).
-- Writes (upload, tag edit, playlist edit, delete): **online-only** for the MVP. If the server
-  is unreachable the UI says so and offers retry; nothing is silently queued. M3 adds a
-  persisted, idempotent mutation queue for playlist edits only (replay-safe thanks to
-  `Idempotency-Key`). The server side of that queue ships as `POST /playlists/mutations`
-  (API §8.3): one atomic, ordered batch per key, so a duplicate delivery applies nothing
-  twice. No client persists or sends such a queue yet.
+- Writes (upload, tag edit, playlist edit, delete): **online-only**, except the M3 playlist queue.
+  If the server is unreachable the UI says so and offers retry; nothing else is silently queued.
+  `POST /playlists/mutations` (API §8.4) is the server half: one atomic, ordered batch per
+  `Idempotency-Key`, so a duplicate delivery applies nothing twice.
+- The mobile client persists the queue in the app's one SQLite database — the same file as the
+  upload queue, schema version 2, `playlist_mutations` — and replays the head batch once at launch
+  and on every return to the foreground, under the key it stored when the first edit was queued
+  (`apps/mobile/src/features/playlists/domain/mutations.ts`). Rows leave the queue only on a 200,
+  so a response lost in flight replays the same bytes and the server answers with its stored
+  result. Reorder, add, remove and delete of an existing playlist are queued; a create and a rename
+  are not, because a create has no server id yet and a rename returns the playlist the screen
+  renders. The queue's depth is visible in Settings → Diagnostics while it is not empty.
 - Playback telemetry is the one high-frequency write. Events are batched client-side (10 events
   or 30 s), retried with backoff, and de-duplicated server-side on
   `(deviceId, eventId)`. Losing a few events is acceptable; a blocked player is not.
@@ -591,7 +607,10 @@ Therefore:
 
 Multi-device resume ("continue on your phone") is served by `GET /server/playback`: the latest
 event per `(deviceId, trackId)` pair, filtered by either id, newest first — no synchronisation
-protocol needed, because the append-only event log is already the shared state. The
+protocol needed, because the append-only event log is already the shared state. The mobile player
+asks for the track it is about to start, ignores its own device and finished listens, and offers the
+position as one action ("Continue from 3:03") that seeks; every telemetry record carries
+`positionMs` so the next device has a position to offer. The
 `stats.detail` endpoints (`/server/stats/tracks|albums|artists|year-in-review`) aggregate the
 same log at read time; the artist identity is the credited performer with the album-artist
 fallback, matching `Track.artists`. Both are gated by the `stats.detail` / `playback.resume`
@@ -611,7 +630,7 @@ capabilities in `/server/info`.
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
 | **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure and the desktop cold start are still unmeasured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
-| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (eight namespaces, 140 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
+| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (nine namespaces, 165 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
 
 ---
 

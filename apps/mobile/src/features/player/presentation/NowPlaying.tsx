@@ -13,6 +13,7 @@ import { useCover } from '@/core/media/cover';
 import {
   AppBar,
   BerryText,
+  Button,
   Cover,
   EmptyState,
   ErrorBanner,
@@ -27,6 +28,7 @@ import {
 import { theme } from '@/design/theme';
 import { artistLine, type Track } from '@/features/library/domain/entities';
 import { t } from '@/i18n';
+import type { RepeatMode } from '../domain/playOrder';
 import { playerSelectors } from '../domain/playerState';
 import { usePlayback } from './playback';
 
@@ -127,13 +129,27 @@ export function NowPlaying() {
             disabled={state.durationMs <= 0}
           />
         </View>
+        {state.resume ? (
+          <View style={styles.resume}>
+            <Button
+              label={t('player.continueFrom', { time: formatTime(state.resume.positionMs) })}
+              onPress={() => void store.acceptResume()}
+              testID="resume-offer"
+            />
+          </View>
+        ) : null}
         {loading ? (
           <View style={styles.loading}>
             <ProgressBar tone="playback" label={t('common.loading')} />
           </View>
         ) : null}
         <View style={styles.transport}>
-          <ModeButton icon="shuffle" label={t('player.shuffle')} />
+          <ModeButton
+            icon="shuffle"
+            label={t('player.shuffle')}
+            selected={state.shuffle}
+            onPress={() => store.setShuffle(!state.shuffle)}
+          />
           <TransportButton
             icon="skip-back"
             label={t('player.previous')}
@@ -154,7 +170,12 @@ export function NowPlaying() {
             />
           </Pressable>
           <TransportButton icon="skip-forward" label={t('player.next')} onPress={() => void store.next()} />
-          <ModeButton icon="repeat" label={t('player.repeat')} />
+          <ModeButton
+            icon={state.repeat === 'one' ? 'repeat-1' : 'repeat'}
+            label={t(`player.repeat.${state.repeat}`)}
+            selected={state.repeat !== 'off'}
+            onPress={() => store.setRepeat(nextRepeat(state.repeat))}
+          />
         </View>
       </ScrollView>
       <View style={styles.tabs} accessibilityRole="tablist">
@@ -221,21 +242,44 @@ function TransportButton({
 }
 
 /**
- * A control that exists for layout parity and is explicitly not available in the MVP: disabled
- * colour, no tooltip sentence, accessible name only (`DESIGN.md` §5.6).
+ * Shuffle and repeat (`DESIGN.md` §5.6, which reserved their slots so enabling them would not
+ * reflow the transport). State is carried by colour **and** the accessible selected state, never by
+ * colour alone; the accessible name states which mode is on, so a screen reader does not read the
+ * same word three times.
  */
-function ModeButton({ icon, label }: { icon: IconName; label: string }) {
+function ModeButton({
+  icon,
+  label,
+  selected,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
   return (
-    <View
-      accessible
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: true }}
-      style={styles.hit}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.hit, pressed && styles.hitPressed]}
     >
-      <Icon name={icon} size={theme.size.icon.lg} color={theme.color.text.disabled} />
-    </View>
+      <Icon
+        name={icon}
+        size={theme.size.icon.lg}
+        color={selected ? theme.color.accent.berry[400] : theme.color.text.secondary}
+      />
+    </Pressable>
   );
+}
+
+/** Shuffle is a toggle, repeat a three-state cycle: off → all → one → off. */
+export function nextRepeat(mode: RepeatMode): RepeatMode {
+  if (mode === 'off') return 'all';
+  if (mode === 'all') return 'one';
+  return 'off';
 }
 
 function PanelTab({
@@ -308,6 +352,7 @@ const styles = StyleSheet.create({
   title: { marginBottom: theme.space[1] },
   meta: { marginBottom: theme.space[1] },
   seek: { marginTop: theme.space[6] },
+  resume: { marginTop: theme.space[4], alignItems: 'flex-start' },
   loading: { marginTop: theme.space[2] },
   transport: {
     marginTop: theme.space[4],

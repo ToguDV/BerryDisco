@@ -33,7 +33,9 @@
     "signOutDeviceTitle": "Sign out of this device",
     "signOutDeviceBody": "You'll need your password to sign back in.",
     "signOutAllBody": "Every device must sign in again.",
-    "searchPlaceholder": "Arrives in M3"
+    "searchPlaceholder": "Arrives in M3",
+    "diagnosticsSection": "Diagnostics",
+    "pendingEdits": "Pending edits"
   },
   "playlists": {
     "title": "Playlists",
@@ -127,9 +129,14 @@
     "lyricsTab": "Lyrics",
     "lyricsPlaceholder": "Arrives in M4",
     "shuffle": "Shuffle",
-    "repeat": "Repeat",
+    "repeat": {
+      "off": "Repeat off",
+      "all": "Repeat all",
+      "one": "Repeat one"
+    },
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "continueFrom": "Continue from {time}"
   },
   "library": {
     "title": "Library",
@@ -142,7 +149,8 @@
       "tracks": "Tracks",
       "albums": "Albums",
       "artists": "Artists",
-      "genres": "Genres"
+      "genres": "Genres",
+      "forYou": "For you"
     },
     "fallbackTitle": {
       "album": "Album",
@@ -195,6 +203,19 @@
       "typeLabel": "Type DELETE to confirm",
       "confirmWord": "DELETE",
       "confirm": "Remove"
+    }
+  },
+  "recommendations": {
+    "forgottenTitle": "Forgotten favourites",
+    "discoveryTitle": "Discovery",
+    "forgottenEmpty": "Nothing forgotten",
+    "discoveryEmpty": "No discovery yet",
+    "radioEmpty": "Nothing similar",
+    "radio": "Start radio",
+    "reason": {
+      "similarTo": "Similar",
+      "becauseYouPlay": "You play",
+      "rediscover": "Rediscover"
     }
   }
 }

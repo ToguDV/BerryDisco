@@ -41,6 +41,14 @@ export const apiConfig = {
     chunkTimeoutMs: 60_000,
   },
   coverCacheMaxAgeMs: 7 * 24 * 60 * 60 * 1000,
+  /**
+   * `GET /server/playback` rows asked for when the player looks up another device's position. The
+   * server keeps one row per `(deviceId, trackId)`; ten devices on one track is a bound, not a
+   * page, so the player never paginates this read.
+   */
+  resumePageSize: 10,
+  /** Recommendations asked for per surface; the contract caps `limit` at 50. */
+  recommendationsPageSize: 20,
 } as const;
 
 export function isHttps(origin: string): boolean {

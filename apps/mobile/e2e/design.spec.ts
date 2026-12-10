@@ -224,3 +224,23 @@ test('17 session expired — signed back out', async ({ page }) => {
   await shoot(page, '17-session-expired');
   expect(DEMO_ORIGIN).toBe('http://127.0.0.1:4173');
 });
+
+test('18 for you — two labelled recommendation lists', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/library');
+  await ready(page, 'Nightshift Assembly');
+  await page.getByText('For you', { exact: true }).filter({ visible: true }).first().click();
+  await ready(page, 'Forgotten favourites');
+  await expect(page.getByText('Rediscover').first()).toBeVisible();
+  await shoot(page, '18-for-you');
+});
+
+test('19 radio — a seeded list with its reasons', async ({ page }) => {
+  await seedSession(page);
+  await open(
+    page,
+    `/recommendations/radio?seedType=track&seedId=${'0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e0100'}&title=Nightshift%20Assembly`,
+  );
+  await ready(page, 'Similar');
+  await shoot(page, '19-radio');
+});

@@ -20,7 +20,8 @@ import { failureOf, type ApiFailure } from '@/core/errors/apiFailure';
 import { useFailureSurface } from '@/core/errors/failureSurface';
 
 import type { PlaylistEntry, PlaylistSummary } from '../domain/entities';
-import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
+import type { PlaylistsRepository } from '../data/playlistsApiRepository';
+import { playlistsRepository } from '../data/playlistService';
 import { permutationOf, reorderEntries } from './reorder';
 import { playlistsKeys } from './queryKeys';
 

@@ -70,6 +70,9 @@ describe('PlayerMachine', () => {
       startedAt: new Date(START).toISOString(),
       msPlayed: 42_000,
       completed: false,
+      // The playhead travels with the listen, so another device can continue here
+      // (`GET /server/playback`, API.md §8.5). It is 0 because this fake engine never ticked.
+      positionMs: 0,
     });
 
     // Pausing twice does not record a second, empty play.
@@ -223,5 +226,164 @@ describe('PlayerMachine', () => {
     engine.emitPosition(2_000);
     await settle();
     expect(seen).toEqual([1_000]);
+  });
+
+  it('records the playhead with the listen, which is what another device resumes from', async () => {
+    await machine.playQueue([trackFixture({ id: 't1', durationMs: 293_000 })]);
+    await settle();
+
+    clock += 20_000;
+    engine.emitPosition(183_000);
+    await settle();
+    await machine.pause();
+
+    expect(telemetry.drafts[0]?.positionMs).toBe(183_000);
+  });
+
+  it('shuffle fixes a seeded order with the start row first and makes Previous follow it', async () => {
+    const shuffled = new PlayerMachine({
+      engine,
+      telemetry,
+      streamSource: async (track) => ({ uri: `http://127.0.0.1:9/${track.id}`, headers: {} }),
+      now: () => clock,
+      newSeed: () => 1234,
+    });
+    const queue = ['t1', 't2', 't3', 't4', 't5'].map((id) => trackFixture({ id }));
+
+    await shuffled.playQueue(queue, { startIndex: 2, shuffle: true });
+    await settle();
+
+    const order = shuffled.state.order;
+    // Every row exactly once, and the row the user tapped is first.
+    expect([...order].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4]);
+    expect(order[0]).toBe(2);
+    expect(shuffled.state.queue[shuffled.state.index]?.id).toBe('t3');
+
+    // Next walks the permutation, not the queue.
+    await shuffled.next();
+    await settle();
+    expect(shuffled.state.index).toBe(order[1]);
+
+    // Previous walks it backwards — this is the rule the deferral register asked for.
+    await shuffled.previous();
+    await settle();
+    expect(shuffled.state.index).toBe(2);
+
+    // Past three seconds, Previous restarts the row instead of moving.
+    engine.emitPosition(4_000);
+    await settle();
+    await shuffled.previous();
+    await settle();
+    expect(shuffled.state.index).toBe(2);
+    expect(engine.seekCalls.at(-1)).toBe(0);
+
+    await shuffled.dispose();
+  });
+
+  it('turning shuffle on keeps the playing row, and turning it off restores the queue order', async () => {
+    await machine.playQueue(['t1', 't2', 't3', 't4'].map((id) => trackFixture({ id })));
+    await settle();
+    await machine.next();
+    await settle();
+    expect(machine.state.index).toBe(1);
+
+    machine.setShuffle(true);
+    expect(machine.state.shuffle).toBe(true);
+    expect(machine.state.order[0]).toBe(1);
+    expect(machine.state.index).toBe(1);
+    expect(machine.state.phase).toBe('playing');
+
+    machine.setShuffle(false);
+    expect(machine.state.shuffle).toBe(false);
+    expect(machine.state.order).toEqual([0, 1, 2, 3]);
+    expect(machine.state.index).toBe(1);
+  });
+
+  it('repeat all wraps the order and repeat one replays the row that ended', async () => {
+    await machine.playQueue([trackFixture({ id: 't1' }), trackFixture({ id: 't2' })]);
+    await settle();
+    await machine.next();
+    await settle();
+    expect(machine.state.index).toBe(1);
+
+    // all: a completion on the last row of the order wraps to its head.
+    machine.setRepeat('all');
+    clock += 10_000;
+    engine.emitCompleted();
+    await settle();
+    await settle();
+    expect(machine.state.index).toBe(0);
+    expect(machine.state.phase).toBe('playing');
+
+    // one: the row that ended is restarted, without reloading the source, and the next
+    // completion is handled too rather than swallowed by the once-per-track guard.
+    machine.setRepeat('one');
+    const loads = engine.loadedUris.length;
+    clock += 10_000;
+    engine.emitCompleted();
+    await settle();
+    await settle();
+    expect(machine.state.index).toBe(0);
+    expect(engine.loadedUris).toHaveLength(loads);
+    expect(engine.seekCalls.at(-1)).toBe(0);
+    expect(machine.state.phase).toBe('playing');
+    expect(telemetry.drafts.filter((draft) => draft.completed)).toHaveLength(2);
+
+    clock += 10_000;
+    engine.emitCompleted();
+    await settle();
+    await settle();
+    expect(telemetry.drafts.filter((draft) => draft.completed)).toHaveLength(3);
+  });
+
+  it('repeat off stops on the last row of the order instead of wrapping', async () => {
+    await machine.playQueue([trackFixture({ id: 't1' }), trackFixture({ id: 't2' })]);
+    await settle();
+    await machine.next();
+    await settle();
+
+    clock += 10_000;
+    engine.emitCompleted();
+    await settle();
+    await settle();
+
+    expect(machine.state.index).toBe(1);
+    expect(machine.state.phase).toBe('paused');
+    expect(telemetry.drafts.at(-1)?.completed).toBe(true);
+  });
+
+  it('offers another device\'s position, ignoring this device and finished listens', async () => {
+    const withResume = new PlayerMachine({
+      engine,
+      telemetry,
+      streamSource: async (track) => ({ uri: `http://127.0.0.1:9/${track.id}`, headers: {} }),
+      now: () => clock,
+      resumeFor: async () => ({ positionMs: 120_000 }),
+    });
+
+    await withResume.playQueue([trackFixture({ id: 't1', durationMs: 293_000 })]);
+    await settle();
+    await settle();
+
+    expect(withResume.state.resume).toEqual({ positionMs: 120_000 });
+    await withResume.acceptResume();
+    expect(engine.seekCalls.at(-1)).toBe(120_000);
+    expect(withResume.state.resume).toBeNull();
+
+    // A lookup that answers with a position inside the intro is not an offer.
+    const tooEarly = new PlayerMachine({
+      engine,
+      telemetry,
+      streamSource: async (track) => ({ uri: `http://127.0.0.1:9/${track.id}`, headers: {} }),
+      now: () => clock,
+      resumeFor: async () => ({ positionMs: 900 }),
+    });
+    await tooEarly.playQueue([trackFixture({ id: 't1', durationMs: 293_000 })]);
+    await settle();
+    await settle();
+    expect(tooEarly.state.resume).toBeNull();
+
+    await withResume.dispose();
+    await tooEarly.dispose();
   });
 });

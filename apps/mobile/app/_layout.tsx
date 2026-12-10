@@ -11,6 +11,7 @@ import { theme } from '@/design/theme';
 import { useDevAutoSignIn } from '@/features/auth/presentation/useDevAutoSignIn';
 import { configureBackgroundAudio } from '@/features/player/data/expoAudioEngine';
 import { MiniPlayer } from '@/features/player/presentation/MiniPlayer';
+import { useMutationReplayLifecycle } from '@/features/playlists/presentation/mutationReplayRuntime';
 import { useTelemetryLifecycle } from '@/features/telemetry/presentation/useTelemetryLifecycle';
 import { uploadsController } from '@/features/upload/presentation/uploadsRuntime';
 import { t } from '@/i18n';
@@ -162,6 +163,10 @@ export default function RootLayout() {
   // The buffer tick and the flush-on-background rule live with the telemetry feature; the root
   // owns only the fact that they start with the app.
   useTelemetryLifecycle();
+
+  // The offline playlist queue replays at launch and on every return to the foreground: the
+  // queue is durable, so a cold start is the normal "back online" moment (ADR-0007, M3).
+  useMutationReplayLifecycle(phase === 'signedIn');
 
   // Dev builds only: connect the `.env` server and sign the `.env` account in, once per launch,
   // so a cold start lands in the library with no taps (`useDevAutoSignIn`, TESTING.md §8.1).

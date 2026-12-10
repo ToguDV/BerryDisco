@@ -20,6 +20,7 @@ import type { Album, Track } from '../domain/entities';
 import { orderAlbumTracks } from '../domain/ordering';
 import { trackQuery } from '../domain/queries';
 import { libraryRepository, type LibraryRepository } from '../data/libraryApiRepository';
+import { ForYouSection } from '@/features/recommendations/presentation/ForYouSection';
 import { libraryKeys } from './queryKeys';
 import { usePagedQuery, type PagedQuery } from './usePagedQuery';
 import { AlbumCard, AlbumGridSkeleton, albumCardWidth } from './widgets/albumCard';
@@ -32,6 +33,9 @@ const SECTIONS = [
   { key: 'albums', label: () => t('library.sections.albums') },
   { key: 'artists', label: () => t('library.sections.artists') },
   { key: 'genres', label: () => t('library.sections.genres') },
+  // M4: two labelled recommendation lists behind the same chip row, because they are track lists
+  // like the others and the design forbids a separate "discover" hero (`DESIGN.md` §10.3).
+  { key: 'forYou', label: () => t('library.sections.forYou') },
 ] as const;
 
 type SectionKey = (typeof SECTIONS)[number]['key'];
@@ -104,6 +108,11 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
       {section === 'albums' ? <AlbumsSection repository={repository} /> : null}
       {section === 'artists' ? <ArtistsSection repository={repository} /> : null}
       {section === 'genres' ? <GenresSection repository={repository} /> : null}
+      {section === 'forYou' ? (
+        <ScrollView contentContainerStyle={styles.forYou} showsVerticalScrollIndicator={false}>
+          <ForYouSection />
+        </ScrollView>
+      ) : null}
     </Screen>
   );
 }
@@ -231,6 +240,7 @@ function GenresSection({ repository }: { repository: LibraryRepository }) {
 }
 
 const styles = StyleSheet.create({
+  forYou: { paddingBottom: theme.space[8] },
   chipRow: {
     height: theme.size.touchTargetMin,
     justifyContent: 'center',

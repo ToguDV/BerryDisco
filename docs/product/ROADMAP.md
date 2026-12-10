@@ -179,6 +179,10 @@ web UI.
   worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2); the
   20k-track wall clock is not measured on this host.
 - Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
+  Both ship in `apps/mobile` (2026-12-10): the player offers another device's position as one button
+  and reports `positionMs` with every listen; the four void playlist writes queue in SQLite and
+  replay once per batch key. A create and a rename stay online-only, and the SQLite statements are
+  unproven on a device (`docs/qa/TESTING.md` §8.4).
 
 **Exit criteria**
 
@@ -210,7 +214,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 - Recommendation surfaces: "Start radio" from a track/artist/album, "Forgotten favourites",
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative
-  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)).
+  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)). Served by the API
+  and shipped in `apps/mobile` (2026-12-10): the *For you* chip lists Forgotten favourites and
+  Discovery, and a track's detail screen starts radio from that row; every row shows its reason as
+  a badge. The ranking uses stored metadata and play history, not audio features — no surface
+  reads `track_features` yet.
 
 **Exit criteria**
 

@@ -69,6 +69,14 @@ jest.mock('@/features/upload/presentation/uploadsRuntime', () => ({
   uploadsController: () => mockUploads,
 }));
 
+// The offline playlist replay opens the app's SQLite database, which no host here has (TESTING.md
+// §8.4). This file asserts the shell's composition, so the seam is mocked the way the upload
+// controller is; the replay rules themselves are tested against the in-memory queue.
+jest.mock('@/features/playlists/presentation/mutationReplayRuntime', () => ({
+  useMutationReplayLifecycle: () => undefined,
+  useMutationReplayRuntime: (select: (state: { pending: number }) => unknown) => select({ pending: 0 }),
+}));
+
 jest.mock('@/features/player/presentation/MiniPlayer', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');

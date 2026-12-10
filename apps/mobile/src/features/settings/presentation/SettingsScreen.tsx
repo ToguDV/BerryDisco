@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/core/services';
+import { useMutationReplayRuntime } from '@/features/playlists/presentation/mutationReplayRuntime';
 import {
   AppBar,
   BerryText,
@@ -46,6 +47,9 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
   const busy = useAuth((state) => state.busy);
   const signOut = useAuth((state) => state.signOut);
   const server = useServerInfo(origin, repository);
+  // Queued playlist edits are pending work, and pending work is visible (DESIGN.md P6): the row
+  // appears only while the queue is not empty, so a settled session shows no empty counter.
+  const pendingEdits = useMutationReplayRuntime((state) => state.pending);
   // `ListTile(enabled:)` in the Flutter screen: a row with no account behind it does nothing.
   const canSignOut = !busy && account !== null;
   // Signing out is an access action, so it is a confirm, not a tap (DESIGN.md §2, §6.4). One
@@ -84,6 +88,22 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
           leading={<Icon name="user" size={theme.size.icon.md} color={toneColor.tertiary} />}
           testID="settings-account"
         />
+
+        {pendingEdits > 0 ? (
+          <>
+            <SectionHeader title={t('settings.diagnosticsSection')} />
+            <ListRow
+              title={t('settings.pendingEdits')}
+              leading={<Icon name="clock" size={theme.size.icon.md} color={toneColor.tertiary} />}
+              trailing={
+                <BerryText variant="numericMd" tone="tertiary">
+                  {String(pendingEdits)}
+                </BerryText>
+              }
+              testID="settings-pending-edits"
+            />
+          </>
+        ) : null}
 
         <SectionHeader title={t('settings.sessionSection')} />
         <ListRow

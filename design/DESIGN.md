@@ -12,8 +12,9 @@ type sizes — those live in `tokens.json` and are explained in `DESIGN_SYSTEM.m
 
 Two assumptions are inherited from `ARCHITECTURE.md` §8–§9 and must not be re-litigated here:
 
-1. **The server is authoritative.** There is no offline mutation queue at MVP; writes are
-   online-only and say so when the server is unreachable.
+1. **The server is authoritative.** Writes are online-only except the M3 playlist queue, which
+   replays in order and says nothing while it waits; everything else says so when the server is
+   unreachable.
 2. **One account, one library.** Auth protects the library over a network; it never models
    tenancy or sharing.
 
@@ -233,10 +234,12 @@ BOTTOM NAV 72 (4 tabs, always visible when a route is not full-screen)
 
 Library tab
   AppBar 56   "Library"                                  [upload]
-  chips       Tracks · Albums · Artists · Genres (Tracks is the default)
+  chips       Tracks · Albums · Artists · Genres · For you (Tracks is the default)
   list        64dp rows: 56dp art | title + artist · duration | ▷ (play from here)
   tap         row → track detail; ▷ → plays the loaded list from that row
   long-press  sheet: Track details · Remove from library (confirm names the count, ADR-0019)
+  For you     two labelled lists — Forgotten favourites · Discovery — each row carrying its
+              reason as a badge (Similar · You play · Rediscover) and playing its own list
   empty       glyph + "Library empty" + Upload
   FAB         none — upload is the AppBar action and the empty-state action
 
@@ -251,14 +254,20 @@ Playlists tab
   empty       "No playlists yet" + New playlist · "No collections"
 
 Search tab      labelled M3 placeholder                                   [M3]
-Settings tab    Server · Capabilities · Account · Session (sign out, all devices)
+Settings tab    Server · Capabilities · Account · Diagnostics (pending edits, while any) ·
+                Session (sign out, all devices)
 
 MINI PLAYER 64 (above the nav, only when a queue is loaded)
   art 40 + title + artist | play/pause; tap opens Now playing
 
+DETAIL ROUTES (keep the nav and the mini player)
+  Track detail   file-level facts; AppBar: [radio] · [remove from library]
+  Radio          /recommendations/radio?seedType=&seedId= from one track, album or artist;
+                 rows carry their reason; the AppBar names the seed, not "Radio"
+
 FULL-SCREEN ROUTES (hide both bars)
   Now playing    swipe down on the artwork, or ▽, collapses to the mini player; seek,
-                 previous/play/next; shuffle and repeat are rendered disabled until M3
+                 previous/play/next; shuffle toggles and repeat cycles off → all → one
 
 SHEETS AND OVERLAYS (do not navigate)
   Upload sheet   modal bottom sheet, 90% height, per-file stage/progress
@@ -298,14 +307,14 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 11 | Import results | Durable outcome of a batch | Open imported track | Both | MVP | E: n/a · Err: listed per file with reason |
 | 12 | Player bar | Persistent transport + seek + volume | Play / pause | Desktop | MVP | L: disabled transport, no track · Err: "Could not play this file" in the bar with Retry |
 | 13 | Queue panel | Reorder, remove, see what is next | Reorder | Desktop | MVP | E: "Nothing queued" · L: skeleton 4 rows |
-| 14 | Now playing | Full-screen transport, artwork, queue/lyrics | Play / pause | Android | MVP | Lyrics tab: "Arrives in M4" · Err: offline and not downloaded → "This track is not downloaded" |
+| 14 | Now playing | Full-screen transport, artwork, queue/lyrics | Play / pause | Android | MVP (shuffle and repeat M3) | Lyrics tab: "Arrives in M4" · Err: offline and not downloaded → "This track is not downloaded" · A resume point from another device shows as one button, `Continue from 3:03` |
 | 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3** | Nav row labelled M3 in MVP; E: "No downloads yet" + how to keep offline · Err: storage full banner |
 | 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
-| 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
+| 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp. Android adds a *Diagnostics* section whose one row is `Pending edits` with a count, shown only while the offline queue is not empty |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
 | 19 | Stats | Plays over time, top artists, composition | (read-only) | Both | **M3** | Whole screen labelled "M3 preview"; charts show "Not enough plays yet" under 30 events |
 | 20 | Search | Cross-entity query | Open result | Android (M3) | **M3** | E: recent + hint · L: 6 skeleton rows · `GET /search` reserved, tab is labelled M3 |
-| 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
+| 21 | Recommendations / mood collections | Content-based suggestions | Play track | Both | **M4** (Android shipped: two labelled lists behind the Library's *For you* chip, plus radio from one row) | E: `Nothing forgotten` / `No discovery yet` / `Nothing similar` · Err: one line + Retry, never an empty list |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
@@ -468,12 +477,20 @@ batch continues by itself.
 8. If the server goes away mid-track, the current buffer finishes, then the transport disables
    with "Server unreachable. Retrying." A downloaded track on Android keeps playing (5.7).
 
-**Shuffle and repeat are M3** (`PRODUCT_SPEC.md` §6.1). In the MVP both controls are present but
-disabled — `opacity.disabled` 0.38, `aria-disabled="true"`, no hover, no tooltip sentence (R1);
-accessible name only. Their slots in the transport stay reserved so enabling them later does not
-reflow the player bar or the phone transport. Hiding them is not acceptable: the bar would jump by
-72 px when they land. A queue in the MVP is strictly linear: it plays in order and stops, or
-repeats nothing.
+**Shuffle and repeat are M3** (`PRODUCT_SPEC.md` §6.1) and ship on Android. Shuffle builds a seeded
+permutation of the queue once, with the playing row pinned first; Next and Previous walk that order,
+so Previous after a shuffle plays the row that actually preceded this one, and removing a track
+remaps the order instead of reshuffling the rest. Repeat cycles off → all → one: `all` wraps to the
+first row of the order, `one` replays the row that ended without reloading it. Both buttons carry
+their state in the accessible name (`Shuffle`, `Repeat all`, `Repeat one`) and in `aria-selected`,
+never in colour alone; the berry tint is reinforcement. Their slots in the transport stay where the
+MVP reserved them, so the bar did not reflow when they were enabled.
+
+**Resume from another device** is an offer, not an action: when another device stopped more than
+five seconds into this track and before its last 5 %, one button reads `Continue from 3:03` above the
+seek. Pressing it moves the playhead; ignoring it leaves playback alone. There is no sentence, no
+dialog and no second button (R1, R4), and the position comes from `GET /server/playback`, filtered to
+other devices and to listens that did not finish.
 
 ### 5.7 Offline download (Android · M3)
 
@@ -564,8 +581,8 @@ the MVP but are documented in-app; the player keeps working when focus is anywhe
 | Back gesture | Any route | Pops route; from Library, asks twice before exiting the app |
 
 No gesture is the only way to do anything: every gesture action is also in the context sheet or
-an overflow menu (WCAG 2.5.7). Shuffle and repeat have no MVP gesture either: both controls are
-rendered disabled until M3, so no gesture may imply a playback mode that does not exist.
+an overflow menu (WCAG 2.5.7). Shuffle, repeat and the radio action have no gesture: every one of
+them is a visible control, so nothing implies a mode the interface cannot also show.
 
 ### 6.3 Focus management
 
@@ -841,8 +858,12 @@ default, behind a typed confirmation; keeping the file is the alternative in the
 users report the confirmation as too heavy, M3 revisits a trash directory.
 2. **Desktop offline listening.** §9 forbids an offline mutation queue, but read-caching audio on
    desktop is not decided. Current answer: no — the phone is the offline client.
-3. **Multi-device resume (M3).** Resume point design ("Continue on your phone") is deferred until
-   `GET /server/playback` exists; the player bar must reserve space for it now.
+3. **Multi-device resume (M3).** Decided and shipped on Android: `GET /server/playback` exists, the
+   offer is one button above the seek (`Continue from 3:03`), and the player reports `positionMs` with
+   every listen so the next device has a position. A "continue listening" list across tracks is not
+   built; the queue stays the user's.
+   **Lyrics stay deferred** (§11.5): the now-playing tab keeps its `Arrives in M4` placeholder until
+   `lyrics` lands in the contract, and nothing in this release promises time-sync.
 4. **Smart collection editor.** Rules are a closed enum; the UX is a form of three rows, not a
    query builder. Needs a dedicated screen spec before M3.
 5. **Lyrics (M4).** Static first, time-synced later; the now-playing tab must not promise sync
