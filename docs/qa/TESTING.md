@@ -698,8 +698,8 @@ manifest, needs a JDK and a Gradle run and is therefore a CI gate (§8.3).
 ```bash
 cd apps/mobile
 pnpm typecheck                 # tsc --noEmit, ~6 s
-pnpm exec jest --ci --runInBand  # jest-expo, 53 suites / 745 cases, ~10 s, ~800 MiB peak
-pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
+pnpm exec jest --ci --runInBand  # jest-expo, 61 suites / 840 cases, ~5 s, ~800 MiB peak
+pnpm test:e2e:design           # export (≈20 s) then 19 screenshots + 4 reference frames
 pnpm test:e2e:reference        # only the mockup frames, ~2 s
 # the manifest gate, in the order the CI job runs it:
 pnpm exec expo prebuild --platform android --no-install
@@ -803,9 +803,9 @@ output, not source: `e2e/screens/` is gitignored.
 | Area | State |
 | --- | --- |
 | `pnpm typecheck` | Clean, zero errors. The root `tsconfig.json` excludes `apps/mobile`; the app has its own `tsconfig.json` extending `expo/tsconfig.base` with `strict` and `noUncheckedIndexedAccess`. |
-| `pnpm test` | 56 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
+| `pnpm test` | 61 suites (`pnpm exec jest --listTests`), 840 cases on 2026-12-10; the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
 | Design invariants | Three suites: the raw-value scan over every component and screen, `appConfig.test.ts` over every control in `app.config.js`, and `manifestScript.test.ts` over every rule the merged-manifest gate applies (§8.3). |
-| Design gate | All 17 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
+| Design gate | All 19 screens render and are captured (the seventeen MVP screens plus *For you* and *radio*, both with their reasons visible); the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
 | Generated artefacts | `pnpm contract:types` writes `src/api/schema.g.ts` and `pnpm tokens` writes `src/design/tokens.g.ts`; `pnpm verify` diffs both. |
 | Contract tests | The repository/mapper tests assert the request each screen produces (`limit=50`, filters only when set, `Authorization: Bearer …`) and the response mapping from sparse wire objects. |
 | Android config | Asserted from `app.config.js` by `appConfig.test.ts` (see above). `android/` is generated and gitignored. |
