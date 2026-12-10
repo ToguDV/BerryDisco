@@ -27,7 +27,7 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-10: **72 files, 595 cases**, all green, 106 s wall
+Counts are from `pnpm test` at 2026-12-10: **77 files, 637 cases**, all green, 106 s wall
 clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented.
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
@@ -752,7 +752,7 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 
 ### 8.1 What the three headless gates cover
 
-**Jest (`jest-expo`, colocated `*.test.ts(x)`, 70 suites).** Every domain rule has a headless test:
+**Jest (`jest-expo`, colocated `*.test.ts(x)`, 71 suites).** Every domain rule has a headless test:
 the API client (bearer header, query construction, single refresh on `token_expired`, no retry on
 any other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
 server-origin parsing, UUIDv7 and base64, the player state machine on a fake engine and a fake
@@ -826,7 +826,7 @@ output, not source: `e2e/screens/` is gitignored.
 | Area | State |
 | --- | --- |
 | `pnpm typecheck` | Clean, zero errors. The root `tsconfig.json` excludes `apps/mobile`; the app has its own `tsconfig.json` extending `expo/tsconfig.base` with `strict` and `noUncheckedIndexedAccess`. |
-| `pnpm test` | 70 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
+| `pnpm test` | 71 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
 | Design invariants | Three suites: the raw-value scan over every component and screen, `appConfig.test.ts` over every control in `app.config.js`, and `manifestScript.test.ts` over every rule the merged-manifest gate applies (§8.3). |
 | Design gate | All 22 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
 | Generated artefacts | `pnpm contract:types` writes `src/api/schema.g.ts` and `pnpm tokens` writes `src/design/tokens.g.ts`; `pnpm verify` diffs both. |
