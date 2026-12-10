@@ -6,6 +6,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react-native';
 
+import { capabilityAbsent } from '@/core/capabilities';
 import { serverFailure } from '@/core/errors/apiFailure';
 
 import type { LibraryRepository } from '../data/libraryApiRepository';
@@ -59,13 +60,13 @@ function repositoryWith(overrides: Partial<LibraryRepository> = {}): LibraryRepo
   };
 }
 
-async function renderAlbum(repository: LibraryRepository) {
+async function renderAlbum(repository: LibraryRepository, radioCapability?: Parameters<typeof AlbumDetailScreen>[0]['radioCapability']) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <AlbumDetailScreen albumId="album-1" repository={repository} />
+      <AlbumDetailScreen albumId="album-1" repository={repository} {...(radioCapability ? { radioCapability } : {})} />
     </QueryClientProvider>,
   );
 }
@@ -108,6 +109,18 @@ describe('AlbumDetailScreen', () => {
 
     await fireEvent.press(view.getByText('Back'));
     expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('starts radio from the album, and hides it without the recommendations capability', async () => {
+    const view = await renderAlbum(repositoryWith());
+    const radio = await view.findByTestId('album-radio');
+    await fireEvent.press(radio);
+    expect(mockPush).toHaveBeenCalledWith(
+      `/recommendations/radio?seedType=album&seedId=album-1&title=${encodeURIComponent('Selected Ambient Works 85-92')}`,
+    );
+
+    const gated = await renderAlbum(repositoryWith(), capabilityAbsent);
+    expect(gated.queryByTestId('album-radio')).toBeNull();
   });
 
   it('shows No tracks for an album with none', async () => {

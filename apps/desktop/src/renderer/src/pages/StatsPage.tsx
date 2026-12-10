@@ -2,11 +2,12 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate } from 'react-router-dom';
 import { ChartNoAxesColumn } from 'lucide-react';
-import type { AlbumStatsList, ArtistStatsList, TrackStatsList } from '@berrydisco/contracts';
+import type { AlbumStatsList, ArtistStatsList, TrackStatsList, YearInReviewStats } from '@berrydisco/contracts';
 import { get } from '../lib/api';
 import { canViewStats } from '../lib/capabilities';
 import { errorMessage } from '../lib/errors';
 import { formatCount, formatDate, formatDuration } from '../lib/format';
+import { yearFacts } from '../lib/year-in-review';
 import { useSessionState } from '../lib/session';
 import { EmptyState, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
 
@@ -37,10 +38,16 @@ export function StatsPage(): ReactNode {
     enabled,
     staleTime: 60_000,
   });
+  const year = useQuery({
+    queryKey: ['stats', 'year-in-review'],
+    queryFn: () => get<YearInReviewStats>('/server/stats/year-in-review'),
+    enabled,
+    staleTime: 60_000,
+  });
 
   if (!enabled) return <Navigate to="/tracks" replace />;
 
-  const pending = tracks.isPending || albums.isPending || artists.isPending;
+  const pending = tracks.isPending || albums.isPending || artists.isPending || year.isPending;
   const noPlays =
     tracks.isSuccess &&
     albums.isSuccess &&
@@ -53,6 +60,12 @@ export function StatsPage(): ReactNode {
     <div className="route">
       <PageHeader title="Stats" />
 
+      {year.error ? (
+        <ErrorBanner
+          message={errorMessage(year.error instanceof Error ? year.error.message : null)}
+          onRetry={() => void year.refetch()}
+        />
+      ) : null}
       {tracks.error ? (
         <ErrorBanner
           message={errorMessage(tracks.error instanceof Error ? tracks.error.message : null)}
@@ -75,6 +88,65 @@ export function StatsPage(): ReactNode {
       {pending ? <SkeletonRows count={8} /> : null}
       {noPlays ? (
         <EmptyState icon={<ChartNoAxesColumn className="icon-xl" aria-hidden />} title="No plays yet" />
+      ) : null}
+
+      {year.data && year.data.playCount > 0 ? (
+        <>
+          <section className="section">
+            <div className="section-head">
+              <h2 className="t-title-sm">Year in review</h2>
+              <span className="t-numeric-md dim">{year.data.year}</span>
+            </div>
+            <ul className="stat-list">
+              {yearFacts(year.data).map((fact) => (
+                <li key={fact.label} className="stat-row">
+                  <span className="stat-main">
+                    <span className="t-body-md">{fact.label}</span>
+                  </span>
+                  <span className="t-numeric-md">{fact.value}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="section">
+            <div className="section-head">
+              <h2 className="t-title-sm">By month</h2>
+            </div>
+            <ul className="stat-list">
+              {year.data.byMonth.map((month) => (
+                <li key={month.month} className="stat-row">
+                  <span className="stat-main">
+                    <span className="t-body-md">{month.month}</span>
+                  </span>
+                  <span className="t-numeric-md">{formatCount(month.playCount)}</span>
+                  <span className="t-numeric-md dim">{formatDuration(month.totalMsPlayed)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {year.data.topTracks.length > 0 ? (
+            <section className="section">
+              <div className="section-head">
+                <h2 className="t-title-sm">Top tracks this year</h2>
+              </div>
+              <ul className="stat-list">
+                {year.data.topTracks.map((item) => (
+                  <li key={item.trackId} className="stat-row">
+                    <span className="stat-main">
+                      <span className="t-body-md">{item.title}</span>
+                      <span className="t-body-sm dim">{item.albumArtistName}</span>
+                    </span>
+                    <span className="t-numeric-md">{formatCount(item.playCount)}</span>
+                    <span className="t-numeric-md dim">{formatDuration(item.totalMsPlayed)}</span>
+                    <span className="t-numeric-md dim">{formatDate(item.lastPlayedAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
       ) : null}
 
       {tracks.data && tracks.data.items.length > 0 ? (

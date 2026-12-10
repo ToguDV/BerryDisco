@@ -15,6 +15,17 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Radio from an album or artist seed, and a year-in-review section in both clients.** Both
+  clients already started radio from a track; the contract's `album` and `artist` seeds
+  (`GET /recommendations/radio?seedType=`) had no entry point. Desktop: `Play radio` on the album
+  and artist pages, beside the existing track-panel action, behind the `recommendations`
+  capability. Android: `Start radio` on album and artist detail beside the track action, behind
+  the same capability resolved by the route. `GET /server/stats/year-in-review` now has a
+  consumer: a section on the desktop Stats page and on the Android Stats screen (year totals,
+  the twelve monthly buckets and the year's top tracks; absent for a year with no plays, its
+  failure independent of the ranking sections). No contract change: both surfaces were already
+  in `openapi.yaml` and the API integration tests already covered them.
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

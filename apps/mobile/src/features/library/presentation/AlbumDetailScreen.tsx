@@ -2,10 +2,12 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { useCover } from '@/core/media/cover';
+import { capabilityPresent, type CapabilityGate } from '@/core/capabilities';
 import { playFrom } from '@/features/player/presentation/playback';
 import {
   AppBar,
   BerryText,
+  Button,
   Cover,
   EmptyState,
   PlayButton,
@@ -35,6 +37,12 @@ export type AlbumDetailScreenProps = {
   albumId: string;
   repository?: LibraryRepository;
   /**
+   * The `recommendations` gate for the radio action, resolved by the route from
+   * `/server/info`. Optional so screen tests keep the shipped behaviour (a radio
+   * action) without a server; the route always passes the real gate.
+   */
+  radioCapability?: CapabilityGate;
+  /**
    * The download list. The route injects it; when it is absent (screen tests that only assert the
    * album) no `Keep offline` control renders and the download engine is never reached — the
    * module is imported statically, but its store opens its database on first use, so nothing
@@ -52,6 +60,7 @@ export type AlbumDetailScreenProps = {
 export function AlbumDetailScreen({
   albumId,
   repository = libraryRepository,
+  radioCapability = capabilityPresent,
   downloads,
 }: AlbumDetailScreenProps) {
   const router = useRouter();
@@ -84,6 +93,14 @@ export function AlbumDetailScreen({
               <AlbumHeader
                 album={album.data}
                 onPlay={ordered.length > 0 ? () => playFrom(ordered, 0, album.data?.title ?? '') : undefined}
+                onRadio={
+                  radioCapability.available && album.data
+                    ? () =>
+                        router.push(
+                          `/recommendations/radio?seedType=album&seedId=${album.data?.id ?? ''}&title=${encodeURIComponent(album.data?.title ?? '')}`,
+                        )
+                    : undefined
+                }
                 {...(downloads ? { downloads: { controller: downloads, tracks: ordered } } : {})}
               />
               <SectionHeader title={t('library.sections.tracks')} />
@@ -110,10 +127,12 @@ export function AlbumDetailScreen({
 function AlbumHeader({
   album,
   onPlay,
+  onRadio,
   downloads,
 }: {
   album: Album;
   onPlay?: (() => void) | undefined;
+  onRadio?: (() => void) | undefined;
   downloads?: { controller: DownloadsController; tracks: readonly Track[] };
 }) {
   const uri = useCover({ kind: 'album', id: album.id, hasCover: album.hasCover });
@@ -143,6 +162,15 @@ function AlbumHeader({
       {onPlay ? (
         <PlayButton label={t('library.playAlbum')} onPress={onPlay} style={styles.play} />
       ) : null}
+      {onRadio ? (
+        <Button
+          label={t('recommendations.radio')}
+          variant="secondary"
+          onPress={onRadio}
+          testID="album-radio"
+          style={styles.radioButton}
+        />
+      ) : null}
       {downloads ? (
         <KeepOfflineAction
           albumId={album.id}
@@ -161,6 +189,7 @@ const styles = StyleSheet.create({
     paddingVertical: theme.space[4],
   },
   play: { marginTop: theme.space[4], alignSelf: 'center' },
+  radioButton: { marginTop: theme.space[3], alignSelf: 'center' },
   title: { marginTop: theme.space[3] },
   meta: { marginTop: theme.space.px },
 });

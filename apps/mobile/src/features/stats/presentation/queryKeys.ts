@@ -10,6 +10,7 @@ export const statsKeys = {
   tracks: (window: StatsWindow) => ['stats', 'tracks', keyOf(window)] as const,
   albums: (window: StatsWindow) => ['stats', 'albums', keyOf(window)] as const,
   artists: (window: StatsWindow) => ['stats', 'artists', keyOf(window)] as const,
+  yearInReview: (year?: number) => ['stats', 'year-in-review', year ?? ''] as const,
 };
 
 function keyOf(window: StatsWindow): string {

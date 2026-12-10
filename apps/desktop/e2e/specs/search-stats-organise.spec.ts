@@ -72,9 +72,34 @@ test('stats: a recorded play appears in Top tracks', async () => {
     await waitForTracks(page);
 
     await page.getByRole('link', { name: 'Stats' }).click();
-    await expect(page.getByRole('heading', { name: 'Top tracks' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Top tracks', exact: true })).toBeVisible();
+    // The same play lands in the current year's aggregate.
+    await expect(page.getByRole('heading', { name: 'Year in review' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'By month' })).toBeVisible();
     await expect(page.getByText(state.seeded!.trackTitle, { exact: true }).first()).toBeVisible();
     await expectAccessible(page, 'stats lists');
+  } finally {
+    await launched.close();
+  }
+});
+
+test('radio: the album page starts radio from the album seed', async () => {
+  const state = readStack();
+  expect(state.seeded, 'the stack seeds one track').not.toBeNull();
+  const launched = await launchApp();
+  try {
+    const { page } = launched;
+    await signIn(page, state);
+    await waitForTracks(page);
+
+    await page.getByRole('link', { name: 'Albums' }).click();
+    await page.getByText(state.seeded!.albumTitle, { exact: true }).first().click();
+    const radio = page.getByRole('button', { name: 'Play radio' });
+    await expect(radio).toBeVisible();
+    await radio.click();
+    // The seeded album is its own similarity source, so the queue takes the track.
+    await expect(page.getByText(state.seeded!.trackTitle, { exact: true }).first()).toBeVisible();
+    await expectAccessible(page, 'album radio');
   } finally {
     await launched.close();
   }

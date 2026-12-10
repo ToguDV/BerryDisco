@@ -16,7 +16,7 @@ import {
   type StatsRepository,
   type StatsWindow,
 } from '../data/statsRepository';
-import type { AlbumStat, ArtistStat, TrackStat } from '../domain/stats';
+import type { AlbumStat, ArtistStat, TrackStat, YearInReview } from '../domain/stats';
 import { statsKeys } from './queryKeys';
 
 export type StatsSection<T> = {
@@ -40,10 +40,18 @@ function section<T>(
   };
 }
 
+export type YearSection = {
+  data: YearInReview | null;
+  loading: boolean;
+  failure: ApiFailure | null;
+  retry: () => void;
+};
+
 export type StatsQueries = {
   tracks: StatsSection<TrackStat>;
   albums: StatsSection<AlbumStat>;
   artists: StatsSection<ArtistStat>;
+  year: YearSection;
 };
 
 export function useStats(
@@ -51,9 +59,20 @@ export function useStats(
   window: StatsWindow = {},
   repository: StatsRepository = statsRepository,
 ): StatsQueries {
+  const yearQuery = useQuery<YearInReview, ApiFailure>({
+    queryKey: statsKeys.yearInReview(),
+    queryFn: () => repository.yearInReview(),
+    enabled,
+  });
   return {
     tracks: section(statsKeys.tracks(window), () => repository.tracks(window), enabled),
     albums: section(statsKeys.albums(window), () => repository.albums(window), enabled),
     artists: section(statsKeys.artists(window), () => repository.artists(window), enabled),
+    year: {
+      data: yearQuery.data ?? null,
+      loading: enabled && yearQuery.isPending,
+      failure: yearQuery.error ? failureOf(yearQuery.error) : null,
+      retry: () => void yearQuery.refetch(),
+    },
   };
 }

@@ -10,11 +10,13 @@ import type { ApiClient } from '@/api/client';
 import type { components } from '@/api/schema.g';
 import { api } from '@/core/services';
 
-import type { AlbumStat, ArtistStat, TrackStat } from '../domain/stats';
+import type { AlbumStat, ArtistStat, TrackStat, YearInReview } from '../domain/stats';
 
 type WireTrackStats = components['schemas']['TrackStatsList'];
 type WireAlbumStats = components['schemas']['AlbumStatsList'];
 type WireArtistStats = components['schemas']['ArtistStatsList'];
+type WireYearInReview = components['schemas']['YearInReviewStats'];
+type WireYearMonth = components['schemas']['YearMonthStat'];
 
 /** How many rows a section asks for: one screenful, ranked, no cursor by contract. */
 export const statsLimit = 20;
@@ -27,6 +29,7 @@ export type StatsRepository = {
   tracks(window?: StatsWindow): Promise<TrackStat[]>;
   albums(window?: StatsWindow): Promise<AlbumStat[]>;
   artists(window?: StatsWindow): Promise<ArtistStat[]>;
+  yearInReview(year?: number): Promise<YearInReview>;
 };
 
 function text(value: unknown): string {
@@ -41,6 +44,34 @@ function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+function mapTrackStat(row: {
+  trackId?: unknown;
+  title?: unknown;
+  albumId?: unknown;
+  albumTitle?: unknown;
+  albumArtistName?: unknown;
+  playCount?: unknown;
+  lastPlayedAt?: unknown;
+  totalMsPlayed?: unknown;
+  completedCount?: unknown;
+}): TrackStat {
+  return {
+    trackId: text(row.trackId),
+    title: text(row.title),
+    albumId: text(row.albumId),
+    albumTitle: text(row.albumTitle),
+    albumArtistName: text(row.albumArtistName),
+    playCount: count(row.playCount),
+    lastPlayedAt: nullableText(row.lastPlayedAt),
+    totalMsPlayed: count(row.totalMsPlayed),
+    completedCount: count(row.completedCount),
+  };
+}
+
+function mapYearMonth(row: WireYearMonth): YearInReview['byMonth'][number] {
+  return { month: count(row.month), playCount: count(row.playCount), totalMsPlayed: count(row.totalMsPlayed) };
+}
+
 export class ApiStatsRepository implements StatsRepository {
   constructor(private readonly apiClient: ApiClient = api) {}
 
@@ -48,17 +79,7 @@ export class ApiStatsRepository implements StatsRepository {
     const page = await this.apiClient.request<WireTrackStats>('/server/stats/tracks', {
       query: queryOf(window),
     });
-    return (page.items ?? []).map((row) => ({
-      trackId: text(row.trackId),
-      title: text(row.title),
-      albumId: text(row.albumId),
-      albumTitle: text(row.albumTitle),
-      albumArtistName: text(row.albumArtistName),
-      playCount: count(row.playCount),
-      lastPlayedAt: nullableText(row.lastPlayedAt),
-      totalMsPlayed: count(row.totalMsPlayed),
-      completedCount: count(row.completedCount),
-    }));
+    return (page.items ?? []).map((row) => mapTrackStat(row));
   }
 
   async albums(window: StatsWindow = {}): Promise<AlbumStat[]> {
@@ -90,6 +111,23 @@ export class ApiStatsRepository implements StatsRepository {
       completedCount: count(row.completedCount),
       playedTrackCount: count(row.playedTrackCount),
     }));
+  }
+
+  async yearInReview(year?: number): Promise<YearInReview> {
+    const review = await this.apiClient.request<WireYearInReview>('/server/stats/year-in-review', {
+      query: { year },
+    });
+    return {
+      year: count(review.year),
+      playCount: count(review.playCount),
+      totalMsPlayed: count(review.totalMsPlayed),
+      completedCount: count(review.completedCount),
+      uniqueTrackCount: count(review.uniqueTrackCount),
+      uniqueAlbumCount: count(review.uniqueAlbumCount),
+      uniqueArtistCount: count(review.uniqueArtistCount),
+      byMonth: (review.byMonth ?? []).map(mapYearMonth),
+      topTracks: (review.topTracks ?? []).map((row) => mapTrackStat(row)),
+    };
   }
 }
 
