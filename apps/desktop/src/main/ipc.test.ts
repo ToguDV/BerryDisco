@@ -115,7 +115,7 @@ const PAYLOAD_CHANNELS = [
 ];
 
 interface Stubs {
-  api: { requestResolved: Mock };
+  api: { requestResolved: Mock; clearEtagCache: Mock };
   session: { state: Mock; connect: Mock; login: Mock; logout: Mock };
   uploads: {
     pump: Mock;
@@ -171,6 +171,7 @@ function buildStubs(): Stubs {
   return {
     api: {
       requestResolved: vi.fn(),
+      clearEtagCache: vi.fn(),
     },
     session: {
       state: vi.fn(() => sessionState()),
@@ -304,8 +305,20 @@ describe('IPC contract: registration', () => {
     await desktop.telemetry.flush();
     await desktop.settings.clearCache();
 
-    const invokedOnce = [...new Set(electron.invoked)];
-    expect(invokedOnce.sort()).toEqual([...electron.handlers.keys()].sort());
+    // Counted per channel: `uploads.list()` and `uploads.snapshot()` are two bridge methods on
+    // `uploadList`, so that channel is the only one invoked twice, and a different count names a
+    // method wired to the wrong channel rather than a channel with no caller.
+    const calls = new Map<string, number>();
+    for (const channel of electron.invoked) calls.set(channel, (calls.get(channel) ?? 0) + 1);
+    expect([...calls.keys()].sort()).toEqual([...electron.handlers.keys()].sort());
+    expect(Object.fromEntries(calls)).toEqual(
+      Object.fromEntries(
+        [...electron.handlers.keys()].map((channel) => [
+          channel,
+          channel === ipcChannels.uploadList ? 2 : 1,
+        ]),
+      ),
+    );
   });
 
   it('subscribes to exactly the main -> renderer event channels', () => {
@@ -354,6 +367,26 @@ describe('IPC contract: sender and payload validation', () => {
     expect(stubs.uploads.remove).not.toHaveBeenCalled();
   });
 
+  it('derives the payload-channel set from the handlers, so a new channel cannot go unvalidated', async () => {
+    // `PAYLOAD_CHANNELS` above is a declaration, and a declaration drifts. Ask every handler to
+    // parse `null`: the ones that answer `invalid_request` — or reject with a `ZodError`, the one
+    // channel with no result to carry an envelope — are the payload channels, and that set must be
+    // the declared one. A payload channel added without a row above fails here, with its name.
+    const rejecting = new Set<string>();
+    for (const channel of electron.handlers.keys()) {
+      try {
+        const result = await invokeTrusted(channel, null);
+        const envelope = result as { error?: { status?: number } } | null;
+        if (envelope?.error?.status === 422) rejecting.add(channel);
+      } catch (error) {
+        if (!(error instanceof ZodError)) throw error;
+        rejecting.add(channel);
+      }
+    }
+
+    expect([...rejecting].sort()).toEqual([...PAYLOAD_CHANNELS, ipcChannels.telemetryEnqueue].sort());
+  });
+
   it('telemetry.enqueue rejects an invalid event rather than queueing it', async () => {
     // The one channel that surfaces a ZodError as a rejected invoke: `telemetry.enqueue` returns
     // nothing to carry an envelope, and the preload swallows the rejection (`.catch`).
@@ -369,9 +402,14 @@ describe('IPC contract: behaviour behind the boundary', () => {
       error: { code: 'not_found', status: 404, requestId: null },
     });
 
-    expect(
-      await invokeTrusted(ipcChannels.apiRequest, { method: 'POST', path: '/auth/login' }),
-    ).toEqual({ ok: false, error: { code: 'invalid_request', status: 422, requestId: null } });
+    // The three credential prefixes `apiRequestInputSchema` forbids, one path each: none of them
+    // may leave the main process, whatever the method.
+    for (const path of ['/auth/login', '/uploads/abc', '/imports/abc']) {
+      expect(
+        await invokeTrusted(ipcChannels.apiRequest, { method: 'POST', path }),
+        path,
+      ).toEqual({ ok: false, error: { code: 'invalid_request', status: 422, requestId: null } });
+    }
 
     expect(stubs.api.requestResolved).not.toHaveBeenCalled();
   });
