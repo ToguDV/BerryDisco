@@ -196,8 +196,10 @@ web UI.
   number. Recorded in `PRODUCT_SPEC.md` §6.1.
 - Organise library: dry-run diff, collision policy, apply as an explicit action. Implemented in
   v1: `GET /library/organise/plan`, `POST /library/organise/apply` and the `library.organise`
-  worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2); the
-  20k-track wall clock is not measured on this host.
+  worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2).
+  **Measured 2026-12-10** on 20 000 real files: plan 341 ms for 20 000 moves with 0 collisions and
+  0 blocked, apply 42.8 s (2.1 ms/track), and browse/stream p95 247 / 254 ms while it ran —
+  [`../qa/TESTING.md`](../qa/TESTING.md) §6.1 for the method and the caveats.
 - Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
   Both ship in `apps/mobile` (2026-12-10): the player offers another device's position as one button
   and reports `positionMs` with every listen; the four void playlist writes queue in SQLite and
@@ -222,7 +224,11 @@ web UI.
    invent tracks the server never had.
 5. Organise library on the 20k fixture produces a dry-run diff, then applies with zero name
    collisions on a case-insensitive volume, while browsing and playing stay responsive (no
-   head-of-line blocking between worker and API).
+   head-of-line blocking between worker and API). *Measured 2026-12-10 on 20 000 real files:
+  20 000 moves planned in 341 ms, 0 collisions, 0 blocked, applied in 42.8 s; browse p95 247 ms and
+  64 KB Range p95 254 ms during the apply ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). Met on
+   throughput and responsiveness; **the case-insensitive volume is not proven here** — the host's
+  ext4 is case-sensitive, so that half rests on `packages/fs/src/organise.test.ts`.*
 
 **Not in M3:** audio analysis, transcoding, recommendations, cloud metadata enrichment unless the
 metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
@@ -234,6 +240,9 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 - `track_features` populated by `essentia.js` in the worker (BPM, key, energy, valence, loudness,
   danceability) plus a 512-dim embedding for similarity, low-priority backfill queue, progress
   visible in `/server/stats`; budget 1–3 s per track single-threaded ([ADR-0012](../adr/0012-recommendations-approach.md)).
+  **Measured 2026-12-10: 10–12 s per 180 s track on an uncapped host and 28.9 s through the
+  pipeline under the 1 CPU cap** — 2.1 tracks/min, not 20–60. The 1–3 s budget is not what
+  `essentia.js` costs at 44.1 kHz on a whole file ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
   or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces
   the `media.derivative` queue and its consumer together — M1 ships neither.
@@ -249,7 +258,12 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 **Exit criteria**
 
 1. Audio features exist for ≥ 95% of a 20k library within 24 h of a backfill run on the reference
-   host, and the job resumes after a restart without recomputing finished tracks.
+   host, and the job resumes after a restart without recomputing finished tracks. *Resume: met
+   (`features.analyze` skips a `done` row before decoding; the sweep re-enqueues only what is
+   unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through
+   the pipeline under the 1 CPU cap (28.9 s per 180 s track, worker saturated): ≈2 900 tracks in
+   24 h = **14.5 %** of 20 000, against 95 % → roughly 161 h for the library
+   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).*
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
    the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
    items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`
