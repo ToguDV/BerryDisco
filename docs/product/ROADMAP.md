@@ -180,6 +180,9 @@ web UI.
 **Deliverables**
 
 - `GET /search` with `tsvector` + `unaccent` + `pg_trgm`, ranked, cursor-paginated, typo-tolerant.
+  Ranked and typo-tolerant, with one cursor per group; measured 2026-12-10 at p95 990.9 ms over
+  20k tracks against the 200 ms exit criterion (missed, §Exit criteria 1 and
+  [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5).
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
   `lastPlayedAt` derived from `play_events`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
@@ -204,7 +207,12 @@ web UI.
 **Exit criteria**
 
 1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
-   p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing.
+   p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing. *Correctness:
+   met on the 60-track suite, and a 2026-12-10 load run added top-3 over the 20k fixture for five
+   benchmark queries — 0 misses. Latency: **not met.** Measured 2026-12-10 at p95 990.9 ms over 139
+   requests, 5.0× the target, with Postgres at 102 % of its 1 CPU cap; the cause and the three
+   candidate fixes are in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5. The "while 200 files are
+   importing" half is still unmeasured.*
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.
@@ -243,7 +251,9 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 1. Audio features exist for ≥ 95% of a 20k library within 24 h of a backfill run on the reference
    host, and the job resumes after a restart without recomputing finished tracks.
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
-   the endpoint p95 < 300 ms.
+   the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
+   items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`
+   ([`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §4.5). Met.*
 3. An ALAC file that was rejected at import in M1 now plays after the transcode job completes, and
    the second play is served from cache without invoking ffmpeg (assert on worker log).
 4. Recommendations are evaluated offline against held-out play history: at least 30% of the top 20

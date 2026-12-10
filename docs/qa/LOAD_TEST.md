@@ -1,12 +1,13 @@
 # Reference-host load test
 
-> Status: **Measured** (2026-12-07) · Records one run of `scripts/load-test.ts` against a capped
-> stack, not a promise about production. Re-run it; do not cite it as a trend.
+> Status: **Measured** (2026-12-07, re-run 2026-12-10) · Records runs of `scripts/load-test.ts`
+> against a capped stack, not a promise about production. Re-run it; do not cite it as a trend.
 
 Scope: three devices of one account, ten minutes, against `api`, `worker` and `postgres` each
 capped at **1 CPU / 1 GB**. It answers [ROADMAP](../product/ROADMAP.md) M1 exit criterion 8
-(browse p95 < 150 ms at 20k tracks) and the M2 compose-to-first-play criterion, and it reports
-where the stack bends first.
+(browse p95 < 150 ms at 20k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
+criterion 2 (radio p95 < 300 ms), plus the M2 compose-to-first-play criterion, and it reports where
+the stack bends first. **Search misses its target by 5× on this fixture** — §4.5 and §7.5.
 
 Neighbours: [PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 owns the target definitions,
 [API](../api/API.md) §11 owns the rate limits, [ARCHITECTURE](../ARCHITECTURE.md) §10 owns the
@@ -16,15 +17,20 @@ cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot veri
 
 | Documented target | Source | Measured under the caps | Verdict |
 | --- | --- | --- | --- |
-| Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
-| Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback | **Met on loopback only**; no LAN hop was involved, so this is a floor |
-| `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 16 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
-| Import throughput > 40 tracks/min (Pi 5) | PRODUCT_SPEC §10.1 | 7/7 uploads settled during the load, **median 2 026 ms per file** end to end (≈29.6 files/min, serial from one device), 20 files in ≈40 s during seeding | **Not comparable**: this host is not a Pi 5 and ran the two containers with `WORKER_CONCURRENCY=2` |
+| Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
+| Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback (2026-12-07); **5.2 ms** on the re-run | **Met on loopback only**; no LAN hop was involved, so this is a floor |
+| `GET /search` p95 < 200 ms @ 20k tracks | M3 exit 1 | **p95 990.9 ms** over 139 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — 0 empty results, 0 top-3 misses (2026-12-10) | **Missed**: 5.0× over the target. Postgres saturates its 1 CPU cap; §4.5 and §7.5 give the plan and the cause |
+| Radio p95 < 300 ms, 20 items each with a `reason`, seed excluded | M4 exit 2 | **p95 37.8 ms** over 100 requests at 4 rps; 100/100 returned 20 items, 100/100 labelled every row, 0 seed hits, 0 errors, 0 × `429` (2026-12-10) | **Met** |
+| `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 15 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
+| Import throughput > 40 tracks/min (Pi 5) | PRODUCT_SPEC §10.1 | 7/7 uploads settled during the load, **median 2 032 ms per file** end to end (≈29.5 files/min, serial from one device), 20 files in ≈40 s during seeding (2026-12-10) | **Not comparable**: this host is not a Pi 5 and ran the two containers with `WORKER_CONCURRENCY=2` |
 | Upload success rate > 99 % | PRODUCT_SPEC §10.1 | 20/20 during seeding, 7/7 during the load, 0 failed | Met, on clean small fixtures, n = 27 |
 
-No documented target was missed, so no configuration change was re-measured. The numbers below are
-one clean run (`run4`); three earlier runs of the same script are described in §9 because they are
-how two harness bugs were found, not because their numbers mean anything.
+One documented target was missed: `GET /search`. Nothing below restates the target to make it fit
+— the number stands and §7.5 names the cause and the options.
+
+The browse, TTFB and compose numbers are `run4` (2026-12-07); the search and radio numbers are
+`run5` (2026-12-10), the first run that had those two phases. Three earlier runs are described in
+§9 because they are how two harness bugs were found, not because their numbers mean anything.
 
 ## 2. What was measured, exactly
 
@@ -41,16 +47,25 @@ Every request records status, rate-limit headers and wall time per **endpoint an
 `429` from the deliberate probe cannot leak into a browse p95. Percentiles are nearest-rank over
 the recorded durations; `p95` is the value at `floor(0.95 × n)`.
 
-Three phases run back to back:
+Five phases run back to back:
 
 1. **devices** — 600 s, the three clients above. This is the "normal-but-slightly-aggressive
    household" load.
 2. **burst** — the documented browse measurement, at the highest rate the contract permits: 8 rps
    for 70 s, the first 10 s discarded (PRODUCT_SPEC §10.1 asks for a 60 s window after warmup).
-3. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
+3. **search** — `GET /search` for 120 s at 1.9 rps, the contract's 120/min bucket (API.md §11)
+   padded just under so the limiter's fixed window cannot answer `429` and flatter the p95. Five
+   fixed queries rotate, one per result shape: an exact title, an artist, an album, a misspelt
+   title and two words in lower case. Each has an expected row, and a response without it in the
+   first three of its group counts as a top-3 miss. M3 exit criterion 1.
+4. **recommend** — 100 `GET /recommendations/radio` requests at 4 rps, alternating real track and
+   album seeds with `limit=20`. Every response is checked for the criterion's three properties
+   beside latency: twenty items, a `reason` on every row, and the seed track absent. M4 exit
+   criterion 2.
+5. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
    instead of assuming where it is.
 
-While all three run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
+While all five run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
 and the pg-boss/`import_jobs` depths; after the probe, `docker inspect` for `RestartCount` and
 `OOMKilled`.
 
@@ -135,23 +150,26 @@ mixed key was 7.7 ms — a refused request is cheap, so the wall shows up as ref
 
 ### 4.4 The server under that load
 
-62 samples per container over 747 s (the device phase, the burst and the probe):
+74 samples per container over 891 s (the five phases of the 2026-12-10 run). The 2026-12-07
+figures are in the table's `run4` column because the re-run added two phases and moved the window;
+what matters is the same in both: outside the search phase nothing approached a cap.
 
-| Container | CPU p50 | CPU p95 | CPU max | RSS p95 | RSS max | RSS max as share of the 1 GB cap |
-| --- | --- | --- | --- | --- | --- | --- |
-| `berrydisco-load-api-1` | 1.3 % | 15.4 % | 16.4 % | 70.6 MiB | **71.4 MiB** | **7.0 %** |
-| `berrydisco-load-worker-1` | 0.2 % | 0.6 % | 1.0 % | 53.4 MiB | **54.1 MiB** | **5.3 %** |
-| `berrydisco-load-postgres-1` | 4.2 % | 9.0 % | 11.4 % | 100.0 MiB | **102.3 MiB** | **10.0 %** |
+| Container | CPU p50 | CPU p95 | CPU max | RSS max | RSS max as share of the 1 GB cap |
+| --- | --- | --- | --- | --- | --- |
+| `berrydisco-load-api-1` | 1.4 % | 13.9 % | 17.4 % | **87.1 MiB** | **8.1 %** |
+| `berrydisco-load-worker-1` | 0.3 % | 0.7 % | 2.5 % | **59.7 MiB** | **5.6 %** |
+| `berrydisco-load-postgres-1` | 6.0 % | **102 %** | **103.5 %** | **150.9 MiB** | **14.5 %** |
 
 CPU percentages are `docker stats` values, i.e. relative to **one** core, which is also the cap.
+Postgres is the one container that hits its ceiling, and it does so during the search phase only:
+the p50 over the whole run is 6 %, so the 102 % p95 is the search window, not the device mix.
 
 | Postgres | Peak |
 | --- | --- |
-| Connections (`pg_stat_activity`, db-scoped) | 9 of the 50 `max_connections` allows |
+| Connections (`pg_stat_activity`, db-scoped) | 12 of the 50 `max_connections` allows |
 | Active queries | 2 |
 | Lock waits | 0 |
 | Idle in transaction | 0 |
-| api pool / worker pool / other | 2 / 1 / 6 (pg-boss's pool, this sampler, `psql`) |
 
 | Queue | Peak |
 | --- | --- |
@@ -166,8 +184,30 @@ CPU percentages are `docker stats` values, i.e. relative to **one** core, which 
 | `OOMKilled` | false, false, false |
 | Running at the end of the run | yes, yes, yes |
 
-Nothing approached a cap: the busiest container used 16 % of one core and 10 % of its memory
-allowance, and the import queue never held more than one job.
+### 4.5 Search and radio (2026-12-10)
+
+The two phases added for M3 exit criterion 1 and M4 exit criterion 2, each run alone after the
+burst so the shared `auth-read` window could not skew them.
+
+| Phase | Endpoint | n | p50 ms | p95 ms | p99 ms | max ms | errors | 429 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| search | `GET /search` | 139 | 847.9 | **990.9** | 1 012.5 | 1 032.0 | 0 | 0 |
+| recommend | `GET /recommendations/radio` | 100 | 33.8 | **37.8** | 39.6 | 39.6 | 0 | 0 |
+
+Search, by query kind (28 requests each except the last, 27):
+
+| Kind | Query | p95 ms | Empty | Top-3 misses |
+| --- | --- | --- | --- | --- |
+| title | `Bench Track 12345` | 951.7 | 0 | 0 |
+| artist | `Bench Artist` | 1 012.5 | 0 | 0 |
+| album | `Bench Album 42` | 948.9 | 0 | 0 |
+| misspelling | `Bench Trak 12345` | 977.6 | 0 | 0 |
+| two words | `bench track 999` | 980.5 | 0 | 0 |
+
+Every query returned the expected row in the first three of its group, including the misspelling:
+what fails is latency, not relevance. Radio returned **20 items on 100 of 100 requests**, labelled
+every row on 100 of 100, never included the seed track, and stayed at 37.8 ms p95 — 7.9× inside the
+300 ms target.
 
 ## 5. Where it bends first
 
@@ -185,9 +225,11 @@ Measured consequences:
 - The measured device mix (§4.1) is 4.81 reads/s = 288 reads/min including the uploads, i.e. 48 % of the
   window. Doubling it (a second phone browsing like the first) would sit exactly on the limit;
   tripling it would be refused.
-- The caps that this test was built to probe were never reached: 16.4 % CPU, 7.0 % RSS for the
-  API, 11.4 % / 10.0 % for Postgres, queue depth 1. Under a 1 CPU / 1 GB ceiling, the fixed rate
-  window binds an order of magnitude before the hardware does.
+- Outside the search phase the caps that this test was built to probe were never reached: 17.4 %
+  CPU and 8.1 % RSS for the API, 2.5 % / 5.6 % for the worker, queue depth 1. Under a 1 CPU / 1 GB
+  ceiling, the fixed rate window binds an order of magnitude before the hardware does. Search is
+  the exception and it is the reason §7.5 exists: one query class sent Postgres to 102 % of its
+  core (§4.4), so for `GET /search` the hardware binds first, at a rate the limiter allows.
 
 Second, and softer: **browse latency on a filtered track list depends on plan choice.** In `run4`
 the artist-filtered page costs p95 6.5 ms, with Postgres choosing a nested loop over
@@ -256,11 +298,63 @@ overlay attaches Postgres to `app` as well for the run. This is a property of th
 file that anyone trying to expose Postgres for a load test or a `psql` session will hit; the
 production file is deliberately left alone.
 
-### 7.4 A command for the root `package.json` (owner)
+### 7.4 A command for the root `package.json` (closed)
 
-```json
-"bench:load": "tsx scripts/load-test.ts"
-```
+`"bench:load": "tsx scripts/load-test.ts"` is in `package.json` since 2026-12-07. The earlier note
+here asked for it; it is recorded as closed rather than removed, because §8 still spells out the
+environment the command needs.
+
+### 7.5 Search misses its target at 20k tracks
+
+**Measured 2026-12-10: p95 990.9 ms against the 200 ms in M3 exit criterion 1.** Nothing in this
+document has been reworded to make that fit; the number is a finding, not a harness defect.
+
+Where it goes, from `EXPLAIN (ANALYZE, BUFFERS)` of the tracks group for `Bench Track 12345` on
+the seeded catalogue (963.6 ms total):
+
+| Part of the plan | Time | Rows |
+| --- | --- | --- |
+| `search_doc @@ tsq` (GIN) | 0.5 ms | 1 |
+| `title_key % term` (trigram GIN) | 71 ms | **19 980** |
+| `al.title_key % term` + its tracks | 2 ms | 19 980 (all from one album prefix) |
+| Union and hash aggregate | 8 ms | 20 631 → 19 980 |
+| Per-candidate `LATERAL max(similarity(artist))` | **770 ms** | 19 980 |
+| Final score, sort, limit | 7 ms | 11 |
+
+The cause is the fixture's own shape: every inflated title starts with `Bench Track`, so
+`pg_trgm` at its default 0.3 threshold considers all 19 980 of them similar to the query. Candidate
+generation is index-driven and cheap; the cost is the scoring pass, which runs `similarity()` per
+candidate and, worse, a correlated `LATERAL` over `track_artists` for each one. A real library
+reaches the same wall whenever a query matches a large share of it — an artist name that owns
+thousands of tracks is the honest example, and this catalogue is one artist with 20 000 tracks.
+
+Three ways out, none of them a document edit, and each with a different cost:
+
+1. **Two-stage candidate generation.** Score the exact `tsquery` branch first; widen to trigrams
+   only when the first branch cannot fill a page. Preserves today's ranking for exact matches,
+   changes it for misspellings that also full-text match.
+2. **Cap the trigram branch** (`ORDER BY similarity(...) DESC LIMIT n` before the `UNION`).
+   Bounded cost, but a row outside the top n can no longer appear: a recall decision.
+3. **Score artists once.** Join artists through the trigram index into a small CTE, aggregate per
+   track from that set, instead of a correlated `LATERAL` per candidate. Removes the 770 ms but
+   changes the score of artists whose similarity is below the 0.3 threshold (at most 0.15 of the
+   score, which can still reorder ties).
+
+Whatever is chosen needs the ranking assertions in `apps/api/test/integration/search.test.ts` to
+hold, and a re-run of this phase to prove the number. Until then the criterion is **not met**.
+
+### 7.6 The image's worker could not start (fixed 2026-12-10)
+
+The first seed attempt against a freshly built image hung for 15 minutes and the worker's log was
+a loop of `ERR_MODULE_NOT_FOUND: Cannot find package 'essentia.js'`. The bundle keeps the package
+external (its WASM locates a file next to itself), but the runtime image links a workspace
+dependency under `apps/worker/node_modules`, which Node does not search when it resolves a bare
+specifier from `/app/dist/worker.js`. Two changes fixed it: `publicHoistPattern: [essentia.js]` in
+`pnpm-workspace.yaml`, so the package is linked at the root the bundle resolves from, and a dynamic
+`import()` in `apps/worker/src/features/essentia.ts`, so a missing install fails one analysis into
+the documented `signal-fallback` row instead of killing the process at link time. `apps/worker/src/
+features/essentia-load.test.ts` pins the second half. A deployment that pulled `0.1.1` before this
+commit runs an image whose worker cannot start.
 
 ## 8. Reproducing it
 
@@ -302,6 +396,7 @@ docker compose -p berrydisco-load --project-directory deploy/loadtest \
 
 Knobs that change what is measured (all optional, defaults in the script): `LOADTEST_DURATION_MS`,
 `LOADTEST_BROWSE_PACE_MS`, `LOADTEST_BURST_RPS`/`_SECONDS`/`_WARMUP_SECONDS`,
+`LOADTEST_SEARCH_RPS`/`_SECONDS`, `LOADTEST_RADIO_REQUESTS`/`_RPS`,
 `LOADTEST_PROBE_RPS`/`_SECONDS`, `LOADTEST_SEED_IMPORTS`, `LOADTEST_INFLATE_TO`,
 `LOADTEST_STREAM_SECONDS`/`_BITRATE_KBPS`/`_CHUNK_MS`, `LOADTEST_UPLOAD_EVERY_MS`,
 `LOADTEST_SEEK_EVERY_MS`, `LOADTEST_PLAYLIST_EVERY_MS`, `LOADTEST_SAMPLE_EVERY_MS`,
@@ -332,6 +427,14 @@ because each one exposed a defect in the harness, not in the server:
   the wire beyond these requests is unmeasured.
 - **Not M2 criterion 3 as written.** Nobody followed `DEPLOYMENT.md` §2 by hand, there was one
   attempt rather than three, and "first play" was not observed in the desktop client.
+- **Search is measured at 1.9 rps, not at a client's burst.** The endpoint's own bucket is 120/min
+  (API.md §11); the phase paces just under it so a `429` cannot flatter the p95. A user who fires
+  a request per keystroke would be refused long before 20 rps, so the 200 ms target is a statement
+  about the query, not about a type-ahead. Radio was measured at 4 rps, which is inside the shared
+  `auth-read` window, not at its ceiling.
+- **The search failure is one fixture, not a survey.** §7.5 attributes it to a query that matches
+  19 980 of 20 000 rows; a library where no query matches more than a few hundred rows may well be
+  inside 200 ms, and that case was not measured. The 20k catalogue is the one the criterion names.
 - **Not a durability test.** Ten minutes with 28 imports, a few hundred play events and 3 reorders
   says nothing about a month of use, about disk growth, about `library.gc`, or about what happens
   when Postgres restarts mid-import.

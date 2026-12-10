@@ -54,6 +54,14 @@ const BURST_SECONDS = numberEnv('LOADTEST_BURST_SECONDS', 60);
 const BURST_WARMUP_SECONDS = numberEnv('LOADTEST_BURST_WARMUP_SECONDS', 10);
 const PROBE_RPS = numberEnv('LOADTEST_PROBE_RPS', 15);
 const PROBE_SECONDS = numberEnv('LOADTEST_PROBE_SECONDS', 75);
+// `GET /search` has its own bucket in the contract (API.md §11: 120/min per account). The
+// default paces just under 2 rps so the limiter's fixed 60 s window cannot overflow and a 429
+// cannot contaminate the p95 the M3 exit criterion asks for.
+const SEARCH_RPS = numberEnv('LOADTEST_SEARCH_RPS', 1.9);
+const SEARCH_SECONDS = numberEnv('LOADTEST_SEARCH_SECONDS', 120);
+const RADIO_REQUESTS = numberEnv('LOADTEST_RADIO_REQUESTS', 100);
+const RADIO_RPS = numberEnv('LOADTEST_RADIO_RPS', 4);
+const RADIO_LIMIT = 20;
 const SEED_IMPORTS = numberEnv('LOADTEST_SEED_IMPORTS', 20);
 const INFLATE_TO = numberEnv('LOADTEST_INFLATE_TO', 20_000);
 const STREAM_SECONDS = numberEnv('LOADTEST_STREAM_SECONDS', 240);
@@ -125,7 +133,7 @@ function round1(value: number): number {
 // Metrics, per phase
 // ---------------------------------------------------------------------------------------------
 
-type Phase = 'devices' | 'burst' | 'probe';
+type Phase = 'devices' | 'burst' | 'search' | 'recommend' | 'probe';
 
 interface EndpointStats {
   requests: number;
@@ -201,7 +209,10 @@ class Metrics {
   }
 
   summary(): Record<Phase, Record<string, unknown>> {
-    const out = { devices: {}, burst: {}, probe: {} } as Record<Phase, Record<string, unknown>>;
+    const out = { devices: {}, burst: {}, search: {}, recommend: {}, probe: {} } as Record<
+      Phase,
+      Record<string, unknown>
+    >;
     for (const [phase, table] of this.byPhase.entries()) {
       for (const [key, stats] of [...table.entries()].sort(([a], [b]) => a.localeCompare(b))) {
         const errors = stats.clientErrors + stats.serverErrors + stats.networkErrors;
@@ -1270,6 +1281,244 @@ async function rateLimitProbe(client: Client, rps: number, seconds: number): Pro
 }
 
 // ---------------------------------------------------------------------------------------------
+// M3 exit criterion 1 and M4 exit criterion 2
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Queries against the seeded catalogue. They are fixed strings, not sampled titles: the point is
+ * the p95 of `GET /search` over a ranked 20k catalogue, and a generator that invented a new
+ * query per request would measure query planning, not ranking. Every one of them matches the
+ * SQL-inflated "Bench …" rows the seed leaves behind, so an empty result is a signal that the
+ * measurement is not measuring anything.
+ */
+const SEARCH_QUERIES: {
+  kind: string;
+  q: string;
+  expect?: { field: 'trackTitle' | 'albumTitle' | 'artistName'; value: string };
+}[] = [
+  { kind: 'title', q: 'Bench Track 12345', expect: { field: 'trackTitle', value: 'Bench Track 12345' } },
+  { kind: 'artist', q: 'Bench Artist', expect: { field: 'artistName', value: 'Bench Artist' } },
+  { kind: 'album', q: 'Bench Album 42', expect: { field: 'albumTitle', value: 'Bench Album 42' } },
+  {
+    kind: 'misspelling',
+    q: 'Bench Trak 12345',
+    expect: { field: 'trackTitle', value: 'Bench Track 12345' },
+  },
+  { kind: 'two words', q: 'bench track 999', expect: { field: 'trackTitle', value: 'Bench Track 999' } },
+];
+
+interface SearchKindProbe {
+  kind: string;
+  requests: number;
+  emptyResults: number;
+  /** Queries whose expected row was not in the first three results of its own group. */
+  topThreeMisses: number;
+  durationsMs: number[];
+}
+
+interface SearchProbe {
+  requests: number;
+  emptyResults: number;
+  topThreeMisses: number;
+  errors: number;
+  rateLimited: number;
+  rps: number;
+  seconds: number;
+  byKind: {
+    kind: string;
+    requests: number;
+    emptyResults: number;
+    topThreeMisses: number;
+    p50Ms: number;
+    p95Ms: number;
+    p99Ms: number;
+    maxMs: number;
+  }[];
+}
+
+interface SearchResults {
+  tracks?: { title?: string }[];
+  albums?: { title?: string }[];
+  artists?: { name?: string }[];
+}
+
+/** True when the expected row is in the first three of its own group: the M3 criterion's bar. */
+function topThreeHit(
+  results: SearchResults | null,
+  expect: { field: 'trackTitle' | 'albumTitle' | 'artistName'; value: string },
+): boolean {
+  const wanted = expect.value.toLowerCase();
+  if (expect.field === 'trackTitle') {
+    return (results?.tracks ?? []).slice(0, 3).some((row) => row.title?.toLowerCase() === wanted);
+  }
+  if (expect.field === 'albumTitle') {
+    return (results?.albums ?? []).slice(0, 3).some((row) => row.title?.toLowerCase() === wanted);
+  }
+  return (results?.artists ?? []).slice(0, 3).some((row) => row.name?.toLowerCase() === wanted);
+}
+
+/** Phase D: `GET /search` at the documented 120/min ceiling (M3 exit criterion 1). */
+async function searchPhase(client: Client, rps: number, seconds: number): Promise<SearchProbe> {
+  const intervalMs = Math.max(1, Math.round(1000 / rps));
+  const startedAt = Date.now();
+  const deadline = startedAt + seconds * 1000;
+  const kinds = new Map<string, SearchKindProbe>();
+  const probe: SearchProbe = {
+    requests: 0,
+    emptyResults: 0,
+    topThreeMisses: 0,
+    errors: 0,
+    rateLimited: 0,
+    rps,
+    seconds,
+    byKind: [],
+  };
+
+  let issued = 0;
+  while (Date.now() < deadline) {
+    const query = SEARCH_QUERIES[issued % SEARCH_QUERIES.length]!;
+    let kind = kinds.get(query.kind);
+    if (!kind) {
+      kind = { kind: query.kind, requests: 0, emptyResults: 0, topThreeMisses: 0, durationsMs: [] };
+      kinds.set(query.kind, kind);
+    }
+    const path = `/search?q=${encodeURIComponent(query.q)}`;
+    const response = await client.call('GET /search', path);
+    kind.requests += 1;
+    kind.durationsMs.push(response.totalMs);
+    probe.requests += 1;
+    if (response.status === 429) probe.rateLimited += 1;
+    else if (response.status !== 200) probe.errors += 1;
+    else {
+      const results = response.json as SearchResults | null;
+      const hits =
+        (results?.tracks?.length ?? 0) +
+        (results?.albums?.length ?? 0) +
+        (results?.artists?.length ?? 0);
+      if (hits === 0) {
+        kind.emptyResults += 1;
+        probe.emptyResults += 1;
+      }
+      if (query.expect && !topThreeHit(results, query.expect)) {
+        kind.topThreeMisses += 1;
+        probe.topThreeMisses += 1;
+      }
+    }
+    issued += 1;
+    await sleep(startedAt + issued * intervalMs - Date.now());
+  }
+
+  probe.byKind = [...kinds.values()]
+    .sort((a, b) => a.kind.localeCompare(b.kind))
+    .map((kind) => ({
+      kind: kind.kind,
+      requests: kind.requests,
+      emptyResults: kind.emptyResults,
+      topThreeMisses: kind.topThreeMisses,
+      p50Ms: round1(percentile(kind.durationsMs, 50)),
+      p95Ms: round1(percentile(kind.durationsMs, 95)),
+      p99Ms: round1(percentile(kind.durationsMs, 99)),
+      maxMs: round1(percentile(kind.durationsMs, 100)),
+    }));
+  return probe;
+}
+
+interface RadioProbe {
+  requests: number;
+  errors: number;
+  rateLimited: number;
+  fullLists: number;
+  labelledLists: number;
+  seedHits: number;
+  minItems: number;
+  p50Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  maxMs: number;
+  rps: number;
+  limit: number;
+}
+
+interface RadioItem {
+  track?: { id?: string };
+  reason?: string;
+}
+
+/**
+ * Phase E: `GET /recommendations/radio` (M4 exit criterion 2). Rotates real track and album seeds
+ * so the ranking work is the same one a client does, and checks the three properties the criterion
+ * names besides latency: twenty items, a `reason` on every row, and the seed track excluded.
+ */
+async function recommendationPhase(
+  client: Client,
+  seedFile: SeedFile,
+  requests: number,
+  rps: number,
+): Promise<RadioProbe> {
+  const intervalMs = Math.max(1, Math.round(1000 / rps));
+  const startedAt = Date.now();
+  const durations: number[] = [];
+  const seeds: { seedType: 'track' | 'album'; seedId: string }[] = [];
+  for (let index = 0; index < Math.max(seedFile.trackIds.length, seedFile.albumIds.length); index += 1) {
+    const trackId = seedFile.trackIds[index];
+    if (trackId) seeds.push({ seedType: 'track', seedId: trackId });
+    const albumId = seedFile.albumIds[index];
+    if (albumId) seeds.push({ seedType: 'album', seedId: albumId });
+  }
+  if (seeds.length === 0) throw new Error('recommendation phase: the seed file carries no ids');
+
+  const probe: RadioProbe = {
+    requests: 0,
+    errors: 0,
+    rateLimited: 0,
+    fullLists: 0,
+    labelledLists: 0,
+    seedHits: 0,
+    minItems: Number.POSITIVE_INFINITY,
+    p50Ms: 0,
+    p95Ms: 0,
+    p99Ms: 0,
+    maxMs: 0,
+    rps,
+    limit: RADIO_LIMIT,
+  };
+
+  for (let issued = 0; issued < requests; issued += 1) {
+    const seed = seeds[issued % seeds.length]!;
+    const path =
+      `/recommendations/radio?seedType=${seed.seedType}&seedId=${seed.seedId}` +
+      `&limit=${RADIO_LIMIT}`;
+    const response = await client.call('GET /recommendations/radio', path);
+    probe.requests += 1;
+    durations.push(response.totalMs);
+    if (response.status === 429) probe.rateLimited += 1;
+    else if (response.status !== 200) probe.errors += 1;
+    else {
+      const items = ((response.json as { items?: RadioItem[] } | null)?.items ?? []) as RadioItem[];
+      probe.minItems = Math.min(probe.minItems, items.length);
+      if (items.length === RADIO_LIMIT) probe.fullLists += 1;
+      if (items.length > 0 && items.every((item) => typeof item.reason === 'string')) {
+        probe.labelledLists += 1;
+      }
+      if (
+        seed.seedType === 'track' &&
+        items.some((item) => item.track?.id === seed.seedId)
+      ) {
+        probe.seedHits += 1;
+      }
+    }
+    await sleep(startedAt + (issued + 1) * intervalMs - Date.now());
+  }
+
+  probe.minItems = probe.minItems === Number.POSITIVE_INFINITY ? 0 : probe.minItems;
+  probe.p50Ms = round1(percentile(durations, 50));
+  probe.p95Ms = round1(percentile(durations, 95));
+  probe.p99Ms = round1(percentile(durations, 99));
+  probe.maxMs = round1(percentile(durations, 100));
+  return probe;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Server-side sampling
 // ---------------------------------------------------------------------------------------------
 
@@ -1505,6 +1754,8 @@ interface RunReport {
   phases: Record<string, unknown>;
   catalogue: { seededTracks: number; tracksAtEnd: number; realImportsDuringRun: number };
   endpoints: Record<Phase, Record<string, unknown>>;
+  search: SearchProbe;
+  recommendations: RadioProbe;
   stream: StreamStats & {
     ttfbP50Ms: number;
     ttfbP95Ms: number;
@@ -1620,6 +1871,25 @@ async function run(): Promise<RunReport> {
   await browseBurst([desktop, phone, phoneTwo], seedFile, BURST_RPS, BURST_SECONDS, BURST_WARMUP_SECONDS);
   const burstMs = Date.now() - burstStartedAt;
 
+  // Order matters: `GET /search` has its own 120/min bucket, so it cannot inherit the burst's
+  // `auth-read` window; running it for two minutes also lets that window expire, which is what
+  // lets the radio phase (which shares `auth-read`) start clean. The probe stays last because it
+  // spends the window on purpose.
+  metrics.phase = 'search';
+  log(
+    `search: ${SEARCH_RPS} rps for ${SEARCH_SECONDS} s — the contract allows 120/min ` +
+      `(API.md §11), padded just under so the fixed window cannot 429`,
+  );
+  const searchStartedAt = Date.now();
+  const searchProbe = await searchPhase(desktop, SEARCH_RPS, SEARCH_SECONDS);
+  const searchMs = Date.now() - searchStartedAt;
+
+  metrics.phase = 'recommend';
+  log(`recommendations: ${RADIO_REQUESTS} radio requests at ${RADIO_RPS} rps, limit ${RADIO_LIMIT}`);
+  const recommendStartedAt = Date.now();
+  const radioProbe = await recommendationPhase(desktop, seedFile, RADIO_REQUESTS, RADIO_RPS);
+  const recommendMs = Date.now() - recommendStartedAt;
+
   metrics.phase = 'probe';
   log(`rate-limit probe: ${PROBE_RPS} rps for ${PROBE_SECONDS} s (expected to cross the documented window)`);
   const probeStartedAt = Date.now();
@@ -1651,6 +1921,7 @@ async function run(): Promise<RunReport> {
     burstArtists ? percentile(burstArtists.durationsMs, 95) : 0,
   );
   const probeStats = metrics.endpoint('probe', 'GET /tracks');
+  const searchP95 = Math.max(0, ...searchProbe.byKind.map((kind) => kind.p95Ms));
 
   const deliveryP50 = percentile(stream.deliveryMs, 50);
   const streamSummary = {
@@ -1702,6 +1973,49 @@ async function run(): Promise<RunReport> {
       pass: null,
     },
     {
+      target: 'Search p95 < 200 ms @ 20k tracks (M3 exit criterion 1)',
+      source: 'docs/product/ROADMAP.md M3 exit criterion 1; PRODUCT_SPEC.md §10.1',
+      measured:
+        searchProbe.requests === 0
+          ? 'no search request ran'
+          : `worst query-kind p95 = ${searchP95} ms over ${searchProbe.requests} \`GET /search\` ` +
+            `requests at ${searchProbe.rps} rps for ${searchProbe.seconds} s (the contract allows ` +
+            `120/min, API.md §11); ${searchProbe.emptyResults} empty results, ` +
+            `${searchProbe.topThreeMisses} top-3 misses, ` +
+            `${searchProbe.errors} errors, ${searchProbe.rateLimited} × 429. Breakout: ` +
+            searchProbe.byKind
+              .map((kind) => `${kind.kind} ${kind.p95Ms} ms (n=${kind.requests})`)
+              .join(', '),
+      pass:
+        searchProbe.requests > 0 &&
+        searchProbe.errors === 0 &&
+        searchProbe.rateLimited === 0 &&
+        searchProbe.topThreeMisses === 0
+          ? searchP95 < 200
+          : null,
+    },
+    {
+      target: 'Radio p95 < 300 ms, 20 items each with a reason, seed excluded (M4 exit criterion 2)',
+      source: 'docs/product/ROADMAP.md M4 exit criterion 2',
+      measured:
+        radioProbe.requests === 0
+          ? 'no radio request ran'
+          : `p95 ${radioProbe.p95Ms} ms over ${radioProbe.requests} requests at ${radioProbe.rps} rps; ` +
+            `${radioProbe.fullLists}/${radioProbe.requests} returned ${RADIO_LIMIT} items ` +
+            `(min ${radioProbe.minItems}), ${radioProbe.labelledLists}/${radioProbe.requests} labelled ` +
+            `every row, ${radioProbe.seedHits} seed hits, ${radioProbe.errors} errors, ` +
+            `${radioProbe.rateLimited} × 429`,
+      pass:
+        radioProbe.requests > 0 &&
+        radioProbe.errors === 0 &&
+        radioProbe.rateLimited === 0 &&
+        radioProbe.seedHits === 0
+          ? radioProbe.p95Ms < 300 &&
+            radioProbe.fullLists === radioProbe.requests &&
+            radioProbe.labelledLists === radioProbe.requests
+          : null,
+    },
+    {
       target: 'compose up -> first play under 5 minutes (M2 criterion 3)',
       source: 'docs/product/ROADMAP.md M2 exit criterion 3',
       measured:
@@ -1743,6 +2057,8 @@ async function run(): Promise<RunReport> {
     phases: {
       devicesMs: devicePhaseMs,
       burstMs,
+      searchMs,
+      recommendMs,
       probeMs,
       deviceErrors,
       firstStreamMs:
@@ -1754,6 +2070,8 @@ async function run(): Promise<RunReport> {
       realImportsDuringRun: importSucceeded,
     },
     endpoints: endpointSummary,
+    search: searchProbe,
+    recommendations: radioProbe,
     stream: streamSummary,
     devices: counters,
     server,

@@ -151,6 +151,16 @@ section claims either is tested or signed.
 
 ### Changed
 
+- **The load test measures `GET /search` and radio, and search misses its target.** Two new phases
+  in `scripts/load-test.ts` answer ROADMAP M3 exit criterion 1 and M4 exit criterion 2 against the
+  seeded 20k catalogue. Measured 2026-12-10 under 1 CPU / 1 GB per container: radio p95 37.8 ms
+  with 20 items, a `reason` on every row and the seed excluded on 100/100 requests (target
+  300 ms); search p95 990.9 ms with 0 empty results and 0 top-3 misses across five benchmark
+  queries — **5.0× over the 200 ms target**, Postgres at 102 % of its core, caused by a trigram
+  candidate branch that matches 19 980 of 20 000 rows plus a per-candidate artist `LATERAL`. The
+  numbers are recorded in `LOAD_TEST.md` §4.5/§7.5 and the criterion is marked missed in
+  `ROADMAP.md`; fixing it needs a query redesign, not a document edit.
+
 - **M3's upload polish is recorded as it shipped, and the bandwidth cap is deferred.**
   `ROADMAP.md` M3 listed "parallel chunk tuning, per-file retry, and a bandwidth cap"; two of the
   three exist (two files in flight, three attempts per network step, and a chunk size the server
