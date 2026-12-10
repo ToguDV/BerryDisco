@@ -388,9 +388,11 @@ hand-written `ApiClient` is covered by its own Jest tests (§8).
    real defects, both fixed in the document rather than configured away: the license
    object lacked the SPDX identifier ADR-0013 accepted (AGPL-3.0-only), and the
    `ImportIds` parameter example was a comma-joined string where its schema is an
-   array. Per-rule severity overrides did not change the outcome under
-   `@redocly/cli` 2.88.0, so none is configured — `redocly.yaml` records that instead
-   of claiming a tuning that is not in effect.
+   array. Per-rule severity overrides do take effect under `@redocly/cli`
+   2.88.0 — verified 2026-12-10 on a scratch copy of `redocly.yaml`: setting
+   `no-server-example.com: off` removes the warning above and `: error` makes
+   the lint exit 1 — so none is configured, precisely because the warning is
+   deliberate and stays visible in the output.
 
 A fourth gate runs on pull requests, outside `pnpm verify`:
 

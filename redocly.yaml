@@ -7,9 +7,11 @@
 # deliberate and stays visible in the output: `oas/no-server-example-com` on
 # the first server, `http://localhost:8080/api/v1`, which is the local
 # development entry the second (templated production) server sits beside.
-# Per-rule severity overrides were tried against @redocly/cli 2.88.0 and did
-# not change the outcome for this document, so none is configured here rather
-# than claim a tuning that is not in effect; revisit on a CLI upgrade.
+# Per-rule severity overrides do take effect under @redocly/cli 2.88.0
+# (verified 2026-12-10 on a scratch copy of this config: setting
+# `no-server-example.com: off` removes the warning above, and `: error`
+# makes the lint exit 1). None is configured here, because the warning is
+# deliberate and stays visible; revisit if that changes.
 #
 # Two findings this gate produced on first run were fixed in the document
 # instead of configured away (2026-12-10): the license object now carries the

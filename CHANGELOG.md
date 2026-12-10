@@ -60,6 +60,17 @@ are met (first `1.0.0`).
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
 
+### Fixed
+
+- **The gate-chain and Redocly documentation now say what runs.** `AGENTS.md`, `README.md` and
+  `CONTRIBUTING.md` list `contract:lint` as a step of `pnpm verify` (eight steps, matching
+  `package.json`), ADR-0010 gains a 2026-12-10 amendment recording that layer 3 now includes
+  Redocly lint and the `oasdiff` breaking-change job, and `redocly.yaml` / TESTING §5 no longer
+  claim that per-rule severity overrides do not work under `@redocly/cli` 2.88.0 — verified
+  2026-12-10 on a scratch config (`off` removes the warning, `error` fails the lint), so none
+  is configured and the deliberate localhost-server warning stays visible. `ByteRange` in
+  `apps/api/src/lib/ranges.ts` is no longer exported; only `parseRange` is imported anywhere.
+
 ## [0.1.1] - 2026-12-09
 
 ### Added
