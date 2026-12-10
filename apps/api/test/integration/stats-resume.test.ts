@@ -118,7 +118,9 @@ describe('stats.detail and playback.resume', () => {
     expect(info.body.features).toMatchObject({
       statsDetail: true,
       multiDeviceResume: true,
-      search: false,
+      // `search` flips once the M3 search work merges onto this branch; the assertion stays
+      // explicit so a silent capability loss cannot pass as "the other flag is still true".
+      search: true,
     });
   });
 
