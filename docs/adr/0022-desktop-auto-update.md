@@ -45,7 +45,9 @@ Option A. `electron-updater` (^6.8.11, the 6.x line electron-builder 26.18 write
 runtime dependency of `apps/desktop`. The wiring in `src/main/auto-update.ts`, started from
 `index.ts` after the window exists:
 
-- `autoDownload: true` and `autoInstallOnAppQuit: true`;
+- `autoDownload: true`, and `autoInstallOnAppQuit: true` only for a signed build (an unsigned
+  build never arms the quit path: the confirmation dialog would otherwise be bypassable by
+  quitting while it is open);
 - one check on launch, then every 6 h (`UPDATE_CHECK_INTERVAL_MS` = 21,600,000 ms), never two
   checks in flight, and a failed check is logged (`autoupdate.*`), never fatal to startup;
 - `allowPrerelease` true only for `-rc.` builds (`allowsPrerelease(version)`), matching the
@@ -54,9 +56,9 @@ runtime dependency of `apps/desktop`. The wiring in `src/main/auto-update.ts`, s
   release tag survive the desktop logger's absolute-path redaction (`logger.ts` rule 4);
 - an unsigned-build dialog (`autoupdate.ts` injected `confirmUnsignedInstall`, a native
   `dialog.showMessageBox` in `index.ts` with `Later` as the default button) before any install.
-  Declining — or a dialog that throws, or no dialog wired — also sets
-  `autoInstallOnAppQuit: false`, because electron-updater would otherwise install the downloaded
-  update silently at the next quit. Confirming calls `quitAndInstall()`.
+  Declining — or a dialog that throws, or no dialog wired — installs nothing and leaves the
+  update for a later session; `autoInstallOnAppQuit` was never on, so electron-updater cannot
+  install the downloaded update silently at the next quit. Confirming calls `quitAndInstall()`.
 
 The updater reaches the policy through the `AutoUpdaterPort` interface; `electronAutoUpdaterPort`
 is the single adapter and imports `electron-updater` types only, so `auto-update.test.ts` drives

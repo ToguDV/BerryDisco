@@ -196,7 +196,7 @@ new BrowserWindow({ webPreferences: {
 | E10 | When no real keyring is available the token is **not persisted at all**: session-only login, and Settings reports `Memory only` instead of `Encrypted` (see below) | `main/token-store.ts`, `renderer/src/pages/SettingsPage.tsx` |
 | E11 | No token in renderer storage or a URL: the access token is a main-process variable and the refresh token is the sealed file above; the renderer's `localStorage`/`sessionStorage` stay empty, which `rendererStorage()` asserts in the E2E suite | `main/token-store.ts`, `main/api-client.ts`, `e2e/support/app.ts` |
 | E12 | Streaming: no token in a query string. Main runs a loopback-only media proxy with a per-session secret path segment and attaches `Authorization` upstream, so `<audio>` and the cover `<img>` fetch `http://127.0.0.1:<port>/<secret>/…` | `main/stream-proxy.ts` |
-| E13 | Auto-update: `electron-updater` (^6.8.11) in main (`src/main/auto-update.ts`, ADR-0022). Checks the GitHub Releases feed on launch and every 6 h, `autoDownload`/`autoInstallOnAppQuit` on, `allowPrerelease` only for `-rc.` builds. Today's builds are unsigned (signing deferred by the owner, 2026-12-10), so a downloaded update installs only after an explicit unsigned-build dialog confirms — declining also disarms install-on-quit. Policy unit-tested against a fake updater; **no real-install execution is claimed** (Squirrel.Mac refuses unsigned updates until a Developer ID exists) | `main/auto-update.ts`, `main/index.ts` |
+| E13 | Auto-update: `electron-updater` (^6.8.11) in main (`src/main/auto-update.ts`, ADR-0022). Checks the GitHub Releases feed on launch and every 6 h, `autoDownload` on, `autoInstallOnAppQuit` on only in a signed build, `allowPrerelease` only for `-rc.` builds. Today's builds are unsigned (signing deferred by the owner, 2026-12-10), so install-on-quit is never armed: the update installs only through the explicit unsigned-build dialog (`quitAndInstall()` after `Install update`), and a quit while the dialog is open — or after a restart — cannot install it. Policy unit-tested against a fake updater; **no real-install execution is claimed** (Squirrel.Mac refuses unsigned updates until a Developer ID exists) | `main/auto-update.ts`, `main/index.ts` |
 | E14 | `app.enableSandbox()` before ready, so every renderer is sandboxed regardless of any future preference; devtools only when `!app.isPackaged`. CI's `--no-sandbox` (GH runners cannot install Chromium's setuid helper) is the only opt-out | `main/index.ts` |
 | E15 | `dangerouslySetInnerHTML`, `eval` and `new Function` are ESLint errors in the renderer | `eslint.config.js` (`apps/desktop/src/renderer/**`) |
 
@@ -222,9 +222,10 @@ prop was already CSSOM-only; the E2E suite renders every screen with the policy 
 by the `release` job (ADR-0022): electron-updater verifies the downloaded asset against the
 SHA-512 in the feed, which is only as trustworthy as the release page itself — there is no
 signature check on the update while builds are unsigned, and that is exactly why an unsigned
-update is never installed silently. The confirmation dialog defaults to `Later`, and refusing
-(or a dialog that fails) sets `autoInstallOnAppQuit: false`, closing the quit-to-install path
-behind the user's back. Prerelease gating is by build version (`-rc.` only), so a stable
+update is never installed silently. The confirmation dialog defaults to `Later`, and an unsigned
+build never arms install-on-quit at all, so a quit while the dialog is open (or after a restart)
+cannot install it behind the user's back; the confirmed `Install update` is the only path, and it
+calls `quitAndInstall()` itself. Prerelease gating is by build version (`-rc.` only), so a stable
 install cannot be offered a prerelease. Checks run only in a packaged app,
 `BERRYDISCO_AUTO_UPDATE=off` disables them (the E2E seam), failures are logged through the
 redacting logger and never block startup, and the feed URL in the log is scheme-less so it
@@ -370,6 +371,8 @@ one place to look, and the contract wins if the two drift.
 | Stream, download, cover | 600 | 1 min | account | range and cover floods |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
 | `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
+| `GET /metrics` (scrape) | 120 | 1 min | client IP | a scraper loop; a valid token never pays the row below |
+| `GET /metrics` (failed token) | 30 | 1 min | client IP | token guessing: a wrong bearer answers `401` and spends this bucket, the 31st answers `429` |
 | `GET /search` | 120 | 1 min | account | query cost |
 
 All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
@@ -466,6 +469,12 @@ input plus the failing step number, and never echo the path back.
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
 fine. A scan that meets a symlink logs `scan.symlink_skipped` and counts it in the job result.
 
+Creating a directory tree (only `organise` does, for an album that does not exist yet) goes
+through `ensureLibraryDirectory()`, which walks the segments top-down: it resolves each prefix —
+step 8 against a parent that already exists — before creating the next `mkdir`. Creating the
+whole tree first and resolving afterwards would let a symlinked component carry the `mkdir`
+outside the root before the check ran; the walk rejects the link with nothing created.
+
 **One route writes into `library/`:** the `tags.write` job rewrites a track's embedded tags
 ([ADR-0015](adr/0015-tag-writeback.md)). It resolves the path through the same function (steps
 1–8), never accepts a path from a request, opens the source `O_RDONLY` and the temporary
@@ -542,9 +551,12 @@ allow-list is `415 unsupported_codec`, the one code the contract uses for both c
 ([API §5](api/API.md)). There is no archive extraction anywhere in the pipeline, which removes a
 whole vulnerability class (zip bombs, `../` entries, symlink entries) instead of guarding it. From
 the parsed header: duration ≤ `limits.maxTrackDurationSec` (4 h), sample rate ≤ 768 kHz, channels
-≤ 8, `codec` in the MVP-decodable set (`flac, mp3, aac, vorbis, opus, pcm`). ALAC/APE/WMA/DSD are
-rejected at import with `unsupported_codec` and a readable explanation
-([ADR-0005](adr/0005-audio-storage-and-streaming.md)); nothing is transcoded in v1.
+≤ 8, `codec` in the MVP-decodable set (`flac, mp3, aac, vorbis, opus, pcm`). With the transcode
+cache off (the default) ALAC/APE/WMA/DSD are rejected at import with `unsupported_codec` and a
+readable explanation ([ADR-0005](adr/0005-audio-storage-and-streaming.md)); nothing is transcoded on
+that server. With `TRANSCODE_ENABLED=true` those four become importable and play through the
+derivative cache ([ADR-0021](adr/0021-transcode-cache.md), §6.5), so "rejected" is a property of
+the default configuration, not of every v1 server.
 
 ### 6.5 Tag parsing and `ffmpeg` — the hostile path
 
@@ -584,9 +596,11 @@ scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
 - Demuxer taken from our own detection (`-f flac`), output capped with `-t 14400`, `-threads 1`
   (`MEDIA_THREADS`, default 1).
 - Transcode jobs run at worker concurrency 1 so a Pi 5 cannot be pinned by four jobs.
-- Output only inside `derived/transcode/{sha256}/`: ffmpeg writes `{profile}.{ext}.part-{uuid}` and
+- Output only inside `derived/transcode/{sha256}/`: ffmpeg writes `.part-{uuid}` and
   the worker `rename()`s it over the profile name, so a half-written file is never visible and
-  nothing ever writes into `library/`.
+  nothing ever writes into `library/`. The analysis decode uses the same invocation shape with
+  `-t 300` and a 1 MiB margin over the 300 s × 44.1 kHz × 4 B PCM ceiling
+  (`apps/worker/src/features/decode.ts`).
 
 ### 6.6 Outbound requests
 
@@ -748,7 +762,7 @@ leaked too.
 | --- | --- |
 | Lockfiles | `pnpm-lock.yaml` (root) and `apps/mobile/pnpm-lock.yaml` (the client's own workspace, [ADR-0018](adr/0018-react-native-client.md)) committed; every install is `--frozen-lockfile` — in each job of `.github/workflows/ci.yml` that installs, and in both `pnpm install` steps of `deploy/Dockerfile`. There is no `pubspec.lock`: the Dart client is gone |
 | Install scripts | `ignore-scripts=true` in `.npmrc`; the few needing a postinstall are listed in `pnpm.onlyBuiltDependencies` (expected: `argon2`, `sharp`, `esbuild`, `electron`) |
-| Audit | `pnpm audit --prod --audit-level=high` **blocking**; exceptions live in `audit-exceptions.json` with a mandatory `expires`, and an expired exception fails the build |
+| Audit | `pnpm audit --audit-level=high` weekly and **non-blocking** (`continue-on-error` in `.github/workflows/audit.yml`, root and mobile workspaces; [CI_CD §4.1](ops/CI_CD.md)). It becomes a gate only at zero findings or with an `audit-exceptions.json`, which does not exist yet. Measured 2026-12-10: 36 findings (8 moderate, 26 high, 2 critical), triaged weekly — no clean bill of health is claimed |
 | Updates | Renovate/Dependabot weekly, grouped; advisories open a PR immediately; major Fastify/Electron/Drizzle upgrades are manual and structural ones need an ADR |
 | Runtime | Node 22 LTS pinned by `.nvmrc`, `engines`, and a digest-pinned base image |
 | Images | Every `FROM` and `image:` pinned by digest (`node:22-bookworm-slim@sha256:…`, `postgres:16-bookworm@sha256:…`, `caddy:2-alpine@sha256:…`); tags only in commit messages |
@@ -815,7 +829,8 @@ Items 1–7 are mandatory before the first public exposure.
 9. **Non-root container with `no-new-privileges`** (§9). Verify: `docker compose exec api id` shows
    uid 10001.
 10. **No docker socket in any container.** Verify: `docker compose config | grep -c docker.sock` → `0`.
-11. **Disable what you do not use:** `ENABLE_METRICS=0`, `ENABLE_ENRICHMENT=0`,
+11. **Disable what you do not use:** keep `METRICS_ENABLED=false` (the default) and enrichment
+    absent (it is not implemented; §6.6 is the contract for when it lands), and set
     `BERRYDISCO_CLI_DISABLED=1` if recovery should go through `psql`.
 12. **`TRUST_PROXY` = compose CIDR**, not `true` (§7.3).
 13. **Update cadence:** dependencies monthly, Electron/Chromium security releases within 14 days

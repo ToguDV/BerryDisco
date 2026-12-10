@@ -177,6 +177,21 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **Four security-audit findings closed, each with the regression test that fails on the old
+  code.** *Analysis decode:* `decodeToPcm` now follows the SECURITY §6.5 invocation contract —
+  no shell, `PATH`-only environment (the worker's `JWT_SECRET`/`DATABASE_URL` no longer reach
+  ffmpeg), private `cwd`, 120 s SIGKILL timeout, `-protocol_whitelist file`, demuxer from the
+  validated extension, and a ~54 MB PCM ceiling on top of `-t 300`, so a stuck or noisy file is
+  one failed entry instead of a wedged `features.analyze`. *Organise:* destination directories
+  are created top-down (`ensureLibraryDirectory`) so a symlinked component is rejected before
+  `mkdir` creates anything outside `library/`. *`GET /metrics`:* failed bearer guesses spend
+  their own 30/min per-IP bucket (the 31st answers `429`) while a valid token never touches it.
+  *Desktop auto-update:* an unsigned build never arms `autoInstallOnAppQuit`, closing the window
+  in which quitting while the confirm dialog was open installed the update silently. *Logs:*
+  ffmpeg failures name the file's basename, not its absolute path (`track_features.error` and the
+  derivative job's error included). `SECURITY.md`, ADR-0022 and `CI_CD.md` describe the code that
+  shipped: the transcode cache is opt-in (§6.4), the derivative temporary is `.part-<uuid>`,
+  the metrics flag is `METRICS_ENABLED`, and the weekly audit is non-blocking.
 - **Grouped search paging, organise suffix bound and ten phantom contract properties.**
   The search cursor fingerprint hashed the whole `types` set, so a token from a default
   grouped request failed `decodeCursor` (`cursor_query_mismatch`) under the documented

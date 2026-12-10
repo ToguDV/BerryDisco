@@ -327,14 +327,16 @@ The "never built" half of that sentence stays true until a `workflow_dispatch` r
 Auto-update is wired in the main process ([ADR-0022](../adr/0022-desktop-auto-update.md),
 2026-12-10): `electron-updater` (^6.8.11) is a runtime dependency of `apps/desktop`, and
 `src/main/auto-update.ts` implements the full §8.2 list — `autoDownload: true`,
-`autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
+`autoInstallOnAppQuit` on only for a signed build, a check on launch and every 6 h,
+`allowPrerelease` true only for
 `-rc.` builds, the resolved feed URL logged (`autoupdate.checking`, as a scheme-less `feedPath`
 so it survives the logger's path redaction), and a native unsigned-build dialog shown before an
 install. That dialog was described below as already existing; it was not in the tree (the only
 `dialog` uses were the file-open dialogs), so it is implemented with this slice in
-`main/index.ts`, injected into the policy module. Declining it — the default button is `Later` —
-lands in `autoupdate.install.deferred` and also sets `autoInstallOnAppQuit: false`, so an
-unsigned update can never install silently at the next quit. The policy (6 h scheduling,
+`main/index.ts`, injected into the policy module. An unsigned build never arms install-on-quit,
+so declining it — the default button is `Later` — and even quitting while the dialog is open
+lands in `autoupdate.install.deferred`: an unsigned update can never install silently at the next
+quit. The policy (6 h scheduling,
 single-flight checks, `-rc.` gating, dialog outcomes, error logging) is unit-tested against a
 fake updater in `auto-update.test.ts`; nothing runs unpackaged, and
 `BERRYDISCO_AUTO_UPDATE=off` disables it for the E2E journeys. The publish half already exists
