@@ -184,7 +184,7 @@ section claims either is tested or signed.
   Five `expectAccessible` calls folded into journeys that already reach those screens —
   settings in the organise journey, albums list in tag-edit, artists and genres lists through
   the sidebar in the login journey, needs-review in the delete kept-file journey on the
-  re-indexed untagged track (the seeded low-confidence row, not the empty state). Nineteen
+  re-indexed untagged track (the rescan-restored untagged track, not the empty state). Nineteen
   scanned states across the ten spec files; measured 2026-12-10, `pnpm test:e2e:desktop`
   is 16/16 green in 4.0 min with no `axe:advisory` annotation on the new screens
   (TESTING §7.3, §10, §12.1). Three tests still reach no scan (the delete selection case and
@@ -356,7 +356,7 @@ section claims either is tested or signed.
 - **Desktop renderer states corrected in the merge.** `ResumePrompt` no longer loses its
   offer when another toast is on screen at fetch resolve (offer settled only once shown);
   Settings → Updates reads `Unknown`, not `Current`, before main reports a phase. The
-  accessibility scope is stated as measured (fourteen states, four of sixteen tests reach no
+  accessibility scope is stated as measured (nineteen states, three of sixteen tests reach no
   scan) in TESTING §1/§2/§7.3/§10/§12.1, and `ByteRange` is no longer exported from
   `ranges.ts` (only `parseRange` is imported anywhere).
 

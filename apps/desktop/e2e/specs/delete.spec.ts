@@ -198,7 +198,7 @@ test('delete: keeping the file leaves the index without it, and a rescan re-inde
     await expect(page.getByRole('heading', { name: 'Needs review' })).toBeVisible();
     const reviewTable = page.getByRole('table', { name: 'Needs review' });
     await expect(reviewTable.locator(`tbody tr[data-track-id="${restored.id}"]`)).toBeVisible();
-    await expectAccessible(page, 'needs-review');
+    await expectAccessible(page, 'needs review list');
   } finally {
     await launched.close();
   }
