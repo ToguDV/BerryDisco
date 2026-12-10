@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, ShieldCheck, Trash2 } from 'lucide-react';
+import { LogOut, FolderTree, ShieldCheck, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import type { ServerInfo, ServerStats } from '@berrydisco/contracts';
 import { get } from '../lib/api';
+import { canOrganiseLibrary } from '../lib/capabilities';
 import { errorMessage } from '../lib/errors';
 import { formatBytes, formatCount, formatDuration, hostOf, plural } from '../lib/format';
 import { useSessionState } from '../lib/session';
@@ -14,6 +16,7 @@ export function SettingsPage(): ReactNode {
   const queryClient = useQueryClient();
   const showToast = useUi((state) => state.showToast);
   const [confirm, setConfirm] = useState<'device' | 'all' | null>(null);
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -157,6 +160,21 @@ export function SettingsPage(): ReactNode {
           </Button>
         </div>
       </section>
+
+      {canOrganiseLibrary(session?.serverInfo) || canOrganiseLibrary(info.data) ? (
+        <section className="section settings-section">
+          <h2 className="t-title-sm">Library</h2>
+          <div className="settings-actions">
+            <Button
+              variant="secondary"
+              icon={<FolderTree className="icon" aria-hidden />}
+              onClick={() => navigate('/organise')}
+            >
+              Organise library
+            </Button>
+          </div>
+        </section>
+      ) : null}
 
       <section className="section settings-section">
         <h2 className="t-title-sm">Cache</h2>

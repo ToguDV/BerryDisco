@@ -2083,6 +2083,60 @@ img {
   color: var(--color-text-secondary);
 }
 
+/* ---------- Search, stats, organise ---------- */
+
+.result-list,
+.stat-list,
+.organise-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.result-row,
+.stat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width-hairline) solid var(--color-border-subtle);
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.result-row:hover,
+.stat-row:hover {
+  color: var(--color-text-primary);
+}
+
+.result-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stat-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.organise-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+
+.organise-path {
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Gate ---------- */
 
 .gate {

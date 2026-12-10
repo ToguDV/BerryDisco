@@ -588,6 +588,8 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | `POST /playback/events` | 60 batches | 1 min | device |
 | `/health`, `/health/ready` | 60 | 1 min | IP |
 | `GET /search` | 120 | 1 min | account |
+| `GET /library/organise/plan` | 30 | 1 min | account |
+| `POST /library/organise/apply` | 6 | 1 min | account |
 
 Chunk `PUT`s and `GET /imports/{id}` are budgeted per session or per job and do **not** consume the
 600/min read window, so a long import does not starve the reads the interface needs. The batch poll

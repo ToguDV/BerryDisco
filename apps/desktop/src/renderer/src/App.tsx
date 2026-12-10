@@ -24,6 +24,9 @@ import { GenrePage } from './pages/GenrePage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
 import { PlaylistPage } from './pages/PlaylistPage';
 import { NeedsReviewPage } from './pages/NeedsReviewPage';
+import { SearchPage } from './pages/SearchPage';
+import { StatsPage } from './pages/StatsPage';
+import { OrganisePage } from './pages/OrganisePage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function isTextTarget(target: EventTarget | null): boolean {
@@ -62,6 +65,9 @@ function Shell(): ReactNode {
         <Route path="/playlists" element={<PlaylistsPage />} />
         <Route path="/playlists/:playlistId" element={<PlaylistPage />} />
         <Route path="/needs-review" element={<NeedsReviewPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/stats" element={<StatsPage />} />
+        <Route path="/organise" element={<OrganisePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route
           path="*"

@@ -450,7 +450,7 @@ Non-obvious choices:
   than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`
   (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
   a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
-  Postgres images carry no vector extension (migration 0006).
+  Postgres images carry no vector extension (migration 0008).
 
 Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
@@ -510,6 +510,14 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
+
+**Search, stats and organise (M3, desktop).** Three capability-gated surfaces ship in the
+renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
+capability `stats.detail`) and Organise library (`GET /library/organise/plan` always first,
+`POST /library/organise/apply` only behind a typed `ORGANISE` confirmation, capability
+`library.organise`). The gate is `/server/info` (`lib/capabilities.ts`): without the capability the
+nav item is hidden and the route redirects to Tracks, so an older server degrades by absence, never
+by a dead screen. Server state is TanStack Query throughout; nothing moves on the dry-run.
 
 **Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes
 through `src/main/selection.ts`, which walks a folder with `lstat` (no symlinks, no dot-entries)
@@ -697,6 +705,8 @@ capabilities in `/server/info`.
 | [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
 | [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 | [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
+| [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
 | [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
+| [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

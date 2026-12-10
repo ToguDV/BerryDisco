@@ -63,6 +63,16 @@ are met (first `1.0.0`).
   grew three states (a real search query, the capability gate, the stats rankings and the empty
   offline manager) and its mock now advertises the real capability strings.
 
+- **Desktop gained the M3 search, stats and organise surfaces.** Search is a capability-gated
+  route (`search` / `features.search`) with grouped track, album and artist results from
+  `GET /search`; Stats is gated on `stats.detail` and renders the per-track, per-album and
+  per-artist play aggregates; Organise library (Settings → Library, gated on `library.organise`)
+  shows the dry-run `from` → `to` diff and applies only from a typed `ORGANISE` confirmation —
+  the plan alone moves nothing. All three are TanStack Query reads (no `useEffect` fetching) over
+  the existing token-only styles, and `search-stats-organise.spec.ts` covers the journeys end to
+  end against the packaged app, including a file that moves only after the typed word. The desktop
+  i18n table follow-up is not in this change: renderer copy still lives in components and pure
+  `lib/` modules, as before.
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
@@ -367,6 +377,15 @@ are met (first `1.0.0`).
   `queued` with nothing to pick them up, invisible to the offline manager, which draws only
   `ready` and `failed` rows. Passes are now chained, so every caller's rows are downloaded before
   its `keepOffline` resolves (`downloadEngine.test.ts`).
+- **Desktop search/stats/organise gate and documentation drift.** The three new journeys in
+  `search-stats-organise.spec.ts` now end in the axe scan (§10 of `docs/qa/TESTING.md`), bringing
+  the scanned states to thirteen across fifteen tests in nine spec files; the auto-update ADR is
+  renumbered from the duplicated 0021 to 0022 (transcode cache keeps 0021) and its cross-references
+  updated; `track_features` migration references point at 0008; `DESIGN.md` §3.1 and `mockup.html`
+  describe the implemented capability-gated Search/Stats/Organise shell instead of the M3 preview;
+  and the `verify` table in `AGENTS.md` lists `contract:lint` as step 3. No physical-device or
+  code-signing claim is made: Android on a physical device and macOS/Windows signing/notarisation
+  remain owner-deferred exceptions (TESTING §12.1).
 
 ## [0.1.1] - 2026-12-09
 

@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import type { ServerInfo } from '@berrydisco/contracts';
+import { canOrganiseLibrary, canSearch, canViewStats } from './capabilities';
+
+function info(overrides: Partial<ServerInfo> = {}): ServerInfo {
+  return {
+    name: 'BerryDisco',
+    version: '0.1.1',
+    apiVersion: 'v1',
+    capabilities: [],
+    limits: { maxUploadBytes: 1, allowedCodecs: ['flac'], maxTrackDurationSec: 1 },
+    features: {
+      uploadResume: true,
+      dedupeBySha256: true,
+      rangeStreaming: true,
+      transcodeCache: false,
+      smartCollections: true,
+      playbackEvents: true,
+      search: false,
+      statsDetail: false,
+      multiDeviceResume: false,
+      externalEnrichment: false,
+      recommendations: false,
+      totp: false,
+    },
+    ...overrides,
+  };
+}
+
+describe('desktop capability gating', () => {
+  it('hides every surface before /server/info arrives', () => {
+    expect(canSearch(undefined)).toBe(false);
+    expect(canSearch(null)).toBe(false);
+    expect(canViewStats(undefined)).toBe(false);
+    expect(canOrganiseLibrary(null)).toBe(false);
+  });
+
+  it('shows search only when capability and flag agree', () => {
+    const on = info({
+      capabilities: ['search'],
+      features: { ...info().features, search: true },
+    });
+    expect(canSearch(on)).toBe(true);
+    expect(canSearch(info({ capabilities: ['search'] }))).toBe(false);
+    expect(
+      canSearch(info({ features: { ...info().features, search: true } })),
+    ).toBe(false);
+  });
+
+  it('shows stats only under stats.detail, and ignores unknown capabilities', () => {
+    const on = info({
+      capabilities: ['stats.detail', 'some.future.thing'],
+      features: { ...info().features, statsDetail: true },
+    });
+    expect(canViewStats(on)).toBe(true);
+    expect(canSearch(on)).toBe(false);
+  });
+
+  it('shows organise only under library.organise', () => {
+    expect(canOrganiseLibrary(info({ capabilities: ['library.organise'] }))).toBe(true);
+    expect(canOrganiseLibrary(info({ capabilities: ['search'] }))).toBe(false);
+  });
+});
