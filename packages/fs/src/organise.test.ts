@@ -3,6 +3,7 @@ import {
   canonicalRelativePath,
   foldLibraryPath,
   libraryExtension,
+  MAX_ORGANISE_SUFFIX,
   planOrganise,
   withSuffix,
   type OrganiseTrack,
@@ -191,9 +192,30 @@ describe('planOrganise', () => {
     expect(plan.unchanged).toBe(1);
   });
 
-  it('reports a track blocked after MAX_ORGANISE_SUFFIX collisions', () => {
+  it('chooses the last legal suffix when only (50) is free', () => {
+    // The boundary the contract declares: `OrganiseCollision.suffix` is
+    // `minimum: 2`, `maximum: 50`, so ` (50)` must still be emitted rather than
+    // abandoned one short of the ceiling.
     const occupied = ['Aphex Twin/Album/01 Xtal.flac'];
-    for (let suffix = 2; suffix <= 51; suffix += 1) {
+    for (let suffix = 2; suffix <= MAX_ORGANISE_SUFFIX - 1; suffix += 1) {
+      occupied.push(`Aphex Twin/Album/01 Xtal (${suffix}).flac`);
+    }
+    const mover = track({ id: 'b', filePath: 'Unsorted/b.flac', album: 'Album' });
+    const plan = planOrganise([mover], occupied);
+    expect(plan.entries).toHaveLength(1);
+    expect(plan.entries[0]!.to).toBe(
+      `Aphex Twin/Album/01 Xtal (${MAX_ORGANISE_SUFFIX}).flac`,
+    );
+    expect(plan.entries[0]!.collision?.suffix).toBe(MAX_ORGANISE_SUFFIX);
+    expect(plan.collisions).toBe(1);
+    expect(plan.blocked).toBe(0);
+  });
+
+  it('reports a track blocked once (50) is taken too, never emitting (51)', () => {
+    // ` (51)` would be a plan the API schema rejects, so the ceiling has to be
+    // the abandoned point, not the last emitted suffix plus one.
+    const occupied = ['Aphex Twin/Album/01 Xtal.flac'];
+    for (let suffix = 2; suffix <= MAX_ORGANISE_SUFFIX; suffix += 1) {
       occupied.push(`Aphex Twin/Album/01 Xtal (${suffix}).flac`);
     }
     const mover = track({ id: 'b', filePath: 'Unsorted/b.flac', album: 'Album' });

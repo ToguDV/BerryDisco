@@ -834,7 +834,7 @@ export interface paths {
         };
         /**
          * Dry-run the canonical-tree rename diff
-         * @description Computes the rename plan and touches nothing: no file is moved, renamed or created. Each entry is a `from` → `to` pair; `collision` is set when the canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50 attempts) was chosen instead. Names are compared case-insensitively over the whole relative path, because SMB, NTFS and default APFS volumes treat `Song.flac` and `song.flac` as one file; a track whose path differs from its canonical path only by case counts as `unchanged`.
+         * @description Computes the rename plan and touches nothing: no file is moved, renamed or created. Each entry is a `from` → `to` pair; `collision` is set when the canonical name was taken and a ` (2)` suffix (then ` (3)`, up to ` (50)`) was chosen instead; a track that still collides at ` (50)` is reported as `blocked` and appears in no entry. Names are compared case-insensitively over the whole relative path, because SMB, NTFS and default APFS volumes treat `Song.flac` and `song.flac` as one file; a track whose path differs from its canonical path only by case counts as `unchanged`.
          *     The plan is ordered by track id and is deterministic for a given index, but it is advisory: `POST /library/organise/apply` recomputes it inside the worker, and files the index does not know about are re-checked on disk before anything moves. `summary` covers the whole library while `entries` is capped by `limit`; `truncated` says whether entries were dropped from the response only.
          */
         get: operations["planLibraryOrganise"];
@@ -959,7 +959,7 @@ export interface components {
             kind: "case_insensitive";
             /** @description The already-taken path, in the spelling the index or disk used. */
             path: string;
-            /** @description The number appended in parentheses; 50 attempts then the entry is `blocked`. */
+            /** @description The number appended in parentheses, 2 to 50 inclusive; a further collision makes the entry `blocked` instead of emitting ` (51)`. */
             suffix: number;
         };
         OrganiseEntry: {

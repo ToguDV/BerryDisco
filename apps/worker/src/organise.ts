@@ -26,6 +26,15 @@ import type { WorkerContext } from './import.js';
  * index pointing at the old path. The worker reports the entry as failed and
  * the recovery is the documented one — `pnpm cli rescan`, because the database
  * is a rebuildable index (ADR-0005). No file is lost.
+ *
+ * A second, narrower window: dying between `open(target, 'wx')` and `rename()`
+ * leaves a zero-byte reservation behind. The next apply cannot tell it apart
+ * from a real file in `readdir`, so it suffixes around it and never reclaims it;
+ * the residue costs one ` (2)` and one empty file, and is removed by hand. It is
+ * not swept automatically because a zero-byte file is also a plausible truncated
+ * import the user may want to see. The window is one syscall wide, and the
+ * alternative — renaming onto an unreserved name — overwrites a sibling the
+ * index does not know about, which loses audio.
  */
 
 export interface OrganiseOutcome {

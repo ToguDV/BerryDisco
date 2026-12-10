@@ -248,6 +248,15 @@ are met (first `1.0.0`).
   `?q=…&limit=1` response and pages with `types=tracks&cursor=…` to completion, asserting no
   repeats. Non-normative `ServerInfo`/`ServerFeatures` examples in `openapi.yaml` also stop
   advertising `features.search: false` and the pre-search capability list.
+- **The organise planner stays inside the suffix range the contract declares.** The loop in
+  `packages/fs/src/organise.ts` treated `MAX_ORGANISE_SUFFIX` as inclusive, so a destination whose
+  ` (2)`..` (50)` names were all taken emitted ` (51)` with `collision.suffix: 51` — a plan the
+  `OrganiseCollision` schema rejects (`minimum: 2`, `maximum: 50`), instead of reporting the track
+  as `blocked`. The bound is now exclusive, the last legal suffix is ` (50)`, and the boundary is
+  tested in both directions (` (2)`..` (49)` occupied → ` (50)`; ` (2)`..` (50)` occupied →
+  `blocked: 1`), so the previous
+  test that occupied up to ` (51)` cannot mask the off-by-one again. `openapi.yaml` and `API.md`
+  §8.3 now say ` (50)` rather than "up to 50 attempts".
 
 ## [0.1.1] - 2026-12-09
 
