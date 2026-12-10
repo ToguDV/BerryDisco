@@ -10,6 +10,16 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Desktop gained the M3 search, stats and organise surfaces.** Search is a capability-gated
+  route (`search` / `features.search`) with grouped track, album and artist results from
+  `GET /search`; Stats is gated on `stats.detail` and renders the per-track, per-album and
+  per-artist play aggregates; Organise library (Settings → Library, gated on `library.organise`)
+  shows the dry-run `from` → `to` diff and applies only from a typed `ORGANISE` confirmation —
+  the plan alone moves nothing. All three are TanStack Query reads (no `useEffect` fetching) over
+  the existing token-only styles, and `search-stats-organise.spec.ts` covers the journeys end to
+  end against the packaged app, including a file that moves only after the typed word. The desktop
+  i18n table follow-up is not in this change: renderer copy still lives in components and pure
+  `lib/` modules, as before.
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,

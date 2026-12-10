@@ -303,11 +303,12 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
-| 19 | Stats | Plays over time, top artists, composition | (read-only) | Both | **M3** | Whole screen labelled "M3 preview"; charts show "Not enough plays yet" under 30 events |
-| 20 | Search | Cross-entity query | Open result | Android (M3) | **M3** | E: recent + hint · L: 6 skeleton rows · `GET /search` reserved, tab is labelled M3 |
+| 19 | Stats | Plays over time, top artists, composition | (read-only) | Desktop implemented, gated on `stats.detail`; the nav item and route render nothing without it | **M3** | E: icon + `No plays yet` · L: skeleton rows · Err: per-list banner with Retry |
+| 20 | Search | Cross-entity query | Open result | Desktop implemented, gated on the `search` capability (`features.search`); the nav item and route render nothing without it | **M3** | E: `No results for "<query>"` echoes the query as data · L: 6 skeleton rows · Err: banner with Retry |
 | 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
+| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
@@ -594,6 +595,7 @@ rendered disabled until M3, so no gesture may imply a playback mode that does no
 | Revoke a device | Yes | Names the device and its last-seen time. |
 | Cancel an in-flight upload | Yes | States how many bytes already sent will be discarded. |
 | Discard unsaved metadata | Yes | Counts the changed files. |
+| Organise library (apply) | Yes | Names the move count. Typing `ORGANISE` is required before the confirm enables; the dry-run plan alone moves nothing. |
 | Remove an offline download | No | Undo toast, 5 s. |
 | Clear the queue | No | Undo toast, 5 s. |
 | Remove one row from the queue | No | Undo toast. |

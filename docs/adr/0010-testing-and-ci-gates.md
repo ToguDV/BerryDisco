@@ -12,7 +12,7 @@
 > | Layer below | Gate today |
 > | --- | --- |
 > | Contract (3) | `pnpm contract:check` (the document resolves, every operation has an id and a row in `API.md`, committed types are current) plus `apps/api/test/integration/contract.test.ts` (the route table matches the document in both directions, [ADR-0014](0014-contract-source.md)). No Schemathesis, Prism or `oasdiff` run |
-> | E2E (4) | The twelve Playwright tests against the packaged Electron app in a hidden window, so the suite can run on a workstation without mapping one (the `desktop-e2e` job; [0020](0020-e2e-without-visible-windows.md)). The mobile client has **no device or emulator run**: its gate is the design gate — `expo export --platform web` rendered through `react-native-web` in Playwright at 390 × 844 — plus the Android manifest asserted from Gradle's merged output in the blocking `manifest` job |
+> | E2E (4) | The fifteen Playwright tests against the packaged Electron app in a hidden window, so the suite can run on a workstation without mapping one (the `desktop-e2e` job; [0020](0020-e2e-without-visible-windows.md)). The mobile client has **no device or emulator run**: its gate is the design gate — `expo export --platform web` rendered through `react-native-web` in Playwright at 390 × 844 — plus the Android manifest asserted from Gradle's merged output in the blocking `manifest` job |
 > | Goldens | No Flutter goldens and no committed pixel baselines on either client: the mobile screenshots are review artefacts, and the desktop visual snapshots were never written |
 >
 > Two command claims in the Follow-up are also wrong today: there is no `test:contract` script, and

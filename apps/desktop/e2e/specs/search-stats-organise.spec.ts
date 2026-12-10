@@ -1,0 +1,141 @@
+import { renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { launchApp, signIn, waitForTracks } from '../support/app';
+import { randomUUID } from 'node:crypto';
+import {
+  apiRequest,
+  login,
+  pollUntil,
+  queryDatabase,
+  readStack,
+} from '../support/stack';
+
+/**
+ * M3 desktop surfaces, each gated on its capability: search (`GET /search`),
+ * listening stats (`stats.detail`) and organise library (`library.organise`).
+ * The seeded track is the subject of all three, because it is the one row the
+ * stack guarantees; the organise journey additionally proves the file does not
+ * move on the dry-run and moves only behind the typed word.
+ */
+
+test('search: the seeded track is found through the capability-gated surface', async () => {
+  const state = readStack();
+  expect(state.seeded, 'the stack seeds one track').not.toBeNull();
+  const launched = await launchApp();
+  try {
+    const { page } = launched;
+    await signIn(page, state);
+    await waitForTracks(page);
+
+    await page.getByRole('link', { name: 'Search' }).click();
+    await page.getByRole('textbox', { name: 'Search' }).fill(state.seeded!.trackTitle);
+
+    const table = page.getByRole('table', { name: 'Search tracks' });
+    await expect(table.locator('tbody tr').first()).toBeVisible();
+    await expect(table).toContainText(state.seeded!.trackTitle);
+  } finally {
+    await launched.close();
+  }
+});
+
+test('stats: a recorded play appears in Top tracks', async () => {
+  const state = readStack();
+  expect(state.seeded, 'the stack seeds one track').not.toBeNull();
+  const token = (await login(state)).accessToken;
+  const posted = await apiRequest(state, '/playback/events', {
+    token,
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      events: [
+        {
+          eventId: randomUUID(),
+          deviceId: randomUUID(),
+          trackId: state.seeded!.trackId,
+          startedAt: new Date().toISOString(),
+          msPlayed: 30_000,
+          completed: false,
+          source: 'cli',
+        },
+      ],
+    }),
+  });
+  expect(posted.status).toBe(202);
+
+  const launched = await launchApp();
+  try {
+    const { page } = launched;
+    await signIn(page, state);
+    await waitForTracks(page);
+
+    await page.getByRole('link', { name: 'Stats' }).click();
+    await expect(page.getByRole('heading', { name: 'Top tracks' })).toBeVisible();
+    await expect(page.getByText(state.seeded!.trackTitle, { exact: true }).first()).toBeVisible();
+  } finally {
+    await launched.close();
+  }
+});
+
+test('organise: the dry-run moves nothing and apply waits for the typed word', async () => {
+  const state = readStack();
+  expect(state.seeded, 'the stack seeds one track').not.toBeNull();
+  const rows = await queryDatabase<{ file_path: string }>(
+    state,
+    'SELECT file_path FROM tracks WHERE id = $1',
+    [state.seeded!.trackId],
+  );
+  const originalPath = rows[0]?.file_path ?? '';
+  expect(originalPath).not.toEqual('');
+  const wrongRelative = 'e2e-wrong-name.flac';
+  const wrongAbsolute = join(state.dataDir, 'library', wrongRelative);
+  renameSync(join(state.dataDir, 'library', originalPath), wrongAbsolute);
+  await queryDatabase(state, 'UPDATE tracks SET file_path = $1 WHERE id = $2', [
+    wrongRelative,
+    state.seeded!.trackId,
+  ]);
+
+  const launched = await launchApp();
+  try {
+    const { page } = launched;
+    await signIn(page, state);
+    await waitForTracks(page);
+
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Organise library' }).click();
+    await expect(page.getByRole('heading', { name: 'Organise library' })).toBeVisible();
+    // The dry-run diff names both paths, and nothing has moved yet.
+    await expect(page.locator('body')).toContainText(wrongRelative);
+    const before = await queryDatabase<{ file_path: string }>(
+      state,
+      'SELECT file_path FROM tracks WHERE id = $1',
+      [state.seeded!.trackId],
+    );
+    expect(before[0]?.file_path).toBe(wrongRelative);
+
+    await page.getByRole('button', { name: /^Organise 1 track$/ }).click();
+    const dialog = page.getByRole('dialog');
+    const confirm = dialog.getByRole('button', { name: 'Organise library' });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel('Type ORGANISE to confirm').fill('ORGANISE');
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+
+    // The worker recomputes the plan and renames; the index follows the file.
+    const moved = await pollUntil(
+      async () => {
+        const current = await queryDatabase<{ file_path: string }>(
+          state,
+          'SELECT file_path FROM tracks WHERE id = $1',
+          [state.seeded!.trackId],
+        );
+        return current[0] && current[0].file_path !== wrongRelative ? current[0] : null;
+      },
+      { timeoutMs: 120_000, intervalMs: 500, message: 'the organise job did not move the file' },
+    );
+    expect(moved.file_path).not.toBe(wrongRelative);
+  } finally {
+    await launched.close();
+  }
+});

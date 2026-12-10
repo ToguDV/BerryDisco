@@ -503,6 +503,14 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
 
+**Search, stats and organise (M3, desktop).** Three capability-gated surfaces ship in the
+renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
+capability `stats.detail`) and Organise library (`GET /library/organise/plan` always first,
+`POST /library/organise/apply` only behind a typed `ORGANISE` confirmation, capability
+`library.organise`). The gate is `/server/info` (`lib/capabilities.ts`): without the capability the
+nav item is hidden and the route redirects to Tracks, so an older server degrades by absence, never
+by a dead screen. Server state is TanStack Query throughout; nothing moves on the dry-run.
+
 **Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes
 through `src/main/selection.ts`, which walks a folder with `lstat` (no symlinks, no dot-entries)
 and keeps only the extensions derived from `limits.allowedCodecs`

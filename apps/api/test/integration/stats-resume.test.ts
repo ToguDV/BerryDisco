@@ -118,7 +118,7 @@ describe('stats.detail and playback.resume', () => {
     expect(info.body.features).toMatchObject({
       statsDetail: true,
       multiDeviceResume: true,
-      search: false,
+      search: true,
     });
   });
 
