@@ -1,0 +1,178 @@
+/**
+ * The `features.analyze` job (M4, ADR-0012): one track in, one terminal `track_features` row
+ * out. Resumability is the contract — the row is written only when an attempt terminates, so
+ * a worker restart mid-backfill loses at most the in-flight job, and the sweep
+ * (`enqueueMissingFeatures`) re-sends exactly the tracks with no `done` row and attempts left.
+ * Finished tracks are never recomputed: the consumer checks before decoding, the sweep
+ * excludes them.
+ *
+ * Analysis prefers essentia.js; any essentia failure falls back to the deterministic signal
+ * estimators and the row records `source = 'signal-fallback'`. Only decode/empty-signal
+ * failures count against the track's attempts.
+ */
+import { QUEUES, type Sql } from '@berrydisco/db';
+import { resolveLibraryPath } from '@berrydisco/fs';
+import type { WorkerContext } from '../import.js';
+import { decodeToPcm } from './decode.js';
+import { essentiaFeatures } from './essentia.js';
+import {
+  ANALYSIS_SAMPLE_RATE,
+  SIGNAL_ANALYZER_VERSION,
+  buildEmbedding,
+  fallbackFeatures,
+  type SignalFeatures,
+} from './signal.js';
+
+/** Failed rows at this many attempts are terminal; the stats counters call them `failed`. */
+export const FEATURES_MAX_ATTEMPTS = 3;
+/** Sweep page size: the backfill is low-priority background work, enqueued in UUID order. */
+export const FEATURES_SWEEP_LIMIT = 500;
+
+export type Analyzer = (samples: Float32Array) => Promise<SignalFeatures>;
+
+export interface AnalyzeDeps {
+  /** Defaults to essentia with signal-fallback compensation inside `analyzeSamples`. */
+  analyze?: Analyzer;
+  decode?: (filePath: string) => Promise<Float32Array>;
+}
+
+export type AnalyzeOutcome =
+  | { outcome: 'done'; source: SignalFeatures['source'] }
+  | { outcome: 'failed'; attempts: number }
+  | { outcome: 'skipped-done' }
+  | { outcome: 'skipped-failed' }
+  | { outcome: 'missing-track' };
+
+interface ExistingRow {
+  status: string;
+  attempts: number;
+}
+
+async function existingRow(sql: Sql, trackId: string): Promise<ExistingRow | null> {
+  const rows = await sql<ExistingRow[]>`
+    SELECT status, attempts FROM track_features WHERE track_id = ${trackId} LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+/** Essentia first, signal fallback second. Exported for tests that bypass decode and the DB. */
+export async function analyzeSamples(
+  samples: Float32Array,
+  deps: AnalyzeDeps = {},
+): Promise<SignalFeatures> {
+  if (deps.analyze) return deps.analyze(samples);
+  try {
+    return await essentiaFeatures(samples);
+  } catch {
+    return fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
+  }
+}
+
+export async function analyzeTrack(
+  ctx: WorkerContext,
+  trackId: string,
+  retryCount: number,
+  retryLimit: number,
+  deps: AnalyzeDeps = {},
+): Promise<AnalyzeOutcome> {
+  const decode = deps.decode ?? decodeToPcm;
+  const prior = await existingRow(ctx.sql, trackId);
+  if (prior?.status === 'done') return { outcome: 'skipped-done' };
+  if (prior?.status === 'failed' && prior.attempts >= FEATURES_MAX_ATTEMPTS) {
+    return { outcome: 'skipped-failed' };
+  }
+  const attempts = (prior && prior.status === 'failed' ? prior.attempts : 0) + 1;
+
+  const trackRows = await ctx.sql<{ file_path: string }[]>`
+    SELECT file_path FROM tracks WHERE id = ${trackId} LIMIT 1
+  `;
+  const track = trackRows[0];
+  if (!track) return { outcome: 'missing-track' };
+
+  try {
+    const absolutePath = await resolveLibraryPath(ctx.libraryRoot, track.file_path);
+    const samples = await decode(absolutePath);
+    if (samples.length === 0) throw new Error('decoded signal is empty');
+    const features = await analyzeSamples(samples, deps);
+    const embedding = buildEmbedding(samples, ANALYSIS_SAMPLE_RATE);
+    await ctx.sql`
+      INSERT INTO track_features (
+        track_id, status, bpm, key, scale, energy, valence, loudness, danceability,
+        embedding, source, analyzer_version, error, attempts, analyzed_at, updated_at
+      ) VALUES (
+        ${trackId}, 'done', ${features.bpm}, ${features.key}, ${features.scale},
+        ${features.energy}, ${features.valence}, ${features.loudness}, ${features.danceability},
+        ${embedding}, ${features.source}, ${features.analyzerVersion}, NULL, ${attempts},
+        now(), now()
+      )
+      ON CONFLICT (track_id) DO UPDATE SET
+        status = 'done', bpm = EXCLUDED.bpm, key = EXCLUDED.key, scale = EXCLUDED.scale,
+        energy = EXCLUDED.energy, valence = EXCLUDED.valence, loudness = EXCLUDED.loudness,
+        danceability = EXCLUDED.danceability, embedding = EXCLUDED.embedding,
+        source = EXCLUDED.source, analyzer_version = EXCLUDED.analyzer_version,
+        error = NULL, attempts = EXCLUDED.attempts, analyzed_at = now(), updated_at = now()
+    `;
+    ctx.logger.info(
+      { trackId, source: features.source, bpm: features.bpm, attempts },
+      'features.analyze done',
+    );
+    return { outcome: 'done', source: features.source };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const exhausted = retryCount >= retryLimit || attempts >= FEATURES_MAX_ATTEMPTS;
+    if (exhausted) {
+      await ctx.sql`
+        INSERT INTO track_features (
+          track_id, status, source, analyzer_version, error, attempts, analyzed_at, updated_at
+        ) VALUES (
+          ${trackId}, 'failed', 'signal-fallback', ${SIGNAL_ANALYZER_VERSION},
+          ${message.slice(0, 2_000)}, ${attempts}, now(), now()
+        )
+        ON CONFLICT (track_id) DO UPDATE SET
+          status = 'failed', error = EXCLUDED.error, attempts = EXCLUDED.attempts,
+          analyzed_at = now(), updated_at = now()
+        WHERE track_features.status <> 'done'
+      `;
+    }
+    ctx.logger.warn({ trackId, err: error, attempts, exhausted }, 'features.analyze failed');
+    if (!exhausted) throw error;
+    return { outcome: 'failed', attempts };
+  }
+}
+
+export interface FeatureJobSender {
+  send(
+    name: typeof QUEUES.featuresAnalyze,
+    data: { trackId: string },
+    options?: { priority?: number },
+  ): Promise<unknown>;
+}
+
+/**
+ * The backfill sweep: enqueue (at pg-boss priority -1, below every other queue) each track
+ * that has no `done` row and is not terminally failed, oldest first. Idempotent — running it
+ * twice enqueues duplicates whose consumers no-op on the finished row, and running it after a
+ * restart is exactly how an interrupted backfill resumes.
+ */
+export async function enqueueMissingFeatures(
+  sender: FeatureJobSender,
+  ctx: WorkerContext,
+  limit: number = FEATURES_SWEEP_LIMIT,
+): Promise<{ enqueued: number }> {
+  const rows = await ctx.sql<{ id: string }[]>`
+    SELECT t.id
+    FROM tracks t
+    LEFT JOIN track_features f ON f.track_id = t.id
+    WHERE f.track_id IS NULL
+       OR (f.status = 'failed' AND f.attempts < ${FEATURES_MAX_ATTEMPTS})
+    ORDER BY t.added_at, t.id
+    LIMIT ${limit}
+  `;
+  let enqueued = 0;
+  for (const row of rows) {
+    await sender.send(QUEUES.featuresAnalyze, { trackId: row.id }, { priority: -1 });
+    enqueued += 1;
+  }
+  if (enqueued > 0) ctx.logger.info({ enqueued }, 'features backfill sweep');
+  return { enqueued };
+}

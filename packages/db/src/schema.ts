@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   customType,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -303,6 +304,40 @@ export const importJobs = pgTable(
     index('import_jobs_status_idx').on(table.status),
     index('import_jobs_upload_idx').on(table.uploadId),
   ],
+);
+
+/**
+ * M4 audio analysis (ADR-0012): one terminal row per analysed track. `done` rows carry the
+ * complete feature set; `failed` rows record exhausted attempts. No row means pending, which
+ * is the backfill's resumable state. `embedding` is `double precision[]` (512 dims) rather
+ * than pgvector — see migration 0006.
+ */
+export const trackFeatures = pgTable(
+  'track_features',
+  {
+    trackId: uuid('track_id')
+      .primaryKey()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    status: text('status').notNull(),
+    bpm: doublePrecision('bpm'),
+    key: text('key'),
+    scale: text('scale'),
+    energy: doublePrecision('energy'),
+    valence: doublePrecision('valence'),
+    loudness: doublePrecision('loudness'),
+    danceability: doublePrecision('danceability'),
+    embedding: doublePrecision('embedding').array(),
+    source: text('source').notNull(),
+    analyzerVersion: text('analyzer_version').notNull(),
+    error: text('error'),
+    attempts: integer('attempts').notNull().default(1),
+    analyzedAt: timestamp('analyzed_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  },
+  (table) => [index('track_features_status_idx').on(table.status)],
 );
 
 export const playEvents = pgTable(

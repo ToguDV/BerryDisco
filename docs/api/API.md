@@ -513,7 +513,7 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Server | [`getHealth`](./openapi.yaml) | `GET /health` | None | Liveness only; no dependency checks. |
 | Server | [`getReadiness`](./openapi.yaml) | `GET /health/ready` | Bearer | Database, queue and storage checks; 503 when degraded. |
 | Server | [`getServerInfo`](./openapi.yaml) | `GET /server/info` | Bearer | Capabilities, limits and feature flags. |
-| Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters only; detail is on the next four rows. |
+| Server | [`getServerStats`](./openapi.yaml) | `GET /server/stats` | Bearer | Library counters plus M4 audio-analysis progress (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`); detail is on the next four rows. |
 | Server | [`getTrackStats`](./openapi.yaml) | `GET /server/stats/tracks` | Bearer | Per-track play aggregates over a `[from, to)` window, ranked. |
 | Server | [`getAlbumStats`](./openapi.yaml) | `GET /server/stats/albums` | Bearer | Per-album play aggregates over the same window. |
 | Server | [`getArtistStats`](./openapi.yaml) | `GET /server/stats/artists` | Bearer | Per-artist aggregates (credited artist, album-artist fallback). |

@@ -2234,7 +2234,7 @@ export interface components {
             features: components["schemas"]["ServerFeatures"];
         };
         /**
-         * @description Aggregate counters computed at read time. Deliberately shallow: per-track, per-album, per-artist and year-in-review breakdowns are the sibling `stats.detail` endpoints.
+         * @description Aggregate counters computed at read time. Deliberately shallow: per-track, per-album, per-artist and year-in-review breakdowns are the sibling `stats.detail` endpoints. The `features*` counters (M4) report the low-priority audio-analysis backfill: how many tracks have completed features, how many still await analysis, and how many exhausted their attempts.
          * @example {
          *       "trackCount": 4312,
          *       "albumCount": 388,
@@ -2246,6 +2246,9 @@ export interface components {
          *       "addedLast7Days": 41,
          *       "totalDurationMs": 1140480000,
          *       "totalFileSizeBytes": 318767104000,
+         *       "featuresAnalyzedCount": 3900,
+         *       "featuresPendingCount": 412,
+         *       "featuresFailedCount": 0,
          *       "lastPlaybackAt": "2026-12-04T22:41:09Z",
          *       "generatedAt": "2026-12-05T10:15:00Z"
          *     }
@@ -2262,6 +2265,12 @@ export interface components {
             addedLast7Days: number;
             totalDurationMs: number;
             totalFileSizeBytes: number;
+            /** @description Tracks with completed audio features (`track_features.status = done`). */
+            featuresAnalyzedCount: number;
+            /** @description Tracks still awaiting analysis */
+            featuresPendingCount: number;
+            /** @description Tracks whose analysis exhausted its attempts without producing features. */
+            featuresFailedCount: number;
             /**
              * Format: date-time
              * @description Most recent play event, or null on a fresh library.

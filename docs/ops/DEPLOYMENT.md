@@ -147,7 +147,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     command: ["node", "dist/worker.js"]         # same image as api, different entrypoint
     read_only: true
-    tmpfs: ["/tmp:size=1g,mode=1777", "/run:size=8m,mode=0755"]   # ffmpeg scratch (M4)
+    tmpfs: ["/tmp:size=1g,mode=1777", "/run:size=8m,mode=0755"]   # ffmpeg scratch (M4 analysis decodes here; the image ships ffmpeg since M4)
     env_file: .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-berrydisco}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-berrydisco}
