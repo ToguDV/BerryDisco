@@ -121,11 +121,17 @@ async function sendAudio(
 
   const range = parseRange(request.headers.range, size);
   if (range === 'unsatisfiable') {
+    ctx.metrics.increment('berrydisco_stream_range_requests_total', { kind: 'invalid' });
     return reply
       .code(416)
       .header('content-range', `bytes */${size}`)
       .header('accept-ranges', 'bytes')
       .send();
+  }
+  if (request.method !== 'HEAD') {
+    ctx.metrics.increment('berrydisco_stream_range_requests_total', {
+      kind: range ? 'range' : 'full',
+    });
   }
 
   const start = range?.start ?? 0;
@@ -145,6 +151,17 @@ async function sendAudio(
   // the desktop playback E2E). `createReadStream()` is the documented owner.
   const handle = await openLibraryFileReadOnly(path);
   const stream = handle.createReadStream({ start, end, autoClose: true });
+  // Count on `end`, not by attaching a `data` listener: a second listener would
+  // switch the stream to flowing mode and break backpressure. An aborted stream
+  // therefore sends fewer bytes than the response promised, which is exactly
+  // the number worth knowing.
+  stream.on('end', () => {
+    ctx.metrics.increment(
+      'berrydisco_stream_bytes_total',
+      { partial: range ? 'true' : 'false' },
+      length,
+    );
+  });
   stream.on('error', (error) => {
     request.log.error({ err: error, trackId: id }, 'stream read failed');
     if (!reply.sent) reply.code(500).send();

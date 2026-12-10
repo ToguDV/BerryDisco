@@ -7,12 +7,12 @@ import type { Sql, Tx } from '@berrydisco/db';
 import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import type { ImportWarning } from '@berrydisco/contracts';
 import {
+  canonicalRelativePath,
   isAllowedExtension,
   normalizeGenreKey,
   normalizeNameKey,
   resolveLibraryPath,
   cleanDisplayName,
-  sanitizeSegment,
   sha256File,
   slugify,
   sortName,
@@ -143,14 +143,17 @@ async function moveFile(source: string, destination: string): Promise<void> {
 }
 
 function baseRelativePath(parsed: Awaited<ReturnType<typeof parseTrack>>): string {
-  const albumArtist = sanitizeSegment(parsed.albumArtist, 'Unknown Artist');
-  const album = sanitizeSegment(parsed.album, 'Unknown Album');
-  const title = sanitizeSegment(parsed.title, 'Untitled');
-  const trackNo = String(parsed.trackNo || 0).padStart(2, '0');
-  const discPrefix = parsed.discNo > 1 ? `${parsed.discNo}-` : '';
-  return join(albumArtist, album, `${discPrefix}${trackNo} ${title}.${parsed.detected.extension}`)
-    .split(sep)
-    .join('/');
+  // One definition of the canonical tree, shared with `organise library`
+  // (`packages/fs/src/organise.ts`): an import must not create a path organise
+  // would immediately rewrite.
+  return canonicalRelativePath({
+    albumArtist: parsed.albumArtist,
+    album: parsed.album,
+    title: parsed.title,
+    trackNo: parsed.trackNo,
+    discNo: parsed.discNo,
+    extension: parsed.detected.extension,
+  });
 }
 
 function candidatePath(base: string, sha256: string, attempt: number): string {

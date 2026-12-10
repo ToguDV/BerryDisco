@@ -9,6 +9,7 @@ export const API_PREFIX = '/api/v1';
 /** Every `operationId` in `docs/api/openapi.yaml`, mapped to its path template, server prefix included. */
 export const API_PATHS = {
   addPlaylistItems: '/api/v1/playlists/{playlistId}/items',
+  applyLibraryOrganise: '/api/v1/library/organise/apply',
   cancelUpload: '/api/v1/uploads/{uploadId}',
   completeUpload: '/api/v1/uploads/{uploadId}/complete',
   createImport: '/api/v1/imports',
@@ -45,6 +46,7 @@ export const API_PATHS = {
   patchGenre: '/api/v1/genres/{genreId}',
   patchPlaylist: '/api/v1/playlists/{playlistId}',
   patchTrack: '/api/v1/tracks/{trackId}',
+  planLibraryOrganise: '/api/v1/library/organise/plan',
   recordPlaybackEvent: '/api/v1/playback/events',
   refreshToken: '/api/v1/auth/refresh',
   removePlaylistItem: '/api/v1/playlists/{playlistId}/items/{itemId}',

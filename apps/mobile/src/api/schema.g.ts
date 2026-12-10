@@ -705,6 +705,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/organise/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dry-run the canonical-tree rename diff
+         * @description Computes the rename plan and touches nothing: no file is moved, renamed or created. Each entry is a `from` → `to` pair; `collision` is set when the canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50 attempts) was chosen instead. Names are compared case-insensitively over the whole relative path, because SMB, NTFS and default APFS volumes treat `Song.flac` and `song.flac` as one file; a track whose path differs from its canonical path only by case counts as `unchanged`.
+         *     The plan is ordered by track id and is deterministic for a given index, but it is advisory: `POST /library/organise/apply` recomputes it inside the worker, and files the index does not know about are re-checked on disk before anything moves. `summary` covers the whole library while `entries` is capped by `limit`; `truncated` says whether entries were dropped from the response only.
+         */
+        get: operations["planLibraryOrganise"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/organise/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move files into the canonical tree (explicit apply)
+         * @description The only operation that moves a user's files, and it must be asked for explicitly with `{"confirm": true}`. Enqueues the `library.organise` job and answers `202` immediately: the worker computes the plan, reserves each destination with an exclusive create so a differently-cased sibling cannot be overwritten, renames, and updates `tracks.file_path`. Browse and streaming keep serving throughout; the rename is never on the request path. The dry-run is a separate operation and nothing moves without this call. Re-running is safe: tracks already at their canonical path are skipped, and the job is idempotent per track.
+         */
+        post: operations["applyLibraryOrganise"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -729,6 +770,65 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A destination that was already taken, and the suffix used instead. The comparison is case-insensitive across the whole path (` (2)` is appended before the extension). */
+        OrganiseCollision: {
+            /**
+             * @description The only reason v1 resolves a collision; other kinds are additive.
+             * @enum {string}
+             */
+            kind: "case_insensitive";
+            /** @description The already-taken path, in the spelling the index or disk used. */
+            path: string;
+            /** @description The number appended in parentheses; 50 attempts then the entry is `blocked`. */
+            suffix: number;
+        };
+        OrganiseEntry: {
+            /** Format: uuid */
+            trackId: string;
+            /** @description Current `file_path`, relative to `data/library`. */
+            from: string;
+            /** @description Canonical destination, relative to `data/library`. */
+            to: string;
+            /** @description Null when the canonical name was free. */
+            collision: components["schemas"]["OrganiseCollision"] | null;
+        };
+        OrganisePlan: {
+            /** Format: date-time */
+            generatedAt: string;
+            summary: {
+                /** @description Tracks considered. */
+                tracks: number;
+                /** @description Entries in the plan */
+                moves: number;
+                /** @description Already canonical (case-only differences count as unchanged). */
+                unchanged: number;
+                /** @description Entries that needed a suffix. */
+                collisions: number;
+                /** @description Entries abandoned after 50 suffixes; always zero on a sane library. */
+                blocked: number;
+            };
+            /** @description True when `entries` was capped by `limit`. */
+            truncated: boolean;
+            entries: components["schemas"]["OrganiseEntry"][];
+        };
+        OrganiseApplyRequest: {
+            /**
+             * @description Explicit acknowledgement that this moves files. A false or missing value is `422 validation_failed`; there is no default.
+             * @enum {boolean}
+             */
+            confirm: true;
+        };
+        OrganiseApplyAccepted: {
+            /** @enum {string} */
+            status: "queued";
+            /**
+             * Format: uuid
+             * @description pg-boss job id
+             */
+            jobId: string;
+            /** Format: date-time */
+            queuedAt: string;
+        };
         /**
          * @description Opaque pagination token produced by the server and returned in `nextCursor`. It encodes the last row's sort key and id; clients must pass it back unchanged and must not parse it. It is bound to the query that produced it.
          * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
@@ -1771,7 +1871,8 @@ export interface components {
          *         "playlists.reorder",
          *         "collections.smart",
          *         "tracks.filter.metadataConfidence",
-         *         "playback.events"
+         *         "playback.events",
+         *         "library.organise"
          *       ],
          *       "limits": {
          *         "maxUploadBytes": 2147483648,
@@ -1813,7 +1914,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events` and `library.organise`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -2445,6 +2546,11 @@ export interface components {
          */
         Limit: number;
         /**
+         * @description Maximum plan entries returned. The `summary` counters always describe the whole library; `truncated` marks a response that dropped entries.
+         * @example 100
+         */
+        OrganiseLimit: number;
+        /**
          * @description Maximum results per result group (tracks, albums, artists).
          * @example 10
          */
@@ -2789,7 +2895,8 @@ export interface operations {
                      *         "playlists.reorder",
                      *         "collections.smart",
                      *         "tracks.filter.metadataConfidence",
-                     *         "playback.events"
+                     *         "playback.events",
+                     *         "library.organise"
                      *       ],
                      *       "limits": {
                      *         "maxUploadBytes": 2147483648,
@@ -5383,6 +5490,110 @@ export interface operations {
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    planLibraryOrganise: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum plan entries returned. The `summary` counters always describe the whole library; `truncated` marks a response that dropped entries.
+                 * @example 100
+                 */
+                limit?: components["parameters"]["OrganiseLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "generatedAt": "2026-12-10T09:12:00Z",
+                     *       "summary": {
+                     *         "tracks": 4312,
+                     *         "moves": 128,
+                     *         "unchanged": 4184,
+                     *         "collisions": 3,
+                     *         "blocked": 0
+                     *       },
+                     *       "truncated": false,
+                     *       "entries": [
+                     *         {
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *           "from": "inbox-import/01 Xtal.flac",
+                     *           "to": "Aphex Twin/Selected Ambient Works 85-92/01 Xtal.flac",
+                     *           "collision": null
+                     *         },
+                     *         {
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32",
+                     *           "from": "inbox-import/02 Tha.flac",
+                     *           "to": "Aphex Twin/Selected Ambient Works 85-92/02 Tha (2).flac",
+                     *           "collision": {
+                     *             "kind": "case_insensitive",
+                     *             "path": "Aphex Twin/selected ambient works 85-92/02 Tha.flac",
+                     *             "suffix": 2
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrganisePlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    applyLibraryOrganise: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "confirm": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrganiseApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description The apply job was queued. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "queued",
+                     *       "jobId": "0194d3f2-9b6d-7c3e-8f1a-2a4f5c8e1a31",
+                     *       "queuedAt": "2026-12-10T09:13:02Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrganiseApplyAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     searchLibrary: {
