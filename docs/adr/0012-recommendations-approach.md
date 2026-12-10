@@ -48,6 +48,29 @@ Determinism and explainability are requirements: each recommendation row carries
 (`similar_to`, `because_you_play`, `rediscover`) and the UI states it. A black box that cannot
 explain itself is a black box the user will not trust with their library.
 
+## Implementation note (2026-12-10)
+
+The M4 track-features slice (`feat/m4-track-features`, migration `0006_track_features.sql`)
+ships the content-signal half of the decision above, with one storage departure from point 1:
+
+- **No `track_embeddings vector(512)` (pgvector) table.** The 512-dim embedding is a
+  `double precision[]` column with a `cardinality = 512` CHECK inside `track_features`
+  itself. Reason: neither shipped Postgres image (`postgres:16-alpine` in `deploy/` and in
+  the test database) carries the pgvector extension, and nothing stateful may live outside
+  Postgres (ADR-0003). Cosine similarity over 512 doubles is computable in SQL over the
+  array; moving to a pgvector column later is an additive migration once the image gains
+  the extension.
+- **No local music-tagging model.** The embedding is a hand-built, deterministic mel-band
+  vector computed in the worker from the decoded signal (the "cheap, weaker" option the
+  open question below anticipated), not an ONNX tagging model. Essentia.js (WASM) supplies
+  bpm/key/loudness/danceability; energy and valence are BerryDisco estimators (essentia core
+  has no valence algorithm), and rows the WASM analyser cannot produce are recorded as
+  `signal-fallback`, never as essentia output.
+- **Pending/failed semantics.** A `failed` row records the attempts so far and is terminal
+  only at `attempts >= 3`; below that it is retryable, the backfill sweep re-enqueues it,
+  and `GET /server/stats` counts it as pending (`featuresPendingCount` includes retryable
+  failures; `featuresFailedCount` counts terminal failures only).
+
 ## Consequences (if accepted)
 
 **Positive**

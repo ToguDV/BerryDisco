@@ -50,6 +50,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     MEDIA_THREADS: 1,
     FFMPEG_PATH: '',
     WORKER_CONCURRENCY: 2,
+    FFMPEG_PATH: '',
     JOB_RETENTION_HOURS: 72,
     MIGRATIONS_DIR,
     METRICS_ENABLED: false,
@@ -64,6 +65,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     ffmpegPath: 'ffmpeg',
     transcodeCacheMaxBytes: 4096 * 1024 * 1024,
     isProduction: false,
+    ffmpegPath: 'ffmpeg',
     ...overrides,
   };
   // Mirror `effectiveAllowedCodecs()` in packages/config: a test that turns the cache on also

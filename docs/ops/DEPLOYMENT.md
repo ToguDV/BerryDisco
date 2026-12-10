@@ -223,7 +223,9 @@ the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,
 `METRICS_TOKEN` (empty; required ≥ 32 bytes when metrics are enabled, otherwise the API refuses to
 boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`false`, ADR-0021),
 `TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, passed to
-ffmpeg) and `FFMPEG_PATH` (empty = the `ffmpeg` in the image). Turning `TRANSCODE_ENABLED` on also
+ffmpeg) and `FFMPEG_PATH` (empty = the `ffmpeg` in the image; parsed into `config.ffmpegPath`,
+default `ffmpeg` when empty — the worker's binary for M4 analysis decoding and any other ffmpeg
+work; leave empty to use the image's binary). Turning `TRANSCODE_ENABLED` on also
 adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
 `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
 mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable

@@ -155,6 +155,19 @@ are met (first `1.0.0`).
   `pnpm audit` over both workspaces, non-blocking while findings are non-zero (36 measured
   2026-12-10). Schemathesis and a Trivy CI step stay deferred, with the reasons recorded in
   TESTING §5 and CI_CD §4.1/§7.
+
+### Fixed
+
+- **M4 track-features review corrections.** The `featuresPendingCount` description in
+  `openapi.yaml` is now quoted (the unquoted comma split the flow mapping and dropped the
+  pending/failed formula from the contract and both generated artefacts) and the
+  `GET /server/stats` response example carries the three counters. Stats now count only
+  terminal failures (`failed` with `attempts >= 3`) as `featuresFailedCount`; a retryable
+  `failed` row counts as pending, matching the sweep. Analysis decoding uses the validated
+  `FFMPEG_PATH`/`config.ffmpegPath` instead of an undocumented `BERRYDISCO_FFMPEG` env var.
+  The backfill sweep pages until the backlog is enqueued (bounded at 10,000 jobs per run)
+  instead of 500 tracks per 6-hourly GC. ADR-0012 records the `double precision[]`
+  embedding decision in place of pgvector.
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per

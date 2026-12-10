@@ -153,9 +153,8 @@ describe('features.analyze', () => {
     const trackId = await seedTrack('Fixture Track');
 
     const outcome = await analyzeTrack(ctx, trackId, 0, 3);
-
-    expect(outcome).toEqual({ outcome: 'done', source: expect.any(String) });
     const row = await featureRow(trackId);
+
     expect(row?.status).toBe('done');
     expect(row?.bpm).not.toBeNull();
     expect(row!.bpm!).toBeGreaterThan(0);
@@ -167,8 +166,10 @@ describe('features.analyze', () => {
     expect(row!.valence!).toBeGreaterThanOrEqual(0);
     expect(row!.valence!).toBeLessThanOrEqual(1);
     expect(row?.embedding).toHaveLength(512);
-    // essentia.js runs in this environment; wherever it cannot, the row must say fallback.
-    expect(['essentia', 'signal-fallback']).toContain(row?.source);
+    // Pin essentia here too (the unit suite pins it against a synthetic signal): if the WASM
+    // analyser silently degrades to the fallback, this integration row must fail, not adapt.
+    expect(row?.source).toBe('essentia');
+    expect(outcome).toEqual({ outcome: 'done', source: 'essentia' });
   });
 
   it('resumes after a restart without recomputing finished tracks', async () => {
@@ -222,6 +223,7 @@ describe('features.analyze', () => {
   it('reports analysis progress in the server stats counters', async () => {
     const doneId = await seedTrack('Stats Done');
     const failedId = await seedTrack('Stats Failed');
+    const retryableId = await seedTrack('Stats Retryable');
     await seedTrack('Stats Pending');
     await analyzeTrack(ctx, doneId, 0, 3, {
       analyze: async (samples) => fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE),
@@ -233,14 +235,56 @@ describe('features.analyze', () => {
         },
       });
     }
+    // One exhausted pg-boss round writes a retryable `failed` row (attempts = 1 < 3): stats
+    // must count it as pending, not failed, until the attempts are actually exhausted.
+    const retryable = await analyzeTrack(ctx, retryableId, 99, 3, {
+      decode: async () => {
+        throw new Error('synthetic decode failure');
+      },
+    });
+    expect(retryable).toEqual({ outcome: 'failed', attempts: 1 });
+    expect((await featureRow(retryableId))?.source).toBe('none');
 
     const stats = await statsForServer(sql);
-    expect(stats.trackCount).toBe(3);
+    expect(stats.trackCount).toBe(4);
     expect(stats.featuresAnalyzedCount).toBe(1);
     expect(stats.featuresFailedCount).toBe(1);
-    expect(stats.featuresPendingCount).toBe(1);
+    // The no-row track plus the retryable failure.
+    expect(stats.featuresPendingCount).toBe(2);
     expect(
       stats.featuresAnalyzedCount + stats.featuresFailedCount + stats.featuresPendingCount,
     ).toBe(stats.trackCount);
+  });
+
+  it('pages the backfill sweep until the backlog is enqueued, bounded per run', async () => {
+    await seedTrack('Sweep One');
+    await seedTrack('Sweep Two');
+    await seedTrack('Sweep Three');
+
+    const { sender, sent } = recordingSender();
+    // Page size 1 forces three pages for three tracks: a single-page sweep would stop at 1.
+    const sweep = await enqueueMissingFeatures(sender, ctx, 1);
+    expect(sweep.enqueued).toBe(3);
+    expect(sent).toHaveLength(3);
+
+    const bounded = recordingSender();
+    const capped = await enqueueMissingFeatures(bounded.sender, ctx, 1, 2);
+    expect(capped.enqueued).toBe(2);
+    expect(bounded.sent).toHaveLength(2);
+  });
+
+  it('decodes with the ffmpeg binary from config, not from PATH or a side env var', async () => {
+    const trackId = await seedTrack('Bad Ffmpeg Track');
+    const badCtx: WorkerContext = {
+      ...ctx,
+      config: { ...ctx.config, ffmpegPath: '/nonexistent/berrydisco-ffmpeg' },
+    };
+
+    const outcome = await analyzeTrack(badCtx, trackId, 99, 3);
+
+    expect(outcome).toEqual({ outcome: 'failed', attempts: 1 });
+    const row = await featureRow(trackId);
+    expect(row?.status).toBe('failed');
+    expect(row?.source).toBe('none');
   });
 });

@@ -2,7 +2,8 @@
 #
 # One image, three entrypoints: dist/server.js, dist/worker.js and dist/cli.js.
 # The build bundles the workspace TypeScript into plain ESM; only the native
-# modules (sharp, @node-rs/argon2) remain in node_modules.
+# modules (sharp, @node-rs/argon2) and essentia.js (its WASM is located next to
+# its own file) remain in node_modules.
 
 FROM node:22-bookworm-slim AS build
 

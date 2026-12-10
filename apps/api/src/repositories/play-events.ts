@@ -86,7 +86,10 @@ export async function statsForServer(sql: Sql): Promise<{
       (SELECT COALESCE(sum(duration_ms), 0)::bigint FROM tracks) AS total_duration_ms,
       (SELECT COALESCE(sum(file_size), 0)::bigint FROM tracks) AS total_file_size_bytes,
       (SELECT count(*)::int FROM track_features WHERE status = 'done') AS features_analyzed_count,
-      (SELECT count(*)::int FROM track_features WHERE status = 'failed') AS features_failed_count,
+      -- Terminal failures only: a failed row with attempts left (FEATURES_MAX_ATTEMPTS = 3 in
+      -- apps/worker/src/features/analyze.ts) is retryable and counts as pending below, so the
+      -- three counters always sum to trackCount and pending never hides work still to come.
+      (SELECT count(*)::int FROM track_features WHERE status = 'failed' AND attempts >= 3) AS features_failed_count,
       (SELECT max(started_at) FROM play_events) AS last_playback_at
   `;
   const row = rows[0];

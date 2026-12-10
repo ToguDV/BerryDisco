@@ -237,8 +237,9 @@ ML dependency:
    query: `year < 1990`, `addedAt < now-30d`, `bitrateDepth = lossless`, `playCount = 0`.
    Deterministic, explainable, no job needed.
 3. **From audio analysis** (M4) — BPM/key/energy/loudness via `essentia.js` in the worker,
-   feeding mood categories and the recommendation model. Feature table + pgvector are designed
-   for now, populated later. ([ADR-0006](adr/0006-metadata-and-classification.md))
+   feeding mood categories and the recommendation model. The `track_features` table is
+   written by the backfill (§6); its 512-dim embedding is a `double precision[]`, not
+   pgvector — see the ADR-0012 implementation note. ([ADR-0006](adr/0006-metadata-and-classification.md))
 
 ### 5.4 Worker job execution
 
@@ -252,6 +253,7 @@ in parallel, the others deliberately do not:
 | `tags.write` | 1 | 1 | rewrites one file per job; parallelism only adds write contention |
 | `library.gc` | 1 | 1 | one sweep, plus re-enqueue of lost `tags.write` jobs |
 | `media.derivative` | 1 | 1 | ffmpeg is the only CPU-heavy consumer; one encode at a time. Created and worked only when `TRANSCODE_ENABLED` is on |
+| `features.analyze` | 1 | 1 | CPU-bound WASM/decode work: one track at a time whatever the import concurrency is; jobs travel below priority 0 (priority -1) |
 
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
@@ -428,17 +430,24 @@ Non-obvious choices:
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
 
-- **`track_features` is the M4 analysis row, written only at a terminal state.** The worker
+- **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
   decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s), runs essentia.js (WASM) for
   BPM/key/loudness/danceability, and stores RMS energy, a BerryDisco valence heuristic (core
   essentia has no valence algorithm and its ML mood models are not bundled), and a 512-dim
   mel-band embedding computed in the worker. `source` records per row whether the numbers are
   `essentia` or the deterministic `signal-fallback` estimators used when the WASM analyser
   cannot run; fallback rows are never presented as essentia output. A `done` row always
-  carries the complete set (enforced by CHECK constraints); a `failed` row records exhausted
-  attempts. No row means pending, which is the resumable state of the low-priority
-  `features.analyze` backfill — a restart re-sends exactly the tracks without a `done` row
-  and recomputes none of them. Progress is visible in `GET /server/stats`
+  carries the complete set (enforced by CHECK constraints); a `failed` row records the
+  attempts so far and is `source = 'none'` (no analysis produced it). A `failed` row is
+  terminal only at `attempts >= 3`: below that the sweep re-enqueues the track and
+  `GET /server/stats` counts it as pending, not failed, so `featuresPendingCount` is
+  `trackCount - featuresAnalyzedCount - featuresFailedCount` and the three counters always
+  sum to `trackCount`. No row means pending, which is the resumable state of the
+  low-priority `features.analyze` backfill — a restart re-sends exactly the tracks without a
+  `done` row and recomputes none of them. The sweep pages in batches of 500 until the
+  backlog is enqueued or 10,000 jobs are sent in one run (`FEATURES_SWEEP_MAX_ENQUEUED` in
+  `apps/worker/src/features/analyze.ts`), so a 10k-track library drains in one sweep rather
+  than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`
   (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
   a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
   Postgres images carry no vector extension (migration 0006).
