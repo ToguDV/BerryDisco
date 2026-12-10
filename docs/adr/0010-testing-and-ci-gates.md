@@ -1,6 +1,6 @@
 # 0010 — Testing strategy and CI gates
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates) and 2026-12-07 (E2E window)
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates), 2026-12-07 (E2E window) and 2026-12-10 (contract gates)
 - **Date:** 2026-12-05
 - **Affects:** `apps/*`, `packages/*`, `.github/workflows/`
 
@@ -30,6 +30,13 @@
 > `xvfb-run -a pnpm test:e2e:desktop`: the GTK window object needs an X server even unmapped, and
 > the framebuffer is what makes the job independent of a desktop. The layer's purpose, its count
 > and its blocking status do not change.
+
+> **Amendment (2026-12-10):** **layer 3 now includes document lint and breaking-change
+> detection.** The 2026-12-06 table above is a dated record and stays as written; what has
+> changed since is that `pnpm contract:lint` (Redocly, `redocly.yaml`) runs inside
+> `pnpm verify`, and a PR-only `contract-breaking` CI job runs a pinned, checksum-verified
+> `oasdiff` against the PR base (`docs/qa/TESTING.md` §5). Schemathesis and Prism still do not
+> run, for the reasons recorded there. Nothing else in the Decision changes.
 
 ## Context
 

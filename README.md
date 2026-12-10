@@ -132,7 +132,7 @@ pnpm dev:mobile                  # DB + migrations + API + worker, then Metro (E
 pnpm dev:desktop                 # the same stack, then Electron + Vite
 pnpm dev:stack                   # backend only, prints the local and LAN URLs
 pnpm dev:stop                    # stops the API and worker that dev:mobile/dev:desktop started
-pnpm verify                      # docs + contract + typecheck + lint + tests, then the artefact diffs
+pnpm verify                      # docs + contract (check + lint) + typecheck + lint + tests, then the artefact diffs
 pnpm build                       # bundles dist/{server,worker,cli}.js
 ```
 
@@ -141,7 +141,7 @@ pending migrations, and leave the backend detached so closing Metro does not sto
 granular commands stay available when you want watch mode in your own terminal:
 `pnpm test:db`, `pnpm dev:api`, `pnpm dev:worker`, `pnpm dev:desktop:renderer`.
 
-`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `typecheck`, `lint`, `test`,
+`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `contract:lint`, `typecheck`, `lint`, `test`,
 then `contract:types` and `tokens` followed by `git diff --exit-code` over the committed outputs,
 so a stale generated file or a broken doc link fails locally as well as in CI. It is not the whole
 of CI, though: the `image`, `desktop-e2e`, `mobile` and `manifest` jobs

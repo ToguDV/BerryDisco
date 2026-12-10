@@ -326,6 +326,14 @@ are met (first `1.0.0`).
   §7 said 559, and TESTING.md's desktop unit row said fifteen files / 144 cases), so both now say
   563 cases and sixteen desktop files / 159 cases — the row names `main/auto-update.test.ts`, which
   the auto-update slice added and no test row listed.
+- **The gate-chain and Redocly documentation now say what runs.** `AGENTS.md`, `README.md` and
+  `CONTRIBUTING.md` list `contract:lint` as a step of `pnpm verify` (eight steps, matching
+  `package.json`), ADR-0010 gains a 2026-12-10 amendment recording that layer 3 now includes
+  Redocly lint and the `oasdiff` breaking-change job, and `redocly.yaml` / TESTING §5 no longer
+  claim that per-rule severity overrides do not work under `@redocly/cli` 2.88.0 — verified
+  2026-12-10 on a scratch config (`off` removes the warning, `error` fails the lint), so none
+  is configured and the deliberate localhost-server warning stays visible. `ByteRange` in
+  `apps/api/src/lib/ranges.ts` is no longer exported; only `parseRange` is imported anywhere.
 
 ## [0.1.1] - 2026-12-09
 
