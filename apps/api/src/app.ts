@@ -132,7 +132,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       credentials: false,
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'content-range', 'if-none-match'],
-      exposedHeaders: ['etag', 'x-request-id', 'idempotent-replay', 'retry-after', 'content-range'],
+      exposedHeaders: [
+        'etag',
+        'x-request-id',
+        'idempotent-replay',
+        'retry-after',
+        'content-range',
+        'x-berry-audio-source',
+        'x-berry-transcode-profile',
+      ],
       maxAge: 600,
     });
   }
