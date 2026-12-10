@@ -36,7 +36,11 @@
 > changed since is that `pnpm contract:lint` (Redocly, `redocly.yaml`) runs inside
 > `pnpm verify`, and a PR-only `contract-breaking` CI job runs a pinned, checksum-verified
 > `oasdiff` against the PR base (`docs/qa/TESTING.md` §5). Schemathesis and Prism still do not
-> run, for the reasons recorded there. Nothing else in the Decision changes.
+> run, for the reasons recorded there. Nothing else in the Decision changes, but two counts in the
+> 2026-12-06 table are dated: the desktop suite is **sixteen** journeys in ten spec files (not
+> fifteen), and four opt-in desktop visual baselines are committed under
+> `apps/desktop/e2e/specs/__screenshots__/visual.spec.ts/` (`pnpm test:e2e:visual`, host-bound;
+> TESTING §2 and §12.1).
 
 ## Context
 

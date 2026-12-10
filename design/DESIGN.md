@@ -296,8 +296,9 @@ desktop restores and the phone does not need).
 ## 4. Screen inventory
 
 Milestones: **MVP** = M2 client scope, **M3** = stats, search, offline downloads,
-multi-device resume, **M4** = analysis, transcode, lyrics, recommendations. A screen marked M3 is
-present in navigation on day one but renders the *labelled* placeholder, never a dead link.
+multi-device resume, **M4** = analysis, transcode, recommendations. Lyrics were scheduled for M4
+and did not ship; no open plan carries them. A screen marked M3 is present in navigation on day
+one but renders the *labelled* placeholder, never a dead link.
 
 | # | Screen | Purpose | Primary action | Platform | Milestone | Empty / loading / error |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -316,16 +317,16 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 13 | Queue panel | Reorder, remove, see what is next | Reorder | Desktop | MVP | E: "Nothing queued" · L: skeleton 4 rows |
 | 14 | Now playing | Full-screen transport, artwork, queue/lyrics | Play / pause | Android | MVP (shuffle and repeat M3) | Lyrics tab: "Arrives in M4" · Err: offline and not downloaded → "This track is not downloaded" · A resume point from another device shows as one button, `Continue from 3:03` |
 | 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3 — shipped** | E: `No downloads` with no explanatory sentence · each row is the stored copy, badged `Stored copy` · failed tracks are their own rows with one `Retry downloads` · the storage line is `used / budget` · Err: one-line banner, the list stays |
-| 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
+| 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3 — not shipped** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp. Android adds a *Diagnostics* section whose one row is `Pending edits` with a count, shown only while the offline queue is not empty |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
 | 19 | Stats | Top tracks, albums and artists, read-only | (read-only) | Both | **M3 — shipped** | Desktop gated on `stats.detail`; the nav item and route render nothing without it · Android: three independent sections; a section under 30 plays shows `Not enough plays yet` instead of a list; each section's failure is its own one-line banner with Retry; `Stats unavailable` when the capability is absent |
 | 20 | Search | Cross-entity query | Open result | Both | **M3 — shipped** | Desktop gated on the `search` capability (`features.search`); the nav item and route render nothing without it · E: `No results for "<query>"` echoes the query as data · L: 6 skeleton rows · Err: banner with Retry · Android: grouped Tracks/Albums/Artists, `No results` when all three are empty, nothing under two characters |
 | 21 | Recommendations / mood collections | Content-based suggestions (`GET /recommendations/*`, capability `recommendations`) | Play track | Both | **M4 — shipped on both clients** | Every row carries its reason as a badge (`Similar`, `You play`, `Rediscover`), never a sentence · Android: two labelled lists behind the Library's *For you* chip, plus radio from one row · Desktop: a capability-gated `/for-you` route with the two lists and `Play radio` in the track panel · E: `Nothing forgotten` / `No discovery yet` / `Nothing similar` · Err: one line + Retry, never an empty list |
-| 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
+| 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4 — not shipped** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
-| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
+| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3 — shipped on desktop** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
 designed once. 15 (offline manager), 19 (stats), 20 (search), 21 (recommendations) and 25
@@ -503,7 +504,7 @@ reinforcement. Telemetry reports the playhead as `positionMs` on both clients, w
 
 **Resume from another device** is an offer, not an action, and it is asked once per session from
 `GET /server/playback`, filtered to other devices and to listens that did not finish. Android offers
-it as one button above the seek (`Continue from 3:03`) when the position is past five seconds and
+it as one button below the seek, above the transport row (`Continue from 3:03`) when the position is past five seconds and
 before 95 % of the track; pressing it moves the playhead and ignoring it leaves playback alone.
 Desktop offers it as a persistent toast (`Resume playback`, action `Resume track`) when the position
 is at least 3 s in and at least 15 s from the end; the toast never appears while this device already
@@ -513,24 +514,23 @@ capability-gated (AC-03): a server without `playback.resume` shows nothing.
 
 ### 5.7 Offline download (Android · M3)
 
-Deferred to M3 by `PRODUCT_SPEC.md` §6.1. The MVP has no download manager and no offline
-capability badge; the states below are fixed now so the M3 build does not have to redesign rows,
-copy or icons. In an MVP build, no row may show a download affordance.
+Implemented in `apps/mobile/src/features/downloads` (2026-12-10). A download is explicit and
+album-scoped: the album header's **Keep offline** is the only entry point, and the offline
+manager lists the rows. No other row carries a download affordance.
 
-1. Entry points: long-press any row → **Keep offline**; the download button in now playing; or
-   the album header's **Keep offline** for the whole album.
-2. Downloads are **explicit**. Nothing is pre-cached "just in case" except a read-through
-   metadata cache (ADR-0007 / §8.2). The row shows a teal download ring; the sidebar-equivalent
-   badge in now playing becomes `teal` **Offline**.
-3. Queue behaviour: 3 concurrent, Wi-Fi by default, pause on low storage with a banner that names
-   the shortfall ("2.1 GB needed, 800 MB free").
-4. Offline use: cached rows are fully interactive; non-cached rows are visible but inert with
-   "Needs connection" on tap. The app bar shows `Offline · 412 tracks cached` — state is never
-   communicated by colour alone.
-5. Removing a download is reversible for 5 s via toast undo and never requires a dialog.
-6. Reconciliation on reconnect: any cached `track.id` whose `GET /tracks/{id}` returns 404 is
-   dropped from the cache once, with a single summary toast ("2 downloads are no longer in your
-   library"). The client never keeps a library entry the server does not have.
+1. States: `queued`, `downloading`, `ready` and `failed`, one row per track in the app's SQLite
+   database (`download_tracks`). A failure is a row with **Retry downloads**, not a toast.
+2. Downloads are **explicit** and **serial**: one attempt at a time, because parallel FLACs on a
+   phone finish none of them sooner and starve the player's stream. There is no Wi-Fi-only
+   preference and no undo toast.
+3. Eviction is least-recently-used against a size budget, with the currently playing track
+   pinned: an explicit download may be evicted, the track being listened to never is.
+4. Offline use: a `ready` row is played from the local file with no network; a track without one
+   streams, and its failure is the failure the player shows. Metadata comes from the row, so the
+   lock screen keeps the right title.
+5. An album rebuilt from local rows is marked `staleSince` and never gains a track the server did
+   not return.
+6. Removing a download deletes the local file only.
 
 ### 5.8 Recovering from a failed upload
 
@@ -632,7 +632,7 @@ cannot also show.
 | Cancel an in-flight upload | Yes | States how many bytes already sent will be discarded. |
 | Discard unsaved metadata | Yes | Counts the changed files. |
 | Organise library (apply) | Yes | Names the move count. Typing `ORGANISE` is required before the confirm enables; the dry-run plan alone moves nothing. |
-| Remove an offline download | No | Undo toast, 5 s. |
+| Remove an offline download | No | Deletes the local file only; no undo. |
 | Clear the queue | No | Undo toast, 5 s. |
 | Remove one row from the queue | No | Undo toast. |
 | Retry / pause / resume an upload | No | Not destructive. |
@@ -877,16 +877,17 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
 1. **Delete semantics.** Decided (ADR-0019): the clients delete the audio file with the row, by
 default, behind a typed confirmation; keeping the file is the alternative in the same dialog. If
 users report the confirmation as too heavy, M3 revisits a trash directory.
-2. **Desktop offline listening.** §9 forbids an offline mutation queue, but read-caching audio on
+2. **Desktop offline listening.** `docs/ARCHITECTURE.md` §9 allows exactly one offline write —
+   the playlist-edit queue on mobile — but read-caching audio on
    desktop is not decided. Current answer: no — the phone is the offline client.
 3. **Multi-device resume (M3).** Decided and shipped on both clients: `GET /server/playback` exists,
    and both players report `positionMs` with every listen so the next device has a position. The
-   offer is one button above the seek on Android (`Continue from 3:03`) and a persistent toast on
-   desktop (see §5.6). A "continue listening" list across tracks is not built; the queue stays the
-   user's.
-   **Lyrics stay deferred** (§11.5): the now-playing tab keeps its `Arrives in M4` placeholder until
+   offer is one button below the seek, above the transport row on Android (`Continue from 3:03`)
+   and a persistent toast on desktop (see §5.6). A "continue listening" list across tracks is not
+   built; the queue stays the user's.
+   **Lyrics stay deferred** (item 5): the now-playing tab keeps its `Arrives in M4` placeholder until
    `lyrics` lands in the contract, and nothing in this release promises time-sync.
 4. **Smart collection editor.** Rules are a closed enum; the UX is a form of three rows, not a
    query builder. Needs a dedicated screen spec before M3.
-5. **Lyrics (M4).** Static first, time-synced later; the now-playing tab must not promise sync
-   until `lyrics` lands.
+5. **Lyrics (deferred, unassigned).** Static first, time-synced later; the now-playing tab must
+   not promise sync until `lyrics` lands. M4 shipped without it.

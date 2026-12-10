@@ -417,9 +417,11 @@ Non-obvious choices:
   digest no track owns any more and enforces the size cap; nothing in Postgres tracks the cache.
 - **`search_doc` is a generated `tsvector`** over title/artist/album with `unaccent` +
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
+  Migration `0006_search_tuning.sql` adds the albums and artists trigram indexes and backfills
+  `search_doc` with `unaccent`, so rows imported before the tuning match a folded query.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
-  `position_ms` is nullable and additive (migration `0006`): it records the playhead offset a
+  `position_ms` is nullable and additive (migration `0006_playback_position.sql`): it records the playhead offset a
   client reported with the event, which `ms_played` alone cannot express after a seek; events
   ingested before it existed report `ms_played` as their resume position.
 - **Recommendations read the same rows the same way.** No precomputed table, no nightly batch, no
@@ -461,21 +463,20 @@ Deferred but designed for: `lyrics`. Adding it is an additive migration.
 Base path `/api/v1`. Full contract: [`docs/api/openapi.yaml`](api/openapi.yaml); conventions,
 errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 
-| Area | Endpoints (MVP) |
+| Area | Endpoints |
 | --- | --- |
 | Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
 | Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats`, `GET /server/stats/tracks`, `GET /server/stats/albums`, `GET /server/stats/artists`, `GET /server/stats/year-in-review` |
-| Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}` |
-| Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
-| Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
-| Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
-| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `POST /playlists/mutations` (offline queue replay, M3) — manual and smart playlists share one table and one surface |
+| Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}`, `POST /tracks/delete` |
+| Media | `GET /tracks/{id}/stream`, `HEAD /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
+| Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres`, `PATCH /genres/{id}` |
+| Upload | `POST /uploads`, `GET /uploads/{id}`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
+| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `DELETE /playlists/{id}/items/{itemId}`, `POST /playlists/mutations` (offline queue replay, M3) — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Organise | `GET /library/organise/plan` (dry-run diff, nothing moves), `POST /library/organise/apply` (explicit `confirm`, enqueues `library.organise`; the worker renames and updates `tracks.file_path`) |
 | Playback | `POST /playback/events`, `GET /server/playback` |
 | Recommendations | `GET /recommendations/radio`, `GET /recommendations/forgotten`, `GET /recommendations/discovery` — deterministic rows derived from the index and play history, each with a `reason` (M4) |
 | Search | `GET /search` — ranked `tsvector` + `pg_trgm`, grouped, one cursor per group |
-| Stats | `GET /server/stats/tracks`, `/albums`, `/artists`, `/year-in-review` |
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
 (`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list
 endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, and
@@ -663,7 +664,7 @@ capabilities in `/server/info`.
 | --- | --- |
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
-| **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
+| **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. Three migrations share the `0006_` prefix (`0006_playback_position.sql`, `0006_search_tuning.sql`, `0006_track_features.sql`) because `schema_migrations` keys rows by filename: renumbering them would re-run an already-applied migration under a new name. |
 | **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, and `media.derivative` when the transcode cache is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |

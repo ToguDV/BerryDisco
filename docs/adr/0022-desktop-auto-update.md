@@ -79,7 +79,7 @@ execution itself remains unproven and unclaimed until signing exists (owner defe
   remaining work is flipping `unsignedBuild` in `index.ts` and executing the rollback runbook,
   not building the channel under time pressure.
 - Scheduling (launch + 6 h, single-flight, stop), the `-rc.` rule and the
-  decline-disarms-install-on-quit rule are covered by 15 unit tests that fail without the module.
+  decline-disarms-install-on-quit rule are covered by 18 unit tests that fail without the module.
 - A support log now names the feed (`autoupdate.checking`, `feedPath` …) and every failure mode
   (`autoupdate.check.failed`, `autoupdate.error`, `autoupdate.install.deferred`) without a
   credential or a library path (the existing logger redaction applies).

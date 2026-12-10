@@ -205,8 +205,9 @@ web UI.
 
 1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
    p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing.
-2. A playlist created offline on Android replays once on reconnect and produces exactly one server
-   state, with no duplicates after a second replay attempt (idempotency proven by test).
+2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
+   produces exactly one server state, with no duplicates after a second replay attempt
+   (idempotency proven by test); a create and a rename are online-only by design.
 3. Stats screens match a hand-written SQL ground truth for 10 tracks, including a track played
    twice in one session.
 4. A downloaded album plays with the server stopped; the UI marks metadata as stale and does not
