@@ -27,6 +27,13 @@ export function findMigrationsDir(): string {
   );
 }
 
+/**
+ * The migration files in application order. A numeric prefix may repeat — `0006` does, three times
+ * (`playback_position`, `search_tuning`, `track_features`, all landed 2026-12-10) — and that is not a
+ * collision: `schema_migrations` is keyed by filename and this sort is lexicographic, so a shared
+ * prefix is ordered by name, and all three are additive. A prefix that is not four digits, or a name
+ * that is not `NNNN_words.sql`, is ignored rather than guessed at.
+ */
 export async function listMigrations(dir = findMigrationsDir()): Promise<string[]> {
   const entries = await readdir(dir);
   return entries.filter((name) => MIGRATION_RE.test(name)).sort();
