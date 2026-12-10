@@ -5,6 +5,8 @@ export const QUEUES = {
   importScan: 'import.scan',
   tagsWrite: 'tags.write',
   libraryGc: 'library.gc',
+  /** Transcode cache producer (ADR-0021). Registered by the worker only when enabled. */
+  mediaDerivative: 'media.derivative',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -18,14 +20,31 @@ export interface BossLogger {
   error: (obj: object, msg?: string) => void;
 }
 
+/**
+ * Queues a deployment creates. `media.derivative` exists only when the transcode cache is enabled
+ * (ADR-0021): creating an always-empty queue is the drift the runtime test in
+ * `apps/worker/src/runtime.test.ts` exists to prevent.
+ */
+export function enabledQueues(transcodeEnabled: boolean): QueueName[] {
+  return (Object.values(QUEUES) as QueueName[]).filter(
+    (queue) => queue !== QUEUES.mediaDerivative || transcodeEnabled,
+  );
+}
+
+export interface BossOptions {
+  schema?: string;
+  /** Queues to create at boot; defaults to every name in `QUEUES`. */
+  queues?: readonly QueueName[];
+}
+
 export async function startBoss(
   connectionString: string,
   logger?: BossLogger,
-  schema = 'pgboss',
+  options: BossOptions = {},
 ): Promise<PgBoss> {
   const boss = new PgBoss({
     connectionString,
-    schema,
+    schema: options.schema ?? 'pgboss',
     application_name: 'berrydisco',
     max: 5,
   });
@@ -35,7 +54,7 @@ export async function startBoss(
   });
 
   await boss.start();
-  for (const queue of Object.values(QUEUES)) {
+  for (const queue of options.queues ?? (Object.values(QUEUES) as QueueName[])) {
     await boss.createQueue(queue, {
       retryLimit: JOB_RETRY_LIMIT,
       retryDelay: JOB_RETRY_DELAY_SECONDS,
@@ -56,4 +75,6 @@ export interface JobEnvelope {
   trackId?: string;
   /** `tags.write`: value of `tracks.tag_write_revision` at PATCH time. */
   revision?: number;
+  /** `media.derivative`: derivative profile name, e.g. `aac-160`. */
+  profile?: string;
 }

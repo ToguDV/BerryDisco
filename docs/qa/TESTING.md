@@ -172,22 +172,23 @@ The shared toolkit (`packages/test-utils/src/index.ts`, nine exports). It is wha
 `apps/api/test/helpers.ts` adds `createHarness()`: it boots the real Fastify app with
 `app.listen({port: 0})` against the test config, wires a synchronous in-process `enqueue` (so
 `import.upload`, `import.scan` and `tags.write` run without pg-boss), and exposes
-`{app, sql, config, baseUrl, dataDir, workerCtx, awaitTagWrites, close}`. Requests go over a real
+`{app, sql, config, baseUrl, dataDir, workerCtx, awaitTagWrites, awaitJobs, ffmpegRuns, close}`. Requests go over a real
 socket through `call(baseUrl, method, path, {token, body, headers})`, which returns
 `{status, body, headers, text}`; `app.inject()` is not used. That is the whole harness. There is no
 `startApi`, `loginAs`, `buildTempLibrary`, `frozenClock`, `expectError` or `captureLogs`.
 
-The fixture set is **seven** files, 282 295 B in total, committed under `test/fixtures/` (no LFS;
+The fixture set is **eight** files, 292 717 B in total, committed under `test/fixtures/` (no LFS;
 the only generator is for the bomb, below):
 
 | File | Covers |
 | --- | --- |
 | `01-test-track.flac` | FLAC, complete tags, embedded PNG cover; the tag-writer happy path |
 | `02-mp3-track.mp3` | MP3, ID3v2.4 tags, no cover |
-| `03-alac.m4a` | ALAC in MP4; must be rejected at import with `unsupported_codec` |
+| `03-alac.m4a` | ALAC in MP4; rejected at import with `unsupported_codec` while the transcode cache is off, and the derivative source when it is on (ADR-0021) |
 | `04-untagged.mp3` | MP3 with no tags; filename fallback and `metadataConfidence: low` |
 | `05-second-track.flac` | Second FLAC with distinct bytes and tags (two-track libraries) |
 | `06-aac-faststart.m4a` | AAC in MP4 with `moov` before `mdat`; forces the writer to shift chunk offsets |
+| `07-wma-track.wma` | WMA (wmav2, 1 s): the AC-21 rejection when the cache is off, the end-to-end input when it is on |
 | `bomb-cover.flac` | FLAC with ordinary tags and a valid 7000 × 7000 Adam7-interlaced PNG cover that inflates to 147 MB of RGB: SEC-23's decompression bomb, 173 958 B |
 
 [`test/fixtures/README.md`](../../test/fixtures/README.md) is the source of that table and carries
@@ -280,6 +281,41 @@ retries its healthy siblings".
 Throughput is measured with `scripts/bench-import.ts` (fixtures, real pg-boss, real worker) at
 `CONCURRENCY=1,2,4`; the numbers and the command are in [`CHANGELOG.md`](../../CHANGELOG.md). It is a
 developer tool, not a gate: it truncates the database it points at.
+
+### 3.7 Transcode cache (ADR-0021)
+
+The cache is opt-in, so its tests have two halves: the pure policy (profiles, path, eviction,
+`detectAudio` with the switch off and on) needs no database, and the job plus the HTTP behaviour
+need Postgres and a real ffmpeg (installed on this host). Nothing here runs on a sold device or
+uses a signed build.
+
+| File | Case | Expected |
+| --- | --- | --- |
+| `packages/fs/src/derivatives.test.ts` | ALAC/APE/WMA/DSD profile mapping | `aac-160`, `audio/mp4`; FLAC/MP3/AAC/Vorbis/Opus/PCM stay unmapped |
+| same | `detectAudio` with the switch off | `.wma`, `.ape`, `.dsf`, and a WMA renamed `.flac` throw `UnsupportedCodecError` (AC-21) |
+| same | `detectAudio` with the switch on | WMA/APE/DSD accepted by extension + signature; content that disagrees with its extension is still refused |
+| same | `derivativeRelativePath` | `transcode/{sha256}/aac-160.m4a`; a digest that is not lowercase hex throws |
+| same | `derivativeSize` / `touchDerivative` | empty and missing files are not ready; touch moves mtime forward |
+| `apps/worker/src/transcode-cache.test.ts` | Under the cap | nothing evicted |
+| same | Over the cap | least-recently-used files removed until the total fits; touched file kept |
+| same | Crash leftovers | `.part-*` older than an hour removed, one an encoder is writing kept and not counted |
+| `apps/worker/src/transcode.test.ts` | argv | fixed prefix, `-protocol_whitelist file`, the input demuxer, `-t 14400`, `-threads`, the output muxer and the absolute source; a missing binary rejects with `ENOENT` |
+| same | ALAC fixture, real ffmpeg | `transcode/{sha256}/aac-160.m4a` written, MP4 `ftyp`, original untouched |
+| same | Second run | `cached`, ffmpeg spawned once, log line `media.derivative cache hit` |
+| same | Encoder failure | job rejects, no derivative and no `.part-*` left |
+| same | Cap smaller than the output | the new derivative is evicted (`evicted: 1`) |
+| same | FLAC track or a deleted track | `skipped` with `codec_not_transcodable` / `track_missing`, no spawn |
+| `apps/api/test/integration/transcode.test.ts` | Import a WMA with the cache on | imported, derivative produced, `/server/info` advertises `transcode.cache` and the three extensions |
+| same | `GET /stream` with a derivative | derivative bytes, `audio/mp4`, `X-Berry-Audio-Source: derivative`, `X-Berry-Transcode-Profile: aac-160` |
+| same | `GET /download` | the original WMA bytes, `X-Berry-Audio-Source: original` |
+| same | `Range` on a derivative | `206` with `Content-Range` against the derivative's size |
+| same | Second play | no ffmpeg invocation |
+| same | Derivative deleted, then streamed | original bytes first, job re-enqueued, next play derivative |
+| same | Cache off | `POST /uploads` for `.wma` is `415 unsupported_codec`, no `transcode.cache` capability, zero spawns |
+
+Derivative playback on a physical Android device is **not** verified: the owner deferred
+physical-device testing on 2026-12-10. The evidence above is the HTTP contract plus byte checks on
+this host; do not describe ExoPlayer behaviour on a device as tested.
 
 
 ## 4. Mandatory security test cases

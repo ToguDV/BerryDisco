@@ -8,7 +8,20 @@ import { errors, zodToDetails } from './lib/errors.js';
 import type { AuthService } from './lib/auth.js';
 import type { RateLimiter } from './lib/rate-limit.js';
 
-export type EnqueueFn = (queue: QueueName, data: JobEnvelope) => Promise<string | null>;
+export interface EnqueueOptions {
+  /**
+   * pg-boss singleton key: while a job with this key is queued or active, another send with the
+   * same key is ignored. The stream route uses it so ten cache-miss plays of an ALAC track
+   * enqueue one `media.derivative` job, not ten (ADR-0021).
+   */
+  singletonKey?: string;
+}
+
+export type EnqueueFn = (
+  queue: QueueName,
+  data: JobEnvelope,
+  options?: EnqueueOptions,
+) => Promise<string | null>;
 
 export interface AppContext {
   sql: Sql;

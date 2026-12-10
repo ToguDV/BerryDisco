@@ -255,7 +255,10 @@ therefore treat `Track.sha256` as immutable only between edits, never as a stabl
 `server/info` advertises `limits.maxUploadBytes` (2 GiB in the reference configuration),
 `limits.allowedCodecs` (`flac, mp3, m4a, aac, ogg, opus, wav, aiff`) and
 `limits.maxTrackDurationSec` (4 hours). Oversized requests return 413, disallowed codecs 415.
-There is no transcode in v1: unsupported codecs are rejected at import, never at play time.
+ALAC, APE, WMA and DSD are rejected at import with `unsupported_codec` on a server whose
+transcode cache is off. When `features.transcodeCache` is true (ADR-0021), the allow-list also
+contains `wma`, `ape` and `dsf`, those files import, and `/stream` answers with a derivative once
+the worker has produced it; the codec check at import never becomes a play-time failure.
 
 There is no limit on how many files one import may contain: `POST /uploads` allows 3600 sessions
 per hour and 64 open at once, so a folder of thousands of tracks is slow, never refused
@@ -300,7 +303,10 @@ larger than `limits.maxUploadBytes` is 413 `payload_too_large` with no session, 
 import job left behind.
 ## 8. Streaming and caching
 
-`GET` and `HEAD /tracks/{trackId}/stream` serve the stored original.
+`GET` and `HEAD /tracks/{trackId}/stream` serve the stored original, or a transcode-cache
+derivative when the server advertises `transcode.cache` and one exists for this track (ADR-0021).
+The response is otherwise identical, so a client keeps one URL, one `Range` implementation and one
+ETag check.
 
 | Header | Value | Purpose |
 | --- | --- | --- |
@@ -311,6 +317,8 @@ import job left behind.
 | `ETag` | Weak, opaque, id + digest derived | Cheap revalidation. |
 | `Cache-Control` | `private, max-age=0, must-revalidate` | Never serve a stale file after re-import. |
 | `Content-Disposition` | `inline` on stream, `attachment` on download | Play versus save. |
+| `X-Berry-Audio-Source` | `original` or `derivative` | Which bytes answered; a derivative has a different container and size. |
+| `X-Berry-Transcode-Profile` | e.g. `aac-160`, present only on a derivative | Names the cache entry; ignore profiles you do not know. |
 
 Only single ranges are supported: a multi-range request (`bytes=0-99,200-299`) is answered with
 200 and the whole file, which is legal and keeps the handler simple. `HEAD` returns the same
@@ -327,11 +335,14 @@ headers and status (200 or 206) without a body.
 | `Range` on `HEAD` | 206 | Headers only, no body |
 
 `GET /tracks/{trackId}/download` returns the same bytes with `Content-Disposition: attachment`
-and an RFC 5987 `filename*`; it is how clients materialise a "keep offline" copy.
+and an RFC 5987 `filename*`; it is how clients materialise a "keep offline" copy. **It always
+returns the original**, never a derivative: it is the "give me the file I own" route.
 `GET /tracks/{trackId}/cover` returns `image/jpeg` or `image/png`, supports `If-None-Match`, and
 returns 404 `details.reason: no_cover` when the track has no art - render a placeholder, never
-retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) because the clients
-cannot decode them; a transcode cache is M4.
+retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) unless the server's
+transcode cache is enabled; with `TRANSCODE_ENABLED` the worker produces
+`derived/transcode/{sha256}/{profile}.{ext}`, the stream serves it, and a play that arrives before
+it exists gets the original bytes plus `X-Berry-Audio-Source: original` while the job is queued.
 ### 8.1 Tag edits and file write-back
 
 `PATCH /tracks/{trackId}` returns 200 with the edited `Track` immediately and sets
@@ -391,6 +402,7 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `playlists.reorder` | Playlist CRUD, item reorder by full permutation. |
 | `collections.smart` | Rule-based collections with a closed field/operator enum. |
 | `playback.events` | Playback telemetry ingestion. |
+| `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
 
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
@@ -497,7 +509,7 @@ completes or `DELETE`s its session.
 | Stats detail | M3 | Per-genre, per-year and top-track breakdowns; v1 only returns totals from `/server/stats`. |
 | Multi-device resume and device list | M3 | `GET /server/playback` does not exist; only `logout` with `allDevices` manages sessions. |
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
-| Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
+| Transcode cache | M4, opt-in | `features.transcodeCache` gates it (ADR-0021). Off by default: those codecs are rejected at import. On: the worker produces `derived/transcode/{sha256}/{profile}.{ext}` and `/stream` serves it; `/download` stays original. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
 | Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |

@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, open, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import type { AppConfig } from '@berrydisco/config';
-import type { Sql, Tx } from '@berrydisco/db';
+import type { JobEnvelope, QueueName, Sql, Tx } from '@berrydisco/db';
 import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import type { ImportWarning } from '@berrydisco/contracts';
 import {
@@ -19,6 +19,7 @@ import {
   UnsupportedCodecError,
 } from '@berrydisco/fs';
 import { parseTrack, type AlbumHint } from './metadata.js';
+import { enqueueDerivative } from './transcode.js';
 
 export interface WorkerLogger {
   info: (obj: object, msg?: string) => void;
@@ -33,6 +34,12 @@ export interface WorkerContext {
   derivedRoot: string;
   inboxRoot: string;
   logger: WorkerLogger;
+  /**
+   * Enqueue a follow-up job (`media.derivative` after an import or scan). Optional so a unit test
+   * or a CLI path can construct a context without a pg-boss instance; the worker wires it to
+   * `boss.send` (ADR-0021).
+   */
+  enqueue?: (queue: QueueName, data: JobEnvelope) => Promise<unknown>;
 }
 
 interface UploadRow {
@@ -288,7 +295,9 @@ async function indexFile(
   }
 
   const header = await readHeader(sourcePath);
-  const parsed = await parseTrack(sourcePath, filename, header, ctx.derivedRoot, hint);
+  const parsed = await parseTrack(sourcePath, filename, header, ctx.derivedRoot, hint, {
+    allowTranscodeCodecs: ctx.config.TRANSCODE_ENABLED,
+  });
 
   let relativePath: string;
   let destination: string;
@@ -376,12 +385,16 @@ async function indexFile(
       return landing.id;
     });
 
-    return {
+    const result: IndexResult = {
       trackId,
       warnings: parsed.warnings,
       status: parsed.warnings.length > 0 ? 'partial' : 'succeeded',
       reused: false,
     };
+    // The derivative is a follow-up job, not part of the import: a slow encode must not hold the
+    // import (AC-07) and a failed one must not fail a track that is already indexed (ADR-0021).
+    await enqueueDerivative(ctx, trackId, parsed.codec);
+    return result;
   } catch (error) {
     if (moved) await rm(destination, { force: true }).catch(() => undefined);
     throw error;
@@ -397,7 +410,7 @@ function errorCodeFor(error: unknown): { code: 'unsupported_codec' | 'import_fai
     const codec = message.split(':')[1] ?? 'unknown';
     return {
       code: 'unsupported_codec',
-      message: `${codec} is not supported in v1; transcoding arrives in M4.`,
+      message: `${codec} is not supported by this server; the transcode cache is disabled (TRANSCODE_ENABLED).`,
     };
   }
   if (message === 'track_too_long') {

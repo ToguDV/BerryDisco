@@ -573,9 +573,12 @@ scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
 - Fixed prefix `-nostdin -hide_banner -loglevel error -nostats -protocol_whitelist file`. The
   whitelist removes `http`, `tcp`, `concat`, `gopher`, so a crafted container cannot make ffmpeg
   open a URL.
-- Demuxer taken from our own detection (`-f flac`), output capped with `-t 14400`, `-threads 1`.
+- Demuxer taken from our own detection (`-f flac`), output capped with `-t 14400`, `-threads 1`
+  (`MEDIA_THREADS`, default 1).
 - Transcode jobs run at worker concurrency 1 so a Pi 5 cannot be pinned by four jobs.
-- Output only to `derived/transcode/{sha256}/{profile}.{ext}`; ffmpeg never writes into `library/`.
+- Output only inside `derived/transcode/{sha256}/`: ffmpeg writes `{profile}.{ext}.part-{uuid}` and
+  the worker `rename()`s it over the profile name, so a half-written file is never visible and
+  nothing ever writes into `library/`.
 
 ### 6.6 Outbound requests
 

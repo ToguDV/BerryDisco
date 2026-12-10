@@ -82,7 +82,12 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
       name: ctx.config.SERVER_NAME,
       version: SERVER_VERSION,
       apiVersion: API_VERSION,
-      capabilities: [...CAPABILITIES],
+      capabilities: [
+        ...CAPABILITIES,
+        // M4 capability, advertised only when the operator enabled the cache (ADR-0021). A client
+        // that sees it may expect ALAC/APE/WMA/DSD to be accepted and streamed as a derivative.
+        ...(ctx.config.TRANSCODE_ENABLED ? ['transcode.cache'] : []),
+      ],
       limits: {
         maxUploadBytes: ctx.config.maxUploadBytes,
         allowedCodecs: ctx.config.allowedCodecs,
@@ -92,7 +97,7 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         uploadResume: true,
         dedupeBySha256: true,
         rangeStreaming: true,
-        transcodeCache: false,
+        transcodeCache: ctx.config.TRANSCODE_ENABLED,
         smartCollections: true,
         playbackEvents: true,
         search: false,

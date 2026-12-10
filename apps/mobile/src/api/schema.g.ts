@@ -242,7 +242,7 @@ export interface paths {
         };
         /**
          * Stream the original audio file
-         * @description Serves the stored original with `Accept-Ranges: bytes`; `Range` requests return 206 and an unsatisfiable range returns 416 with `Content-Range: bytes *\/<size>`. The weak ETag lets a client revalidate without re-downloading, and `Cache-Control` is deliberately `private, max-age=0, must-revalidate` so a seek never serves a stale file after a re-import.
+         * @description Serves the stored original with `Accept-Ranges: bytes`; `Range` requests return 206 and an unsatisfiable range returns 416 with `Content-Range: bytes *\/<size>`. The weak ETag lets a client revalidate without re-downloading, and `Cache-Control` is deliberately `private, max-age=0, must-revalidate` so a seek never serves a stale file after a re-import. When the server advertises `transcode.cache` and a derivative of this track exists, the same response carries the derivative instead: `X-Berry-Audio-Source: derivative`, the profile name in `X-Berry-Transcode-Profile`, the derivative's container `Content-Type` and its own weak ETag. Without a derivative the bytes are the original and `X-Berry-Audio-Source` says `original`; the server enqueues the transcode job, so a later play can use it. `GET /tracks/{trackId}/download` is unaffected: it always serves the original file.
          */
         get: operations["streamTrack"];
         put?: never;
@@ -251,7 +251,7 @@ export interface paths {
         options?: never;
         /**
          * Headers for the stream (HEAD)
-         * @description Same resolution and headers as `GET /tracks/{trackId}/stream` without a body. Clients use it to probe `Content-Length`, `Accept-Ranges`, the container `Content-Type` and the ETag before deciding whether to seek or to request a transcode in a later milestone.
+         * @description Same resolution and headers as `GET /tracks/{trackId}/stream` without a body, including `X-Berry-Audio-Source` and `X-Berry-Transcode-Profile` when a derivative answers. Clients use it to probe `Content-Length`, `Accept-Ranges`, the container `Content-Type` and the ETag before deciding whether to seek.
          */
         head: operations["headTrackStream"];
         patch?: never;
@@ -1702,7 +1702,7 @@ export interface components {
         ServerLimits: {
             /** @description Largest accepted upload in bytes. */
             maxUploadBytes: number;
-            /** @description Acceptable container/codec extensions, lowercase. */
+            /** @description Acceptable container/codec extensions, lowercase. A server with `features.transcodeCache: true` also lists `wma`, `ape` and `dsf`, which it accepts at import and streams through the transcode cache. */
             allowedCodecs: string[];
             /** @description Longest accepted audio duration in seconds. */
             maxTrackDurationSec: number;
@@ -1731,7 +1731,7 @@ export interface components {
             dedupeBySha256: boolean;
             /** @description HTTP Range and 206 responses are supported. */
             rangeStreaming: boolean;
-            /** @description Transcode cache exists (M4). */
+            /** @description Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false */
             transcodeCache: boolean;
             /** @description Rule-based playlists and collections are available. */
             smartCollections: boolean;
@@ -2608,10 +2608,20 @@ export interface components {
          */
         ContentLength: number;
         /**
-         * @description Container-derived media type of the stored original (for example `audio/flac`, `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/wav`). Clients should not assume it.
+         * @description Container-derived media type of the served file (for example `audio/flac`, `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/wav`). A derivative (transcode cache) answers with its own container, normally `audio/mp4`. Clients should not assume it.
          * @example audio/flac
          */
         ContentTypeAudio: string;
+        /**
+         * @description Which byte source answered a media request. `original` is the file stored in the library; `derivative` is a transcode cache entry, advertised as `transcode.cache`.
+         * @example derivative
+         */
+        XBerryAudioSource: "original" | "derivative";
+        /**
+         * @description Profile of the derivative being served. Present only when `X-Berry-Audio-Source` is `derivative`; the same name appears in the cache path `derived/transcode/{sha256}/{profile}.{ext}`. Unknown profiles are ignored.
+         * @example aac-160
+         */
+        XBerryTranscodeProfile: string;
         /**
          * @description Forces revalidation so a re-imported file is never served stale.
          * @example private, max-age=0, must-revalidate
@@ -3510,6 +3520,8 @@ export interface operations {
                     ETag: components["headers"]["ETag"];
                     "Cache-Control": components["headers"]["CacheControlMedia"];
                     "Content-Disposition": components["headers"]["ContentDispositionInline"];
+                    "X-Berry-Audio-Source": components["headers"]["XBerryAudioSource"];
+                    "X-Berry-Transcode-Profile": components["headers"]["XBerryTranscodeProfile"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3527,6 +3539,8 @@ export interface operations {
                     "Content-Length": components["headers"]["ContentLength"];
                     ETag: components["headers"]["ETag"];
                     "Cache-Control": components["headers"]["CacheControlMedia"];
+                    "X-Berry-Audio-Source": components["headers"]["XBerryAudioSource"];
+                    "X-Berry-Transcode-Profile": components["headers"]["XBerryTranscodeProfile"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -3574,6 +3588,8 @@ export interface operations {
                     "Content-Length": components["headers"]["ContentLength"];
                     ETag: components["headers"]["ETag"];
                     "Cache-Control": components["headers"]["CacheControlMedia"];
+                    "X-Berry-Audio-Source": components["headers"]["XBerryAudioSource"];
+                    "X-Berry-Transcode-Profile": components["headers"]["XBerryTranscodeProfile"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -3586,6 +3602,8 @@ export interface operations {
                     "Content-Range": components["headers"]["ContentRange"];
                     "Content-Length": components["headers"]["ContentLength"];
                     ETag: components["headers"]["ETag"];
+                    "X-Berry-Audio-Source": components["headers"]["XBerryAudioSource"];
+                    "X-Berry-Transcode-Profile": components["headers"]["XBerryTranscodeProfile"];
                     [name: string]: unknown;
                 };
                 content?: never;

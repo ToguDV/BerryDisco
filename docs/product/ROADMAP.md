@@ -80,10 +80,9 @@ schema applied to a real database.
   reorder (`PATCH /playlists/{id}/items`), and JSONB rule evaluation compiled to a `tracks` query
   with a closed field/operator enum ([ADR-0006](../adr/0006-metadata-and-classification.md)).
 - `apps/worker`: `import.upload`, `import.scan`, `tags.write` and `library.gc` consumers with
-  retries and a dead-letter table. There is no transcode queue: the derivative it would feed is M4
-  work ([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) scope table, “M4 — Analysis and recommendations”), so
-  the queue and its consumer arrive together in that milestone. Declaring the name early made
-  `docs/ARCHITECTURE.md` describe a queue nothing filled.
+  retries and a dead-letter table. M4 adds `media.derivative` (ADR-0021): the queue is created and
+  worked only when `TRANSCODE_ENABLED` is true, so a v1 deployment still runs four consumers and
+  nothing declares a queue it does not fill.
 - Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Proposed): `PATCH /tracks/{id}` rewrites
   MP3/FLAC/M4A tags so the edit survives a rescan; other containers report `unsupported` instead of
   pretending the file changed.
