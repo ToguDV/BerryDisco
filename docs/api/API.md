@@ -462,6 +462,8 @@ exist and the dry-run is safe, so a client may offer the action), while `search`
 `collections.smart`; M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds
 `transcode.cache` and `recommendations`. A server implementing the offline queue also advertises
 `playlists.mutations.replay` (§8.3).
+`transcode.cache` and `recommendations`. This server implements `recommendations` and not the
+transcode cache, so the two are advertised independently.
 
 | Capability | Meaning |
 | --- | --- |
@@ -485,6 +487,7 @@ exist and the dry-run is safe, so a client may offer the action), while `search`
 | `playback.resume` | `GET /server/playback`: latest position per device/track for multi-device resume. |
 | `library.organise` | `GET /library/organise/plan` and `POST /library/organise/apply` exist; the apply moves files. Absent on a server without the action. |
 | `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
+| `recommendations` | `GET /recommendations/radio`, `/forgotten` and `/discovery`; every row carries a `reason` (see §15). |
 
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
@@ -563,6 +566,9 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Search | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Ranked full-text search over tracks, albums and artists; one cursor per group. |
 | Organise | [`planLibraryOrganise`](./openapi.yaml) | `GET /library/organise/plan` | Bearer | Dry-run rename diff; moves nothing (see §8.3). |
 | Organise | [`applyLibraryOrganise`](./openapi.yaml) | `POST /library/organise/apply` | Bearer | Explicit `confirm`, enqueues the worker; 202. |
+| Recommendations | [`startRadio`](./openapi.yaml) | `GET /recommendations/radio` | Bearer | Up to `limit` rows from a track, album or artist seed; a track seed never appears (see §15). |
+| Recommendations | [`getForgottenFavourites`](./openapi.yaml) | `GET /recommendations/forgotten` | Bearer | Played at least once, untouched for 30 days, most-played first. |
+| Recommendations | [`getDiscoveryMix`](./openapi.yaml) | `GET /recommendations/discovery` | Bearer | Never-played tracks near the genres and album artists you play most. |
 | Search (M3) | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Full-text search; 404 on a v1 server. |
 
 ## 11. Rate limits
@@ -613,6 +619,11 @@ completes or `DELETE`s its session.
 | --- | --- | --- |
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
 | Transcode cache | M4, opt-in | `features.transcodeCache` gates it (ADR-0021). Off by default: those codecs are rejected at import. On: the worker produces `derived/transcode/{sha256}/{profile}.{ext}` and `/stream` serves it; `/download` stays original. |
+| Search (`GET /search`) | M3, reserved | Full-text search with trigram tolerance; 404 on v1, gated by capability `search`. |
+| Stats detail | M3 | Per-genre, per-year and top-track breakdowns; v1 only returns totals from `/server/stats`. |
+| Multi-device resume and device list | M3 | `GET /server/playback` does not exist; only `logout` with `allDevices` manages sessions. |
+| Recommendation audio features | M4 | The three `/recommendations/*` surfaces rank from stored metadata and play history and state a `reason` on every row (§15). The `track_features`/embedding half of ADR-0012 is not populated, so `similar_to` never means "sounds like" yet. |
+| Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
 | Prometheus `/metrics` | ops, off by default | Not part of this JSON contract: Prometheus text on the same port, `METRICS_ENABLED=true` plus `METRICS_TOKEN` (401 without it), route absent while off. Metric names: [`OBSERVABILITY.md`](../ops/OBSERVABILITY.md) §6. |
 | Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
@@ -637,3 +648,38 @@ Both clients must implement all of this before shipping.
 13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.
 12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry.
 13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1 except playlist edits queued and replayed through `POST /playlists/mutations` (§8.3).
+
+## 15. Recommendations
+
+The M4 surfaces. They are additive to v1, gated by the `recommendations` capability and
+`features.recommendations`, and derived on read: no table, no model, no external service. Sections
+1–14 keep their numbering because other documents link to them by number.
+
+| Surface | Request | Rows |
+| --- | --- | --- |
+| Radio | `GET /recommendations/radio?seedType=track\|album\|artist&seedId=…` | Up to `limit` (default 20, maximum 50). A `track` seed never appears; an `album` or `artist` seed is a similarity source, not a ban. |
+| Forgotten favourites | `GET /recommendations/forgotten` | Played at least once, last play older than 30 days, most-played first, oldest play breaking ties. |
+| Discovery | `GET /recommendations/discovery` | Never played, nearest the genres and album artists the account plays most (recency-weighted), newest addition first within a match. |
+
+Every row is `{track, reason}`. `reason` is one of `similar_to`, `because_you_play` and
+`rediscover`, and the client states it: a list that cannot explain its order is a list the owner
+will not trust with the library ([ADR-0012](../adr/0012-recommendations-approach.md)).
+
+Ranking is deterministic for a given library and history:
+
+1. **Metadata similarity** (`similar_to`) — same album, then same album artist, then same genre,
+   then release year within ±10. This is the content signal in the sense of ADR-0012 as long as
+   audio features are not populated; the row shape does not change when they are.
+2. **Listening history** (`because_you_play`) — the recency-weighted play score
+   `Σ exp(-Δt / 30 days)`, highest first.
+3. **Untouched** (`rediscover`) — never played, or not played for 30 days, least recently played
+   first.
+
+Each stage is queried with its own `LIMIT` and the rows are merged and de-duplicated in memory, so
+answering 20 rows never scans a whole play history into the response.
+
+Cold start degrades instead of failing. With no play history, radio fills from metadata and labels
+the fill `rediscover`, Discovery returns the newest never-played tracks as `rediscover`, and
+Forgotten favourites returns an empty list — an unplayed track is not forgotten. An empty library
+answers `200` with `{items: []}`. A seed id the library does not contain answers `404 not_found`;
+an unknown `seedType` or missing `seedId` answers `400 invalid_request`.
