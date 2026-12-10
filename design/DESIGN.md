@@ -482,10 +482,11 @@ glyph, `aria-pressed`); there is no mode label in the bar. Telemetry reports the
 
 **Multi-device resume (desktop, M3).** When the server advertises `playback.resume` and another
 device stopped mid-track (at least 3 s in, at least 15 s from the end, not completed), the desktop
-offers that position once per session: a dialog whose body is data only (title · artist ·
-position / duration) with `Resume track` and `Cancel`. It never appears while this device already
-has a queue, and accepting seeks through the player's pending-seek slot once the stream can seek.
-The prompt is capability-gated (AC-03); a server without it shows nothing.
+offers that position once per session as a persistent toast (`Resume playback` + `Resume track`
+action): never a modal, so it cannot block the first click of the session. It never appears while
+this device already has a queue, and accepting plays the track and seeks through the player's
+pending-seek slot once the stream can seek; dismissing the toast settles the offer. The prompt is
+capability-gated (AC-03); a server without it shows nothing.
 
 ### 5.7 Offline download (Android · M3)
 

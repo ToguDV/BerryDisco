@@ -512,7 +512,7 @@ magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
 owns shuffle (a permutation of queue slots, current first, remapped by every queue mutation),
 repeat (off/all/one) and the one-shot pending seek; the player bar is the only place that touches
 the `<audio>` element and reports `positionMs` on each telemetry segment. `GET /server/playback`
-feeds a once-per-session cross-device resume prompt (`components/ResumePrompt.tsx`, pure pick in
+feeds a once-per-session cross-device resume toast (`components/ResumePrompt.tsx`, pure pick in
 `lib/resume.ts`), gated on the `playback.resume` capability. `GET /recommendations/*` feeds the
 capability-gated `/for-you` lists and the track panel's radio action; every row shows its
 server `reason` (`lib/recommendations.ts`) in the table and the queue panel. Auto-update stays a

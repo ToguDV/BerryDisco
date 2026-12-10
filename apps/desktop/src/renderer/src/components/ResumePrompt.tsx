@@ -1,15 +1,14 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PlaybackResumeList, Track } from '@berrydisco/contracts';
 import { get, queryString } from '../lib/api';
-import { formatDuration } from '../lib/format';
 import { hasPlaybackResume } from '../lib/recommendations';
 import { isResumableAt, pickResumeCandidate } from '../lib/resume';
 import { useSessionState } from '../lib/session';
 import { usePlayer } from '../store/player';
-import { ConfirmDialog } from './ui';
+import { useUi } from '../store/ui';
 
-/** Offers already declined (or accepted) this session, keyed by the resume item itself. */
+/** Offers already made this session, keyed by the resume item itself: never offered twice. */
 const settled = new Set<string>();
 
 function offerKey(deviceId: string, trackId: string, startedAt: string): string {
@@ -18,16 +17,19 @@ function offerKey(deviceId: string, trackId: string, startedAt: string): string 
 
 /**
  * The multi-device resume prompt: when the server advertises `playback.resume` and another
- * device stopped mid-track, offer that position once — as a data-only dialog (title, track,
- * offset) — and never while this device already has a queue playing. Accepting plays the
- * track and seeks through the player's pending-seek slot; declining settles the offer for
- * the session so it cannot reappear on the next render.
+ * device stopped mid-track, offer that position once — as a persistent toast (`Resume
+ * playback` + `Resume track`), never a modal, so it cannot block the first click of the
+ * session and never appears while this device already has a queue. Accepting plays the track
+ * and seeks through the player's pending-seek slot; dismissing the toast settles the offer
+ * for the session. The pick itself is pure (`lib/resume.ts`); the track fetch only confirms
+ * the position is still mid-track before the offer is made.
  */
 export function ResumePrompt(): ReactNode {
   const session = useSessionState();
   const queueLength = usePlayer((state) => state.queue.length);
   const playQueue = usePlayer((state) => state.playQueue);
-  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const showToast = useUi((state) => state.showToast);
+  const [offeredKey, setOfferedKey] = useState<string | null>(null);
 
   const capable = session?.signedIn === true && hasPlaybackResume(session.serverInfo ?? undefined);
   const resumes = useQuery({
@@ -42,39 +44,36 @@ export function ResumePrompt(): ReactNode {
     const picked = pickResumeCandidate(resumes.data.items, session?.deviceId);
     if (!picked) return null;
     const key = offerKey(picked.deviceId, picked.trackId, picked.startedAt);
-    return settled.has(key) || dismissedKey === key ? null : picked;
-  }, [resumes.data, session?.deviceId, dismissedKey]);
+    return settled.has(key) || offeredKey === key ? null : picked;
+  }, [resumes.data, session?.deviceId, offeredKey]);
 
   const track = useQuery({
     queryKey: ['track', candidate?.trackId ?? 'none'],
     queryFn: () => get<Track>(`/tracks/${candidate?.trackId ?? ''}`),
-    enabled: candidate !== null && isResumableAt(candidate.positionMs, Number.MAX_SAFE_INTEGER),
+    enabled: candidate !== null,
     staleTime: 60_000,
   });
 
-  if (!candidate || !track.data || !isResumableAt(candidate.positionMs, track.data.durationMs)) {
-    return null;
-  }
-
-  const key = offerKey(candidate.deviceId, candidate.trackId, candidate.startedAt);
-  const artists = track.data.artists.map((artist) => artist.name).join(', ') || track.data.albumArtistName;
-  const body = `${track.data.title} · ${artists} · ${formatDuration(candidate.positionMs)} / ${formatDuration(track.data.durationMs)}`;
-
-  const settle = (): void => {
+  const readyTrack = track.data;
+  const readyCandidate = candidate;
+  useEffect(() => {
+    if (!readyCandidate || !readyTrack) return;
+    if (!isResumableAt(readyCandidate.positionMs, readyTrack.durationMs)) return;
+    if (usePlayer.getState().queue.length > 0) return;
+    if (useUi.getState().toast) return;
+    const key = offerKey(readyCandidate.deviceId, readyCandidate.trackId, readyCandidate.startedAt);
     settled.add(key);
-    setDismissedKey(key);
-  };
+    setOfferedKey(key);
+    showToast('Resume playback', {
+      persistent: true,
+      actionLabel: 'Resume track',
+      action: () => {
+        const artists =
+          readyTrack.artists.map((artist) => artist.name).join(', ') || readyTrack.albumArtistName;
+        playQueue([readyTrack], 0, artists, { startMs: readyCandidate.positionMs });
+      },
+    });
+  }, [readyCandidate, readyTrack, playQueue, showToast]);
 
-  return (
-    <ConfirmDialog
-      title="Resume playback"
-      body={body}
-      confirmLabel="Resume track"
-      onClose={settle}
-      onConfirm={() => {
-        settle();
-        playQueue([track.data], 0, artists, { startMs: candidate.positionMs });
-      }}
-    />
-  );
+  return null;
 }
