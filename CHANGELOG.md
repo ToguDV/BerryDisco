@@ -15,6 +15,16 @@ section claims either is tested or signed.
 
 ### Added
 
+- **`domain/rules.ts` reaches the ADR-0010 100 % branch floor.**
+  `apps/api/src/domain/rules.test.ts` (38 cases) drives every field, operator, artist branch
+  and compiler fallback through `rulesCondition`, asserting the rendered SQL and the bound
+  values separately; the unreachable `artist` case in `expression()` was removed (`expression`
+  now takes the field excluding `artist`). Measured twice on 2026-12-10 (`pnpm coverage`,
+  isolated `berrydisco_cov_gates` database): `rules.ts` 100 % on every axis (102 lines /
+  69 branches), so the `domain/**` floor rises 82/71/100/82 → 100/100/100/100 and the global
+  floors rise to the lower of the two runs (57.19 % lines, 76.19 % branches, 80.84 % functions
+  → 57/76/80/57).
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

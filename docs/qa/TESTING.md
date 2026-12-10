@@ -60,16 +60,15 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 - **Coverage is measured, and gated where the code is security-critical**
   ([ADR-0010](../adr/0010-testing-and-ci-gates.md)). `pnpm coverage` (§3.1) enforces floors taken
   from the measurement, not from ambition: five gates now sit at their measured values and
-  `apps/api/src/lib/ranges.ts` — the module ADR-0010 names at 100% — meets it on every axis
-  (extracted from `routes/stream.ts` on 2026-12-10, with edge-case unit tests). One ADR-0010
-  floor is still **not** met and the gap is named rather than hidden: `domain/rules.ts` branches are
-  64.81% against the requested 100% (§2).
+  `apps/api/src/lib/ranges.ts` — the modules ADR-0010 names at 100% — meet it on every axis
+  (extracted from `routes/stream.ts` on 2026-12-10, with edge-case unit tests; `domain/rules.ts`
+  reached 100% with `apps/api/src/domain/rules.test.ts`). No ADR-0010 floor is left unmet (§2).
 
 ## 2. Test matrix
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 158 files / 18 833 lines: global lines 56.36–56.48 %, branches 74.19–74.27 %, functions 80.49 %, statements = lines, floors 56/74/80/56. Per-glob floors: `apps/api/src/domain/**` 82/71/100/82 (measured aggregate 82.31/71.21/100/82.31 over `rules.ts` plus `recommendations.ts`), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 83.39 % (86.42 % excluding `cli.ts`, 161 lines at 0 %), `domain/rules.ts` branches 64.81 % |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 158 files / 19 049 lines: global lines 57.19 %, branches 76.19–76.21 %, functions 80.84 %, statements = lines, floors 57/76/80/57. Per-glob floors: `apps/api/src/domain/**` 100/100/100/100 (measured aggregate 100 % on every axis over `rules.ts` — 102 lines / 69 branches — plus `recommendations.ts`, 26 lines / 12 branches; the ADR-0010 floor, met), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are met for `domain/` and `lib/ranges.ts`; api lines are 84.20 % |
 | Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (19 files, 129 cases: auth, library, playlists, playlist mutations, playlists lock, playback, tags, track deletion, upload edges, upload throughput, batch import status, organise, metrics, search, **search_doc writers**, stats/resume, recommendations, transcode, contract) and `apps/worker/test/integration/**` (3 files, 19 cases: batch runner and the artist link, `import.upload` over real pg-boss, the worker process (SIGTERM), `features.analyze`, the `tags.write` reaper). 22 files, 148 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases, before `tracks-delete.test.ts`): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
@@ -113,8 +112,8 @@ coverage: {
   provider: 'v8', enabled: false,          // `pnpm coverage` turns it on
   reporter: ['text', 'json-summary', 'lcov'],
   thresholds: {
-    lines: 56, branches: 74, functions: 80, statements: 56,
-    'apps/api/src/domain/**': { lines: 82, branches: 71, functions: 100, statements: 82 },
+    lines: 57, branches: 76, functions: 80, statements: 57,
+    'apps/api/src/domain/**': { lines: 100, branches: 100, functions: 100, statements: 100 },
     'apps/api/src/lib/ranges.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
     'apps/api/src/routes/stream.ts': { lines: 86, branches: 87, functions: 100, statements: 86 },
   },
@@ -128,15 +127,14 @@ per-file schema, no transaction rollback and no migration step in a global hook.
 **Coverage is v8** (`@vitest/coverage-v8` 3.2.4), off unless asked for: a plain `pnpm test`
 instruments nothing and writes no `coverage/`. `pnpm coverage` (`vitest run --coverage`) writes
 `coverage/` (text, json-summary, lcov; gitignored) and enforces the thresholds above. The floors
-are the measurement, rounded down: on 2026-12-10 the suite covered 158 files / 18 833 lines at
-56.36–56.48 % lines and 74.19–74.27 % branches across two runs (the higher figure on a freshly
-created test database, the lower on a reused one), 80.49 % functions. `apps/api/src/server.ts`
+are the measurement, rounded down: on 2026-12-10 the suite covered 158 files / 19 049 lines at
+57.19 % lines and 76.19–76.21 % branches across two consecutive runs, 80.84 % functions. `apps/api/src/server.ts`
 is the only source exclusion (50 lines of `listen()`/signal boot, exercised indirectly through
 `createHarness()`); `apps/mobile` is a separate Jest workspace and is not in this map. The
-`lib/ranges.ts` per-glob floor is ADR-0010's requested 100 %, met in full since the parser was
-extracted from `routes/stream.ts` (2026-12-10); the remaining ADR-0010 deviation is
-`domain/rules.ts` branches at 64.81 % against the requested 100 % (the `domain/**` glob is
-gated at its 71.21 % aggregate measurement, floor 71, which includes `recommendations.ts` at 100 %).
+`lib/ranges.ts` and `domain/**` per-glob floors are ADR-0010's requested 100 %, both met in full:
+`domain/rules.ts` (64.81 % branches when last measured) reaches 100 % on every axis through
+`apps/api/src/domain/rules.test.ts`, which drives every field, operator, artist branch and compiler
+fallback through `rulesCondition` and asserts the rendered SQL and bound values separately.
 
 Commands, from the workspace root (names from `package.json`, all of them real):
 
@@ -1121,7 +1119,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | Gap | Criterion it blocks | What would close it |
 | --- | --- | --- |
 | All 27 §4 cases have a file in `apps/api/test/security/**` (SEC-01 … SEC-27, §4 names the case per id); the F1–F4 defects §4 recorded are fixed in the tree (multipart content-type → 415 in `app.ts`, truncated part → 413 in `routes/uploads.ts`, query-string credentials redacted by `redactUrl`, non-string path → `PathRejected`) | M1 "all 27 SEC-* cases pass" | Keep the suite green; the remaining §4 notes are wording drift between a row and the contract, not missing cases |
-| Coverage is enforced (`@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts`, §3.1), with `apps/api/src/lib/ranges.ts` at the ADR-0010 100 % floor; the one shortfall left is `apps/api/src/domain/rules.ts` branches at 64.81 % measured against the requested 100 % (the `domain/**` glob gates at its 71.21 % aggregate) | M1 "branch floors in §2 are enforced" | Raise `domain/` branch coverage or amend ADR-0010 with the measured value as the floor |
+| Coverage is enforced (`@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts`, §3.1), with `apps/api/src/lib/ranges.ts` and `apps/api/src/domain/**` at the ADR-0010 100 % floor, both met on every axis (measured 2026-12-10: `domain/rules.ts` 100 % of 102 lines / 69 branches over two consecutive runs) | M1 "branch floors in §2 are enforced" | Keep the `domain/` floors at 100 % as new branches land |
 | ~~No migration test~~ closed 2026-12-10: `packages/db/src/migrate.test.ts` covers idempotent double-run, the advisory-lock race, a bad filename, an empty file, the worker's wait and its refusal to boot naming the pending files (§3.3). The `503` clause was a claim about behaviour that does not exist (the API migrates before it listens). **Snapshot equality is still absent**: no `drizzle-kit` check in CI, and a `pg_dump` snapshot would pin the Postgres version | M1 integration completeness | A structural schema snapshot (tables/columns/indexes via `information_schema`, not `pg_dump`) compared against a committed file, updated with each migration |
 | Desktop: the renderer tests are pure functions and one Zustand store suite; there is no React Testing Library and no jsdom, so no component renders in Vitest, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the sixteen Playwright tests are outside the coverage map) | M2 desktop half, and §1's "coverage is measured and gated" | `@testing-library/react` + jsdom, a store test for the delete dialog and the selection bar, and a per-glob floor in `vitest.config.ts` taken from the measurement |
 | Desktop: the axe scan covers the fourteen states the journeys reach — four of the sixteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
