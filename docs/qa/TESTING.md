@@ -711,8 +711,8 @@ manifest, needs a JDK and a Gradle run and is therefore a CI gate (§8.3).
 ```bash
 cd apps/mobile
 pnpm typecheck                 # tsc --noEmit, ~6 s
-pnpm exec jest --ci --runInBand  # jest-expo, 61 suites / 840 cases, ~5 s, ~800 MiB peak
-pnpm test:e2e:design           # export (≈20 s) then 19 screenshots + 4 reference frames
+pnpm exec jest --ci --runInBand  # jest-expo, 65 suites / 867 cases, ~11 s, ~800 MiB peak
+pnpm test:e2e:design           # export (≈20 s) then 17 screenshots + 4 reference frames
 pnpm test:e2e:reference        # only the mockup frames, ~2 s
 # the manifest gate, in the order the CI job runs it:
 pnpm exec expo prebuild --platform android --no-install
@@ -744,7 +744,7 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 
 ### 8.1 What the three headless gates cover
 
-**Jest (`jest-expo`, colocated `*.test.ts(x)`, 61 suites).** Every domain rule has a headless test:
+**Jest (`jest-expo`, colocated `*.test.ts(x)`, 65 suites).** Every domain rule has a headless test:
 the API client (bearer header, query construction, single refresh on `token_expired`, no retry on
 any other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
 server-origin parsing, UUIDv7 and base64, the player state machine on a fake engine and a fake
@@ -798,10 +798,12 @@ variables into Metro: that is `.env` + `scripts/dev-stack.sh`, verified by hand.
   service, allowed backups and an exported provider, resolves the newest Gradle output by default,
   and refuses to fall back to the prebuild input (§8.3).
 
-**The design gate (`e2e/design.spec.ts`).** 17 tests, one per screen state, at 390 × 844 and 2×
+**The design gate (`e2e/design.spec.ts`).** 20 tests, one per screen state, at 390 × 844 and 2×
 density: connect, login, library tracks, library albums, album detail, now playing, upload sheet,
-playlists, playlist detail, smart rules, settings, search placeholder, empty library, loading
-skeletons, first-page error, empty upload sheet, and an expired session landing on login. Each
+playlists, playlist detail, smart rules, settings, a real search query grouped by entity, an empty
+library, loading skeletons, first-page error, empty upload sheet, an expired session landing on
+login, the search capability gate on a server without the capability, the three stats rankings and
+the empty offline manager. Each
 writes `e2e/screens/NN-*.png` and asserts three things: the screen rendered, nothing scrolls
 horizontally at 390 dp, and the page background is `color.surface.canvas`. `reference.spec.ts`
 captures the four Android frames from `design/mockup.html` with the same browser and viewport
@@ -816,18 +818,20 @@ output, not source: `e2e/screens/` is gitignored.
 | Area | State |
 | --- | --- |
 | `pnpm typecheck` | Clean, zero errors. The root `tsconfig.json` excludes `apps/mobile`; the app has its own `tsconfig.json` extending `expo/tsconfig.base` with `strict` and `noUncheckedIndexedAccess`. |
-| `pnpm test` | 61 suites (`pnpm exec jest --listTests`), 840 cases on 2026-12-10; the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
+| `pnpm test` | 65 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
 | Design invariants | Three suites: the raw-value scan over every component and screen, `appConfig.test.ts` over every control in `app.config.js`, and `manifestScript.test.ts` over every rule the merged-manifest gate applies (§8.3). |
-| Design gate | All 19 screens render and are captured (the seventeen MVP screens plus *For you* and *radio*, both with their reasons visible); the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
+| Design gate | All 20 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
 | Generated artefacts | `pnpm contract:types` writes `src/api/schema.g.ts` and `pnpm tokens` writes `src/design/tokens.g.ts`; `pnpm verify` diffs both. |
 | Contract tests | The repository/mapper tests assert the request each screen produces (`limit=50`, filters only when set, `Authorization: Bearer …`) and the response mapping from sparse wire objects. |
 | Android config | Asserted from `app.config.js` by `appConfig.test.ts` (see above). `android/` is generated and gitignored. |
 | Merged manifest | Asserted by `pnpm check:manifest` over AGP's merged `AndroidManifest.xml` — the file the platform actually receives, including the fragments library modules fold in (§8.3). The `manifest` CI job is blocking; the Gradle run has **not** been executed from this host. |
 | Native build | The CI `apk` job runs `expo prebuild --platform android` then Gradle `assembleDebug`, and `apk-release` runs `assembleRelease`; both are advisory. Neither has been run from this host: they are compile gates, not device runs. |
-| SQLite round-trip | **Not run by Jest.** `expo-sqlite` has no Node driver, so `uploadEngine` is tested against an in-memory implementation of the same queue contract and the row↔task mapping is tested purely. The real SQL path is exercised only by an Android build/device (§8.4). |
+| SQLite round-trip | **Not run by Jest against the real driver.** `expo-sqlite` has no Node implementation (`openDatabaseAsync` builds a `NativeDatabase` that does not exist outside a native runtime), so `uploadEngine` is tested against an in-memory implementation of the same queue contract and the row↔task mapping is tested purely. The one exception to "no SQL": `sqliteDownloadStore.test.ts` runs the `download_tracks` statements through a stand-in driver that binds like SQLite (an anonymous `?` per parameter, in writing order, a short bind rejected rather than written as NULL, `ON CONFLICT … DO UPDATE SET` applied over the stored row), so a broken upsert fails here. The real SQL path is exercised only by an Android build/device (§8.4). |
 | `expo-audio` adapter | Covered on a fake plugin: `setActiveForLockScreen(true, metadata)` once per source, `clearLockScreenControls()` on stop and on dispose, no registration without metadata, and playback still works when the platform has no media session. Header handling, buffering events and the real Android media session are unverified here (§8.4). |
 | Foreground upload service | Not implemented as a native service in this port. The queue is durable in SQLite and **resumes at launch**: `app/_layout.tsx` pumps `uploadsController()` once per signed-in session, and `upload_queue_resume.test.ts` proves the second engine starts at the persisted offset rather than byte 0. The shell's own test, `__tests__/rootLayout.test.tsx`, is in `pnpm test` (§8.1). `uploadKeepAlive.ts` stays the seam a native service plugs into. Do not describe the service as working. |
 | Media notification / lock screen | `configureBackgroundAudio()` sets `setAudioModeAsync({ shouldPlayInBackground: true, interruptionMode: 'doNotMix' })` once, and `ExpoAudioEngine.replace()` registers the source's lifetime with `setActiveForLockScreen(true, metadata)` — without it Android stops the audio after about three minutes in the background. The calls are asserted against the fake plugin; the notification, the transport buttons and the three-minute behaviour need a device (§8.4). |
+| Offline downloads (state machine, eviction, offline playback) | **Proven in Jest, not on a device.** `downloadMachine.test.ts` covers `queued → downloading → ready/failed`, the retry and the rule that a `ready` row always has a file; `eviction.test.ts` covers least-recently-used order, the pinned playing track and the non-positive budget; `offlineAlbum.test.ts` downloads an album through the engine over an in-memory store and then plays every track with the stream resolver throwing (the server stopped), asserting the local file and the stale metadata, and that a non-downloaded track still fails rather than pretending. `downloadEngine.test.ts` covers one attempt at a time, a failure as a row, eviction after a batch, and a second `keepOffline` that queues rows while a pass is in flight (both batches reach `ready`, and the second call resolves only after its own row is). This is the ROADMAP M3 exit criterion 4 at the level of state and logic. |
+| Offline downloads on Android | **Unproven.** `ApiDownloadTransport` (`expo-file-system` under the document directory) is not exercised by Jest, and neither is the real `expo-sqlite` driver: the in-memory store is the tested port, exactly as `upload_tasks` is. `SqliteDownloadStore`'s own statements are held to SQLite's binding rules by `sqliteDownloadStore.test.ts` over a stand-in driver (§8.2 above), which is not the driver. The APK download, the document-directory write and the real `expo-sqlite` round-trip need a physical device, which the owner deferred on 2026-12-10 (§8.4, §12.1). Do not describe them as tested. |
 | Hashing | Incremental SHA-256 in TypeScript over 1 MiB windows, with a yield between windows. The Flutter client used an isolate; large files will take longer, and the progress row is what shows it. |
 | Goldens | None. The design gate's PNGs are review artefacts, not committed baselines. |
 
@@ -865,7 +869,7 @@ concern, not a missing test to write here:
 | --- | --- | --- |
 | Upload foreground service | A native service: Android keeps the process alive while the screen is off and a 500 MB upload runs. `NoopUploadKeepAlive` is the shipped seam, so the engine's `begin`/`update`/`end` calls are asserted and the service is not. | A physical device, screen off, one large file |
 | Lock screen and notification | `setActiveForLockScreen` / `clearLockScreenControls` are asserted against a fake plugin, which proves the calls and not the session. | A device: transport buttons, artwork, and playback continuing past three minutes in the background |
-| `expo-sqlite` round-trip | The driver has no Node implementation. The queues are covered through their row mappings plus `MemoryUploadQueue` / `MemoryMutationQueue`, which implement the same contracts. This includes the offline playlist queue added on 2026-12-10: its statements (`playlist_mutations`, schema version 2 in the app's one database) are the shipping SQL and have not run on a device. | A device or emulator, with the real `upload_tasks` and `playlist_mutations` tables |
+| `expo-sqlite` round-trip | The driver has no Node implementation. The queue is covered through its row mapping plus `MemoryUploadQueue`, which implements the same contract; the download table's statements are covered through `sqliteDownloadStore.test.ts`, which binds parameters the way SQLite does over a stand-in driver and therefore proves the statement, not the engine. | A device or emulator, with the real `upload_tasks` and `download_tracks` tables |
 | Audio decoder behaviour | `expo-audio` needs a native decoder; the state machine is covered on a fake engine. | A device: buffering, audio focus, interruption handling |
 
 Two gates also need a stack rather than a test runner, and are therefore run by hand:
@@ -1055,10 +1059,9 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | Desktop: the axe scan covers the nine states the journeys reach — one test each in `delete.spec.ts` and `hardening.spec.ts`, so four of the twelve tests reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
 | Desktop: the 1280/1440 snapshots are opt-in (`pnpm test:e2e:visual`) and host-bound — the renderer ships no font files, so text follows the host's fontconfig and a baseline from another image fails | M2 "visual snapshots stable" | Ship the display font as a file (`font-src 'self'` already allows it), then add `--project=visual` to `desktop-e2e` once two images agree |
 | Desktop: no packaging smoke script of its own (the e2e suite is the smoke, §7.4) and no cold-start measurement (§6); the installers are unsigned and only built on `workflow_dispatch`/tags | M2 "packaging smoke green" | A timing hook for cold start, and certificates for the two platforms (owner exception above) |
-| Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, play-order, resume, offline-queue, recommendations, copy, shell and route-tree suites exist and all run in `pnpm test` (§8.1). The M3 items added on 2026-12-10 (shuffle/repeat, the resume offer, the offline playlist queue) are covered as far as Jest reaches and no further: a queued playlist edit has never replayed from a phone, and the queue's SQLite statements have never run on a device. | M2 mobile half, M3 exit 2 | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |
+| Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, play-order, resume, offline-queue, recommendations, search, stats and downloads suites exist and all run in `pnpm test` (§8.1). The M3 items added on 2026-12-10 (shuffle/repeat, the resume offer, the offline playlist queue, search, stats and offline downloads) are covered as far as Jest reaches and no further: a queued playlist edit has never replayed from a phone, a download has never completed on a device, and the queues' SQLite statements have never run on one. | M2 mobile half, M3 exit 2 | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |
 | `schemathesis`/`prism` not installed (the `redocly`/`oasdiff` half of this row closed 2026-12-10: `pnpm contract:lint` runs in `verify`, and the `contract-breaking` job runs oasdiff on PRs, exercised locally with a deliberate breaking change, §5; the job had not yet run on a hosted runner at the time of writing) | M3 "the `oasdiff` gate has been exercised" | A nightly seeded-stack job to host schemathesis (seeded fixture DB, auth, stateful sequences) plus its Python toolchain (§5, §9.1) |
 | `pnpm audit` wired weekly but non-blocking (the "no nightly or release workflow" half of the original row is stale: the tag-only `release` job exists, CI_CD §8; `audit.yml` runs Mondays, `continue-on-error` while findings are non-zero — 36 at 2026-12-10, §2) | M2/M3 §9 rows | Zero findings or an `audit-exceptions.json`, then drop `continue-on-error` |
-| No nightly or release workflow; `pnpm audit` unwired | M2/M3 §9 rows | The jobs listed in §9.1 |
 | §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and `scripts/seed/perf-library.ts` / `scripts/bench/import.ts` (named in §6) do not exist — the real tools are `scripts/bench-browse.ts` and `scripts/bench-import.ts` | M3 perf | Re-record §6 with the real script names |
 | Search correctness is asserted (top 3 for 50 hand-written queries) over a 60-track synthetic catalogue, not the 20k fixture, and `pnpm bench:load` has no `/search` phase, so the `p95 < 200 ms` half of the M3 exit criterion is unmeasured | M3 exit 1 (ROADMAP) | Add a search phase to `scripts/load-test.ts` against the seeded 20k catalogue and paste the p95 into the release notes |
 | `apps/api/test/integration/search.test.ts` seeds `tracks.search_doc` with `unaccent(...)` itself, so the `0006_search_tuning.sql` backfill and the import/tag-edit writers are verified by inspection of the same SQL, not by an assertion on the writing path; the accent cases (`bjork`, `sigur ros`) therefore prove the query, not the writers | M1 "every route has an integration test" for `GET /search` | Assert the stored `search_doc` lexemes after a real import of an accented title and after a `PATCH` that sets one |

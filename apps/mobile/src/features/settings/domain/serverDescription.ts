@@ -1,3 +1,5 @@
+import type { GatedCapability } from '@/core/capabilities';
+
 /**
  * What the settings screen needs to know about the server it is connected to.
  *
@@ -23,4 +25,20 @@ export type ServerDescription = {
  */
 export function serverDescriptionLine(description: ServerDescription): string {
   return `${description.name} · ${description.version} · api ${description.apiVersion}`;
+}
+
+/**
+ * Whether `/server/info` advertised `capability`.
+ *
+ * A client older than the server sees strings it does not know and ignores them; a client newer
+ * than the server sees a capability missing and hides that surface (AC-03, `API.md` §9). An
+ * absent description is "not yet known", which is not "absent": the caller distinguishes the two
+ * with the query's own `loading` flag.
+ */
+export function hasCapability(
+  description: ServerDescription | undefined,
+  capability: GatedCapability,
+): boolean {
+  if (!description) return false;
+  return description.capabilities.includes(capability);
 }

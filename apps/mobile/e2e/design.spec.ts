@@ -167,11 +167,37 @@ test('11 settings', async ({ page }) => {
   await shoot(page, '11-settings');
 });
 
-test('12 search — the M3 placeholder', async ({ page }) => {
+test('12 search — a real query, grouped by entity', async ({ page }) => {
   await seedSession(page);
   await open(page, '/search');
-  await ready(page, 'Arrives in M3');
+  await ready(page, 'Search your library');
+  // `getByLabel('Search')` also matches the nav tab; the field has its own test id.
+  await page.getByTestId('search-field').fill('halcyon');
+  // The three groups are the contract's three arrays; a hit in each proves the mapping.
+  await ready(page, 'Halcyon Drift');
   await shoot(page, '12-search');
+});
+
+test('18 search — the capability gate on a server without it', async ({ page }) => {
+  await seedSession(page);
+  await installMockApi(page, { capabilities: [] });
+  await page.goto('/search');
+  await ready(page, 'Search unavailable');
+  await shoot(page, '18-search-unavailable');
+});
+
+test('19 stats — the three rankings', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/stats');
+  await ready(page, 'Top tracks');
+  await shoot(page, '19-stats');
+});
+
+test('20 downloads — the offline manager, empty', async ({ page }) => {
+  await seedSession(page);
+  await open(page, '/offline');
+  await ready(page, 'No downloads');
+  await shoot(page, '20-downloads-empty');
 });
 
 test('13 empty library', async ({ page }) => {

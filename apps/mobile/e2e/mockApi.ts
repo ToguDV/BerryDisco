@@ -192,7 +192,24 @@ const serverInfo = {
   name: 'pi5.lan',
   version: '0.1.4',
   apiVersion: '1',
-  capabilities: ['upload', 'playlists', 'collections'],
+  // The capability strings the real server advertises (`API.md` §9), so the M3 gates open in the
+  // design gate and a screen that needs one renders its real state, not its placeholder.
+  capabilities: [
+    'upload.chunked',
+    'upload.resume',
+    'upload.dedupe',
+    'stream.range',
+    'stream.etag',
+    'media.cover',
+    'library.patch',
+    'library.delete',
+    'playlists.reorder',
+    'collections.smart',
+    'tracks.filter.metadataConfidence',
+    'playback.events',
+    'search',
+    'stats.detail',
+  ],
   limits: {
     allowedCodecs: ['flac', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'aiff'],
     maxUploadBytes: 536_870_912,
@@ -207,6 +224,8 @@ export type MockOptions = {
   failing?: boolean;
   /** Delays list responses, so a loading state can be screenshotted. */
   delayMs?: number;
+  /** Overrides the advertised capability strings: an older server advertises fewer. */
+  capabilities?: string[];
 };
 
 function error(code: string, message: string, details: Record<string, unknown> = {}) {
@@ -252,7 +271,74 @@ export async function installMockApi(pageUnderTest: Page, options: MockOptions =
     if (path === '/auth/logout') return route.fulfill({ status: 204, body: '' });
 
     // --- server -------------------------------------------------------------
-    if (path === '/server/info') return json(200, serverInfo);
+    if (path === '/server/info') {
+      return json(200, {
+        ...serverInfo,
+        ...(options.capabilities ? { capabilities: options.capabilities } : {}),
+      });
+    }
+    if (path === '/search' && method === 'GET') {
+      const needle = (url.searchParams.get('q') ?? '').toLowerCase();
+      const hit = (text: string) => text.toLowerCase().includes(needle);
+      return json(200, {
+        query: needle,
+        nextCursors: { tracks: null, albums: null, artists: null },
+        tracks: options.empty
+          ? []
+          : tracks.filter((row) => hit(`${String(row.title)} ${String(row.albumTitle)}`)),
+        albums: options.empty
+          ? []
+          : albums.filter((row) => hit(`${row.title} ${row.albumArtistName}`)),
+        artists: options.empty ? [] : artists.filter((row) => hit(row.name)),
+      });
+    }
+    if (path === '/server/stats/tracks' && method === 'GET') {
+      const rows = options.empty
+        ? []
+        : tracks.slice(0, 5).map((row, index) => ({
+            trackId: row.id,
+            title: row.title,
+            albumId: row.albumId,
+            albumTitle: row.albumTitle,
+            albumArtistId: row.albumArtistId,
+            albumArtistName: row.albumArtistName,
+            playCount: 48 - index * 7,
+            lastPlayedAt: '2026-12-04T21:12:00Z',
+            totalMsPlayed: Number(row.durationMs ?? 0) * (48 - index * 7),
+            completedCount: 40 - index * 5,
+          }));
+      return json(200, { items: rows, from: null, to: null, generatedAt: '2026-12-05T10:15:00Z' });
+    }
+    if (path === '/server/stats/albums' && method === 'GET') {
+      const rows = options.empty
+        ? []
+        : albums.slice(0, 4).map((row, index) => ({
+            albumId: row.id,
+            title: row.title,
+            albumArtistId: row.albumArtistId,
+            albumArtistName: row.albumArtistName,
+            playCount: 96 - index * 11,
+            lastPlayedAt: '2026-12-04T21:12:00Z',
+            totalMsPlayed: row.durationMs * (96 - index * 11),
+            completedCount: 80 - index * 9,
+            playedTrackCount: row.trackCount,
+          }));
+      return json(200, { items: rows, from: null, to: null, generatedAt: '2026-12-05T10:15:00Z' });
+    }
+    if (path === '/server/stats/artists' && method === 'GET') {
+      const rows = options.empty
+        ? []
+        : artists.slice(0, 4).map((row, index) => ({
+            artistId: row.id,
+            name: row.name,
+            playCount: 120 - index * 13,
+            lastPlayedAt: '2026-12-04T21:12:00Z',
+            totalMsPlayed: 3_528_000 * (120 - index * 13),
+            completedCount: 100 - index * 10,
+            playedTrackCount: row.trackCount,
+          }));
+      return json(200, { items: rows, from: null, to: null, generatedAt: '2026-12-05T10:15:00Z' });
+    }
     if (path === '/server/stats') {
       return json(200, {
         trackCount: 9214,

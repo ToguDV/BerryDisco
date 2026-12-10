@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { offlinePlaybackRegistration } from '@/features/downloads/data/downloadRegistry';
+import { streamSourceWithDownloads } from '@/features/downloads/data/offlinePlayback';
 import { telemetry } from '@/features/telemetry/telemetry';
 import type { Track } from '@/features/library/domain/entities';
 import { createAudioEngine } from '../data/audioEngine';
@@ -31,10 +33,28 @@ export type PlaybackStore = {
   dismissResume: () => void;
 };
 
+/**
+ * The player's source: a downloaded track plays its local file, everything else streams.
+ *
+ * `streamSourceFor` stays the stream resolver; the download registry only says whether a local
+ * copy exists (`features/downloads/data/downloadRegistry.ts`). When nothing has registered — a
+ * player test, a screen test — this is exactly the old behaviour.
+ */
+async function resolveStreamSource(track: Track) {
+  const downloads = offlinePlaybackRegistration();
+  if (!downloads) return streamSourceFor(track);
+  return streamSourceWithDownloads(track, {
+    store: downloads.store,
+    stream: streamSourceFor,
+    ...(downloads.markPlayed ? { markPlayed: downloads.markPlayed } : {}),
+    ...(downloads.pin ? { pin: downloads.pin } : {}),
+  });
+}
+
 const machine = new PlayerMachine({
   engine: createAudioEngine(),
   telemetry,
-  streamSource: streamSourceFor,
+  streamSource: resolveStreamSource,
   // Fire-and-forget: the lookup resolves after playback starts (see `offerResume`).
   resumeFor: async (track) => {
     const positionMs = await resumeRepository.resumePointFor(track);

@@ -44,6 +44,25 @@ are met (first `1.0.0`).
     the queue's SQLite statements, a replay from a phone and the resume offer on a real device are
     unproven; the 30-day dogfood does not cover them. No lyrics work was done: the now-playing tab
     keeps its `Arrives in M4` placeholder, which is where `DESIGN.md` §11.5 and the M4 scope leave it.
+- **The Android client ships the M3 surfaces: search, stats and offline downloads.**
+  `SearchPlaceholderScreen` is gone; the Search tab is a real field against `GET /search`,
+  grouped by entity, normalised the way the server normalises it, silent under two characters,
+  and gated on the `search` capability — a server that lacks it shows `Search unavailable` and
+  opens no field. A new `/stats` screen renders the three `stats.detail` rankings as independent
+  sections (own skeleton, own one-line failure with Retry, `Not enough plays yet` under the
+  design's thirty plays) and is gated on `stats.detail`; it is reached from a Settings row, as is
+  the new offline manager. Offline audio is the `queued|downloading|ready|failed` machine of
+  ADR-0007 implemented for real: explicit `Keep offline` on an album, one serial attempt at a
+  time, a failure recorded as a row with a retry, least-recently-used eviction with the playing
+  track pinned, a `download_tracks` SQLite table, and a player resolver that prefers a `ready`
+  local file over the stream — so a downloaded album plays with the server stopped, its metadata
+  marked stale and no track it never had. Jest covers the machine, the eviction order, the
+  offline album projection and the server-stopped playback through the engine over an in-memory
+  store; the Android device behaviour (real `expo-sqlite`, real document-directory writes) stays
+  **unproven** and deferred by the owner (2026-12-10, `docs/qa/TESTING.md` §8.2). The design gate
+  grew three states (a real search query, the capability gate, the stats rankings and the empty
+  offline manager) and its mock now advertises the real capability strings.
+
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
@@ -334,6 +353,20 @@ are met (first `1.0.0`).
   2026-12-10 on a scratch config (`off` removes the warning, `error` fails the lint), so none
   is configured and the deliberate localhost-server warning stays visible. `ByteRange` in
   `apps/api/src/lib/ranges.ts` is no longer exported; only `parseRange` is imported anywhere.
+- **`Keep offline` could not have reached `ready` on a device, and a download queued during a
+  running pass could be stranded in `queued`.** `SqliteDownloadStore.save()` built its upsert with
+  a second list of anonymous placeholders in `ON CONFLICT(track_id) DO UPDATE SET` but bound only
+  the `VALUES` list; SQLite numbers every `?` in one sequence, so each save was sixteen bindings
+  short and the `queued → downloading` write either failed the bind count or wrote NULL into the
+  `NOT NULL` columns, which is where the engine flow stopped. The `DO UPDATE` half now reads
+  `excluded.<column>` and binds nothing extra, and `sqliteDownloadStore.test.ts` runs the
+  statements through a stand-in driver that binds the way SQLite does, so the insert-then-update
+  round-trip is asserted on this host — the real driver round-trip stays a device check
+  (`docs/qa/TESTING.md` §8.4). `DownloadEngine.drain()` also returned immediately while a pass was
+  running: a second `Keep offline` or `Retry downloads` saved its rows, resolved, and left them
+  `queued` with nothing to pick them up, invisible to the offline manager, which draws only
+  `ready` and `failed` rows. Passes are now chained, so every caller's rows are downloaded before
+  its `keepOffline` resolves (`downloadEngine.test.ts`).
 
 ## [0.1.1] - 2026-12-09
 

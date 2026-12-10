@@ -521,12 +521,14 @@ magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
 
 ### 8.2 React Native (`apps/mobile`)
 
-Layered by feature (`src/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
-with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query owns
-server state, Zustand owns ephemeral state (the same split as the desktop renderer, AGENTS.md §5),
-expo-router owns navigation, `expo-audio` is the only audio module and sits behind the
-`AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the two durable
-queues (uploads and, from M3, playlist edits) in one database file. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native-client.md).
+Layered by feature
+(`src/features/{library,auth,settings,player,playlists,upload,telemetry,recommendations,search,stats,downloads}`),
+each with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query
+owns server state, Zustand owns ephemeral state (the same split as the desktop renderer,
+AGENTS.md §5), expo-router owns navigation, `expo-audio` is the only audio module and sits behind
+the `AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the
+durable queues (uploads, playlist edits and the `download_tracks` table) in one database file. Rationale and the rejected alternatives:
+[ADR-0018](adr/0018-react-native-client.md).
 
 | Folder | Owns |
 | --- | --- |
@@ -534,7 +536,7 @@ queues (uploads and, from M3, playlist edits) in one database file. Rationale an
 | `src/api/{client,schema.g,smartRule}.ts` | `schema.g.ts` is generated from the contract and never edited; `client.ts` is the one HTTP client (bearer, single-flight refresh on `token_expired`, timeout, failure mapping); `smartRule.ts` is the hand-written codec for the one schema whose operand is a union. |
 | `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. `storage/appDatabase.ts` is the one SQLite database and the migrations for every durable queue in it. |
 | `src/design/` | `tokens.g.ts` (generated), `theme.ts` (the only adapter from tokens to React Native units and platform font families), and the shared components: text, button, icon button, field, chip, app bar, nav, rows, skeleton, empty state, banners, badges, sheet, waveform seek, artwork. |
-| `src/i18n/` | `en.json`, the one string table (nine namespaces, 165 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
+| `src/i18n/` | `en.json`, the one string table (twelve namespaces, 189 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
 | `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
 | `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
 | `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `domain/playOrder.ts` (the seeded shuffle order, the repeat rule and what "previous" means after a shuffle), `domain/resume.ts` (which `GET /server/playback` row is worth offering), `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `data/resumeApiRepository.ts`, `presentation/playback.ts` (the one machine per process). |
@@ -542,7 +544,10 @@ queues (uploads and, from M3, playlist edits) in one database file. Rationale an
 | `src/features/recommendations` | The three M4 surfaces (`GET /recommendations/{radio,forgotten,discovery}`), the reason's visible name, and the two screens: the "For you" chip's two labelled lists and radio from a seed. |
 | `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
 | `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
-| `src/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
+| `src/features/settings` | Server identity (`/server/info`), the capability gate (`useCapability`, the one place a surface asks whether the server has `search` or `stats.detail`), and the two sign-out paths. |
+| `src/features/search` | `GET /search` behind the `search` capability: the wire mapper for the three groups and their per-group cursors, the normalised query (`NFKC`, lower-cased, collapsed) that keys the cache, and the tab. Under two characters it sends nothing. |
+| `src/features/stats` | The three `stats.detail` rankings (`/server/stats/tracks`, `/albums`, `/artists`) as independent sections, each with its own failure and retry, and the design's thirty-play threshold (`Not enough plays yet`). Read-only: no counter is kept locally. |
+| `src/features/downloads` | Explicit offline audio: the `queued\|downloading\|ready\|failed` machine, the `download_tracks` table, the serial engine, least-recently-used eviction with the playing track pinned, the offline album projection marked `staleSince`, the resolver that prefers a `ready` local file over the stream, and the offline manager. Device adapters (`expo-sqlite`, `expo-file-system`) sit behind ports the Jest suites replace. |
 
 **Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header.
 `expo-audio` accepts `AudioSource.headers`, so the engine is handed
@@ -641,7 +646,7 @@ capabilities in `/server/info`.
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
 | **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure and the desktop cold start are still unmeasured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
-| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (nine namespaces, 165 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
+| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (twelve namespaces, 189 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
 
 ---
 

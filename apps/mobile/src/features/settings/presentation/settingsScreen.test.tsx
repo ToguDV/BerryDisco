@@ -14,7 +14,6 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { useAuth } from '@/core/services';
 
 import type { ServerInfoRepository } from '../data/serverInfoRepository';
-import { SearchPlaceholderScreen } from './SearchPlaceholderScreen';
 import { SettingsScreen } from './SettingsScreen';
 
 jest.mock('lucide-react-native', () => {
@@ -28,10 +27,19 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, back: jest.fn(), navigate: jest.fn() }),
+}));
+
 const ACCOUNT = { id: 'u1', email: 'owner@example.com', displayName: 'Owner' };
 
 /** The store's own `signOut`, restored before every test that replaces it. */
 const realSignOut = useAuth.getState().signOut;
+
+beforeEach(() => {
+  mockPush.mockClear();
+});
 
 function repositoryWith(overrides: Partial<ServerInfoRepository> = {}): ServerInfoRepository {
   return {
@@ -193,14 +201,31 @@ describe('SettingsScreen', () => {
   });
 });
 
-describe('SearchPlaceholderScreen', () => {
-  it('is the whole tab: a title and one centred milestone word', async () => {
-    const view = await render(<SearchPlaceholderScreen />);
+describe('the M3 rows', () => {
+  it('keeps Stats inert when /server/info does not advertise stats.detail', async () => {
+    const view = await renderSettings(repositoryWith());
 
-    expect(view.getByText('Search')).toBeTruthy();
-    expect(view.getByText('Arrives in M3')).toBeTruthy();
-    // No field, no action: a placeholder, not a search that cannot answer.
-    expect(view.queryByLabelText('Search')).toBeNull();
-    expect(view.queryByRole('button')).toBeNull();
+    // The row exists in the list; it has no action, which is the gate (`API.md` §9).
+    expect(view.getByTestId('settings-stats')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('settings-stats'));
+    expect(mockPush).not.toHaveBeenCalledWith('/stats');
+  });
+
+  it('opens Stats and Downloads when the capability is advertised', async () => {
+    const view = await renderSettings(
+      repositoryWith({
+        read: async () => ({
+          name: 'Pi Disco',
+          version: '0.4.2',
+          apiVersion: 'v1',
+          capabilities: ['stats.detail', 'search'],
+        }),
+      }),
+    );
+
+    await fireEvent.press(view.getByTestId('settings-stats'));
+    expect(mockPush).toHaveBeenCalledWith('/stats');
+    await fireEvent.press(view.getByTestId('settings-downloads'));
+    expect(mockPush).toHaveBeenCalledWith('/offline');
   });
 });

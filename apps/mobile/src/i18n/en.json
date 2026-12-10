@@ -33,9 +33,9 @@
     "signOutDeviceTitle": "Sign out of this device",
     "signOutDeviceBody": "You'll need your password to sign back in.",
     "signOutAllBody": "Every device must sign in again.",
-    "searchPlaceholder": "Arrives in M3",
     "diagnosticsSection": "Diagnostics",
-    "pendingEdits": "Pending edits"
+    "pendingEdits": "Pending edits",
+    "librarySection": "Library"
   },
   "playlists": {
     "title": "Playlists",
@@ -217,5 +217,39 @@
       "becauseYouPlay": "You play",
       "rediscover": "Rediscover"
     }
+  },
+  "search": {
+    "field": "Search",
+    "placeholder": "Title, album or artist",
+    "idle": "Search your library",
+    "noResults": "No results",
+    "unavailable": "Search unavailable"
+  },
+  "stats": {
+    "title": "Stats",
+    "unavailable": "Stats unavailable",
+    "notEnoughPlays": "Not enough plays yet",
+    "sections": {
+      "tracks": "Top tracks",
+      "albums": "Top albums",
+      "artists": "Top artists"
+    },
+    "row": {
+      "trackLine": "{plays} plays · {album}",
+      "albumLine": "{plays} plays · {artist}"
+    }
+  },
+  "downloads": {
+    "title": "Downloads",
+    "onDevice": "On this device",
+    "storage": "Storage",
+    "empty": "No downloads",
+    "stale": "Stored copy",
+    "downloaded": "Downloaded",
+    "keepOffline": "Keep offline",
+    "remove": "Remove download",
+    "failed": "Failed",
+    "retry": "Retry downloads",
+    "albumLine": "{count} tracks · {size}"
   }
 }

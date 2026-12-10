@@ -83,7 +83,18 @@ describe('en.json', () => {
  * translated by a separate pass, so they are not scanned from here — a test that fails on someone
  * else's in-flight work is worse than no test.
  */
-const FEATURES = ['auth', 'settings', 'player', 'library', 'playlists', 'upload', 'recommendations'];
+const FEATURES = [
+  'auth',
+  'settings',
+  'player',
+  'library',
+  'playlists',
+  'upload',
+  'recommendations',
+  'search',
+  'stats',
+  'downloads',
+];
 
 const appRoot = join(__dirname, '..', '..');
 

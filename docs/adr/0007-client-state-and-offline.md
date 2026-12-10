@@ -23,6 +23,19 @@ writes are online-only. What does *not* exist yet:
 The rows above are the authoritative status until a later ADR replaces them; do not read the
 decision table further down as a description of current behaviour.
 
+### Amendment (2026-12-10): mobile offline downloads ship
+
+The download half of the table above is now implemented on Android, inside the same decision:
+`src/features/downloads` holds a `download_tracks` SQLite table with the fixed
+`queued|downloading|ready|failed` vocabulary, a serial engine that records a failure as a row, a
+least-recently-used eviction policy with the currently playing track pinned, and a resolver that
+prefers a `ready` local file over the stream. An album rebuilt from local rows is marked
+`staleSince` and never gains a track the server did not return. Deleting a download deletes the
+local file only. The behaviour on a physical device is **not** claimed: no Android device or
+emulator has run it (owner deferral, 2026-12-10), and `TESTING.md` §8.2 names exactly which parts
+are proven in Jest and which are not. The decision above is unchanged; this line records that its
+download row is no longer a specification.
+
 ### Amendment (2026-12-06): the Android stack is React Native
 
 [ADR-0018](0018-react-native-client.md) replaced the Flutter client, so the Android paragraph of
