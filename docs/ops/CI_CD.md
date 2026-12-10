@@ -88,13 +88,14 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Twelve jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
-is not:
+Thirteen jobs in `ci.yml`, plus the standalone weekly `audit` workflow. This table is
+`.github/workflows/ci.yml`, and nothing is listed here that the workflow is not:
 
 | Job | Trigger | What it runs | Gate |
 | --- | --- | --- | --- |
 | `changes` | every PR, every push to `main` and every `v*` tag | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, the two generator scripts, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
 | `verify` | every PR, every push to `main` and every `v*` tag, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm coverage` (the same suite instrumented; enforces the `coverage.thresholds` in `vitest.config.ts`, ~11 s), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
+| `contract-breaking` | Pull requests only | Fetches the PR base branch, installs the pinned checksum-verified oasdiff 1.42.0 binary (`linux_amd64` tarball checked against the release `checksums.txt`), then runs `scripts/check-contract-breaking.sh` (`oasdiff breaking` against `origin/<base>` with `--fail-on WARN`, TESTING §5). PR-only because a base revision exists there; on a push to `main` base and revision are the same commit. A job rather than a step in `verify`, because oasdiff is a Go binary and `verify` must run in a clean clone with no fetch beyond the lockfile | Reports on every PR; **not yet a required check** (§6) — requiring it is a branch-protection setting, and the name the workflow produces is now `contract-breaking` |
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A single-arch build smoke: no registry, no SBOM, no scan |
 | `publish-image` | `v*` tags only, after `verify` and `image` | buildx multi-arch (`linux/amd64,linux/arm64`) `docker/build-push-action`, login with `GITHUB_TOKEN` (`packages: write`), `docker/metadata-action` tags: `sha-<short>`, `vX.Y.Z`, `X.Y`, and `latest` on every tag that is not an `-rc.`; `sbom: true`, `provenance: mode=max`, gha layer cache; `cosign sign --yes` on the pushed digest with `id-token: write` (keyless); the image reference is `ghcr.io/<owner>/<repo>` lower-cased from `github.repository` | Blocking on a tag. No Trivy. The package is created **private** on first push: make it public once on the package settings page, or an anonymous `docker compose pull` fails |
 | `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
@@ -127,14 +128,14 @@ Target state, not current state. Each row says what is missing:
 
 | Planned job | Missing piece |
 | --- | --- |
-| `docs` (`lychee`, `mmdc`, `redocly lint`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency; mermaid rendering and OpenAPI lint need `mmdc`/`redocly` and a `redocly.yaml`, neither of which exists |
+| `docs` (`lychee`, `mmdc`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency, and Redocly lint (`pnpm contract:lint`, `redocly.yaml`) runs inside `verify`; mermaid rendering needs `mmdc` and external link-checking needs `lychee`, neither installed |
 | `lint`, `typecheck`, `unit`, `integration` as separate jobs | They run inside `verify`; splitting them buys parallelism and a second Postgres service, and that trade has not been made |
-| `contract` (`oasdiff` + a client regeneration diff) | `oasdiff` is not installed; the two regeneration diffs that do exist (`openapi.d.ts` + `schema.g.ts`) run in `verify`, and `mobile` never rewrites them |
-| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The build half now exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy is still a human step |
+| `contract` as a required check (`oasdiff` + a client regeneration diff) | The `contract-breaking` job runs oasdiff on PRs (§4) and the two regeneration diffs run in `verify`; missing is only the branch-protection setting that requires `contract-breaking` by name (§6) |
+| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The build half now exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy stays a human step on the pushed digest: a CI scan would fetch an external vulnerability database inside the tag-only release path, between build and sign. Revisit when an exceptions file exists |
 | `e2e` (nightly compose smoke) | No cron entry and no seeded compose stack. `publish-image` does produce `sha-` images to pull |
 | `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
-| `schemathesis` (nightly) | Not installed; no fixture database |
-| `audit` (weekly) | `pnpm audit` is not wired anywhere and there is no `audit-exceptions.json` |
+| `schemathesis` (nightly) | Not installed, deliberately deferred: it needs a seeded fixture database and a Python toolchain outside the root lockfile, and there is no nightly seeded-stack job to host it (TESTING §5) |
+| `audit` (weekly) — exists, non-blocking | `.github/workflows/audit.yml` runs Mondays and on dispatch (root + mobile workspaces, `continue-on-error`). It becomes a gate only at zero findings or with an `audit-exceptions.json`; measured 2026-12-10: 36 vulnerabilities (8 moderate, 26 high, 2 critical), step exit 1 |
 | `release` (Play upload) | The GitHub Release half now exists (`release` job, §8: `.deb`, AppImage, `.apk`, feeds and blockmaps on a `v*` tag). What is still missing is the Play upload of the signed AAB (§9) and any `--publish always` from electron-builder, which `gh release create` made unnecessary |
 
 ## 5. No task runner: how the workspace is driven
@@ -176,9 +177,12 @@ merges through a pull request like anyone else.
 
 That makes the rule that follows a hard gate, not advice to whoever configures the repository:
 **only require check names the workflow actually produces.** With `ci.yml` as committed those are
-`changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest` and `apk-release`. Requiring
+`changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest`, `apk-release` and (on PRs)
+`contract-breaking`. Requiring
 `docs`, `lint`, `typecheck`, `unit`, `integration` or `contract` would block every merge, because no
-job by those names exists.
+job by those names exists. `contract-breaking` is *producible* on every PR and therefore
+requirable, but it is not in the required list above: adding it is a branch-protection setting
+change for the owner, recorded here so the name is available when that change is made.
 
 - `verify`, `desktop-e2e` and `image` run on every PR, every push to `main` and every `v*` tag, so
   they always report. `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never
@@ -486,8 +490,8 @@ required assets build before a release depends on them.
       (`SERVER_VERSION`), in `apps/api/src/cli.ts`, in `apps/mobile/app.config.js` and in
       `.env.example` (`BERRYDISCO_TAG`)
 - [ ] The Android `versionCode` matches `major*10000+minor*100+patch`
-- [ ] Contract diff reviewed by eye: `/api/v1` is frozen, so any breaking change is a new ADR
-      (`oasdiff` is the planned check and is not installed)
+- [ ] Contract diff reviewed by eye, and the PR's `contract-breaking` job (oasdiff against the
+      base branch, §4) is green: `/api/v1` is frozen, so any breaking change is a new ADR
 - [ ] Generated artefacts current: `pnpm contract:types` and `pnpm tokens` produce no diff
       (`pnpm verify` already proves this)
 - [ ] Migration present and tested against a dump of a real library (`pg_restore` then boot)

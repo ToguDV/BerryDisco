@@ -1,0 +1,47 @@
+name: audit
+
+# Weekly dependency audit (TESTING.md §2/§9, CI_CD.md §4.1, ADR-0010 follow-up).
+#
+# This is a separate workflow, not a job in ci.yml, on purpose: a `schedule`
+# trigger on ci.yml would also fire `verify`, `desktop-e2e` and the rest of
+# that workflow every Monday, which buys nothing. Here the schedule fires
+# only this job.
+#
+# Non-blocking by design (`continue-on-error` at job level): at the time of
+# writing `pnpm audit` reports known vulnerabilities in transitive
+# devDependencies (measured 2026-12-10: 8 moderate, 26 high, 2 critical in
+# the root workspace), and a weekly cron that can never go green teaches
+# everyone to ignore a red check. The job's job is a visible, dated record
+# that a human triages; it becomes a gate only when the count reaches zero
+# or an exceptions file exists (CI_CD.md §4.1). The mobile workspace is a
+# separate pnpm install with its own lockfile (ADR-0018), so it is audited
+# under its own install, in its own step.
+
+on:
+  schedule:
+    - cron: '0 7 * * 1' # Mondays 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Audit the root workspace
+        run: pnpm audit --audit-level high
+      - name: Install the mobile workspace (its own lockfile, ADR-0018)
+        run: pnpm --dir apps/mobile install --frozen-lockfile
+      - name: Audit the mobile workspace
+        run: pnpm --dir apps/mobile audit --audit-level high

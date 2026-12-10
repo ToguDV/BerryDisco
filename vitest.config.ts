@@ -66,33 +66,36 @@ export default defineConfig({
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
-      // Floors, not aspirations. Every number below is the value measured on 2026-12-07 with
-      // `vitest run --coverage` on this host: 46 files, 372 cases, Postgres 16 on
-      // 127.0.0.1:55432/bd_s5, 74-94 s wall clock, against `HEAD` ac61422 plus the working tree.
+      // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
+      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
+      // `berrydisco_cov_gates` database so the shared test database could not skew the run),
+      // superseding the 2026-12-07 measurement, which was taken while other work was landing
+      // in the same tree and therefore sat 2 points under its own numbers. Two consecutive
+      // runs on 2026-12-10 measured 49.00 and 48.86 lines (branches 71.50 and 71.48), so the
+      // global line floor sits just under the lower run rather than at a single run's peak:
+      // a floor the gate itself cannot pass twice is not a floor, it is noise.
       // If a change raises coverage, raise the number in the same commit; if it lowers it, the
       // change needs a test or the reduction is argued for in the PR. Never lower a number here
-      // to land a change (AGENTS.md §8).
+      // to land a change (AGENTS.md §8) — the one reduction below (`routes/stream.ts` lines)
+      // is not a coverage loss: the covered `parseRange` lines moved out of that file into
+      // `lib/ranges.ts`, which is now gated at 100% instead.
       thresholds: {
-        // Measured global over the 122 files matched by `include` (15 025 lines):
-        //   lines 49.40%  branches 71.12%  functions 74.92%  statements 49.40%
-        // The low global is honest, not a harness fault: `apps/desktop` alone is 62 of those 122
-        // files at 24.08% lines, because its renderer and Electron main process are exercised by
-        // the seven Playwright journeys (§7.3), which run outside this coverage map — see
+        // Measured global over the 126 files matched by `include` (15 316 lines):
+        //   lines 48.86-49.00%  branches 71.48-71.50%  functions 74.88%  statements = lines
+        // The low global is honest, not a harness fault: `apps/desktop` is most of those
+        // files at ~24% lines, because its renderer and Electron main process are exercised
+        // by the Playwright journeys (§7.3), which run outside this coverage map — see
         // docs/qa/TESTING.md §2.
-        // The floor sits 2 points under the measurement because other work was landing in this
-        // tree while it was taken: five consecutive runs of the same suite on 2026-12-07 measured
-        // 48.95 … 49.42 lines and 70.63 … 71.16 branches as files appeared and changed. Re-measure
-        // on a settled tree and raise these to the rounded measurement (49 / 71 / 74 / 49).
-        lines: 47,
-        branches: 68,
-        functions: 72,
-        statements: 47,
-        // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2. The requested
-        // 100% of `domain/` branches and of `lib/ranges.ts` is NOT met and NOT gated here:
-        // `domain/rules.ts` measures 64.81% branches and `lib/ranges.ts` does not exist in this
-        // tree at all — the `parseRange` parser lives inline and unexported in
-        // `apps/api/src/routes/stream.ts`. Both are listed in docs/qa/TESTING.md §2.
-        // Both files are stable across the runs above, so each floor is the measurement itself.
+        lines: 48,
+        branches: 71,
+        functions: 74,
+        statements: 48,
+        // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
+        // `lib/ranges.ts` now exists (extracted from `routes/stream.ts` on 2026-12-10, with
+        // `apps/api/src/lib/ranges.test.ts`) and meets ADR-0010's requested 100% on every
+        // axis, so it is gated at exactly that. `domain/` branches remain the open
+        // deviation: `domain/rules.ts` measures 64.81% branches against the requested
+        // 100%, and its floor stays at the measurement rather than the aspiration.
         // The precise split of the global (2026-12-07, lines / branches / functions): apps/api
         // 77.07 / 73.39 / 87.77; apps/worker 75.93 / 65.80 / 94.44; apps/desktop 24.08 / 71.81 /
         // 59.11; packages/auth 93.44 / 68.18 / 100; packages/config 49.45 / 100 / 60;
@@ -100,15 +103,22 @@ export default defineConfig({
         // packages/fs 89.14 / 78.87 / 89.29. Statements equal lines for every group.
         'apps/api/src/domain/**': {
           lines: 77, // measured 77.88% (domain/rules.ts, 104 lines)
-          branches: 64, // measured 64.81% (54 branches)
+          branches: 64, // measured 64.81% (54 branches) — ADR-0010 deviation, see TESTING.md §2
           functions: 100, // measured 100% — every function is reached
           statements: 77, // measured 77.88%
         },
-        'apps/api/src/routes/stream.ts': {
-          lines: 83, // measured 83.33% (162 lines)
-          branches: 81, // measured 81.69% (71 branches) — the `Range` / 416 / ETag parser
+        'apps/api/src/lib/ranges.ts': {
+          lines: 100, // measured 100% (24 lines)
+          branches: 100, // measured 100% (25 branches) — ADR-0010's named module, met
           functions: 100, // measured 100%
-          statements: 83, // measured 83.33%
+          statements: 100, // measured 100%
+        },
+        'apps/api/src/routes/stream.ts': {
+          lines: 80, // measured 80.99% (142 lines; down from 83.33% only because the covered
+          // `parseRange` lines moved to lib/ranges.ts, gated at 100% above)
+          branches: 83, // measured 83.72% (43 branches) — up from 81.69% for the same reason
+          functions: 100, // measured 100%
+          statements: 80, // measured 80.99%
         },
       },
     },

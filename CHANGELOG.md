@@ -10,6 +10,22 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **The planned contract and coverage gates now run.** `parseRange` moves from an unexported
+  inline function in the stream route to `apps/api/src/lib/ranges.ts` — the module ADR-0010
+  names at 100% — with unit tests for the malformed, open-ended, multi-range, suffix and
+  unsatisfiable cases, and the file is gated at 100% on every coverage axis (measured
+  2026-12-10; `domain/` branches at 64.81% remain the one documented ADR-0010 deviation, and
+  the global floors were re-measured to 48/71/74/48). `pnpm contract:lint` (Redocly, new
+  `redocly.yaml`) runs inside `pnpm verify` and caught two stale spots in the contract
+  document on its first run — the license object now carries the AGPL-3.0-only SPDX
+  identifier ADR-0013 accepted, and the `ImportIds` example conforms to its array schema
+  (generated types regenerated). Breaking changes against the PR base are checked by a new
+  `contract-breaking` CI job (pinned, checksum-verified oasdiff 1.42.0 via
+  `scripts/check-contract-breaking.sh`; exercised 2026-12-10 with a deliberate breaking
+  change on a scratch copy, which it caught). A separate weekly `audit` workflow runs
+  `pnpm audit` over both workspaces, non-blocking while findings are non-zero (36 measured
+  2026-12-10). Schemathesis and a Trivy CI step stay deferred, with the reasons recorded in
+  TESTING §5 and CI_CD §4.1/§7.
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per
