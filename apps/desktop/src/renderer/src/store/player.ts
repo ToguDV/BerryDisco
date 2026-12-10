@@ -21,6 +21,8 @@ interface PlayerState {
   setError: (error: string | null) => void;
   addToQueue: (track: Track) => void;
   updateTrack: (track: Track) => void;
+  /** Drops the given tracks from the queue; a deleted track must not stay playable. */
+  removeTracks: (ids: readonly string[]) => void;
   playNext: (track: Track) => void;
   removeAt: (index: number) => void;
   move: (from: number, to: number) => void;
@@ -132,6 +134,33 @@ export const usePlayer = create<PlayerState>((set, get) => ({
       return;
     }
     set({ queue: [...state.queue, track] });
+  },
+
+  removeTracks: (ids) => {
+    const state = get();
+    const removed = new Set(ids);
+    if (!state.queue.some((entry) => removed.has(entry.id))) return;
+    const currentId = state.queue[state.index]?.id ?? null;
+    const queue = state.queue.filter((entry) => !removed.has(entry.id));
+    if (queue.length === 0) {
+      set({ queue: [], index: 0, isPlaying: false, currentMs: 0, durationMs: 0, error: null });
+      return;
+    }
+    // The row under the playhead is deleted: stop on the track that took its place rather than
+    // skipping it, and reset the clock so the bar never shows a position from another file.
+    if (currentId !== null && removed.has(currentId)) {
+      const nextIndex = Math.min(state.index, queue.length - 1);
+      set({
+        queue,
+        index: nextIndex,
+        currentMs: 0,
+        durationMs: queue[nextIndex]?.durationMs ?? 0,
+      });
+      return;
+    }
+    const index =
+      currentId === null ? 0 : Math.max(0, queue.findIndex((entry) => entry.id === currentId));
+    set({ queue, index });
   },
 
   playNext: (track) => {

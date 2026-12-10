@@ -14,6 +14,11 @@ export type ListRowProps = {
   /** A chevron, a play button or an overflow menu; each is its own 48 dp target. */
   trailing?: ReactNode;
   onPress?: () => void;
+  /**
+   * Long-press opens the row's sheet (`DESIGN.md` §6.2). Never the only path to anything: every
+   * action in the sheet is also a row or a screen (WCAG 2.5.7).
+   */
+  onLongPress?: () => void;
   accessibilityLabel?: string;
   testID?: string;
   /** Playlist rows in the reorder list add a drag handle after `trailing`. */
@@ -31,6 +36,7 @@ export function ListRow({
   leading,
   trailing,
   onPress,
+  onLongPress,
   accessibilityLabel,
   testID,
   dragHandle,
@@ -41,6 +47,7 @@ export function ListRow({
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={accessibilityLabel ?? title}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [styles.row, pressed && onPress ? styles.pressed : null]}
     >
       {leading ? <View style={styles.leading}>{leading}</View> : null}

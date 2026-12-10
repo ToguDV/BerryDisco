@@ -711,6 +711,66 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /tracks/delete:
+    post:
+      operationId: deleteTracks
+      summary: Delete many tracks
+      deprecated: false
+      description: >-
+        Removes every supplied track from the index in one request: its playlist items and play
+        events go with it (foreign keys cascade), and an album that loses its last track loses
+        its row. Ids that are not in the index are reported in `missing` instead of failing the
+        request, because a client cache can be stale (ADR-0007); one unknown id never makes the
+        batch a 404.
+
+        `deleteFiles` defaults to `false`, which leaves the audio files on disk: a later rescan
+        re-indexes them, so use it to clean the index only. `deleteFiles=true` unlinks the audio
+        file and its derived artwork, which is irreversible and why the clients ask for a typed
+        confirmation (`DESIGN.md` §6.4). At most 200 ids per request; both clients cap a single
+        selection at that number and never split one confirmation into two requests.
+      tags: [Library]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TracksDeleteRequest'
+            example:
+              trackIds:
+                - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12
+              deleteFiles: true
+      responses:
+        "200":
+          description: The ids that were deleted and the ids that were not in the index.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotent-Replay:
+              $ref: '#/components/headers/IdempotentReplay'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TracksDeleteResult'
+              example:
+                deleted:
+                  - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                  - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12
+                missing:
+                  - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a99
+                deleteFiles: true
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /tracks/{trackId}/stream:
     get:
       operationId: streamTrack
@@ -3607,6 +3667,54 @@ components:
         title: Xtal (Remastered)
         year: 1992
         genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+    TracksDeleteRequest:
+      type: object
+      additionalProperties: false
+      required: [trackIds]
+      description: >-
+        Tracks to remove, at most 200 per request. Duplicates are ignored rather than rejected:
+        the same id twice is one deletion, and a retry with the same key replays the original
+        answer.
+      properties:
+        trackIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: {type: string, format: uuid}
+        deleteFiles:
+          type: boolean
+          default: false
+          description: >-
+            Also delete the audio file and derived artwork from disk. Irreversible; the clients
+            require a typed confirmation before sending `true`.
+      example:
+        trackIds:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12
+        deleteFiles: true
+    TracksDeleteResult:
+      type: object
+      additionalProperties: false
+      required: [deleted, missing, deleteFiles]
+      description: >-
+        `deleted` lists what this request removed, in request order; `missing` lists ids that
+        were already absent, which a client treats as success (`ADR-0007`: the server is
+        authoritative, so a stale cache that asked for a gone track is not an error).
+      properties:
+        deleted:
+          type: array
+          items: {type: string, format: uuid}
+        missing:
+          type: array
+          items: {type: string, format: uuid}
+        deleteFiles:
+          type: boolean
+      example:
+        deleted:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        missing:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a99
+        deleteFiles: true
     Album:
       type: object
       description: >-

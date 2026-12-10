@@ -160,6 +160,48 @@ export class PlayerMachine {
     this.commit({ ...idlePlayer, queue: [] });
   }
 
+  /**
+   * Drops tracks a library delete removed (`POST /tracks/delete`).
+   *
+   * A removed track that is not playing only leaves the queue and the cursor stays on the same
+   * row, so the rest of the album keeps its order. When the playhead itself is removed, playback
+   * stops instead of loading the next file: the row that took its place is the one the user sees
+   * under the same index, and starting audio nobody asked for is worse than a pause.
+   */
+  async removeTracks(ids: readonly string[]): Promise<void> {
+    const state = this.stateValue;
+    const removed = new Set(ids);
+    if (!state.queue.some((track) => removed.has(track.id))) return;
+
+    const currentId = currentTrack(state)?.id ?? null;
+    const queue = state.queue.filter((track) => !removed.has(track.id));
+
+    if (currentId !== null && removed.has(currentId)) {
+      this.closeSession();
+      await this.deps.engine.stop();
+      if (queue.length === 0) {
+        this.commit({ ...idlePlayer, queue: [] });
+        return;
+      }
+      const index = Math.min(state.index, queue.length - 1);
+      this.commit(
+        copyPlayer(state, {
+          queue,
+          index,
+          phase: 'paused',
+          positionMs: 0,
+          durationMs: queue[index]?.durationMs ?? 0,
+          clearFailure: true,
+        }),
+      );
+      return;
+    }
+
+    const index =
+      currentId === null ? 0 : Math.max(0, queue.findIndex((track) => track.id === currentId));
+    this.commit(copyPlayer(state, { queue, index }));
+  }
+
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;

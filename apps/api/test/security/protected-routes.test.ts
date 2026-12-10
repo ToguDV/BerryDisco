@@ -35,6 +35,7 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'GET', path: `/tracks/${TRACK}` },
   { method: 'PATCH', path: `/tracks/${TRACK}` },
   { method: 'DELETE', path: `/tracks/${TRACK}` },
+  { method: 'POST', path: '/tracks/delete' },
   { method: 'GET', path: `/tracks/${TRACK}/stream` },
   { method: 'HEAD', path: `/tracks/${TRACK}/stream` },
   { method: 'GET', path: `/tracks/${TRACK}/download` },

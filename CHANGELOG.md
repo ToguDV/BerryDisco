@@ -8,7 +8,26 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
+  existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
+  remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per
+  selection, up to 200 ids, `{trackIds, deleteFiles}` in and `{deleted, missing, deleteFiles}`
+  out, idempotent by key, with ids the server no longer had reported in `missing` instead of a
+  404 (ADR-0019, API.md §8.2) — and the UI that uses it. Desktop: a `Remove from library` row
+  action, a track-detail button, `Ctrl/Cmd+click` selection with `Ctrl/Cmd+A`, and `Delete` for
+  the selection, all behind one confirm dialog. Android: the track detail screen gets the action
+  and rows get a long-press sheet. `deleteFiles` defaults to `true` and requires typing `DELETE`;
+  keeping the file is the alternative in the same dialog. The player queue drops deleted tracks on
+  both clients, and stops when the playhead itself is deleted.
+
+### Changed
+
+- **`design/DESIGN.md` §6.4 and §7.1 now say what the product does**: track removal deletes the
+  file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
+  deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
+  path.
 
 ## [0.1.1] - 2026-12-09
 

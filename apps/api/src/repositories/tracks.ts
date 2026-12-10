@@ -3,7 +3,7 @@ import type { Sql, SqlFragment, Tx } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
 import { cleanDisplayName, normalizeNameKey, resolveLibraryPath, sortName } from '@berrydisco/fs';
 import { rulesCondition } from '../domain/rules.js';
-import { errors } from '../lib/errors.js';
+import { ApiError, errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { iso, requiredIso } from '../lib/time.js';
@@ -494,6 +494,38 @@ export async function deleteTrack(
       if (code !== 'ENOENT') throw error;
     }
   }
+}
+
+/**
+ * `POST /tracks/delete`: the same single-row primitive, applied to a selection.
+ *
+ * A row another request already removed is not an error here — it goes into `missing`, because
+ * the client cache that asked for it is stale and the user confirmed the removal either way
+ * (ADR-0007). Any other failure aborts the batch on the row that failed rather than pretending
+ * the rest succeeded: the response is the only place a client can learn what happened, so it
+ * must not contain a half-true `deleted` list. Duplicate ids collapse to one deletion.
+ */
+export async function deleteTracks(
+  sql: Sql,
+  ids: readonly string[],
+  deleteFiles: boolean,
+  libraryRoot: string,
+): Promise<{ deleted: string[]; missing: string[] }> {
+  const deleted: string[] = [];
+  const missing: string[] = [];
+  for (const id of new Set(ids)) {
+    try {
+      await deleteTrack(sql, id, deleteFiles, libraryRoot);
+      deleted.push(id);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'not_found') {
+        missing.push(id);
+        continue;
+      }
+      throw error;
+    }
+  }
+  return { deleted, missing };
 }
 
 export async function getTracksByIds(sql: Sql, ids: string[]): Promise<Track[]> {

@@ -15,6 +15,7 @@ export const API_PATHS = {
   createPlaylist: '/api/v1/playlists',
   deletePlaylist: '/api/v1/playlists/{playlistId}',
   deleteTrack: '/api/v1/tracks/{trackId}',
+  deleteTracks: '/api/v1/tracks/delete',
   downloadTrack: '/api/v1/tracks/{trackId}/download',
   getAlbum: '/api/v1/albums/{albumId}',
   getArtist: '/api/v1/artists/{artistId}',

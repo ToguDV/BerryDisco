@@ -48,6 +48,7 @@ function repositoryWith(overrides: Partial<LibraryRepository> = {}): LibraryRepo
   return {
     tracks: async () => ({ items: scrambled, nextCursor: null }),
     track: async () => makeTrack(),
+    deleteTracks: async (ids) => ({ deleted: [...ids], missing: [] }),
     albums: async () => ({ items: [album], nextCursor: null, total: 1 }),
     albumsByArtist: async () => ({ items: [album], nextCursor: null, total: 1 }),
     album: async () => album,

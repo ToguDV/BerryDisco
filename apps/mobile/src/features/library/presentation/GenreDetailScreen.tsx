@@ -56,6 +56,7 @@ export function GenreDetailScreen({
             track={track}
             onOpen={() => router.push(`/library/track/${track.id}`)}
             onPlay={() => playFrom(items, index, genreName ?? t('library.playSource'))}
+            repository={repository}
           />
         )}
       />

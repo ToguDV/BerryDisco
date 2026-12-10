@@ -6,6 +6,8 @@
 import { trackQueryKey, type TrackQuery } from '../domain/queries';
 
 export const libraryKeys = {
+  /** Every cached library page, entity and count: what a removal invalidates in one call. */
+  all: () => ['library'] as const,
   tracks: (query: TrackQuery) => ['library', 'tracks', trackQueryKey(query)] as const,
   albums: () => ['library', 'albums'] as const,
   artists: () => ['library', 'artists'] as const,

@@ -16,6 +16,8 @@ export type PlaybackStore = {
   previous: () => Promise<void>;
   seek: (positionMs: number) => Promise<void>;
   retry: () => Promise<void>;
+  /** Drops tracks the library no longer has, so the queue cannot keep a 404 (`playerMachine`). */
+  removeTracks: (ids: readonly string[]) => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -41,6 +43,7 @@ export const usePlayback = create<PlaybackStore>((set) => {
     previous: () => machine.previous(),
     seek: (positionMs) => machine.seek(positionMs),
     retry: () => machine.retry(),
+    removeTracks: (ids) => machine.removeTracks(ids),
     stop: () => machine.stop(),
   };
 });

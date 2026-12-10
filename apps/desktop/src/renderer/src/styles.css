@@ -562,7 +562,8 @@ img {
 
 .form-actions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   gap: var(--space-2);
 }
 
@@ -1834,6 +1835,40 @@ img {
 
 .confirm-body {
   color: var(--color-text-secondary);
+}
+
+/* `DESIGN.md` §6.4: a destructive confirm names the consequence, and the only action that
+   unlinks a file asks for a typed word first. */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+/* Selection, not focus (`DESIGN.md` §6.3): the tint plus the inline-start rule the mockup draws,
+   announced once as a count instead of a per-row badge. */
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-bottom: var(--border-width-hairline) solid var(--color-border-subtle);
+}
+
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.track-table tbody tr.is-selected td {
+  background: var(--component-table-row-bg-selected);
+}
+
+.track-table tbody tr.is-selected td:first-child {
+  box-shadow: inset var(--space-half) 0 0 var(--color-accent-berry-500);
 }
 
 .toast {

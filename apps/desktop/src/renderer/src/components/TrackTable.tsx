@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,13 +10,15 @@ import {
   type ReactNode,
 } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Diamond, ListPlus, MoreHorizontal } from 'lucide-react';
+import { Diamond, ListPlus, MoreHorizontal, Trash2 } from 'lucide-react';
 import type { Track } from '@berrydisco/contracts';
 import { usePlayer, currentTrack } from '../store/player';
 import { useUi } from '../store/ui';
-import { formatBitrate, formatDuration, formatSampleRate } from '../lib/format';
+import { formatBitrate, formatDuration, formatSampleRate, plural } from '../lib/format';
+import { pruneSelection, sameSelection, selectAll, toggleSelection } from '../lib/selection';
 import { Artwork } from './Artwork';
-import { IconButton, SkeletonRows, cx } from './ui';
+import { DeleteTracksDialog } from './DeleteTracksDialog';
+import { Button, IconButton, SkeletonRows, cx } from './ui';
 
 /**
  * Rows rendered outside the viewport on each side. A row is 48 px, so 12 rows is most of a
@@ -48,6 +51,10 @@ interface TrackRowProps {
   onPlay: (index: number) => void;
   onAddToQueue: (track: Track) => void;
   onOpen: (id: string) => void;
+  /** Part of the current selection, which `Ctrl/Cmd+click` and `Ctrl/Cmd+A` build. */
+  selected: boolean;
+  onToggleSelect: (id: string) => void;
+  onRequestDelete: (track: Track) => void;
   /** `virtualizer.measureElement`: the real row height, so the estimate above never decides. */
   measureRef?: (node: HTMLTableRowElement | null) => void;
   /** Read by `measureElement`; without it the row is measured into the wrong slot. */
@@ -70,6 +77,9 @@ const TrackRow = memo(
     onPlay,
     onAddToQueue,
     onOpen,
+    selected,
+    onToggleSelect,
+    onRequestDelete,
     measureRef,
     dataIndex,
   }: TrackRowProps): ReactNode {
@@ -88,14 +98,25 @@ const TrackRow = memo(
 
     return (
       <tr
-        className={cx(playing && 'is-playing')}
+        className={cx(playing && 'is-playing', selected && 'is-selected')}
         tabIndex={0}
         ref={measureRef}
         data-index={dataIndex}
         data-track-id={track.id}
+        aria-selected={selected}
         aria-rowindex={index + 2}
         onDoubleClick={() => onPlay(index)}
         onKeyDown={onKeyDown}
+        /**
+         * Capture, not bubble: `Ctrl/Cmd+click` selects without letting the title button open
+         * the detail panel underneath it, which is how every file list behaves.
+         */
+        onClickCapture={(event) => {
+          if (!event.ctrlKey && !event.metaKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onToggleSelect(track.id);
+        }}
       >
         <td className="col-index">
           {playing ? (
@@ -148,6 +169,9 @@ const TrackRow = memo(
             <IconButton label="Add to queue" size="sm" onClick={() => onAddToQueue(track)}>
               <ListPlus className="icon-sm" aria-hidden />
             </IconButton>
+            <IconButton label="Remove from library" size="sm" onClick={() => onRequestDelete(track)}>
+              <Trash2 className="icon-sm" aria-hidden />
+            </IconButton>
             <IconButton label="Track details" size="sm" onClick={() => onOpen(track.id)}>
               <MoreHorizontal className="icon-sm" aria-hidden />
             </IconButton>
@@ -163,6 +187,9 @@ const TrackRow = memo(
     previous.onPlay === next.onPlay &&
     previous.onAddToQueue === next.onAddToQueue &&
     previous.onOpen === next.onOpen &&
+    previous.selected === next.selected &&
+    previous.onToggleSelect === next.onToggleSelect &&
+    previous.onRequestDelete === next.onRequestDelete &&
     previous.measureRef === next.measureRef &&
     previous.dataIndex === next.dataIndex,
 );
@@ -194,6 +221,8 @@ export function TrackTable({
   const openTrack = useUi((state) => state.openTrack);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
+  const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set());
+  const [deleteTarget, setDeleteTarget] = useState<Track[] | null>(null);
 
   // The queue a double click starts is the whole list at its true index, never the window.
   // A ref keeps `onPlay` stable while pages are appended, which is what lets rows memoise.
@@ -201,6 +230,28 @@ export function TrackTable({
   tracksRef.current = tracks;
   const contextRef = useRef(contextLabel);
   contextRef.current = contextLabel;
+
+  const ids = useMemo(() => tracks.map((track) => track.id), [tracks]);
+
+  // A row that left the page (delete, filter, rescan) leaves the selection: a removal must never
+  // widen to rows the user cannot see.
+  useEffect(() => {
+    setSelection((current) => {
+      const next = pruneSelection(current, ids);
+      return sameSelection(current, next) ? current : next;
+    });
+  }, [ids]);
+
+  const onToggleSelect = useCallback((id: string) => {
+    setSelection((current) => toggleSelection(current, id));
+  }, []);
+
+  const onRequestDelete = useCallback((track: Track) => setDeleteTarget([track]), []);
+
+  const requestDeleteSelection = useCallback(() => {
+    const chosen = tracksRef.current.filter((track) => selection.has(track.id));
+    if (chosen.length > 0) setDeleteTarget(chosen);
+  }, [selection]);
 
   const onPlay = useCallback(
     (index: number) => playQueue(tracksRef.current, index, contextRef.current),
@@ -258,23 +309,58 @@ export function TrackTable({
   if (tracks.length === 0) return null;
 
   const columns = showAlbum ? 8 : 7;
+  const selectedCount = selection.size;
 
   return (
-    <table
-      className="track-table"
-      aria-label={label}
-      aria-rowcount={tracks.length + 1}
-      ref={tableRef}
-      tabIndex={-1}
-      onFocus={(event) => {
-        const row = (event.target as HTMLElement).closest('tr[data-track-id]');
-        const index = row?.getAttribute('aria-rowindex');
-        focusedRow.current = index === null || index === undefined ? null : Number(index) - 2;
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null;
-      }}
-    >
+    <>
+      {selectedCount > 0 ? (
+        <div className="selection-bar" role="status">
+          <span className="t-numeric-md">{plural(selectedCount, 'track')} selected</span>
+          <div className="selection-actions">
+            <Button variant="ghost" onClick={requestDeleteSelection}>
+              Remove…
+            </Button>
+            <Button variant="ghost" onClick={() => setSelection(new Set())}>
+              Clear selection
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <table
+        className="track-table"
+        aria-label={label}
+        aria-rowcount={tracks.length + 1}
+        ref={tableRef}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget && !(event.target as HTMLElement).closest('tr')) {
+            return;
+          }
+          const additive = event.ctrlKey || event.metaKey;
+          if (additive && event.key.toLowerCase() === 'a') {
+            event.preventDefault();
+            setSelection(selectAll(tracksRef.current.map((track) => track.id)));
+            return;
+          }
+          if (event.key === 'Delete') {
+            event.preventDefault();
+            requestDeleteSelection();
+            return;
+          }
+          if (event.key === 'Escape' && selectedCount > 0) {
+            event.preventDefault();
+            setSelection(new Set());
+          }
+        }}
+        onFocus={(event) => {
+          const row = (event.target as HTMLElement).closest('tr[data-track-id]');
+          const index = row?.getAttribute('aria-rowindex');
+          focusedRow.current = index === null || index === undefined ? null : Number(index) - 2;
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null;
+        }}
+      >
       <colgroup>
         <col className="col-index" />
         <col className="col-title" />
@@ -314,7 +400,8 @@ export function TrackTable({
           <tr className="track-spacer" aria-hidden="true">
             <td colSpan={columns} style={{ height: paddingTop }} />
           </tr>
-        ) : null}        {windowed
+        ) : null}
+        {windowed
           ? items.map((item) => {
               const track = tracks[item.index];
               if (!track) return null;
@@ -327,6 +414,9 @@ export function TrackTable({
                   onPlay={onPlay}
                   onAddToQueue={addToQueue}
                   onOpen={openTrack}
+                  selected={selection.has(track.id)}
+                  onToggleSelect={onToggleSelect}
+                  onRequestDelete={onRequestDelete}
                   measureRef={virtualizer.measureElement}
                   dataIndex={item.index}
                 />
@@ -341,6 +431,9 @@ export function TrackTable({
                 onPlay={onPlay}
                 onAddToQueue={addToQueue}
                 onOpen={openTrack}
+                selected={selection.has(track.id)}
+                onToggleSelect={onToggleSelect}
+                onRequestDelete={onRequestDelete}
               />
             ))}
         {paddingBottom > 0 ? (
@@ -350,5 +443,16 @@ export function TrackTable({
         ) : null}
       </tbody>
     </table>
+    {deleteTarget ? (
+      <DeleteTracksDialog
+        trackIds={deleteTarget.map((track) => track.id)}
+        trackTitle={deleteTarget.length === 1 ? deleteTarget[0]?.title : undefined}
+        onClose={() => {
+          setDeleteTarget(null);
+          setSelection(new Set());
+        }}
+      />
+    ) : null}
+    </>
   );
 }

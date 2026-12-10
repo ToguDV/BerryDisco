@@ -87,6 +87,7 @@ export function AlbumDetailScreen({
               showArtwork={false}
               onOpen={() => router.push(`/library/track/${track.id}`)}
               onPlay={() => playFrom(ordered, index, track.albumTitle)}
+              repository={repository}
             />
           )}
         />

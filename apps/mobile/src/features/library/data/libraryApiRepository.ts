@@ -19,6 +19,7 @@ import type { ApiClient } from '@/api/client';
 import type { components } from '@/api/schema.g';
 import { apiConfig } from '@/core/config/apiConfig';
 import { api } from '@/core/services';
+import { uuidv7 } from '@/core/uuid';
 
 import type { Album, Artist, Genre, Track } from '../domain/entities';
 import type { Paged } from '../domain/paged';
@@ -36,6 +37,12 @@ import {
 export type LibraryRepository = {
   tracks(query: TrackQuery, cursor?: string | null): Promise<Paged<Track>>;
   track(id: string): Promise<Track>;
+  /**
+   * `POST /tracks/delete`: one selection is one request and one `Idempotency-Key` (API.md §8.2).
+   * `deleteFiles` unlinks the audio files too and is irreversible. Ids the server no longer had
+   * come back in `missing` — a stale cache is not an error (ADR-0007).
+   */
+  deleteTracks(trackIds: readonly string[], deleteFiles: boolean): Promise<TrackRemoval>;
   albums(cursor?: string | null): Promise<Paged<Album>>;
   /** Albums credited to one artist (`GET /albums?artistId=`). */
   albumsByArtist(artistId: string, cursor?: string | null): Promise<Paged<Album>>;
@@ -44,6 +51,8 @@ export type LibraryRepository = {
   artist(id: string): Promise<Artist>;
   genres(cursor?: string | null): Promise<Paged<Genre>>;
 };
+
+export type TrackRemoval = { deleted: string[]; missing: string[] };
 
 type TrackPageWire = components['schemas']['Paginated_track'];
 type AlbumPageWire = components['schemas']['Paginated_album'];
@@ -96,6 +105,18 @@ export class LibraryApiRepository implements LibraryRepository {
   async track(id: string): Promise<Track> {
     const track = await this.apiClient.request<WireTrack>(`/tracks/${id}`);
     return trackFromWire(track);
+  }
+
+  async deleteTracks(trackIds: readonly string[], deleteFiles: boolean): Promise<TrackRemoval> {
+    const result = await this.apiClient.request<components['schemas']['TracksDeleteResult']>(
+      '/tracks/delete',
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': uuidv7() },
+        body: { trackIds: [...trackIds], deleteFiles },
+      },
+    );
+    return { deleted: result.deleted ?? [], missing: result.missing ?? [] };
   }
 
   async albums(cursor: string | null = null): Promise<Paged<Album>> {

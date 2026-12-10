@@ -1,9 +1,11 @@
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import {
   AppBar,
   BerryText,
+  icons,
   Screen,
   SkeletonRows,
 } from '@/design/components';
@@ -22,6 +24,7 @@ import { libraryKeys } from './queryKeys';
 import { useEntityQuery } from './useEntityQuery';
 import { trackSecondaryLine } from './widgets/copy';
 import { DetailFailure } from './widgets/listFeedback';
+import { RemoveTrackDialog } from './widgets/trackActions';
 
 export type TrackDetailScreenProps = {
   trackId: string;
@@ -43,10 +46,25 @@ export function TrackDetailScreen({
   const router = useRouter();
   const back = () => router.back();
   const track = useEntityQuery(libraryKeys.track(trackId), () => repository.track(trackId));
+  const [removeOpen, setRemoveOpen] = useState(false);
 
   return (
     <Screen>
-      <AppBar title={t('library.fallbackTitle.track')} onBack={back} />
+      <AppBar
+        title={t('library.fallbackTitle.track')}
+        onBack={back}
+        actions={
+          track.data
+            ? [
+                {
+                  icon: icons['trash-2'],
+                  label: t('library.actions.remove'),
+                  onPress: () => setRemoveOpen(true),
+                },
+              ]
+            : []
+        }
+      />
       {track.loading ? <SkeletonRows count={8} /> : null}
       {track.failure ? (
         <DetailFailure failure={track.failure} onRetry={track.retry} onBack={back} />
@@ -78,6 +96,15 @@ export function TrackDetailScreen({
             ))}
           </View>
         </ScrollView>
+      ) : null}
+      {track.data ? (
+        <RemoveTrackDialog
+          track={track.data}
+          visible={removeOpen}
+          repository={repository}
+          onCancel={() => setRemoveOpen(false)}
+          onRemoved={back}
+        />
       ) : null}
     </Screen>
   );

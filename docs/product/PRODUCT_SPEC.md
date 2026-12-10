@@ -312,6 +312,11 @@ source of truth.
 - **AC-29** Given a track that belongs to 3 playlists, when the track is deleted, then it is
   removed from all 3, each playlist's `itemCount` and `durationMs` are recalculated, and deleting a
   playlist itself deletes no tracks.
+- **AC-30** Given 5 selected tracks in the desktop table, when the owner presses `Delete` and
+  types `DELETE` in the confirm dialog, then exactly one `POST /tracks/delete` carries the 5 ids
+  with `deleteFiles: true`, the rows leave every cached list, the audio files are gone after the
+  request, and the queue no longer contains them. When the owner keeps the file instead, the row
+  leaves the index, no file is unlinked, and a rescan brings the track back (ADR-0019).
 
 ## 8. Non-goals
 

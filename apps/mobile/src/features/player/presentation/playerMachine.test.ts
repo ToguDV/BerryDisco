@@ -168,6 +168,40 @@ describe('PlayerMachine', () => {
     expect(machine.state.failureMessage).toBeNull();
   });
 
+  it('a library delete takes the removed tracks out of the queue and stops on the playhead', async () => {
+    await machine.playQueue([
+      trackFixture({ id: 't1' }),
+      trackFixture({ id: 't2' }),
+      trackFixture({ id: 't3' }),
+    ], { startIndex: 1 });
+    await settle();
+    expect(machine.state.queue.map((track) => track.id)).toEqual(['t1', 't2', 't3']);
+    expect(machine.state.phase).toBe('playing');
+
+    // A row behind the playhead leaves: the cursor follows the same track, not the same index.
+    await machine.removeTracks(['t1']);
+    await settle();
+    expect(machine.state.queue.map((track) => track.id)).toEqual(['t2', 't3']);
+    expect(machine.state.queue[machine.state.index]?.id).toBe('t2');
+    expect(machine.state.phase).toBe('playing');
+
+    // The playhead itself is deleted: playback stops, the queue keeps what is left.
+    await machine.removeTracks(['t2']);
+    await settle();
+    expect(machine.state.queue.map((track) => track.id)).toEqual(['t3']);
+    expect(machine.state.phase).toBe('paused');
+    expect(machine.state.positionMs).toBe(0);
+    expect(machine.state.durationMs).toBe(machine.state.queue[0]?.durationMs);
+    expect(engine.loadedUris).toHaveLength(1);
+
+    // Removing the last one empties the queue, and an id that is not queued changes nothing.
+    await machine.removeTracks(['t9']);
+    expect(machine.state.queue.map((track) => track.id)).toEqual(['t3']);
+    await machine.removeTracks(['t3']);
+    expect(machine.state.queue).toEqual([]);
+    expect(machine.state.phase).toBe('idle');
+  });
+
   it('the player is one object per process: a second subscriber does not restart it', async () => {
     await machine.playQueue([trackFixture({ id: 't1' })]);
     await settle();

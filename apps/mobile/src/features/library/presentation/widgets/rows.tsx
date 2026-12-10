@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import {
@@ -11,6 +12,8 @@ import { theme, toneColor } from '@/design/theme';
 import { useCover } from '@/core/media/cover';
 import { t } from '@/i18n';
 import type { Artist, Genre, Track } from '../../domain/entities';
+import type { LibraryRepository } from '../../data/libraryApiRepository';
+import { TrackActionsSheet } from './trackActions';
 import { artistSecondaryLine, genreSecondaryLine, trackSecondaryLine } from './copy';
 
 function Chevron() {
@@ -38,11 +41,19 @@ export type TrackListRowProps = {
   /** Album detail repeats its own tracks without artwork: the header already shows it. */
   showArtwork?: boolean;
   testID?: string;
+  /** Injected by tests; the app passes the singleton wired to the API client. */
+  repository?: LibraryRepository;
+  /** After a removal the row is gone from the cache; a list that owns navigation can leave. */
+  onRemoved?: () => void;
 };
 
 /**
  * One track in a list. The whole 64 dp row opens the track; the trailing play is the one action
  * a track list needs everywhere it appears, and it does not swallow the row's tap.
+ *
+ * Long-press opens the actions sheet (`DESIGN.md` §6.2). The sheet is rendered by the row, so
+ * every list that shows a track gets the same two actions without repeating them at four call
+ * sites, and the row's own tap stays the primary action.
  */
 export function TrackListRow({
   track,
@@ -50,25 +61,44 @@ export function TrackListRow({
   onPlay,
   showArtwork = true,
   testID,
+  repository,
+  onRemoved,
 }: TrackListRowProps) {
+  const [actionsOpen, setActionsOpen] = useState(false);
   return (
-    <ListRow
-      testID={testID}
-      title={track.title}
-      secondary={trackSecondaryLine(track)}
-      leading={showArtwork ? <TrackArtwork track={track} /> : undefined}
-      trailing={
-        <View style={styles.trailing}>
-          {onPlay ? (
-            <IconButton icon="play" label={t('common.play')} size="md" onPress={onPlay} />
-          ) : (
-            <Chevron />
-          )}
-        </View>
-      }
-      onPress={onOpen}
-      accessibilityLabel={track.title}
-    />
+    <>
+      <ListRow
+        testID={testID}
+        title={track.title}
+        secondary={trackSecondaryLine(track)}
+        leading={showArtwork ? <TrackArtwork track={track} /> : undefined}
+        trailing={
+          <View style={styles.trailing}>
+            {onPlay ? (
+              <IconButton icon="play" label={t('common.play')} size="md" onPress={onPlay} />
+            ) : (
+              <Chevron />
+            )}
+          </View>
+        }
+        onPress={onOpen}
+        onLongPress={() => setActionsOpen(true)}
+        accessibilityLabel={track.title}
+      />
+      {actionsOpen ? (
+        <TrackActionsSheet
+          track={track}
+          visible
+          onDismiss={() => setActionsOpen(false)}
+          onOpenDetails={() => {
+            setActionsOpen(false);
+            onOpen();
+          }}
+          onRemoved={onRemoved}
+          repository={repository}
+        />
+      ) : null}
+    </>
   );
 }
 

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
 import type { Genre, Playlist, Track } from '@berrydisco/contracts';
 import { get, newIdempotencyKey, request, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
@@ -8,6 +8,7 @@ import { formatBitrate, formatBytes, formatCount, formatDate, formatDuration, fo
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
+import { DeleteTracksDialog } from './DeleteTracksDialog';
 import { Button, ErrorBanner, Field, IconButton, SkeletonRows } from './ui';
 
 export function TrackDetailPanel(): ReactNode {
@@ -56,6 +57,7 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
   const [genreId, setGenreId] = useState(track.genreId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [playlistId, setPlaylistId] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const genres = useQuery({
     queryKey: ['genres', 'all'],
@@ -208,8 +210,23 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
           <Button type="submit" variant="primary" loading={save.isPending}>
             Save changes
           </Button>
+          <Button
+            variant="ghost"
+            icon={<Trash2 className="icon" aria-hidden />}
+            onClick={() => setDeleteOpen(true)}
+          >
+            Remove from library
+          </Button>
         </div>
       </form>
+
+      {deleteOpen ? (
+        <DeleteTracksDialog
+          trackIds={[track.id]}
+          trackTitle={track.title}
+          onClose={() => setDeleteOpen(false)}
+        />
+      ) : null}
 
       <dl className="facts-grid">
         <div>

@@ -210,6 +210,8 @@ the model does.
 └──────────────────────────────────────────────────────────────────────────────┘
   QUEUE PANEL 360 — right overlay, toggled by Q / player button
   UPLOAD DRAWER 520 — right overlay, toggled by U / topbar button
+  TRACK PANEL 400 — track detail; [Remove from library] opens the confirm dialog (ADR-0019)
+  Selection — Ctrl/Cmd+click a row, Ctrl/Cmd+A for the page; Delete opens the same dialog
 ```
 
 Routes are addressable (`/tracks`, `/albums/:id`, `/artists/:id`, `/genres/:slug`,
@@ -234,6 +236,7 @@ Library tab
   chips       Tracks · Albums · Artists · Genres (Tracks is the default)
   list        64dp rows: 56dp art | title + artist · duration | ▷ (play from here)
   tap         row → track detail; ▷ → plays the loaded list from that row
+  long-press  sheet: Track details · Remove from library (confirm names the count, ADR-0019)
   empty       glyph + "Library empty" + Upload
   FAB         none — upload is the AppBar action and the empty-state action
 
@@ -305,6 +308,7 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
+| 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
 designed once. They ship empty-but-labelled, and no other screen may link to them as if complete.
@@ -534,10 +538,10 @@ copy or icons. In an MVP build, no row may show a download affordance.
 | `Alt+↑` / `↓` | Volume ±5 % | `Alt+Shift` = ±1 % |
 | `M` | Mute toggle | Restores previous level |
 | `/` | Focus search | Selects existing query |
-| `Esc` | Clear search, else close overlay | Never closes the window |
-| `U` | Toggle upload drawer | Works from any route |
+| `Esc` | Clear search, else clear the row selection, else close overlay | Never closes the window || `U` | Toggle upload drawer | Works from any route |
 | `Q` | Toggle queue panel | |
 | `Ctrl/Cmd+A` | Select all rows in view | Enables bulk queue / download |
+| `Ctrl/Cmd+click` | Toggle one row in the selection | `aria-selected` + the inline-start rule; the row's title still opens on a plain click |
 | `Delete` | Remove selected from library | Confirm dialog, see 6.4 |
 | `?` | Keyboard help sheet | Lists this table, read from `en.json` |
 | `Tab` / `Shift+Tab` | Move focus | Focus ring is always visible, never clipped |
@@ -550,7 +554,7 @@ the MVP but are documented in-app; the player keeps working when focus is anywhe
 | Gesture | Target | Action |
 | --- | --- | --- |
 | Tap | Row | Play (library/playlist/album), open (album card, artist) |
-| Long-press | Row | Context sheet: Play next, Add to queue, Keep offline, Edit metadata, Remove |
+| Long-press | Row | Context sheet: Track details, Remove from library (`Play next` / `Add to queue` join it with the queue UI) |
 | Swipe up | Mini player | Expand to now playing |
 | Swipe down | Now playing | Collapse to mini player (drag follows the finger, release settles) |
 | Horizontal drag | Seek bar / waveform | Scrub; release seeks once, not per pixel |
@@ -584,7 +588,7 @@ rendered disabled until M3, so no gesture may imply a playback mode that does no
 
 | Action | Dialog? | Copy requirement |
 | --- | --- | --- |
-| Remove track(s) from library | Yes | Name the count; state that the audio file stays on the server and can be re-indexed by a scan (MVP delete is index-only, ADR-0005). Never "Delete forever". |
+| Remove track(s) from library | Yes | Names the count. Two choices, one dialog: **keep the file** ("the audio file stays on the server and a rescan adds it back") or **delete it** ("deletes the audio file from the server; it cannot be undone"). Deleting the file requires typing `DELETE`; keeping it does not. Default is delete (ADR-0019). Never "Delete forever". |
 | Delete playlist / smart collection | Yes | Names the playlist and item count. |
 | Sign out of this device | Yes | "You'll need your password to sign back in." |
 | Revoke a device | Yes | Names the device and its last-seen time. |
@@ -597,7 +601,9 @@ rendered disabled until M3, so no gesture may imply a playback mode that does no
 
 Confirm dialogs: destructive button on the right, `danger` filled with `text.inverse`; the safe
 action is the default focus; `Esc` cancels; the dialog states the consequence, not the question
-("This removes 12 tracks from the library index."). No typed confirmation anywhere except device
+("This removes 12 tracks from the library index."). The two typed confirmations are device
+revocation and deleting audio files (`DELETE`), and both exist because neither action can be
+undone from the app.
 revocation is *not* typed either — this is one person's data and the confirm is not a safety
 theatre exercise.
 
@@ -830,8 +836,9 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
 
 ## 11. Open questions
 
-1. **Delete semantics.** MVP confirms "remove from the index, bytes stay" (ADR-0005). If users
-   read that as a bug, M3 adds an explicit "delete file too" with typed confirmation.
+1. **Delete semantics.** Decided (ADR-0019): the clients delete the audio file with the row, by
+default, behind a typed confirmation; keeping the file is the alternative in the same dialog. If
+users report the confirmation as too heavy, M3 revisits a trash directory.
 2. **Desktop offline listening.** §9 forbids an offline mutation queue, but read-caching audio on
    desktop is not decided. Current answer: no — the phone is the offline client.
 3. **Multi-device resume (M3).** Resume point design ("Continue on your phone") is deferred until

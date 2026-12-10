@@ -93,6 +93,7 @@ export function ArtistDetailScreen({
               track={track}
               onOpen={() => router.push(`/library/track/${track.id}`)}
               onPlay={() => playFrom([...tracks.items], index, artistLine(track))}
+              repository={repository}
             />
           )}
         />

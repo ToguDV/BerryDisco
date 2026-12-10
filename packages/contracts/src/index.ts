@@ -305,6 +305,18 @@ export const trackPatchSchema = z
 
 export const genrePatchSchema = z.object({ name: z.string().min(1).max(200) }).strict();
 
+/**
+ * `POST /tracks/delete`: the batch the client selected. 200 is `MAX_PAGE_SIZE` on purpose — one
+ * selection is one confirmation and one request, and a cached page can never exceed it.
+ * Duplicates collapse instead of being rejected: the same id twice is one deletion.
+ */
+export const tracksDeleteSchema = z
+  .object({
+    trackIds: z.array(uuid).min(1).max(200),
+    deleteFiles: z.boolean().optional(),
+  })
+  .strict();
+
 export const uploadInitSchema = z
   .object({
     filename: z
@@ -518,6 +530,7 @@ export type PlaylistCreateInput = z.infer<typeof playlistCreateSchema>;
 export type PlaylistPatch = z.infer<typeof playlistPatchSchema>;
 export type PlaylistItemsAdd = z.infer<typeof playlistItemsAddSchema>;
 export type PlaylistItemsReplace = z.infer<typeof playlistItemsReplaceSchema>;
+export type TracksDelete = z.infer<typeof tracksDeleteSchema>;
 export type PlaybackEventBatch = z.infer<typeof playbackEventBatchSchema>;
 export type ImportWarning = Schema['ImportWarning'];
 export type ImportError = Schema['ImportError'];

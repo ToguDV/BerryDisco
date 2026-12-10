@@ -100,7 +100,7 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
           ))}
         </ScrollView>
       </View>
-      {section === 'tracks' ? <TracksSection page={tracks} /> : null}
+      {section === 'tracks' ? <TracksSection page={tracks} repository={repository} /> : null}
       {section === 'albums' ? <AlbumsSection repository={repository} /> : null}
       {section === 'artists' ? <ArtistsSection repository={repository} /> : null}
       {section === 'genres' ? <GenresSection repository={repository} /> : null}
@@ -108,7 +108,13 @@ export function LibraryScreen({ repository = libraryRepository }: LibraryScreenP
   );
 }
 
-function TracksSection({ page }: { page: PagedQuery<Track> }) {
+function TracksSection({
+  page,
+  repository,
+}: {
+  page: PagedQuery<Track>;
+  repository: LibraryRepository;
+}) {
   const router = useRouter();
   const items = page.items;
   return (
@@ -132,6 +138,7 @@ function TracksSection({ page }: { page: PagedQuery<Track> }) {
           track={track}
           onOpen={() => router.push(`/library/track/${track.id}`)}
           onPlay={() => playFrom(items, index, t('library.playSource'))}
+          repository={repository}
         />
       )}
     />

@@ -181,6 +181,20 @@
       "lastPlayed": "Last played",
       "added": "Added",
       "lossless": "Lossless"
+    },
+    "actions": {
+      "open": "Track details",
+      "remove": "Remove from library"
+    },
+    "remove": {
+      "title": "Remove “{title}”?",
+      "bodyFiles": "This removes the track from your library and deletes the audio file from the server. It cannot be undone.",
+      "bodyIndex": "This removes the track from your library. The audio file stays on the server and a rescan adds it back.",
+      "keepFiles": "Keep the file",
+      "deleteFiles": "Delete the file",
+      "typeLabel": "Type DELETE to confirm",
+      "confirmWord": "DELETE",
+      "confirm": "Remove"
     }
   }
 }

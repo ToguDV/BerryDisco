@@ -353,6 +353,21 @@ Edits are written for MP3 (ID3v2.3/v2.4), FLAC (Vorbis comments) and non-fragmen
 response carries no new status code: an edit that will not reach the file is still a 200, because
 the index edit succeeded.
 
+### 8.2 Deleting tracks
+
+`POST /tracks/delete` is the batch form and the one the clients use: one selected set is one
+confirmation and one request, capped at 200 ids. `DELETE /tracks/{trackId}` stays for a single
+row and for scripts. Both take `deleteFiles`, and both answer the same way about a track that is
+already gone: the single form returns 404, the batch form puts the id in `missing` and deletes the
+rest, because a stale client cache must not fail a removal the user already confirmed (ADR-0007).
+
+The index is the only thing the request touches by default: playlist items and play events
+cascade away with the row, and an album that loses its last track loses its row, but the audio
+file stays on disk and a rescan re-indexes it. `deleteFiles=true` unlinks the audio file and its
+derived artwork, which no scan can undo — which is why `DESIGN.md` §6.4 requires a typed
+confirmation before a client sends it, and why the flag is per request rather than a server
+setting.
+
 ## 9. Server info and capability gating
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
@@ -371,7 +386,7 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `media.cover` | Cover-art endpoint. |
 | `library.patch` | Tag editing of the index. |
 | `library.patch.tag-writeback` | `PATCH /tracks/{id}` also rewrites the file's embedded tags; `Track.tagWriteStatus` reports the outcome. Absent on a server that only edits the index. |
-| `library.delete` | Track deletion including `deleteFiles`. |
+| `library.delete` | Track deletion, single (`DELETE /tracks/{id}`) and batch (`POST /tracks/delete`), including `deleteFiles`. |
 | `tracks.filter.metadataConfidence` | Backs the "Needs review" collection. |
 | `playlists.reorder` | Playlist CRUD, item reorder by full permutation. |
 | `collections.smart` | Rule-based collections with a closed field/operator enum. |
@@ -402,6 +417,7 @@ capabilities.
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
 | Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |
 | Library | [`deleteTrack`](./openapi.yaml) | `DELETE /tracks/{trackId}` | Bearer | Delete the row; `?deleteFiles=false` by default. |
+| Library | [`deleteTracks`](./openapi.yaml) | `POST /tracks/delete` | Bearer | Delete up to 200 rows in one request; unknown ids come back in `missing` (see §8.2). |
 | Media | [`streamTrack`](./openapi.yaml) | `GET /tracks/{trackId}/stream` | Bearer | Original bytes with Range, ETag and 206/416. |
 | Media | [`headTrackStream`](./openapi.yaml) | `HEAD /tracks/{trackId}/stream` | Bearer | Same headers, no body. |
 | Media | [`downloadTrack`](./openapi.yaml) | `GET /tracks/{trackId}/download` | Bearer | Same bytes as an attachment. |

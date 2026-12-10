@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { trackPatchSchema, trackQuerySchema } from '@berrydisco/contracts';
+import { trackPatchSchema, trackQuerySchema, tracksDeleteSchema } from '@berrydisco/contracts';
 import type { AppContext } from '../context.js';
 import { consume, parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.js';
 import { sendJson } from '../lib/etag.js';
+import { withIdempotency } from '../lib/idempotency.js';
 import {
   deleteTrack,
+  deleteTracks,
   listTracks,
   patchTrack,
   requireTrack,
@@ -49,5 +51,21 @@ export function registerTrackRoutes(app: FastifyInstance, ctx: AppContext): void
     const deleteFiles = query.deleteFiles === 'true' || query.deleteFiles === '1';
     await deleteTrack(ctx.sql, id, deleteFiles, ctx.libraryRoot);
     return reply.code(204).send();
+  });
+
+  /**
+   * The batch form the clients use: one selection is one confirmation and one request
+   * (`API.md` §8.2). Registered before nothing in particular — Fastify prefers the static
+   * segment over `/tracks/:trackId`, so an id is never mistaken for "delete".
+   */
+  app.post('/tracks/delete', async (request, reply) => {
+    requireAuth(request);
+    consume(ctx, `tracks:delete:${request.auth!.userId}`, 60, 60);
+    const body = parseBody(tracksDeleteSchema, request.body);
+    return withIdempotency(ctx.sql, request, reply, async () => {
+      const deleteFiles = body.deleteFiles === true;
+      const result = await deleteTracks(ctx.sql, body.trackIds, deleteFiles, ctx.libraryRoot);
+      return { status: 200, body: { ...result, deleteFiles } };
+    });
   });
 }

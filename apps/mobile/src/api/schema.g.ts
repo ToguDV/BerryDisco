@@ -212,6 +212,27 @@ export interface paths {
         patch: operations["patchTrack"];
         trace?: never;
     };
+    "/tracks/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete many tracks
+         * @description Removes every supplied track from the index in one request: its playlist items and play events go with it (foreign keys cascade), and an album that loses its last track loses its row. Ids that are not in the index are reported in `missing` instead of failing the request, because a client cache can be stale (ADR-0007); one unknown id never makes the batch a 404.
+         *     `deleteFiles` defaults to `false`, which leaves the audio files on disk: a later rescan re-indexes them, so use it to clean the index only. `deleteFiles=true` unlinks the audio file and its derived artwork, which is irreversible and why the clients ask for a typed confirmation (`DESIGN.md` §6.4). At most 200 ids per request; both clients cap a single selection at that number and never split one confirmation into two requests.
+         */
+        post: operations["deleteTracks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tracks/{trackId}/stream": {
         parameters: {
             query?: never;
@@ -1046,6 +1067,41 @@ export interface components {
              * @description Existing canonical genre id, or null to clear the genre.
              */
             genreId?: string | null;
+        };
+        /**
+         * @description Tracks to remove, at most 200 per request. Duplicates are ignored rather than rejected: the same id twice is one deletion, and a retry with the same key replays the original answer.
+         * @example {
+         *       "trackIds": [
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12"
+         *       ],
+         *       "deleteFiles": true
+         *     }
+         */
+        TracksDeleteRequest: {
+            trackIds: string[];
+            /**
+             * @description Also delete the audio file and derived artwork from disk. Irreversible; the clients require a typed confirmation before sending `true`.
+             * @default false
+             */
+            deleteFiles: boolean;
+        };
+        /**
+         * @description `deleted` lists what this request removed, in request order; `missing` lists ids that were already absent, which a client treats as success (`ADR-0007`: the server is authoritative, so a stale cache that asked for a gone track is not an error).
+         * @example {
+         *       "deleted": [
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11"
+         *       ],
+         *       "missing": [
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a99"
+         *       ],
+         *       "deleteFiles": true
+         *     }
+         */
+        TracksDeleteResult: {
+            deleted: string[];
+            missing: string[];
+            deleteFiles: boolean;
         };
         /**
          * @description An album row derived from its tracks. Tracks are not embedded; request `GET /tracks?albumId={albumId}` for them.
@@ -3358,6 +3414,64 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteTracks: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated UUIDv7 identifying the logical create operation. Retained 24 hours; replaying the same key with the same body returns the original response with `Idempotent-Replay: true`. Reusing a key with a different body returns 409 `conflict`.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1ad0
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "trackIds": [
+                 *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                 *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12"
+                 *       ],
+                 *       "deleteFiles": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["TracksDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description The ids that were deleted and the ids that were not in the index. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Idempotent-Replay": components["headers"]["IdempotentReplay"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "deleted": [
+                     *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12"
+                     *       ],
+                     *       "missing": [
+                     *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a99"
+                     *       ],
+                     *       "deleteFiles": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TracksDeleteResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];

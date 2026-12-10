@@ -170,6 +170,7 @@ describe('TrackDetailScreen copy', () => {
     return {
       tracks: page,
       track: async () => track,
+      deleteTracks: async (ids) => ({ deleted: [...ids], missing: [] }),
       albums: async () => ({ items: [], nextCursor: null, total: 0 }),
       albumsByArtist: async () => ({ items: [], nextCursor: null, total: 0 }),
       album: async () => {

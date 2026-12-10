@@ -51,3 +51,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0016](0016-dart-client-generation.md) | Dart client generation: swagger_parser with plain DTOs and Dio | Superseded by 0018 | Clients |
 | [0017](0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted | Clients |
 | [0018](0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted | Clients |
+| [0019](0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted | API |
