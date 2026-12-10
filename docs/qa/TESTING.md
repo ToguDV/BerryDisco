@@ -877,6 +877,13 @@ tests using the same `Idempotency-Key` cases as SEC-19. The `oasdiff` gate has b
 deliberate breaking change on a scratch branch, so we know it fires. Quarantine is empty, or every
 entry has an owner and a date.
 
+Server side of the offline queue, recorded 2026-12-10: `POST /playlists/mutations` is covered by
+`apps/api/test/integration/playlist-mutations.test.ts` (ordered application, duplicate delivery
+under one key, key/body mismatch, atomic rollback, 401 and 422/400 validation). No client ships a
+queue yet, and a replay from a physical Android device is deferred by the owner (2026-12-10);
+neither is claimed as tested. The 30-day dogfood is done and was satisfactory (owner,
+2026-12-10); macOS/Windows signing remains deferred for acquisition reasons, not engineering.
+
 ### 12.1 Gap list (2026-12-05)
 
 Two exceptions the owner recorded on **2026-12-10** apply to every criterion below and must not be

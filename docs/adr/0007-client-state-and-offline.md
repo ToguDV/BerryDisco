@@ -41,6 +41,22 @@ durable client state is the `upload_tasks` queue. The negative consequence in th
 three caching layers ("TanStack Query + Drift + Riverpod") lapses with the two that went: one
 remains.
 
+### Amendment (2026-12-10): the server side of the playlist queue exists; no client queue does
+
+`POST /playlists/mutations` (API §8.3) implements the replay contract this ADR anticipated:
+a client sends its queued playlist edits as one ordered batch, the server applies them in a
+single transaction under one `Idempotency-Key`, and a duplicate delivery returns the stored
+response instead of applying anything twice. A `create_playlist` operation may carry a
+client-generated `clientId` that later operations in the same batch reference until the
+server assigns the real id. The capability is `playlists.mutations.replay`.
+
+What this does not change: no client persists an offline playlist queue or sends a batch yet,
+so writes from the shipped clients remain online-only. The endpoint is proven by server
+integration tests (`apps/api/test/integration/playlist-mutations.test.ts`) only. Replay from a
+physical Android device is deferred by the owner (2026-12-10) and is not claimed as tested
+anywhere; neither is any client-side queue behaviour. When a client queue ships, it sends one
+byte-identical batch per key and discards the queue only on a 200 response (API §8.3).
+
 ## Context
 
 Two clients must show the same library, but they are built with different UI toolkits and have

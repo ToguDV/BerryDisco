@@ -645,6 +645,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/playlists/mutations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replay a queued batch of playlist mutations
+         * @description The server side of the offline playlist queue (M3, ADR-0007): a client that edited playlists while unreachable sends its queued operations once, in order, and the server applies them exactly once. The batch is atomic: one transaction applies every operation in array order or none, and any failure (unknown playlist or track, smart-playlist mutation, non-permutation reorder) rolls the whole batch back and answers with the failing operation's error. `Idempotency-Key` is required: replaying the same key with the same body returns the original response with `Idempotent-Replay: true` and applies nothing twice; the same key with a different body returns 409 `conflict` (`details.reason: idempotency_key_payload_mismatch`). A `create_playlist` operation may carry a client-generated `clientId`; later operations in the same batch may use that id in place of `playlistId` and the server resolves it to the created playlist. Each result echoes the resolved `playlistId` and, for creates, the `clientId`, so the client can replace its temporary ids. `replace_items` lists server item ids, so it can only reorder items that existed before the batch; items added earlier in the same batch are known to the client only after the replay answers. Clients gate on the `playlists.mutations.replay` capability.
+         */
+        post: operations["replayPlaylistMutations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/collections": {
         parameters: {
             query?: never;
@@ -705,47 +725,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/library/organise/plan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Dry-run the canonical-tree rename diff
-         * @description Computes the rename plan and touches nothing: no file is moved, renamed or created. Each entry is a `from` → `to` pair; `collision` is set when the canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50 attempts) was chosen instead. Names are compared case-insensitively over the whole relative path, because SMB, NTFS and default APFS volumes treat `Song.flac` and `song.flac` as one file; a track whose path differs from its canonical path only by case counts as `unchanged`.
-         *     The plan is ordered by track id and is deterministic for a given index, but it is advisory: `POST /library/organise/apply` recomputes it inside the worker, and files the index does not know about are re-checked on disk before anything moves. `summary` covers the whole library while `entries` is capped by `limit`; `truncated` says whether entries were dropped from the response only.
-         */
-        get: operations["planLibraryOrganise"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/library/organise/apply": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Move files into the canonical tree (explicit apply)
-         * @description The only operation that moves a user's files, and it must be asked for explicitly with `{"confirm": true}`. Enqueues the `library.organise` job and answers `202` immediately: the worker computes the plan, reserves each destination with an exclusive create so a differently-cased sibling cannot be overwritten, renames, and updates `tracks.file_path`. Browse and streaming keep serving throughout; the rename is never on the request path. The dry-run is a separate operation and nothing moves without this call. Re-running is safe: tracks already at their canonical path are skipped, and the job is idempotent per track.
-         */
-        post: operations["applyLibraryOrganise"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/search": {
         parameters: {
             query?: never;
@@ -770,65 +749,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description A destination that was already taken, and the suffix used instead. The comparison is case-insensitive across the whole path (` (2)` is appended before the extension). */
-        OrganiseCollision: {
-            /**
-             * @description The only reason v1 resolves a collision; other kinds are additive.
-             * @enum {string}
-             */
-            kind: "case_insensitive";
-            /** @description The already-taken path, in the spelling the index or disk used. */
-            path: string;
-            /** @description The number appended in parentheses; 50 attempts then the entry is `blocked`. */
-            suffix: number;
-        };
-        OrganiseEntry: {
-            /** Format: uuid */
-            trackId: string;
-            /** @description Current `file_path`, relative to `data/library`. */
-            from: string;
-            /** @description Canonical destination, relative to `data/library`. */
-            to: string;
-            /** @description Null when the canonical name was free. */
-            collision: components["schemas"]["OrganiseCollision"] | null;
-        };
-        OrganisePlan: {
-            /** Format: date-time */
-            generatedAt: string;
-            summary: {
-                /** @description Tracks considered. */
-                tracks: number;
-                /** @description Entries in the plan */
-                moves: number;
-                /** @description Already canonical (case-only differences count as unchanged). */
-                unchanged: number;
-                /** @description Entries that needed a suffix. */
-                collisions: number;
-                /** @description Entries abandoned after 50 suffixes; always zero on a sane library. */
-                blocked: number;
-            };
-            /** @description True when `entries` was capped by `limit`. */
-            truncated: boolean;
-            entries: components["schemas"]["OrganiseEntry"][];
-        };
-        OrganiseApplyRequest: {
-            /**
-             * @description Explicit acknowledgement that this moves files. A false or missing value is `422 validation_failed`; there is no default.
-             * @enum {boolean}
-             */
-            confirm: true;
-        };
-        OrganiseApplyAccepted: {
-            /** @enum {string} */
-            status: "queued";
-            /**
-             * Format: uuid
-             * @description pg-boss job id
-             */
-            jobId: string;
-            /** Format: date-time */
-            queuedAt: string;
-        };
         /**
          * @description Opaque pagination token produced by the server and returned in `nextCursor`. It encodes the last row's sort key and id; clients must pass it back unchanged and must not parse it. It is bound to the query that produced it.
          * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
@@ -1516,6 +1436,196 @@ export interface components {
             items: components["schemas"]["PlaylistItem"][];
         };
         /**
+         * @description Create a playlist queued offline. `clientId` is a client-generated UUIDv7 aliasing the new playlist for later operations in the same batch; the server answers with the real playlist id in the matching result.
+         * @example {
+         *       "type": "create_playlist",
+         *       "clientId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
+         *       "playlist": {
+         *         "name": "Late night"
+         *       }
+         *     }
+         */
+        PlaylistMutationCreatePlaylist: {
+            /** @enum {string} */
+            type: "create_playlist";
+            /**
+             * Format: uuid
+             * @description Client-generated alias for the playlist being created.
+             */
+            clientId?: string;
+            playlist: components["schemas"]["PlaylistCreate"];
+        };
+        /**
+         * @description Rename a playlist or change its smart rules; same body as `PATCH /playlists/{playlistId}`.
+         * @example {
+         *       "type": "patch_playlist",
+         *       "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *       "playlist": {
+         *         "name": "Late night (v2)"
+         *       }
+         *     }
+         */
+        PlaylistMutationPatchPlaylist: {
+            /** @enum {string} */
+            type: "patch_playlist";
+            /**
+             * Format: uuid
+             * @description Server playlist id
+             */
+            playlistId: string;
+            playlist: components["schemas"]["PlaylistPatch"];
+        };
+        /**
+         * @description Append or insert tracks; same body as `POST /playlists/{playlistId}/items`.
+         * @example {
+         *       "type": "add_items",
+         *       "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *       "trackIds": [
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11"
+         *       ]
+         *     }
+         */
+        PlaylistMutationAddItems: {
+            /** @enum {string} */
+            type: "add_items";
+            /**
+             * Format: uuid
+             * @description Server playlist id
+             */
+            playlistId: string;
+            trackIds: string[];
+            position?: number;
+        };
+        /**
+         * @description Replace the item order with a full permutation of the current server item ids; same body as `PATCH /playlists/{playlistId}/items`. Item ids created earlier in the same batch are not known to the client until the replay answers.
+         * @example {
+         *       "type": "replace_items",
+         *       "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *       "itemIds": [
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a62",
+         *         "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61"
+         *       ]
+         *     }
+         */
+        PlaylistMutationReplaceItems: {
+            /** @enum {string} */
+            type: "replace_items";
+            /**
+             * Format: uuid
+             * @description Server playlist id
+             */
+            playlistId: string;
+            itemIds: string[];
+        };
+        /**
+         * @description Remove one item by its server item id. Removing an absent item is a no-op, as on the item endpoint.
+         * @example {
+         *       "type": "remove_item",
+         *       "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *       "itemId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61"
+         *     }
+         */
+        PlaylistMutationRemoveItem: {
+            /** @enum {string} */
+            type: "remove_item";
+            /**
+             * Format: uuid
+             * @description Server playlist id
+             */
+            playlistId: string;
+            /**
+             * Format: uuid
+             * @description Playlist item UUIDv7.
+             */
+            itemId: string;
+        };
+        /**
+         * @description Delete the playlist and its items; tracks are never deleted.
+         * @example {
+         *       "type": "delete_playlist",
+         *       "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51"
+         *     }
+         */
+        PlaylistMutationDeletePlaylist: {
+            /** @enum {string} */
+            type: "delete_playlist";
+            /**
+             * Format: uuid
+             * @description Server playlist id
+             */
+            playlistId: string;
+        };
+        /** @description One queued playlist edit. Operations apply in array order inside one transaction; see `POST /playlists/mutations`. */
+        PlaylistMutation: components["schemas"]["PlaylistMutationCreatePlaylist"] | components["schemas"]["PlaylistMutationPatchPlaylist"] | components["schemas"]["PlaylistMutationAddItems"] | components["schemas"]["PlaylistMutationReplaceItems"] | components["schemas"]["PlaylistMutationRemoveItem"] | components["schemas"]["PlaylistMutationDeletePlaylist"];
+        /**
+         * @description A queued batch of playlist edits to replay once. The batch is atomic and is keyed by the request `Idempotency-Key` for 24 hours.
+         * @example {
+         *       "operations": [
+         *         {
+         *           "type": "patch_playlist",
+         *           "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *           "playlist": {
+         *             "name": "Late night (v2)"
+         *           }
+         *         }
+         *       ]
+         *     }
+         */
+        PlaylistMutationReplay: {
+            operations: components["schemas"]["PlaylistMutation"][];
+        };
+        /**
+         * @description Outcome of one applied operation, in request order. `playlistId` is always the resolved server id (the `clientId` alias of an earlier create is replaced); `clientId` echoes the alias a create carried, and is null for every other operation. `itemCount` is the playlist's item count after the operation (0 after a delete). `items` carries the affected items for add and reorder operations and is empty otherwise.
+         * @example {
+         *       "index": 0,
+         *       "type": "create_playlist",
+         *       "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *       "clientId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
+         *       "itemCount": 0,
+         *       "items": []
+         *     }
+         */
+        PlaylistMutationResult: {
+            /** @description Zero-based position of the operation in the batch. */
+            index: number;
+            /** @enum {string} */
+            type: "create_playlist" | "patch_playlist" | "add_items" | "replace_items" | "remove_item" | "delete_playlist";
+            /**
+             * Format: uuid
+             * @description Resolved server playlist UUIDv7.
+             */
+            playlistId: string;
+            /**
+             * Format: uuid
+             * @description Client alias supplied by a create operation, or null.
+             */
+            clientId: string | null;
+            /** @description Items in the playlist after this operation. */
+            itemCount: number;
+            items: components["schemas"]["PlaylistItem"][];
+        };
+        /**
+         * @description One result per operation, in request order. A replayed delivery returns this body unchanged with `Idempotent-Replay: true` and applies nothing again.
+         * @example {
+         *       "appliedCount": 1,
+         *       "results": [
+         *         {
+         *           "index": 0,
+         *           "type": "create_playlist",
+         *           "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+         *           "clientId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
+         *           "itemCount": 0,
+         *           "items": []
+         *         }
+         *       ]
+         *     }
+         */
+        PlaylistMutationReplayResult: {
+            /** @description Number of operations applied. */
+            appliedCount: number;
+            results: components["schemas"]["PlaylistMutationResult"][];
+        };
+        /**
          * @description A rule-based view over the track index. Server-seeded collections are identified by a stable `slug` (`recently-added`, `needs-review`, `never-played`, `lossless`) and are editable only through their rules in a later milestone; user collections have slugs null. Membership is computed on read, with no job.
          * @example {
          *       "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
@@ -1869,10 +1979,10 @@ export interface components {
          *         "library.patch",
          *         "library.delete",
          *         "playlists.reorder",
+         *         "playlists.mutations.replay",
          *         "collections.smart",
          *         "tracks.filter.metadataConfidence",
-         *         "playback.events",
-         *         "library.organise"
+         *         "playback.events"
          *       ],
          *       "limits": {
          *         "maxUploadBytes": 2147483648,
@@ -1914,7 +2024,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events` and `library.organise`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -2546,11 +2656,6 @@ export interface components {
          */
         Limit: number;
         /**
-         * @description Maximum plan entries returned. The `summary` counters always describe the whole library; `truncated` marks a response that dropped entries.
-         * @example 100
-         */
-        OrganiseLimit: number;
-        /**
          * @description Maximum results per result group (tracks, albums, artists).
          * @example 10
          */
@@ -2893,10 +2998,10 @@ export interface operations {
                      *         "library.patch",
                      *         "library.delete",
                      *         "playlists.reorder",
+                     *         "playlists.mutations.replay",
                      *         "collections.smart",
                      *         "tracks.filter.metadataConfidence",
-                     *         "playback.events",
-                     *         "library.organise"
+                     *         "playback.events"
                      *       ],
                      *       "limits": {
                      *         "maxUploadBytes": 2147483648,
@@ -5245,6 +5350,98 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    replayPlaylistMutations: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Client-generated UUIDv7 identifying the logical create operation. Retained 24 hours; replaying the same key with the same body returns the original response with `Idempotent-Replay: true`. Reusing a key with a different body returns 409 `conflict`.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1ad0
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "operations": [
+                 *         {
+                 *           "type": "create_playlist",
+                 *           "clientId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
+                 *           "playlist": {
+                 *             "name": "Late night"
+                 *           }
+                 *         },
+                 *         {
+                 *           "type": "add_items",
+                 *           "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
+                 *           "trackIds": [
+                 *             "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                 *             "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12"
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["PlaylistMutationReplay"];
+            };
+        };
+        responses: {
+            /** @description Batch applied, or the original response replayed for this key. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Idempotent-Replay": components["headers"]["IdempotentReplay"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "appliedCount": 2,
+                     *       "results": [
+                     *         {
+                     *           "index": 0,
+                     *           "type": "create_playlist",
+                     *           "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+                     *           "clientId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
+                     *           "itemCount": 0,
+                     *           "items": []
+                     *         },
+                     *         {
+                     *           "index": 1,
+                     *           "type": "add_items",
+                     *           "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+                     *           "clientId": null,
+                     *           "itemCount": 2,
+                     *           "items": [
+                     *             {
+                     *               "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61",
+                     *               "playlistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51",
+                     *               "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *               "position": 0,
+                     *               "addedAt": "2026-12-05T10:34:00Z",
+                     *               "track": null
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PlaylistMutationReplayResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listCollections: {
         parameters: {
             query?: {
@@ -5490,110 +5687,6 @@ export interface operations {
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
-        };
-    };
-    planLibraryOrganise: {
-        parameters: {
-            query?: {
-                /**
-                 * @description Maximum plan entries returned. The `summary` counters always describe the whole library; `truncated` marks a response that dropped entries.
-                 * @example 100
-                 */
-                limit?: components["parameters"]["OrganiseLimit"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The plan. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["XRequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "generatedAt": "2026-12-10T09:12:00Z",
-                     *       "summary": {
-                     *         "tracks": 4312,
-                     *         "moves": 128,
-                     *         "unchanged": 4184,
-                     *         "collisions": 3,
-                     *         "blocked": 0
-                     *       },
-                     *       "truncated": false,
-                     *       "entries": [
-                     *         {
-                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
-                     *           "from": "inbox-import/01 Xtal.flac",
-                     *           "to": "Aphex Twin/Selected Ambient Works 85-92/01 Xtal.flac",
-                     *           "collision": null
-                     *         },
-                     *         {
-                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32",
-                     *           "from": "inbox-import/02 Tha.flac",
-                     *           "to": "Aphex Twin/Selected Ambient Works 85-92/02 Tha (2).flac",
-                     *           "collision": {
-                     *             "kind": "case_insensitive",
-                     *             "path": "Aphex Twin/selected ambient works 85-92/02 Tha.flac",
-                     *             "suffix": 2
-                     *           }
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OrganisePlan"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    applyLibraryOrganise: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "confirm": true
-                 *     }
-                 */
-                "application/json": components["schemas"]["OrganiseApplyRequest"];
-            };
-        };
-        responses: {
-            /** @description The apply job was queued. */
-            202: {
-                headers: {
-                    "X-Request-Id": components["headers"]["XRequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "status": "queued",
-                     *       "jobId": "0194d3f2-9b6d-7c3e-8f1a-2a4f5c8e1a31",
-                     *       "queuedAt": "2026-12-10T09:13:02Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OrganiseApplyAccepted"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            422: components["responses"]["ValidationFailed"];
-            429: components["responses"]["RateLimited"];
-            500: components["responses"]["InternalError"];
-            503: components["responses"]["ServiceUnavailable"];
         };
     };
     searchLibrary: {

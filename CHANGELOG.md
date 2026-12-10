@@ -53,6 +53,17 @@ are met (first `1.0.0`).
   stream Range/byte counters, `import_jobs` status counts, queue depth, library size, inbox bytes,
   this process's pool connections and the readiness gauge. `/metrics` is an ops surface, not part
   of the JSON contract in `openapi.yaml`.
+- **The server can replay an offline playlist queue exactly once.** `POST /playlists/mutations`
+  (API §8.3, capability `playlists.mutations.replay`) takes 1–100 queued playlist edits
+  (`create_playlist`, `patch_playlist`, `add_items`, `replace_items`, `remove_item`,
+  `delete_playlist`) and applies them in request order inside one transaction under one
+  required `Idempotency-Key`: a duplicate delivery returns the stored response with
+  `Idempotent-Replay: true` and changes nothing, a failed operation rolls the whole batch
+  back, and a create may carry a client-generated `clientId` that later operations in the
+  batch reference until the server id comes back in the result. This is the server side of
+  ADR-0007's M3 queue; no client sends a batch yet, and replay from a physical Android device
+  is deferred by the owner (2026-12-10) and not claimed as tested. Proven by
+  `apps/api/test/integration/playlist-mutations.test.ts` (7 cases).
 
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to

@@ -59,6 +59,7 @@ export const CAPABILITIES = [
   'library.patch.tag-writeback',
   'library.delete',
   'playlists.reorder',
+  'playlists.mutations.replay',
   'collections.smart',
   'tracks.filter.metadataConfidence',
   'playback.events',
@@ -632,6 +633,75 @@ export type PlaylistCreateInput = z.infer<typeof playlistCreateSchema>;
 export type PlaylistPatch = z.infer<typeof playlistPatchSchema>;
 export type PlaylistItemsAdd = z.infer<typeof playlistItemsAddSchema>;
 export type PlaylistItemsReplace = z.infer<typeof playlistItemsReplaceSchema>;
+
+/**
+ * `POST /playlists/mutations`: a queued batch of playlist edits replayed once on reconnect
+ * (ADR-0007, M3). Operations apply in array order inside one transaction; the batch as a
+ * whole is keyed by the request `Idempotency-Key`. A `create_playlist` may carry a
+ * client-generated `clientId` that later operations in the same batch use instead of
+ * `playlistId`.
+ */
+export const playlistMutationSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('create_playlist'),
+      clientId: uuid.optional(),
+      playlist: playlistCreateSchema,
+    })
+    .strict(),
+  z
+    .object({ type: z.literal('patch_playlist'), playlistId: uuid, playlist: playlistPatchSchema })
+    .strict(),
+  z
+    .object({
+      type: z.literal('add_items'),
+      playlistId: uuid,
+      trackIds: z.array(uuid).min(1).max(500),
+      position: z.number().int().min(0).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('replace_items'),
+      playlistId: uuid,
+      itemIds: z.array(uuid).min(1).max(5000),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal('remove_item'), playlistId: uuid, itemId: uuid })
+    .strict(),
+  z.object({ type: z.literal('delete_playlist'), playlistId: uuid }).strict(),
+]);
+
+export const playlistMutationReplaySchema = z
+  .object({ operations: z.array(playlistMutationSchema).min(1).max(100) })
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.operations.forEach((operation, index) => {
+      if (operation.type === 'replace_items' && new Set(operation.itemIds).size !== operation.itemIds.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['operations', index, 'itemIds'],
+          message: 'itemIds must not contain duplicates',
+        });
+      }
+      if (operation.type !== 'create_playlist' || !operation.clientId) return;
+      if (seen.has(operation.clientId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['operations', index, 'clientId'],
+          message: 'clientId must be unique within the batch',
+        });
+      }
+      seen.add(operation.clientId);
+    });
+  });
+
+export type PlaylistMutation = z.infer<typeof playlistMutationSchema>;
+export type PlaylistMutationReplay = z.infer<typeof playlistMutationReplaySchema>;
+export type PlaylistMutationResult = Schema['PlaylistMutationResult'];
+export type PlaylistMutationReplayResult = Schema['PlaylistMutationReplayResult'];
 export type TracksDelete = z.infer<typeof tracksDeleteSchema>;
 export type PlaybackEventBatch = z.infer<typeof playbackEventBatchSchema>;
 export type ImportWarning = Schema['ImportWarning'];
