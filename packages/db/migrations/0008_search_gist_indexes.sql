@@ -1,16 +1,21 @@
 -- GiST trigram indexes for the KNN (`<->`) ordering in `GET /search` (tracks group).
 --
--- The GIN trigram indexes from 0006 (`tracks_title_trgm_idx`, `albums_title_trgm_idx`,
--- `artists_name_trgm_idx`) answer the `%` threshold filter but return rows in no useful
--- order, so a capped title branch (`ORDER BY title_key <-> term LIMIT 500`) still had to
--- fetch and score every row passing the threshold before it could keep the closest 500.
--- The GiST opclass (`gist_trgm_ops`) supports distance-ordered index scans: the executor
--- walks the index in ascending `<->` distance and stops at the limit.
+-- The GIN trigram indexes (`tracks_title_trgm_idx` from 0001, `albums_title_trgm_idx` and
+-- `artists_name_trgm_idx` from 0006) answer the `%` threshold filter but return rows in no
+-- useful order, so a capped title branch (`ORDER BY title_key <-> term LIMIT 500`) still had
+-- to fetch every row passing the threshold before it could keep the closest 500. The GiST
+-- opclass (`gist_trgm_ops`) supports distance-ordered index scans: the executor walks the
+-- index in ascending `<->` distance and stops at the limit.
 --
 -- Local EXPLAIN (ANALYZE, BUFFERS) on a 20 000-row synthetic catalogue, query
--- `bench track 12345`: the title branch alone was 115 ms sorting 20 000 GIN bitmap rows;
--- with this index the same branch is an 11 ms ordered GiST scan that stops at 500 rows
--- (docs/qa/LOAD_TEST.md §7.5). The GIN indexes stay: they serve the `%` recheck.
+-- `bench track 12345`: the pre-change title branch was a GIN bitmap scan returning 19 980
+-- rows (bitmap index ~10 ms plus bitmap heap ~57 ms; the branch itself has no sort — the
+-- sort belongs to the union aggregate downstream). With this index the same branch is an
+-- ordered GiST scan that stops at 500 rows in ~9 ms (docs/qa/LOAD_TEST.md §7.5).
+-- The GiST index applies `%` as its own index condition and rechecks internally, so the
+-- GIN indexes are no longer on the hot path; they stay only as the cheaper alternative for
+-- a highly selective term, at the cost of a second trigram index per searchable column on
+-- the write path.
 --
 -- Trade-off, recorded here because it is the cost of the index: GiST trigram indexes are
 -- more expensive to maintain on insert than GIN (a balanced tree rebalanced per write, not

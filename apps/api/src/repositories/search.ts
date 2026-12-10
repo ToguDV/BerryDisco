@@ -101,9 +101,10 @@ export async function searchLibrary(sql: Sql, query: SearchQuery): Promise<Searc
  * LOAD_TEST.md` §7.5) `Bench Track 12345` produced 19 980 candidates and the scoring pass cost
  * 770 ms of a 990.9 ms p95. Each branch now keeps only its best `TRACK_CANDIDATE_CAP` rows
  * (exact branch by `ts_rank`, trigram branches by `<->` distance through the GiST indexes of
- * migration 0008) and the album/artist similarity components are computed once per album/
- * artist instead of once per candidate track, so the work per search is bounded by roughly
- * 2 500 scored rows however much of the catalogue a branch matches.
+ * migration 0008). Album/artist similarity is computed only for candidate rows (in `scored`
+ * and `track_artist_sim`, which already join them by primary key), never for every album or
+ * artist in the library, so the work per search is bounded by roughly 2 500 scored rows
+ * however much of the catalogue a branch matches.
  *
  * The bound is a recall decision and is deliberate: a row outside every branch cap cannot
  * appear in the results, and deep cursor paging ends when the capped candidate set is
@@ -112,6 +113,16 @@ export async function searchLibrary(sql: Sql, query: SearchQuery): Promise<Searc
  * title-trigram neighbours are kept (the expected row in the load fixture's
  * `Bench Trak 12345` query is the closest title), but a row whose final score would have
  * beaten a retained row through its album/artist components can now be cut before scoring.
+ *
+ * The exact branch's cap is kept by `ts_rank` with an `id` tiebreak, so for a correctly
+ * spelled query whose vector matches more than the cap (the load fixture's `Bench Artist`
+ * matches the whole catalogue, where every `ts_rank` ties) retention collapses to the
+ * lowest ids and is score-blind, and the branch pays a top-N sort of its match set; a row
+ * its title similarity would have promoted can be cut there. The trigram branches fetch a
+ * margin of close rows through the GiST KNN scan and re-sort by `(distance, id)`: ordering
+ * the GiST scan by `(distance, id)` directly loses the ordered scan (measured locally as a
+ * sequential scan plus top-N sort of every `%` match), while the re-sort keeps membership
+ * deterministic unless the tie group at the boundary is wider than the margin.
  */
 const TRACK_CANDIDATE_CAP = 500;
 /** Albums kept by the tracks group's album-trigram branch, closest titles first. */
@@ -155,29 +166,44 @@ async function searchTracks(
       LIMIT ${TRACK_CANDIDATE_CAP}
     ),
     title_cand AS MATERIALIZED (
-      SELECT t.id FROM tracks t
-      WHERE t.title_key % unaccent(${term})
-      ORDER BY t.title_key <-> unaccent(${term})
+      SELECT id FROM (
+        SELECT t.id, t.title_key <-> unaccent(${term}) AS dist
+        FROM tracks t
+        WHERE t.title_key % unaccent(${term})
+        ORDER BY t.title_key <-> unaccent(${term})
+        LIMIT ${TRACK_CANDIDATE_CAP * 4}
+      ) nearest
+      ORDER BY nearest.dist, nearest.id
       LIMIT ${TRACK_CANDIDATE_CAP}
     ),
     album_cand AS MATERIALIZED (
       SELECT t.id
       FROM albums al JOIN tracks t ON t.album_id = al.id
       WHERE al.id IN (
-        SELECT al2.id FROM albums al2
-        WHERE al2.title_key % unaccent(${term})
-        ORDER BY al2.title_key <-> unaccent(${term})
+        SELECT id FROM (
+          SELECT al2.id, al2.title_key <-> unaccent(${term}) AS dist
+          FROM albums al2
+          WHERE al2.title_key % unaccent(${term})
+          ORDER BY al2.title_key <-> unaccent(${term})
+          LIMIT ${TRACK_ALBUM_BRANCH_CAP * 4}
+        ) nearest
+        ORDER BY nearest.dist, nearest.id
         LIMIT ${TRACK_ALBUM_BRANCH_CAP}
       )
-      ORDER BY t.title_key <-> unaccent(${term})
+      ORDER BY t.title_key <-> unaccent(${term}), t.id
       LIMIT ${TRACK_CANDIDATE_CAP}
     ),
     artist_cand AS MATERIALIZED (
       SELECT ta.track_id AS id
       FROM (
-        SELECT a2.id FROM artists a2
-        WHERE a2.name_key % unaccent(${term})
-        ORDER BY a2.name_key <-> unaccent(${term})
+        SELECT id FROM (
+          SELECT a2.id, a2.name_key <-> unaccent(${term}) AS dist
+          FROM artists a2
+          WHERE a2.name_key % unaccent(${term})
+          ORDER BY a2.name_key <-> unaccent(${term})
+          LIMIT ${TRACK_ARTIST_BRANCH_CAP * 4}
+        ) nearest
+        ORDER BY nearest.dist, nearest.id
         LIMIT ${TRACK_ARTIST_BRANCH_CAP}
       ) matched
       CROSS JOIN LATERAL (
@@ -198,19 +224,12 @@ async function searchTracks(
       UNION
       SELECT id FROM artist_cand
     ),
-    album_sim AS MATERIALIZED (
-      SELECT al.id, similarity(unaccent(al.title), q.term) AS sim
-      FROM albums al CROSS JOIN q
-    ),
-    artist_sim AS MATERIALIZED (
-      SELECT a.id, similarity(unaccent(a.name), q.term) AS sim
-      FROM artists a CROSS JOIN q
-    ),
     track_artist_sim AS MATERIALIZED (
-      SELECT ta.track_id, max(asim.sim) AS sim
+      SELECT ta.track_id, max(similarity(unaccent(a.name), q.term)) AS sim
       FROM candidate c
       JOIN track_artists ta ON ta.track_id = c.id
-      JOIN artist_sim asim ON asim.id = ta.artist_id
+      JOIN artists a ON a.id = ta.artist_id
+      CROSS JOIN q
       GROUP BY ta.track_id
     ),
     scored AS (
@@ -218,13 +237,13 @@ async function searchTracks(
              round((
                (CASE WHEN t.search_doc @@ q.tsq THEN ts_rank(t.search_doc, q.tsq) ELSE 0 END) * 4
                + similarity(unaccent(t.title), q.term)
-               + coalesce(al.sim, 0) * 0.5
+               + coalesce(similarity(unaccent(al.title), q.term), 0) * 0.5
                + coalesce(arts.sim, 0) * 0.5
              )::numeric, 6)::float8 AS score
       FROM candidate c
       JOIN tracks t ON t.id = c.id
       CROSS JOIN q
-      LEFT JOIN album_sim al ON al.id = t.album_id
+      LEFT JOIN albums al ON al.id = t.album_id
       LEFT JOIN track_artist_sim arts ON arts.track_id = t.id
     ),
     page AS (

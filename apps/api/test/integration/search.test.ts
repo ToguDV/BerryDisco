@@ -8,7 +8,9 @@ import { call, createHarness, login, type Harness } from '../helpers.js';
  * hand-written queries over the 20k fixture". The 20k performance half is measured by
  * `scripts/load-test.ts` (TESTING §6); the correctness half is this file, on a deterministic
  * catalogue small enough to be read and asserted: 20 albums, 60 tracks, real spellings and
- * accents, and queries that exercise exact, prefix, typo and accent-folded matching.
+ * accents, and queries that exercise exact, prefix, typo and accent-folded matching. The
+ * branch-cap cases insert their own generated rows and delete them in `finally` blocks, so
+ * this shared catalogue keeps that shape for every other case regardless of test order.
  */
 interface CatalogueEntry {
   artist: string;
@@ -149,6 +151,58 @@ async function seedCatalogue(sql: Sql): Promise<void> {
   }
 }
 
+async function removeSeeded(sql: Sql, artistIds: string[], albumIds: string[]): Promise<void> {
+  await sql`
+    DELETE FROM track_artists
+    WHERE artist_id = ANY(${artistIds})
+       OR track_id IN (SELECT id FROM tracks WHERE album_id = ANY(${albumIds}))
+  `;
+  await sql`DELETE FROM tracks WHERE album_id = ANY(${albumIds})`;
+  await sql`DELETE FROM albums WHERE id = ANY(${albumIds})`;
+  await sql`DELETE FROM artists WHERE id = ANY(${artistIds})`;
+}
+
+/** Track ids in the generated cap fixtures use the numeric-suffix shape of `uuid()`. */
+function generatedId(base: number): string {
+  return uuid(base);
+}
+
+interface GeneratedTracks {
+  artistId: string;
+  albumId: string;
+  base: number;
+  count: number;
+  /** Display title prefix and its lower-cased `title_key` form, e.g. `Zzprefix Track`. */
+  titlePrefix: string;
+  titleKeyPrefix: string;
+  albumTitle: string;
+  artistName: string;
+  dir: string;
+}
+
+async function insertGeneratedTracks(sql: Sql, spec: GeneratedTracks): Promise<void> {
+  await sql`
+    INSERT INTO tracks (
+      id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+      codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+      metadata_confidence, file_path, sha256, file_size, search_doc
+    )
+    SELECT
+      ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${spec.base} + i)::text, 12, '0'))::uuid,
+      ${spec.albumId}, ${spec.titlePrefix} || ' ' || i, ${spec.titleKeyPrefix} || ' ' || i,
+      i, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+      ${spec.dir} || '/' || i || '.flac', md5(${spec.dir} || '-' || i) || md5(${spec.dir} || '-salt-' || i),
+      4096,
+      to_tsvector('simple', unaccent(
+        ${spec.titlePrefix} || ' ' || i || ' ' || ${spec.albumTitle} || ' ' || ${spec.artistName}))
+    FROM generate_series(1, ${spec.count}) AS i
+  `;
+  await sql`
+    INSERT INTO track_artists (track_id, artist_id, position)
+    SELECT id, ${spec.artistId}, 0 FROM tracks WHERE album_id = ${spec.albumId}
+  `;
+}
+
 describe('GET /search', () => {
   let h: Harness;
   let token: string;
@@ -166,6 +220,21 @@ describe('GET /search', () => {
   async function search(query: string): Promise<{ status: number; body: SearchResponse }> {
     const response = await call<SearchResponse>(h.baseUrl, 'GET', `/search${query}`, { token });
     return { status: response.status, body: response.body };
+  }
+
+  /** Every track id reachable by paging this query to exhaustion (null cursor). */
+  async function pageAllTracks(q: string): Promise<SearchResponse['tracks']> {
+    const tracks: SearchResponse['tracks'] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 40; page += 1) {
+      const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+      const response = await search(`?types=tracks&limit=50&q=${encodeURIComponent(q)}${suffix}`);
+      expect(response.status).toBe(200);
+      tracks.push(...response.body.tracks);
+      cursor = response.body.nextCursors.tracks ?? null;
+      if (!cursor) break;
+    }
+    return tracks;
   }
 
   it('keeps stored search docs for albums and artists so candidate generation stays index-driven', async () => {
@@ -203,16 +272,18 @@ describe('GET /search', () => {
   it('still finds the closest title when more rows match than one branch keeps', async () => {
     // 600 tracks share the `Zzprefix Track` prefix, more than the 500-row per-branch cap
     // in `searchTracks`. The cap orders by trigram distance, so the closest title to a
-    // misspelling must survive it; an unordered cap could cut it.
+    // misspelling must survive it; an unordered cap could cut it. The artist/album names
+    // are trigram-distant from the query, so for the misspelling only the title branch
+    // contributes and the paged total is exactly that branch's cap.
     const artistId = uuid(900000);
     const albumId = uuid(900001);
     await h.sql`
       INSERT INTO artists (id, name, name_key, sort_name)
-      VALUES (${artistId}, 'Zzprefix Artist', 'zzprefix artist', 'Zzprefix Artist')
+      VALUES (${artistId}, 'Qqother Person', 'qqother person', 'Qqother Person')
     `;
     await h.sql`
       INSERT INTO albums (id, album_artist_id, title, title_key, year)
-      VALUES (${albumId}, ${artistId}, 'Zzprefix Album', 'zzprefix album', 2024)
+      VALUES (${albumId}, ${artistId}, 'Qqother Album', 'qqother album', 2024)
     `;
     await h.sql`
       INSERT INTO tracks (
@@ -226,7 +297,7 @@ describe('GET /search', () => {
         i, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
         'zzprefix/' || i || '.flac', md5('zzprefix-' || i) || md5('zzprefix-salt-' || i),
         4096,
-        to_tsvector('simple', unaccent('Zzprefix Track ' || i || ' Zzprefix Album Zzprefix Artist'))
+        to_tsvector('simple', unaccent('Zzprefix Track ' || i || ' Qqother Album Qqother Person'))
       FROM generate_series(1, 600) AS i
     `;
     await h.sql`
@@ -234,16 +305,175 @@ describe('GET /search', () => {
       SELECT id, ${artistId}, 0 FROM tracks WHERE file_path LIKE 'zzprefix/%'
     `;
 
-    const misspelled = await search('?types=tracks&q=zzprefix%20trak%20600');
-    expect(misspelled.status).toBe(200);
-    expect(misspelled.body.tracks).toHaveLength(10);
-    expect(misspelled.body.tracks.slice(0, 3).map((track) => track.title)).toContain(
-      'Zzprefix Track 600',
-    );
+    try {
+      const misspelled = await search('?types=tracks&q=zzprefix%20trak%20600');
+      expect(misspelled.status).toBe(200);
+      expect(misspelled.body.tracks).toHaveLength(10);
+      expect(misspelled.body.tracks.slice(0, 3).map((track) => track.title)).toContain(
+        'Zzprefix Track 600',
+      );
 
-    const exact = await search('?types=tracks&q=zzprefix%20track%20600');
-    expect(exact.status).toBe(200);
-    expect(exact.body.tracks[0]!.title).toBe('Zzprefix Track 600');
+      const exact = await search('?types=tracks&q=zzprefix%20track%20600');
+      expect(exact.status).toBe(200);
+      expect(exact.body.tracks[0]!.title).toBe('Zzprefix Track 600');
+
+      // The title branch keeps 500 rows, so paging the misspelling to exhaustion
+      // (null cursor) yields exactly those 500 and stops.
+      const all = await pageAllTracks('zzprefix trak 600');
+      expect(all).toHaveLength(500);
+      expect(new Set(all.map((track) => track.id)).size).toBe(500);
+      expect(all.map((track) => track.title)).toContain('Zzprefix Track 600');
+    } finally {
+      await removeSeeded(h.sql, [artistId], [albumId]);
+    }
+  });
+
+  it('keeps the artist branch to 500 tracks per artist and 1 000 across artists, by track id', async () => {
+    // Two artists with 600 tracks each. The artist branch keeps each artist's 500 lowest
+    // track ids, then the 1 000 lowest across both; the exact branch (every `ts_rank`
+    // tied, so its 500 lowest ids) is a subset of that set, and the title/album titles
+    // are trigram-distant from the query, so paging `qqartfound` exhausts at exactly
+    // 1 000 rows and the 501st track of each artist is unreachable.
+    const artistA = uuid(910000);
+    const artistB = uuid(910001);
+    const albumA = uuid(910002);
+    const albumB = uuid(910003);
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name) VALUES
+          (${artistA}, 'Qqartfound Alpha', 'qqartfound alpha', 'Qqartfound Alpha'),
+          (${artistB}, 'Qqartfound Beta', 'qqartfound beta', 'Qqartfound Beta')
+      `;
+      await h.sql`
+        INSERT INTO albums (id, album_artist_id, title, title_key, year) VALUES
+          (${albumA}, ${artistA}, 'Mmvault Long Alpha', 'mmvault long alpha', 2024),
+          (${albumB}, ${artistB}, 'Mmvault Long Beta', 'mmvault long beta', 2024)
+      `;
+      await insertGeneratedTracks(h.sql, {
+        artistId: artistA, albumId: albumA, base: 911000, count: 600,
+        titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+        albumTitle: 'Mmvault Long Alpha', artistName: 'Qqartfound Alpha', dir: 'qqartfound-a',
+      });
+      await insertGeneratedTracks(h.sql, {
+        artistId: artistB, albumId: albumB, base: 912000, count: 600,
+        titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+        albumTitle: 'Mmvault Long Beta', artistName: 'Qqartfound Beta', dir: 'qqartfound-b',
+      });
+
+      const ids = (await pageAllTracks('qqartfound')).map((track) => track.id);
+      expect(new Set(ids).size).toBe(1000);
+      expect(ids).toContain(generatedId(911500));
+      expect(ids).toContain(generatedId(912500));
+      expect(ids).not.toContain(generatedId(911501));
+      expect(ids).not.toContain(generatedId(912501));
+    } finally {
+      await removeSeeded(h.sql, [artistA, artistB], [albumA, albumB]);
+    }
+  });
+
+  it('keeps the album branch to the 100 closest albums', async () => {
+    // 150 albums share the `Qqalbum Title` prefix, one track each, under one artist whose
+    // name is trigram-distant from the query. The misspelled query matches no vector, so
+    // only the album branch can return rows: it keeps the 100 closest albums, which
+    // includes the closest (`Qqalbum Title 150`).
+    const artistId = uuid(920000);
+    const albumBase = 920100;
+    const trackBase = 921000;
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name)
+        VALUES (${artistId}, 'Mmowner Person', 'mmowner person', 'Mmowner Person')
+      `;
+      await h.sql`
+        INSERT INTO albums (id, album_artist_id, title, title_key, year)
+        SELECT ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${albumBase} + i)::text, 12, '0'))::uuid,
+               ${artistId}, 'Qqalbum Title ' || i, 'qqalbum title ' || i, 2024
+        FROM generate_series(1, 150) AS i
+      `;
+      await h.sql`
+        INSERT INTO tracks (
+          id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+          metadata_confidence, file_path, sha256, file_size, search_doc
+        )
+        SELECT
+          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${trackBase} + i)::text, 12, '0'))::uuid,
+          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${albumBase} + i)::text, 12, '0'))::uuid,
+          'Mmvault Tune ' || i, 'mmvault tune ' || i,
+          1, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+          'qqalbum/' || i || '.flac', md5('qqalbum-' || i) || md5('qqalbum-salt-' || i),
+          4096,
+          to_tsvector('simple', unaccent(
+            'Mmvault Tune ' || i || ' Qqalbum Title ' || i || ' Mmowner Person'))
+        FROM generate_series(1, 150) AS i
+      `;
+      await h.sql`
+        INSERT INTO track_artists (track_id, artist_id, position)
+        SELECT id, ${artistId}, 0 FROM tracks WHERE file_path LIKE 'qqalbum/%'
+      `;
+
+      const titles = (await pageAllTracks('qqalbum titel 150')).map((track) => track.title);
+      expect(titles.length).toBeLessThanOrEqual(100);
+      expect(titles).toContain('Mmvault Tune 150');
+    } finally {
+      const albumIds = Array.from({ length: 150 }, (_, i) => generatedId(albumBase + i + 1));
+      await removeSeeded(h.sql, [artistId], albumIds);
+    }
+  });
+
+  it('keeps the artist branch to the 20 closest artists', async () => {
+    // 25 artists share the `Qqartname Alpha` name shape, one track each. The misspelled
+    // query matches no vector and neither track nor album titles are trigram-close to it,
+    // so only the artist branch can return rows: the 20 closest artists, which includes
+    // the closest (`Qqartname Alpha 25`).
+    const base = 930000;
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name)
+        SELECT ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid,
+               'Qqartname Alpha ' || i, 'qqartname alpha ' || i, 'Qqartname Alpha ' || i
+        FROM generate_series(1, 25) AS i
+      `;
+      await h.sql`
+        INSERT INTO albums (id, album_artist_id, title, title_key, year)
+        SELECT ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 100} + i)::text, 12, '0'))::uuid,
+               ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid,
+               'Mmvault Long ' || i, 'mmvault long ' || i, 2024
+        FROM generate_series(1, 25) AS i
+      `;
+      await h.sql`
+        INSERT INTO tracks (
+          id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+          metadata_confidence, file_path, sha256, file_size, search_doc
+        )
+        SELECT
+          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 200} + i)::text, 12, '0'))::uuid,
+          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 100} + i)::text, 12, '0'))::uuid,
+          'Mmvault Tune ' || i, 'mmvault tune ' || i,
+          1, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+          'qqartname/' || i || '.flac', md5('qqartname-' || i) || md5('qqartname-salt-' || i),
+          4096,
+          to_tsvector('simple', unaccent(
+            'Mmvault Tune ' || i || ' Mmvault Long ' || i || ' Qqartname Alpha ' || i))
+        FROM generate_series(1, 25) AS i
+      `;
+      await h.sql`
+        INSERT INTO track_artists (track_id, artist_id, position)
+        SELECT t.id, ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid, 0
+        FROM tracks t
+        JOIN generate_series(1, 25) AS i
+          ON t.id = ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 200} + i)::text, 12, '0'))::uuid
+      `;
+
+      const titles = (await pageAllTracks('qqartname alfa 25')).map((track) => track.title);
+      expect(titles.length).toBeLessThanOrEqual(20);
+      expect(titles).toContain('Mmvault Tune 25');
+    } finally {
+      const artistIds = Array.from({ length: 25 }, (_, i) => generatedId(base + i + 1));
+      const albumIds = Array.from({ length: 25 }, (_, i) => generatedId(base + 100 + i + 1));
+      await removeSeeded(h.sql, artistIds, albumIds);
+    }
   });
 
   it('returns the expected track in the top 3 for 50 hand-written queries', async () => {

@@ -342,21 +342,44 @@ Three ways out, none of them a document edit, and each with a different cost:
 
 **Chosen on `feat/search-latency` (implemented, not yet re-measured on the capped stack): options 2
 and 3 together, in the stronger form the plans allowed.** Each tracks-group branch is capped —
-exact by `ts_rank`, the trigram branches by `<->` distance through new GiST indexes (migration
-`0008_search_gist_indexes.sql`; the GIN indexes stay for the `%` recheck) — at 500 rows per branch
-(100 albums, 20 artists, then 500 tracks per artist), and album/artist similarity is computed once
-per album/artist in materialised CTEs and aggregated per candidate track, so scores for retained
-rows are exactly the old scores. Local measurement (not the capped stack): on an uncapped local
+exact by `ts_rank` (with an `id` tiebreak), the trigram branches by `<->` distance through new
+GiST indexes (migration `0008_search_gist_indexes.sql`) — at 500 rows per branch (100 albums,
+20 artists; the artist branch then keeps the 500 lowest track ids of each matched artist and
+the 1 000 lowest track ids across them, so tracks beyond those ids can never appear for that
+artist however relevant they are), and album/artist similarity is computed only for candidate
+rows, so scores for retained rows are exactly the old scores. The trigram branches fetch four
+times the cap through the GiST KNN scan and re-sort by `(distance, id)`: ordering the GiST
+scan by `(distance, id)` directly loses the ordered scan (measured locally as a sequential
+scan plus top-N sort of every `%` match, ~120 ms on the 20k catalogue), and the re-sort keeps
+membership deterministic unless the equal-distance tie group at the boundary is wider than
+the margin. The exact branch's cap is score-blind where `ts_rank` ties: for a correctly
+spelled query whose vector matches most of the catalogue (this fixture's `Bench Artist`
+matches all 20 000 rows, every `ts_rank` identical) it keeps the 500 lowest ids, so a row its
+title similarity would have promoted can be cut, and the branch pays a top-N sort of its
+match set. Local measurement (not the capped stack): on an uncapped local
 Postgres with a synthetic 20 000-row catalogue inflated the way §6 describes, `EXPLAIN (ANALYZE,
 BUFFERS)` of the tracks group for `Bench Track 12345` fell from **390.8 ms total cost** (first run;
 377.0 ms on the second) to **49.3 ms** (49.1 ms on the second), with the title branch moving from a
-bitmap scan plus top-N sort of 20 000 rows to an ordered GiST scan stopping at 500. These are local
+GIN bitmap scan returning 19 980 rows (bitmap index ~10 ms plus bitmap heap ~57 ms, and no
+sort in the branch itself) to an ordered GiST scan stopping at 500. These are local
 plan execution times on a synthetic catalogue, **not** a capped-stack p95, and they do not close
 the criterion. The ranking change, stated plainly: rows outside every branch cap cannot appear,
 so for misspellings a row whose final score would have won through its album/artist components
 can now be cut before scoring (the closest title neighbours are kept, and the fixture's
 `Bench Trak 12345` still returns `Bench Track 12345` first locally); deep cursor paging ends when
 the capped candidate set is exhausted.
+
+Review fix (F1) on the same branch: the first implementation scored album/artist similarity
+for **every** album and artist via materialised CTEs, so per-search cost grew linearly with
+the catalogue (~3.1 µs/album). Similarity is now computed inside `scored` and
+`track_artist_sim`, which already join candidate rows by primary key, so the work scales with
+the candidate set only. Re-measured locally (same synthetic catalogues, `EXPLAIN (ANALYZE,
+BUFFERS)`, `Bench Track 12345`, labelled local synthetic-catalogue plans, **not** the
+capped-stack p95): on the §6 shape (20 000 tracks / 400 albums / 1 artist) execution was
+44.9 ms before the fix and 54.0–60.0 ms after (the margin re-sort above is the difference);
+on a wide catalogue (20 000 tracks / 20 000 albums / 2 000 artists) it was 114.1 ms before
+(album similarity alone 65.4 ms) and 51.7–53.9 ms after — the wide catalogue now costs the
+same as the standard one, which is the bounded-work claim the code makes.
 
 Whatever is chosen needs the ranking assertions in `apps/api/test/integration/search.test.ts` to
 hold, and a re-run of this phase to prove the number. Until then the criterion is **not met**.

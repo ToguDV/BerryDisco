@@ -427,7 +427,7 @@ Non-obvious choices:
   (vector match, title/name trigram) over all three tables. The tracks group's branches are
   capped (500 rows per branch, exact by `ts_rank`, trigrams by `<->` distance through the GiST
   indexes of migration `0008_search_gist_indexes.sql`) and album/artist similarity is scored
-  once per album/artist, so a query matching most of the catalogue costs bounded work
+  only for candidate rows, so a query matching most of the catalogue costs bounded work
   (docs/qa/LOAD_TEST.md section 7.5).
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
