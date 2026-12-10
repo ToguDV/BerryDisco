@@ -350,6 +350,18 @@ erDiagram
                 int ms_played
                 bool completed
                 text source }
+  track_features { uuid track_id PK,FK
+                   text status
+                   double bpm
+                   text key
+                   text scale
+                   double energy
+                   double valence
+                   double loudness
+                   double danceability
+                   double[] embedding "512 dims"
+                   text source
+                   int attempts }
   uploads { uuid id PK
             text status
             text original_filename
@@ -398,8 +410,22 @@ Non-obvious choices:
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
 
-Deferred but designed for: `track_features` (bpm, key, energy, valence, loudness),
-`track_embeddings` (`vector(512)`, pgvector), `lyrics`. Adding them is an additive migration.
+- **`track_features` is the M4 analysis row, written only at a terminal state.** The worker
+  decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s), runs essentia.js (WASM) for
+  BPM/key/loudness/danceability, and stores RMS energy, a BerryDisco valence heuristic (core
+  essentia has no valence algorithm and its ML mood models are not bundled), and a 512-dim
+  mel-band embedding computed in the worker. `source` records per row whether the numbers are
+  `essentia` or the deterministic `signal-fallback` estimators used when the WASM analyser
+  cannot run; fallback rows are never presented as essentia output. A `done` row always
+  carries the complete set (enforced by CHECK constraints); a `failed` row records exhausted
+  attempts. No row means pending, which is the resumable state of the low-priority
+  `features.analyze` backfill — a restart re-sends exactly the tracks without a `done` row
+  and recomputes none of them. Progress is visible in `GET /server/stats`
+  (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
+  a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
+  Postgres images carry no vector extension (migration 0006).
+
+Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
 ---
 

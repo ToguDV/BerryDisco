@@ -4438,7 +4438,9 @@ components:
       type: object
       description: >-
         Aggregate counters computed at read time. Deliberately shallow: per-genre, per-year and
-        top-track breakdowns are M3 (`stats.detail`) and are not part of v1.
+        top-track breakdowns are M3 (`stats.detail`) and are not part of v1. The `features*`
+        counters (M4) report the low-priority audio-analysis backfill: how many tracks have
+        completed features, how many still await analysis, and how many exhausted their attempts.
       required:
         - trackCount
         - albumCount
@@ -4450,6 +4452,9 @@ components:
         - addedLast7Days
         - totalDurationMs
         - totalFileSizeBytes
+        - featuresAnalyzedCount
+        - featuresPendingCount
+        - featuresFailedCount
         - lastPlaybackAt
         - generatedAt
       properties:
@@ -4463,6 +4468,9 @@ components:
         addedLast7Days: {type: integer, minimum: 0}
         totalDurationMs: {type: integer, minimum: 0}
         totalFileSizeBytes: {type: integer, minimum: 0}
+        featuresAnalyzedCount: {type: integer, minimum: 0, description: Tracks with completed audio features (`track_features.status = done`).}
+        featuresPendingCount: {type: integer, minimum: 0, description: Tracks still awaiting analysis, including retryable failures. `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs.}
+        featuresFailedCount: {type: integer, minimum: 0, description: Tracks whose analysis exhausted its attempts without producing features.}
         lastPlaybackAt:
           type: [string, "null"]
           format: date-time
@@ -4479,6 +4487,9 @@ components:
         addedLast7Days: 41
         totalDurationMs: 1140480000
         totalFileSizeBytes: 318767104000
+        featuresAnalyzedCount: 3900
+        featuresPendingCount: 412
+        featuresFailedCount: 0
         lastPlaybackAt: "2026-12-04T22:41:09Z"
         generatedAt: "2026-12-05T10:15:00Z"
     PlaybackEvent:

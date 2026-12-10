@@ -10,6 +10,19 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **M4 audio analysis: `track_features` backfilled by the worker.** Migration 0006 adds one
+  row per analysed track (bpm, key/scale, energy, valence, loudness, danceability, a 512-dim
+  embedding as `double precision[]` — the shipped Postgres images carry no pgvector). The new
+  low-priority `features.analyze` queue (`apps/worker/src/features/`) decodes each track with
+  ffmpeg and computes features with essentia.js (WASM, external to the production bundle so
+  its `.wasm` stays resolvable); when the WASM analyser cannot run, deterministic signal
+  estimators produce the row instead, recorded as `signal-fallback` — never as essentia.
+  Valence is BerryDisco's documented heuristic in both paths (essentia core has no valence
+  algorithm). The backfill is resumable: only terminal rows are stored, the sweep re-sends
+  tracks without a `done` row, and a restart recomputes none of them. Progress is visible in
+  `GET /server/stats` (`featuresAnalyzedCount`, `featuresPendingCount`,
+  `featuresFailedCount`). The runtime image now ships ffmpeg, which M4 decoding requires.
+
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per

@@ -5,6 +5,8 @@ export const QUEUES = {
   importScan: 'import.scan',
   tagsWrite: 'tags.write',
   libraryGc: 'library.gc',
+  /** M4 audio analysis (ADR-0012): low-priority, resumable backfill; priority -1 at send. */
+  featuresAnalyze: 'features.analyze',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
