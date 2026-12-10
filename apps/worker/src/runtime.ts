@@ -95,6 +95,9 @@ export async function registerQueues(
       logger.info({ jobId: job.id }, 'library.organise');
       const outcome = await organiseLibrary(ctx);
       logger.info({ jobId: job.id, ...outcome }, 'library.organise finished');
+    }
+  });
+
   // Audio analysis is CPU-bound WASM work: one track at a time, whatever the import
   // concurrency is, and its jobs travel below priority 0 (sent with priority -1). The handler
   // itself is idempotent — a finished track is skipped before any decoding — so the sweep and

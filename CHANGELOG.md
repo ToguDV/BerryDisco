@@ -17,7 +17,7 @@ are met (first `1.0.0`).
   with `unaccent`, plus `pg_trgm` similarity for misspellings — no external search engine. The
   contract change is additive: the response gains `nextCursors` (one opaque cursor per requested
   group) and the request gains `cursor`, which is only valid together with a single `types` value
-  because a cursor is a position in that group's ranking. Migration `0006_search_tuning.sql` adds
+  because a cursor is a position in that group's ranking. Migration `0007_search_tuning.sql` adds
   the two trigram indexes the fuzzy branches need (`albums.title_key`, `artists.name_key`) and
   backfills `tracks.search_doc` with `unaccent`, which the import and tag-edit writers now apply
   as well. `apps/api/test/integration/search.test.ts` asserts the M3 acceptance case (expected

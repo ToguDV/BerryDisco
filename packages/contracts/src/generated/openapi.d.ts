@@ -73,9 +73,109 @@ export interface paths {
         };
         /**
          * Library counters
-         * @description Cheap aggregate counters derived from the index at read time. Detailed listening statistics (per-genre, per-year, top tracks over a window) are M3 and are not part of v1; this endpoint deliberately returns totals only.
+         * @description Cheap aggregate counters derived from the index at read time. Detailed listening statistics live on the sibling `stats.detail` endpoints (`/server/stats/tracks`, `/server/stats/albums`, `/server/stats/artists`, `/server/stats/year-in-review`); this endpoint deliberately returns totals only.
          */
         get: operations["getServerStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/server/stats/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Per-track listening aggregates over a window
+         * @description Aggregates derived from `play_events` at read time (no counter columns): one row per played track with `playCount`, `lastPlayedAt`, `totalMsPlayed` and `completedCount`. The optional window is `[from, to)` over the event start instants. Rows sort by the chosen metric descending, ties broken by track id ascending; there is no cursor because `limit` caps the ranking the client asked for.
+         */
+        get: operations["getTrackStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/server/stats/albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Per-album listening aggregates over a window
+         * @description Same derivation and window semantics as `/server/stats/tracks`, grouped by album. `playedTrackCount` counts distinct tracks of the album with at least one event in the window.
+         */
+        get: operations["getAlbumStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/server/stats/artists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Per-artist listening aggregates over a window
+         * @description Same derivation and window semantics as `/server/stats/tracks`, grouped by credited artist (`track_artists`); a track with no credited artist falls back to its album artist, which is the same identity `Track.artists` exposes. A play on a track with two credited artists counts once for each of them.
+         */
+        get: operations["getArtistStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/server/stats/year-in-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One calendar year's listening aggregate
+         * @description Totals for one UTC calendar year (the current year when `year` is omitted): play and completion counts, distinct tracks/albums/artists, the twelve monthly buckets and the ten most played tracks. The artist identity is the credited-artist rule of `/server/stats/artists`.
+         */
+        get: operations["getYearInReviewStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/server/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest playback position per device and track
+         * @description Multi-device resume. Returns the latest play event for each `(deviceId, trackId)` pair — filtered by `deviceId` and/or `trackId` when given — newest first. With only `trackId`, a client on another device learns where playback stopped elsewhere; with neither, it gets a bounded "continue listening" list of the most recent positions. `positionMs` is the client-reported offset when the event carried one, otherwise `msPlayed`. A `completed` row is a finished listen, not a resume offer; the client decides whether to restart it.
+         */
+        get: operations["getPlaybackResume"];
         put?: never;
         post?: never;
         delete?: never;
@@ -725,6 +825,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/organise/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dry-run the canonical-tree rename diff
+         * @description Computes the rename plan and touches nothing: no file is moved, renamed or created. Each entry is a `from` → `to` pair; `collision` is set when the canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50 attempts) was chosen instead. Names are compared case-insensitively over the whole relative path, because SMB, NTFS and default APFS volumes treat `Song.flac` and `song.flac` as one file; a track whose path differs from its canonical path only by case counts as `unchanged`.
+         *     The plan is ordered by track id and is deterministic for a given index, but it is advisory: `POST /library/organise/apply` recomputes it inside the worker, and files the index does not know about are re-checked on disk before anything moves. `summary` covers the whole library while `entries` is capped by `limit`; `truncated` says whether entries were dropped from the response only.
+         */
+        get: operations["planLibraryOrganise"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/recommendations/radio": {
         parameters: {
             query?: never;
@@ -765,6 +886,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/organise/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move files into the canonical tree (explicit apply)
+         * @description The only operation that moves a user's files, and it must be asked for explicitly with `{"confirm": true}`. Enqueues the `library.organise` job and answers `202` immediately: the worker computes the plan, reserves each destination with an exclusive create so a differently-cased sibling cannot be overwritten, renames, and updates `tracks.file_path`. Browse and streaming keep serving throughout; the rename is never on the request path. The dry-run is a separate operation and nothing moves without this call. Re-running is safe: tracks already at their canonical path are skipped, and the job is idempotent per track.
+         */
+        post: operations["applyLibraryOrganise"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/recommendations/discovery": {
         parameters: {
             query?: never;
@@ -793,8 +934,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Full-text search (reserved for M3)
-         * @description Reserved in the v1 contract for M3 and not implemented by any v1 server: clients must check the `search` capability from `GET /server/info` before calling it, and a v1 server answers 404. The shape below is the intended contract (Postgres full-text over title/artist/album with trigram typo tolerance) so generated clients do not need a breaking change when it ships.
+         * Full-text search
+         * @description Ranked search over the library, grouped by entity. Ranking is Postgres full-text (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm` similarity, so a misspelling or a missing accent still matches; the score itself is not exposed, only the order. Each group is capped by `limit` and paginated independently: the response carries one opaque cursor per requested group, and a cursor is only accepted together with a single value in `types`, because it belongs to that group. Clients must check the `search` capability from `GET /server/info` before calling it; a server built before M3 answers 404.
          */
         get: operations["searchLibrary"];
         put?: never;
@@ -809,6 +950,65 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A destination that was already taken, and the suffix used instead. The comparison is case-insensitive across the whole path (` (2)` is appended before the extension). */
+        OrganiseCollision: {
+            /**
+             * @description The only reason v1 resolves a collision; other kinds are additive.
+             * @enum {string}
+             */
+            kind: "case_insensitive";
+            /** @description The already-taken path, in the spelling the index or disk used. */
+            path: string;
+            /** @description The number appended in parentheses; 50 attempts then the entry is `blocked`. */
+            suffix: number;
+        };
+        OrganiseEntry: {
+            /** Format: uuid */
+            trackId: string;
+            /** @description Current `file_path`, relative to `data/library`. */
+            from: string;
+            /** @description Canonical destination, relative to `data/library`. */
+            to: string;
+            /** @description Null when the canonical name was free. */
+            collision: components["schemas"]["OrganiseCollision"] | null;
+        };
+        OrganisePlan: {
+            /** Format: date-time */
+            generatedAt: string;
+            summary: {
+                /** @description Tracks considered. */
+                tracks: number;
+                /** @description Entries in the plan */
+                moves: number;
+                /** @description Already canonical (case-only differences count as unchanged). */
+                unchanged: number;
+                /** @description Entries that needed a suffix. */
+                collisions: number;
+                /** @description Entries abandoned after 50 suffixes; always zero on a sane library. */
+                blocked: number;
+            };
+            /** @description True when `entries` was capped by `limit`. */
+            truncated: boolean;
+            entries: components["schemas"]["OrganiseEntry"][];
+        };
+        OrganiseApplyRequest: {
+            /**
+             * @description Explicit acknowledgement that this moves files. A false or missing value is `422 validation_failed`; there is no default.
+             * @enum {boolean}
+             */
+            confirm: true;
+        };
+        OrganiseApplyAccepted: {
+            /** @enum {string} */
+            status: "queued";
+            /**
+             * Format: uuid
+             * @description pg-boss job id
+             */
+            jobId: string;
+            /** Format: date-time */
+            queuedAt: string;
+        };
         /**
          * @description Opaque pagination token produced by the server and returned in `nextCursor`. It encodes the last row's sort key and id; clients must pass it back unchanged and must not parse it. It is bound to the query that produced it.
          * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
@@ -1987,8 +2187,8 @@ export interface components {
          *       "smartCollections": true,
          *       "playbackEvents": true,
          *       "search": false,
-         *       "statsDetail": false,
-         *       "multiDeviceResume": false,
+         *       "statsDetail": true,
+         *       "multiDeviceResume": true,
          *       "externalEnrichment": false,
          *       "recommendations": true,
          *       "totp": false
@@ -2009,9 +2209,9 @@ export interface components {
             playbackEvents: boolean;
             /** @description Full-text search endpoint is implemented (M3). */
             search: boolean;
-            /** @description Detailed listening statistics (M3). */
+            /** @description Detailed listening statistics endpoints are implemented. */
             statsDetail: boolean;
-            /** @description Cross-device playback resume (M3). */
+            /** @description Cross-device playback resume endpoint is implemented. */
             multiDeviceResume: boolean;
             /** @description Opt-in MusicBrainz enrichment (M3). */
             externalEnrichment: boolean;
@@ -2037,12 +2237,16 @@ export interface components {
          *         "stream.etag",
          *         "media.cover",
          *         "library.patch",
+         *         "library.patch.tag-writeback",
          *         "library.delete",
          *         "playlists.reorder",
          *         "playlists.mutations.replay",
          *         "collections.smart",
          *         "tracks.filter.metadataConfidence",
          *         "playback.events",
+         *         "stats.detail",
+         *         "playback.resume",
+         *         "library.organise",
          *         "recommendations"
          *       ],
          *       "limits": {
@@ -2067,8 +2271,8 @@ export interface components {
          *         "smartCollections": true,
          *         "playbackEvents": true,
          *         "search": false,
-         *         "statsDetail": false,
-         *         "multiDeviceResume": false,
+         *         "statsDetail": true,
+         *         "multiDeviceResume": true,
          *         "externalEnrichment": false,
          *         "recommendations": true,
          *         "totp": false
@@ -2085,13 +2289,13 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `stats.detail` and `playback.resume`. M3 adds `search` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events` and `library.organise`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
         };
         /**
-         * @description Aggregate counters computed at read time. Deliberately shallow: per-genre, per-year and top-track breakdowns are M3 (`stats.detail`) and are not part of v1. The `features*` counters (M4) report the low-priority audio-analysis backfill: how many tracks have completed features, how many still await analysis, and how many exhausted their attempts.
+         * @description Aggregate counters computed at read time. Deliberately shallow: per-track, per-album, per-artist and year-in-review breakdowns are the sibling `stats.detail` endpoints. Aggregate counters computed at read time. Deliberately shallow: per-genre, per-year and top-track breakdowns are M3 (`stats.detail`) and are not part of v1. The `features*` counters (M4) report the low-priority audio-analysis backfill: how many tracks have completed features, how many still await analysis, and how many exhausted their attempts.
          * @example {
          *       "trackCount": 4312,
          *       "albumCount": 388,
@@ -2140,6 +2344,406 @@ export interface components {
             generatedAt: string;
         };
         /**
+         * @description Per-track play aggregate derived from `play_events` over the requested window.
+         * @example {
+         *       "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *       "title": "Track One",
+         *       "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+         *       "albumTitle": "Album One",
+         *       "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *       "albumArtistName": "The Artist",
+         *       "playCount": 12,
+         *       "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *       "totalMsPlayed": 3528000,
+         *       "completedCount": 10
+         *     }
+         */
+        TrackStat: {
+            /** Format: uuid */
+            trackId: string;
+            title: string;
+            /** Format: uuid */
+            albumId: string;
+            albumTitle: string;
+            /** Format: uuid */
+            albumArtistId: string;
+            albumArtistName: string;
+            /** @description Events for this track in the window. */
+            playCount: number;
+            /**
+             * Format: date-time
+             * @description Latest event start in the window.
+             */
+            lastPlayedAt: string;
+            /** @description Sum of `msPlayed` in the window. */
+            totalMsPlayed: number;
+            /** @description Events completed in the window. */
+            completedCount: number;
+        };
+        /**
+         * @description Ranked per-track aggregates plus the window they were computed over.
+         * @example {
+         *       "items": [
+         *         {
+         *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *           "title": "Track One",
+         *           "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+         *           "albumTitle": "Album One",
+         *           "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *           "albumArtistName": "The Artist",
+         *           "playCount": 12,
+         *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *           "totalMsPlayed": 3528000,
+         *           "completedCount": 10
+         *         }
+         *       ],
+         *       "from": null,
+         *       "to": null,
+         *       "generatedAt": "2026-12-05T10:15:00Z"
+         *     }
+         */
+        TrackStatsList: {
+            items: components["schemas"]["TrackStat"][];
+            /**
+             * Format: date-time
+             * @description Echo of the window start, or null for no lower bound.
+             */
+            from: string | null;
+            /**
+             * Format: date-time
+             * @description Echo of the window end (exclusive), or null for no upper bound.
+             */
+            to: string | null;
+            /**
+             * Format: date-time
+             * @description When the aggregates were computed.
+             */
+            generatedAt: string;
+        };
+        /**
+         * @description Per-album play aggregate derived from `play_events` over the requested window.
+         * @example {
+         *       "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+         *       "title": "Album One",
+         *       "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *       "albumArtistName": "The Artist",
+         *       "playCount": 34,
+         *       "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *       "totalMsPlayed": 10080000,
+         *       "completedCount": 30,
+         *       "playedTrackCount": 9
+         *     }
+         */
+        AlbumStat: {
+            /** Format: uuid */
+            albumId: string;
+            title: string;
+            /** Format: uuid */
+            albumArtistId: string;
+            albumArtistName: string;
+            playCount: number;
+            /** Format: date-time */
+            lastPlayedAt: string;
+            totalMsPlayed: number;
+            completedCount: number;
+            /** @description Distinct tracks of the album played in the window. */
+            playedTrackCount: number;
+        };
+        /**
+         * @description Ranked per-album aggregates plus the window they were computed over.
+         * @example {
+         *       "items": [
+         *         {
+         *           "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+         *           "title": "Album One",
+         *           "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *           "albumArtistName": "The Artist",
+         *           "playCount": 34,
+         *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *           "totalMsPlayed": 10080000,
+         *           "completedCount": 30,
+         *           "playedTrackCount": 9
+         *         }
+         *       ],
+         *       "from": null,
+         *       "to": null,
+         *       "generatedAt": "2026-12-05T10:15:00Z"
+         *     }
+         */
+        AlbumStatsList: {
+            items: components["schemas"]["AlbumStat"][];
+            /** Format: date-time */
+            from: string | null;
+            /** Format: date-time */
+            to: string | null;
+            /**
+             * Format: date-time
+             * @description When the aggregates were computed.
+             */
+            generatedAt: string;
+        };
+        /**
+         * @description Per-artist play aggregate. The artist identity is the credited performer (`track_artists`), falling back to the album artist when a track has no credit.
+         * @example {
+         *       "artistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *       "name": "The Artist",
+         *       "playCount": 34,
+         *       "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *       "totalMsPlayed": 10080000,
+         *       "completedCount": 30,
+         *       "playedTrackCount": 9
+         *     }
+         */
+        ArtistStat: {
+            /** Format: uuid */
+            artistId: string;
+            name: string;
+            playCount: number;
+            /** Format: date-time */
+            lastPlayedAt: string;
+            totalMsPlayed: number;
+            completedCount: number;
+            playedTrackCount: number;
+        };
+        /**
+         * @description Ranked per-artist aggregates plus the window they were computed over.
+         * @example {
+         *       "items": [
+         *         {
+         *           "artistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *           "name": "The Artist",
+         *           "playCount": 34,
+         *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *           "totalMsPlayed": 10080000,
+         *           "completedCount": 30,
+         *           "playedTrackCount": 9
+         *         }
+         *       ],
+         *       "from": null,
+         *       "to": null,
+         *       "generatedAt": "2026-12-05T10:15:00Z"
+         *     }
+         */
+        ArtistStatsList: {
+            items: components["schemas"]["ArtistStat"][];
+            /** Format: date-time */
+            from: string | null;
+            /** Format: date-time */
+            to: string | null;
+            /**
+             * Format: date-time
+             * @description When the aggregates were computed.
+             */
+            generatedAt: string;
+        };
+        /**
+         * @description One UTC calendar month bucket of a year-in-review aggregate.
+         * @example {
+         *       "month": 1,
+         *       "playCount": 1500,
+         *       "totalMsPlayed": 450000000
+         *     }
+         */
+        YearMonthStat: {
+            month: number;
+            playCount: number;
+            totalMsPlayed: number;
+        };
+        /**
+         * @description One UTC calendar year's listening aggregate, derived from `play_events`.
+         * @example {
+         *       "year": 2026,
+         *       "from": "2026-01-01T00:00:00Z",
+         *       "to": "2027-01-01T00:00:00Z",
+         *       "playCount": 18234,
+         *       "totalMsPlayed": 5400000000,
+         *       "completedCount": 16000,
+         *       "uniqueTrackCount": 2400,
+         *       "uniqueAlbumCount": 310,
+         *       "uniqueArtistCount": 180,
+         *       "firstPlayedAt": "2026-01-02T09:00:00Z",
+         *       "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *       "byMonth": [
+         *         {
+         *           "month": 1,
+         *           "playCount": 1500,
+         *           "totalMsPlayed": 450000000
+         *         },
+         *         {
+         *           "month": 2,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 3,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 4,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 5,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 6,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 7,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 8,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 9,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 10,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 11,
+         *           "playCount": 0,
+         *           "totalMsPlayed": 0
+         *         },
+         *         {
+         *           "month": 12,
+         *           "playCount": 1400,
+         *           "totalMsPlayed": 420000000
+         *         }
+         *       ],
+         *       "topTracks": [
+         *         {
+         *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *           "title": "Track One",
+         *           "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+         *           "albumTitle": "Album One",
+         *           "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+         *           "albumArtistName": "The Artist",
+         *           "playCount": 120,
+         *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+         *           "totalMsPlayed": 35280000,
+         *           "completedCount": 100
+         *         }
+         *       ],
+         *       "generatedAt": "2026-12-05T10:15:00Z"
+         *     }
+         */
+        YearInReviewStats: {
+            year: number;
+            /**
+             * Format: date-time
+             * @description Window start, inclusive: 1 January, 00:00 UTC.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Window end, exclusive: next 1 January, 00:00 UTC.
+             */
+            to: string;
+            playCount: number;
+            totalMsPlayed: number;
+            completedCount: number;
+            uniqueTrackCount: number;
+            uniqueAlbumCount: number;
+            /** @description Distinct credited artists */
+            uniqueArtistCount: number;
+            /**
+             * Format: date-time
+             * @description Earliest event in the year, or null when nothing was played.
+             */
+            firstPlayedAt: string | null;
+            /**
+             * Format: date-time
+             * @description Latest event in the year, or null when nothing was played.
+             */
+            lastPlayedAt: string | null;
+            /** @description Twelve buckets, months 1-12 in order; empty months are zero. */
+            byMonth: components["schemas"]["YearMonthStat"][];
+            /** @description Most played tracks of the year (at most ten). */
+            topTracks: components["schemas"]["TrackStat"][];
+            /**
+             * Format: date-time
+             * @description When the aggregate was computed.
+             */
+            generatedAt: string;
+        };
+        /**
+         * @description The latest play event for one `(deviceId, trackId)` pair. `positionMs` is the client-reported playback offset when the event carried one, otherwise `msPlayed`.
+         * @example {
+         *       "deviceId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05",
+         *       "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *       "positionMs": 183000,
+         *       "msPlayed": 183000,
+         *       "completed": false,
+         *       "startedAt": "2026-12-05T09:58:12Z",
+         *       "receivedAt": "2026-12-05T09:58:13Z",
+         *       "source": "android"
+         *     }
+         */
+        PlaybackResume: {
+            /** Format: uuid */
+            deviceId: string;
+            /** Format: uuid */
+            trackId: string;
+            /** @description Last known playback offset in milliseconds. */
+            positionMs: number;
+            msPlayed: number;
+            /** @description Whether that listen reached the end of the track. */
+            completed: boolean;
+            /**
+             * Format: date-time
+             * @description Client-reported listen start.
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description Server receive time of that event.
+             */
+            receivedAt: string;
+            /** @enum {string} */
+            source: "desktop" | "android" | "cli" | "unknown";
+        };
+        /**
+         * @description Latest playback positions, newest first.
+         * @example {
+         *       "items": [
+         *         {
+         *           "deviceId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05",
+         *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *           "positionMs": 183000,
+         *           "msPlayed": 183000,
+         *           "completed": false,
+         *           "startedAt": "2026-12-05T09:58:12Z",
+         *           "receivedAt": "2026-12-05T09:58:13Z",
+         *           "source": "android"
+         *         }
+         *       ],
+         *       "generatedAt": "2026-12-05T10:15:00Z"
+         *     }
+         */
+        PlaybackResumeList: {
+            items: components["schemas"]["PlaybackResume"][];
+            /**
+             * Format: date-time
+             * @description When the positions were read.
+             */
+            generatedAt: string;
+        };
+        /**
          * @description One client-reported play. `eventId` is generated by the client and is the dedupe key with `deviceId`, so a retried batch never double counts. The server records its own receive time; statistics use the server clock, not `startedAt`.
          * @example {
          *       "eventId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1ab1",
@@ -2174,6 +2778,8 @@ export interface components {
             startedAt: string;
             /** @description Milliseconds actually played. */
             msPlayed: number;
+            /** @description Playback offset in milliseconds when this listen was reported. Optional and additive: events without it report `msPlayed` as the position to `GET /server/playback`. */
+            positionMs?: number;
             /** @description True when the track reached its end. */
             completed: boolean;
             /**
@@ -2228,20 +2834,35 @@ export interface components {
             items: components["schemas"]["RecommendationItem"][];
         };
         /**
-         * @description Grouped search results, reserved for M3. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models.
+         * @description Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
          * @example {
          *       "query": "aphex",
+         *       "nextCursors": {
+         *         "tracks": null,
+         *         "albums": null,
+         *         "artists": null
+         *       },
          *       "tracks": [],
          *       "albums": [],
          *       "artists": []
          *     }
          */
         SearchResults: {
-            /** @description Echo of the normalised query string. */
+            /** @description Echo of the normalised query (NFKC, lower-cased, whitespace collapsed). */
             query: string;
+            nextCursors?: components["schemas"]["SearchCursors"];
             tracks: components["schemas"]["Track"][];
             albums: components["schemas"]["Album"][];
             artists: components["schemas"]["Artist"][];
+        };
+        /** @description One opaque continuation token per requested group, or null when that group has no further page. Send one back as `cursor` with `types` restricted to the group it came from; combining a cursor with a different query, `limit` or group set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
+        SearchCursors: {
+            /** @description Cursor for the next page of tracks. */
+            tracks?: string | null;
+            /** @description Cursor for the next page of albums. */
+            albums?: string | null;
+            /** @description Cursor for the next page of artists. */
+            artists?: string | null;
         };
         /**
          * @description Liveness payload. It says nothing about dependencies; use readiness for that.
@@ -2739,10 +3360,30 @@ export interface components {
          */
         Limit: number;
         /**
+         * @description Maximum plan entries returned. The `summary` counters always describe the whole library; `truncated` marks a response that dropped entries.
+         * @example 100
+         */
+        OrganiseLimit: number;
+        /**
          * @description Maximum results per result group (tracks, albums, artists).
          * @example 10
          */
         LimitSearch: number;
+        /**
+         * @description Window start (inclusive) over play-event start instants, ISO-8601 UTC.
+         * @example 2026-01-01T00:00:00Z
+         */
+        StatsFrom: string;
+        /**
+         * @description Window end (exclusive) over play-event start instants, ISO-8601 UTC. Must be after `from` when both are given, otherwise the request is 400 `invalid_request`.
+         * @example 2027-01-01T00:00:00Z
+         */
+        StatsTo: string;
+        /**
+         * @description Ranking metric, always descending with id-ascending tie-break.
+         * @example playCount
+         */
+        StatsSort: "playCount" | "lastPlayedAt" | "totalMsPlayed";
         /**
          * @description Maximum number of recommendations. Fewer are returned when the library or the play history cannot fill the list.
          * @example 20
@@ -3097,12 +3738,17 @@ export interface operations {
                      *         "stream.etag",
                      *         "media.cover",
                      *         "library.patch",
+                     *         "library.patch.tag-writeback",
                      *         "library.delete",
                      *         "playlists.reorder",
                      *         "playlists.mutations.replay",
                      *         "collections.smart",
                      *         "tracks.filter.metadataConfidence",
-                     *         "playback.events"
+                     *         "playback.events",
+                     *         "search",
+                     *         "stats.detail",
+                     *         "playback.resume",
+                     *         "library.organise"
                      *       ],
                      *       "limits": {
                      *         "maxUploadBytes": 2147483648,
@@ -3125,9 +3771,9 @@ export interface operations {
                      *         "transcodeCache": false,
                      *         "smartCollections": true,
                      *         "playbackEvents": true,
-                     *         "search": false,
-                     *         "statsDetail": false,
-                     *         "multiDeviceResume": false,
+                     *         "search": true,
+                     *         "statsDetail": true,
+                     *         "multiDeviceResume": true,
                      *         "externalEnrichment": false,
                      *         "recommendations": false,
                      *         "totp": false
@@ -3185,6 +3831,374 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getTrackStats: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Window start (inclusive) over play-event start instants, ISO-8601 UTC.
+                 * @example 2026-01-01T00:00:00Z
+                 */
+                from?: components["parameters"]["StatsFrom"];
+                /**
+                 * @description Window end (exclusive) over play-event start instants, ISO-8601 UTC. Must be after `from` when both are given, otherwise the request is 400 `invalid_request`.
+                 * @example 2027-01-01T00:00:00Z
+                 */
+                to?: components["parameters"]["StatsTo"];
+                /**
+                 * @description Ranking metric, always descending with id-ascending tie-break.
+                 * @example playCount
+                 */
+                sort?: components["parameters"]["StatsSort"];
+                /**
+                 * @description Page size. Values above 200 are rejected with `validation_failed`.
+                 * @example 50
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /**
+                 * @description Weak ETag from a previous response. A match returns 304 with no body, which is the cheapest way to revalidate a cached list or detail.
+                 * @example W/"7f3c9a21b84d0e5f"
+                 */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per-track play aggregates. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *           "title": "Track One",
+                     *           "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+                     *           "albumTitle": "Album One",
+                     *           "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *           "albumArtistName": "The Artist",
+                     *           "playCount": 12,
+                     *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+                     *           "totalMsPlayed": 3528000,
+                     *           "completedCount": 10
+                     *         }
+                     *       ],
+                     *       "from": null,
+                     *       "to": null,
+                     *       "generatedAt": "2026-12-05T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TrackStatsList"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getAlbumStats: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Window start (inclusive) over play-event start instants, ISO-8601 UTC.
+                 * @example 2026-01-01T00:00:00Z
+                 */
+                from?: components["parameters"]["StatsFrom"];
+                /**
+                 * @description Window end (exclusive) over play-event start instants, ISO-8601 UTC. Must be after `from` when both are given, otherwise the request is 400 `invalid_request`.
+                 * @example 2027-01-01T00:00:00Z
+                 */
+                to?: components["parameters"]["StatsTo"];
+                /**
+                 * @description Ranking metric, always descending with id-ascending tie-break.
+                 * @example playCount
+                 */
+                sort?: components["parameters"]["StatsSort"];
+                /**
+                 * @description Page size. Values above 200 are rejected with `validation_failed`.
+                 * @example 50
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /**
+                 * @description Weak ETag from a previous response. A match returns 304 with no body, which is the cheapest way to revalidate a cached list or detail.
+                 * @example W/"7f3c9a21b84d0e5f"
+                 */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per-album play aggregates. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+                     *           "title": "Album One",
+                     *           "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *           "albumArtistName": "The Artist",
+                     *           "playCount": 34,
+                     *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+                     *           "totalMsPlayed": 10080000,
+                     *           "completedCount": 30,
+                     *           "playedTrackCount": 9
+                     *         }
+                     *       ],
+                     *       "from": null,
+                     *       "to": null,
+                     *       "generatedAt": "2026-12-05T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AlbumStatsList"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getArtistStats: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Window start (inclusive) over play-event start instants, ISO-8601 UTC.
+                 * @example 2026-01-01T00:00:00Z
+                 */
+                from?: components["parameters"]["StatsFrom"];
+                /**
+                 * @description Window end (exclusive) over play-event start instants, ISO-8601 UTC. Must be after `from` when both are given, otherwise the request is 400 `invalid_request`.
+                 * @example 2027-01-01T00:00:00Z
+                 */
+                to?: components["parameters"]["StatsTo"];
+                /**
+                 * @description Ranking metric, always descending with id-ascending tie-break.
+                 * @example playCount
+                 */
+                sort?: components["parameters"]["StatsSort"];
+                /**
+                 * @description Page size. Values above 200 are rejected with `validation_failed`.
+                 * @example 50
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /**
+                 * @description Weak ETag from a previous response. A match returns 304 with no body, which is the cheapest way to revalidate a cached list or detail.
+                 * @example W/"7f3c9a21b84d0e5f"
+                 */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per-artist play aggregates. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "artistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *           "name": "The Artist",
+                     *           "playCount": 34,
+                     *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+                     *           "totalMsPlayed": 10080000,
+                     *           "completedCount": 30,
+                     *           "playedTrackCount": 9
+                     *         }
+                     *       ],
+                     *       "from": null,
+                     *       "to": null,
+                     *       "generatedAt": "2026-12-05T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ArtistStatsList"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getYearInReviewStats: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Calendar year in UTC; defaults to the server's current year.
+                 * @example 2026
+                 */
+                year?: number;
+            };
+            header?: {
+                /**
+                 * @description Weak ETag from a previous response. A match returns 304 with no body, which is the cheapest way to revalidate a cached list or detail.
+                 * @example W/"7f3c9a21b84d0e5f"
+                 */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Year-in-review aggregate. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "year": 2026,
+                     *       "from": "2026-01-01T00:00:00Z",
+                     *       "to": "2027-01-01T00:00:00Z",
+                     *       "playCount": 18234,
+                     *       "totalMsPlayed": 5400000000,
+                     *       "completedCount": 16000,
+                     *       "uniqueTrackCount": 2400,
+                     *       "uniqueAlbumCount": 310,
+                     *       "uniqueArtistCount": 180,
+                     *       "firstPlayedAt": "2026-01-02T09:00:00Z",
+                     *       "lastPlayedAt": "2026-12-04T22:41:09Z",
+                     *       "byMonth": [
+                     *         {
+                     *           "month": 1,
+                     *           "playCount": 1500,
+                     *           "totalMsPlayed": 450000000
+                     *         },
+                     *         {
+                     *           "month": 12,
+                     *           "playCount": 1400,
+                     *           "totalMsPlayed": 420000000
+                     *         }
+                     *       ],
+                     *       "topTracks": [
+                     *         {
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *           "title": "Track One",
+                     *           "albumId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21",
+                     *           "albumTitle": "Album One",
+                     *           "albumArtistId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *           "albumArtistName": "The Artist",
+                     *           "playCount": 120,
+                     *           "lastPlayedAt": "2026-12-04T22:41:09Z",
+                     *           "totalMsPlayed": 35280000,
+                     *           "completedCount": 100
+                     *         }
+                     *       ],
+                     *       "generatedAt": "2026-12-05T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["YearInReviewStats"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getPlaybackResume: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Restrict to one client install.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+                 */
+                deviceId?: string;
+                /**
+                 * @description Restrict to one track, across devices.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                 */
+                trackId?: string;
+                /**
+                 * @description Page size. Values above 200 are rejected with `validation_failed`.
+                 * @example 50
+                 */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: {
+                /**
+                 * @description Weak ETag from a previous response. A match returns 304 with no body, which is the cheapest way to revalidate a cached list or detail.
+                 * @example W/"7f3c9a21b84d0e5f"
+                 */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Latest position per device/track pair. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "deviceId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05",
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *           "positionMs": 183000,
+                     *           "msPlayed": 183000,
+                     *           "completed": false,
+                     *           "startedAt": "2026-12-05T09:58:12Z",
+                     *           "receivedAt": "2026-12-05T09:58:13Z",
+                     *           "source": "android"
+                     *         }
+                     *       ],
+                     *       "generatedAt": "2026-12-05T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PlaybackResumeList"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -5801,6 +6815,64 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    planLibraryOrganise: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum plan entries returned. The `summary` counters always describe the whole library; `truncated` marks a response that dropped entries.
+                 * @example 100
+                 */
+                limit?: components["parameters"]["OrganiseLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "generatedAt": "2026-12-10T09:12:00Z",
+                     *       "summary": {
+                     *         "tracks": 4312,
+                     *         "moves": 128,
+                     *         "unchanged": 4184,
+                     *         "collisions": 3,
+                     *         "blocked": 0
+                     *       },
+                     *       "truncated": false,
+                     *       "entries": [
+                     *         {
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31",
+                     *           "from": "inbox-import/01 Xtal.flac",
+                     *           "to": "Aphex Twin/Selected Ambient Works 85-92/01 Xtal.flac",
+                     *           "collision": null
+                     *         },
+                     *         {
+                     *           "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32",
+                     *           "from": "inbox-import/02 Tha.flac",
+                     *           "to": "Aphex Twin/Selected Ambient Works 85-92/02 Tha (2).flac",
+                     *           "collision": {
+                     *             "kind": "case_insensitive",
+                     *             "path": "Aphex Twin/selected ambient works 85-92/02 Tha.flac",
+                     *             "suffix": 2
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrganisePlan"];
+                };
+            };
+        };
+    };
     startRadio: {
         parameters: {
             query: {
@@ -5920,6 +6992,45 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    applyLibraryOrganise: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "confirm": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrganiseApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description The apply job was queued. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "queued",
+                     *       "jobId": "0194d3f2-9b6d-7c3e-8f1a-2a4f5c8e1a31",
+                     *       "queuedAt": "2026-12-10T09:13:02Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrganiseApplyAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
     getDiscoveryMix: {
         parameters: {
             query?: {
@@ -5950,6 +7061,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     searchLibrary: {
@@ -5967,6 +7079,8 @@ export interface operations {
                  * @example 10
                  */
                 limit?: components["parameters"]["LimitSearch"];
+                /** @description Opaque cursor from the previous page's `nextCursor`. Operators are opaque and single-use per query: combining a cursor with a different `sort` or filter set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
+                cursor?: components["parameters"]["CursorParam"];
             };
             header?: never;
             path?: never;
@@ -5974,7 +7088,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Grouped results; each group is capped by `limit`. */
+            /** @description Grouped results; each group is capped by `limit`. A group absent from `types` comes back as an empty array. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["XRequestId"];
@@ -5984,6 +7098,11 @@ export interface operations {
                     /**
                      * @example {
                      *       "query": "aphex",
+                     *       "nextCursors": {
+                     *         "tracks": "eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiN2YzYzlhMjFiODRkMGU1ZiJ9",
+                     *         "albums": null,
+                     *         "artists": null
+                     *       },
                      *       "tracks": [
                      *         {
                      *           "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
@@ -6038,7 +7157,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            /** @description Search is not implemented by this server (expected on v1). */
+            /** @description This server does not implement search (a v1 build older than M3). The `search` capability is absent or `features.search` is false. */
             404: {
                 headers: {
                     "X-Request-Id": components["headers"]["XRequestId"];

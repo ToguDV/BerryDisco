@@ -3150,7 +3150,6 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
->>>>>>> feat/m4-recommendations
   /search:
     get:
       operationId: searchLibrary
@@ -3318,7 +3317,6 @@ components:
         maximum: 50
         default: 10
       example: 10
-<<<<<<< HEAD
     StatsFrom:
       name: from
       in: query
@@ -3349,7 +3347,6 @@ components:
         enum: [playCount, lastPlayedAt, totalMsPlayed]
         default: playCount
       example: playCount
-=======
     LimitRecommendations:
       name: limit
       in: query
