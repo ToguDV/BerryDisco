@@ -111,7 +111,11 @@ describe('ForYouSection', () => {
   it('renders both lists with the reason on every row', async () => {
     await renderSection(new FakeRecommendations());
 
-    await waitFor(() => expect(screen.getByText('Forgotten favourites')).toBeTruthy());
+    // Wait for a data row, not the heading: the heading renders before the queries
+    // resolve, so asserting on rows right after it races the fetch (green locally,
+    // red on the slower hosted runner).
+    await waitFor(() => expect(screen.getByText('Xtal')).toBeTruthy());
+    expect(screen.getByText('Forgotten favourites')).toBeTruthy();
     expect(screen.getByText('Discovery')).toBeTruthy();
     expect(screen.getByText('Xtal')).toBeTruthy();
     expect(screen.getByText('Ageispolis')).toBeTruthy();
