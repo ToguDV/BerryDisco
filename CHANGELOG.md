@@ -15,6 +15,21 @@ section claims either is tested or signed.
 
 ### Added
 
+- **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
+  documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
+  double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
+  worker's boot window — it waits through a migration another process applies, and refuses to boot
+  after the window naming every pending file, with the clock injected so the failure path costs
+  milliseconds. `assertSchemaCurrent` grew optional `attempts`/`delayMs` (defaults unchanged:
+  30 × 2 s). The `503` from `/health/ready` that §3.3 used to require is not a behaviour to test:
+  the API migrates before it listens, and the worker is the process that waits. The `search_doc`
+  writers are now asserted on the stored lexemes by
+  `apps/api/test/integration/search-doc.test.ts`, which uploads a new accented fixture
+  (`08-accented.mp3`, `Jóga / Björk / Homogenic`) through the real pipeline and then `PATCH`es the
+  row; both writers store `joga`/`bjork`/`agaetis` and never the accented form. Snapshot equality
+  remains absent, with the reason recorded: no `drizzle-kit` check in CI, and a `pg_dump` snapshot
+  would pin the Postgres version rather than the schema.
+
 - **A real-file fixture and an organise bench, and the two exit criteria they measured.**
   `scripts/seed-real-library.ts` (`pnpm seed:real`) hard-links one 180 s MP3 20 000 times and
   inserts rows with real `file_path`s — the fixture the organiser and the analyser need, because
