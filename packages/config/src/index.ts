@@ -40,7 +40,6 @@ const envSchema = z.object({
   FFMPEG_PATH: z.string().default(''),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
-  FFMPEG_PATH: z.string().default(''),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
 
   MIGRATIONS_DIR: z.string().optional(),
@@ -63,12 +62,10 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   libraryScanRoots: string[];
   maxUploadBytes: number;
   maxTrackDurationSec: number;
-  /** Binary the worker spawns for `media.derivative`; `ffmpeg` when `FFMPEG_PATH` is empty. */
+  /** Binary the worker spawns for ffmpeg work (`media.derivative`, M4 decoding); `ffmpeg` when `FFMPEG_PATH` is empty. */
   ffmpegPath: string;
   transcodeCacheMaxBytes: number;
   isProduction: boolean;
-  /** Binary the worker spawns for ffmpeg work; `ffmpeg` when `FFMPEG_PATH` is empty. */
-  ffmpegPath: string;
 }
 
 /**
@@ -149,7 +146,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
     transcodeCacheMaxBytes: raw.TRANSCODE_CACHE_MAX_MB * 1024 * 1024,
     isProduction: raw.NODE_ENV === 'production',
-    ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
   };
 }
 
