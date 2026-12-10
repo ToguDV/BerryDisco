@@ -165,21 +165,54 @@ describe('recommendations with play history', () => {
     expect(response.body.items).toHaveLength(5);
   });
 
-  it('starts radio from an album and from an artist', async () => {
-    for (const [seedType, seedId] of [
-      ['album', ALBUM_2],
-      ['artist', ARTIST_1],
-    ] as const) {
-      const response = await call<RecommendationBody>(
-        h.baseUrl,
-        'GET',
-        `/recommendations/radio?seedType=${seedType}&seedId=${seedId}`,
-        { token },
-      );
-      expect(response.status).toBe(200);
-      expect(response.body.items.length).toBeGreaterThan(0);
-      for (const item of response.body.items) expect(REASONS).toContain(item.reason);
-    }
+  it('starts radio from an album with that album ranked first', async () => {
+    const response = await call<RecommendationBody>(
+      h.baseUrl,
+      'GET',
+      `/recommendations/radio?seedType=album&seedId=${ALBUM_2}`,
+      { token },
+    );
+    expect(response.status).toBe(200);
+    // ALBUM_2 holds tracks 13–24, which the album condition ranks before anything else the
+    // similarity predicate would also accept; the fill may only follow.
+    expect(ids(response.body).slice(0, 12)).toEqual(
+      Array.from({ length: 12 }, (_, index) => trackId(13 + index)),
+    );
+    expect(
+      response.body.items.slice(0, 12).every((item) => item.reason === 'similar_to'),
+    ).toBe(true);
+    expect(response.body.items.slice(12).every((item) => item.reason !== 'similar_to')).toBe(true);
+    expect(response.body.items.length).toBeGreaterThan(12);
+  });
+
+  it('starts radio from an artist with the tracks credited to that artist first', async () => {
+    const response = await call<RecommendationBody>(
+      h.baseUrl,
+      'GET',
+      `/recommendations/radio?seedType=artist&seedId=${ARTIST_1}`,
+      { token },
+    );
+    expect(response.status).toBe(200);
+    // ARTIST_1 is credited on ALBUM_1 (tracks 1–12). Ties inside the similarity stage break on
+    // title_key, so the ambient album leads in that order and the rock rows can only follow.
+    expect(ids(response.body).slice(0, 12)).toEqual([
+      trackId(1),
+      trackId(10),
+      trackId(11),
+      trackId(12),
+      trackId(2),
+      trackId(3),
+      trackId(4),
+      trackId(5),
+      trackId(6),
+      trackId(7),
+      trackId(8),
+      trackId(9),
+    ]);
+    expect(
+      response.body.items.slice(0, 12).every((item) => item.reason === 'similar_to'),
+    ).toBe(true);
+    for (const item of response.body.items) expect(REASONS).toContain(item.reason);
   });
 
   it('answers 404 for a seed the library does not have', async () => {
@@ -212,6 +245,20 @@ describe('recommendations with play history', () => {
       { token },
     );
     expect(missingId.status).toBe(400);
+  });
+
+  it('rejects a limit outside 1..50 on every surface with 400', async () => {
+    for (const limit of ['0', '51']) {
+      for (const path of [
+        `/recommendations/radio?seedType=track&seedId=${trackId(1)}&limit=${limit}`,
+        `/recommendations/forgotten?limit=${limit}`,
+        `/recommendations/discovery?limit=${limit}`,
+      ]) {
+        const response = await call<{ error: { code: string } }>(h.baseUrl, 'GET', path, { token });
+        expect(response.status).toBe(400);
+        expect(response.body.error.code).toBe('invalid_request');
+      }
+    }
   });
 
   it('requires authentication on every recommendation surface', async () => {
@@ -356,6 +403,21 @@ describe('recommendations in an empty library', () => {
       const response = await call<RecommendationBody>(h.baseUrl, 'GET', path, { token });
       expect(response.status).toBe(200);
       expect(response.body.items).toEqual([]);
+    }
+  });
+
+  it('answers 404 for radio, whose seed id cannot exist in an empty library', async () => {
+    // The empty-list promise is Forgotten favourites and Discovery only: radio's seed is required
+    // input, and a seed the library does not contain is the documented `404 not_found`.
+    for (const seedType of ['track', 'album', 'artist']) {
+      const response = await call<{ error: { code: string } }>(
+        h.baseUrl,
+        'GET',
+        `/recommendations/radio?seedType=${seedType}&seedId=${trackId(1)}`,
+        { token },
+      );
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('not_found');
     }
   });
 
