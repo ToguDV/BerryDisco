@@ -34,7 +34,9 @@ are met (first `1.0.0`).
 - **The IPC surface has a contract test.** `apps/desktop/src/main/ipc.test.ts` keeps Electron out of
   it — a fake IpcMain captures `.handle` and refuses a duplicate channel, and the real preload
   module is imported — and asserts that all 18 request/response channels are registered once and
-  invoked exactly once, that the preload subscribes to exactly the three main → renderer channels,
+  reached through the bridge (counted per channel: `uploads.list()` and `uploads.snapshot()` share
+  `uploadList`, every other method invokes one channel once), that the preload subscribes to
+  exactly the three main → renderer channels,
   that an untrusted sender is refused on every channel before parsing, that an invalid payload is
   `invalid_request` (or, for `telemetry.enqueue`, a rejected invoke), and that `apiRequest` refuses
   a path the document does not define and forwards the idempotency key (TESTING §7.2).
@@ -66,6 +68,19 @@ are met (first `1.0.0`).
   file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
+
+### Fixed
+
+- **The accessibility scope is stated as measured, not as intended.** TESTING §1, §2 and §7.3 said
+  every desktop journey ends in an axe scan; the committed suite makes nine `expectAccessible`
+  calls over eight spec files, and `delete.spec.ts` (one of three tests) and `hardening.spec.ts`
+  (one of three) leave four of the twelve tests unscanned. The three passages now say nine states
+  across eight files and name the four tests, which is what §10 and the §12.1 gap list already
+  said. The same pass deletes a verbatim duplicate `Mobile, automated` bullet in §10, separates
+  the visual tolerance (`threshold: 0.2` is per-pixel colour distance, `maxDiffPixelRatio: 0.002`
+  is the 0.2 % of pixels) and makes `pnpm test:e2e:visual` package the app first, as
+  `test:e2e:desktop` does, instead of failing on a clean tree for a missing
+  `release/linux-unpacked/berrydisco`.
 
 ## [0.1.1] - 2026-12-09
 

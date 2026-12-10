@@ -131,7 +131,7 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 2 | `pnpm contract:check` | The OpenAPI document resolves, every operation has an id and a row in `API.md`, committed types are current |
 | 3 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 4 | `pnpm lint` | `eslint .` (no prettier in this repo) |
-| 5 | `pnpm test` | `vitest run`: unit, integration and security (49 files, 393 cases on 2026-12-10, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 5 | `pnpm test` | `vitest run`: unit, integration and security (49 files, 394 cases on 2026-12-10, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
 | 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
 | 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 

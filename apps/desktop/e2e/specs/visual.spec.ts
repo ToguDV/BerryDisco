@@ -13,8 +13,10 @@ import { apiRequest, importFile, login, readStack, waitForImport } from '../supp
  * substitutes for `Bricolage Grotesque` / `Inter` / `system-ui` on the machine that runs the test.
  * Antialiasing and hinting then differ between hosts, and a committed baseline is only valid for
  * the host that produced it. The suite therefore runs this file on demand
- * (`pnpm test:e2e:visual`), and the baselines under `visual.spec.ts-snapshots/` are Linux
- * renders from 2026-12-10, proven stable by two consecutive runs on that host. Regenerate with
+ * (`pnpm test:e2e:visual`, which packages the app first), and the baselines under
+ * `e2e/specs/__screenshots__/visual.spec.ts/` — the `snapshotPathTemplate` in
+ * `e2e/playwright.config.ts` — are Linux renders from 2026-12-10, proven stable by two consecutive
+ * runs on that host. Regenerate with
  * `pnpm test:e2e:visual --update-snapshots` on the host you intend to gate.
  *
  * The library is reset to a fixed three-file state first, because the other journeys upload,
