@@ -73,9 +73,12 @@ async function seedFromAlbum(sql: Sql, id: string): Promise<Seed> {
   const row = rows[0];
   if (!row) throw errors.notFound('The requested album does not exist.', { resource: 'album', id });
   const [genres, credits, trackYear] = await Promise.all([
+    // `ORDER BY` before `LIMIT`: without one the "first 8 genres and 16 credited artists" the
+    // seed claims would depend on whatever order Postgres happened to produce.
     sql<{ genre_id: string }[]>`
       SELECT DISTINCT genre_id FROM tracks
       WHERE album_id = ${id} AND genre_id IS NOT NULL
+      ORDER BY genre_id
       LIMIT 8
     `,
     sql<{ artist_id: string }[]>`
@@ -83,6 +86,7 @@ async function seedFromAlbum(sql: Sql, id: string): Promise<Seed> {
       FROM track_artists ta
       JOIN tracks t ON t.id = ta.track_id
       WHERE t.album_id = ${id}
+      ORDER BY ta.artist_id
       LIMIT 16
     `,
     row.year === null

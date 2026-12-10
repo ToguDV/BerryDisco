@@ -1,6 +1,6 @@
 # 0012 — Recommendations approach
 
-- **Status:** Proposed (design agreed; implementation is M4)
+- **Status:** Accepted (2026-12-10)
 - **Date:** 2026-12-05
 - **Affects:** `packages/db` (feature/embedding tables), `apps/worker`, `apps/api` (`/recommendations`)
 
@@ -26,7 +26,7 @@ sequential co-listening (what gets played in the same session).
 | D. Hand-written playlists only | Zero risk, zero value | Not a recommendation system |
 | E. LLM-based tagging | Rich natural-language "sounds like" descriptions | Cost per track, non-determinism, privacy, no offline story |
 
-## Decision (proposed)
+## Decision
 
 **Two signals, combined by a simple, explainable ranker:**
 
@@ -71,7 +71,7 @@ ships the content-signal half of the decision above, with one storage departure 
   and `GET /server/stats` counts it as pending (`featuresPendingCount` includes retryable
   failures; `featuresFailedCount` counts terminal failures only).
 
-## Consequences (if accepted)
+## Consequences
 
 **Positive**
 - Works offline and with one user; no data leaves the server.
@@ -97,13 +97,21 @@ M4 ships and quality is poor with content features alone (then consider opt-in f
 collaborative signals across instances — a privacy-sensitive, separate ADR), or a second user
 profile is ever introduced, which would make collaborative filtering viable locally.
 
-## Implementation note (2026-12-10)
+## Implementation note (2026-12-10) — the three surfaces
 
 The behavioural signal and the three surfaces shipped first, because they need no new table:
 `GET /recommendations/radio`, `/recommendations/forgotten` and `/recommendations/discovery` rank
 stored metadata (album, album artist, genre, release year ±10) and `play_events` in bounded SQL,
 and every row carries the `reason` this ADR requires (API.md §15). Content-based similarity is
-therefore currently metadata similarity; `track_features` and `track_embeddings` remain the
-unimplemented half (signal 1), and populating them changes the ranking inside `similar_to`
-without changing the response shape. The determinism and explainability requirements hold either
-way.
+therefore currently metadata similarity. The analysis pass above exists (`track_features`, filled
+by `features.analyze`), but no surface ranks on it: `similar_to` does not mean "sounds like"
+until the ranking reads the embedding, and populating that half changes the ordering inside
+`similar_to` without changing the response shape. The determinism and explainability requirements
+hold either way.
+
+Status was still `Proposed` while this shipped, which was bookkeeping rather than a missing
+decision: the accepted half (signal 2 plus the three surfaces) is in the tree and covered by
+`apps/api/src/domain/recommendations.test.ts` and
+`apps/api/test/integration/recommendations.test.ts`, and the half that is not (signal 1,
+`track_features`/`track_embeddings`) is recorded above as the remaining work. This ADR is therefore
+`Accepted` as of this note; populating signal 1 is an additive migration under it, not a new one.

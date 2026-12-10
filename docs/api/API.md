@@ -671,6 +671,8 @@ answering 20 rows never scans a whole play history into the response.
 
 Cold start degrades instead of failing. With no play history, radio fills from metadata and labels
 the fill `rediscover`, Discovery returns the newest never-played tracks as `rediscover`, and
-Forgotten favourites returns an empty list — an unplayed track is not forgotten. An empty library
-answers `200` with `{items: []}`. A seed id the library does not contain answers `404 not_found`;
-an unknown `seedType` or missing `seedId` answers `400 invalid_request`.
+Forgotten favourites returns an empty list — an unplayed track is not forgotten. In an empty
+library Forgotten favourites and Discovery answer `200` with `{items: []}`; radio answers `404`
+instead, because its seed id is required input and a library with no tracks contains none. A seed
+id the library does not contain answers `404 not_found`; an unknown `seedType` or missing `seedId`
+answers `400 invalid_request`.

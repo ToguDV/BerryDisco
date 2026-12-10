@@ -483,10 +483,12 @@ endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, 
 
 Recommendations are the one read surface whose answer depends on history rather than only on the
 index, so they state their basis instead of hiding it: every row carries `similar_to`,
-`because_you_play` or `rediscover`, the ordering is deterministic, and an empty library or a
-library with no plays is a 200 with fewer (or zero) rows, never an error. The ranking is
-metadata-first until ADR-0012's audio features land, which is why the same endpoint can ship in
-M4 before the analysis pass exists.
+`because_you_play` or `rediscover`, the ordering is deterministic, and a library with no plays is a
+200 with fewer (or zero) rows, never an error. Radio is the exception to "never an error": its
+seed id is required input, so a seed the library does not contain is a `404`, and an empty library
+has no seed to offer — Forgotten favourites and Discovery are the two surfaces that answer
+`200 {items: []}` on an empty library (API.md §15). The ranking is metadata-first until ADR-0012's
+audio features land, which is why the same endpoint can ship in M4 before the analysis pass exists.
 
 ---
 
@@ -680,7 +682,7 @@ capabilities in `/server/info`.
 | [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and TypeScript | Accepted |
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
-| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
+| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
 | [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
