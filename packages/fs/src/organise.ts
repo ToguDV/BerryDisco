@@ -19,9 +19,12 @@ export const UNKNOWN_TITLE = 'Untitled';
 export const UNKNOWN_EXTENSION = 'bin';
 
 /**
- * Same ceiling as the import path: after this many ` (n)` suffixes the file is
+ * The highest ` (n)` suffix this planner will emit: ` (2)` .. ` (50)`, which is
+ * exactly the range `OrganiseCollision.suffix` declares in `docs/api/openapi.yaml`
+ * (`minimum: 2`, `maximum: 50`). A track that still collides at ` (50)` is
  * reported as `blocked` instead of being moved. 50 identical canonical names in
- * one directory is a broken tag set, not a naming problem.
+ * one directory is a broken tag set, not a naming problem — and 51 is not a
+ * legal value in the contract.
  */
 export const MAX_ORGANISE_SUFFIX = 50;
 
@@ -174,7 +177,12 @@ export function planOrganise(
     let chosen: string | null = null;
     let collidedWith: Reservation | null = null;
     let suffix = 0;
-    for (let attempt = 0; attempt <= MAX_ORGANISE_SUFFIX; attempt += 1) {
+    // `attempt` 0 is the bare canonical name; attempts 1..MAX_ORGANISE_SUFFIX-1
+    // carry ` (2)` .. ` (50)`. The bound is exclusive on purpose: the highest
+    // suffix emitted is `MAX_ORGANISE_SUFFIX`, never `MAX_ORGANISE_SUFFIX + 1`
+    // (an inclusive bound here produced ` (51)`, which the contract's
+    // `suffix: maximum 50` rejects).
+    for (let attempt = 0; attempt < MAX_ORGANISE_SUFFIX; attempt += 1) {
       const candidate = attempt === 0 ? base : withSuffix(base, attempt + 1);
       const folded = foldLibraryPath(candidate);
       if (claimed.has(folded)) {

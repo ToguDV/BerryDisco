@@ -373,7 +373,9 @@ setting.
 `GET /library/organise/plan` computes the rename diff into ADR-0005's canonical tree
 (`{AlbumArtist}/{Album}/{disc-}{NN} {Title}.{ext}`) and **touches nothing**: no file is created,
 renamed or moved, and no row changes. Each entry is `from` → `to`; `collision` is non-null when the
-canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50 attempts) was chosen instead.
+canonical name was taken and a ` (2)` suffix (then ` (3)`, up to ` (50)`) was chosen instead;
+a track that still collides at ` (50)` is reported as `blocked` and appears in no entry, so the
+highest suffix a plan can carry is the `suffix: maximum 50` the schema declares.
 Paths are compared case-insensitively over the whole relative path, because SMB, NTFS and default
 APFS volumes treat `Song.flac` and `song.flac` as one file; a file that differs from its canonical
 path only by case counts as `unchanged` rather than being renamed to nothing on the volume it is
