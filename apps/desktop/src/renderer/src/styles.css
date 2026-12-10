@@ -1266,6 +1266,11 @@ img {
   color: var(--color-text-primary);
 }
 
+.transport-btn.is-active {
+  background: var(--color-surface-selected);
+  color: var(--color-accent-berry-400);
+}
+
 .transport-btn:disabled {
   opacity: var(--opacity-disabled);
 }

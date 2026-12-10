@@ -441,7 +441,7 @@ Non-obvious choices:
   and recomputes none of them. Progress is visible in `GET /server/stats`
   (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
   a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
-  Postgres images carry no vector extension (migration 0006).
+  Postgres images carry no vector extension (migration 0008).
 
 Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
@@ -507,6 +507,19 @@ and keeps only the extensions derived from `limits.allowedCodecs`
 queued, so it never becomes a failed row and `POST /uploads` is never called for it; the count
 is sent once over `berry:upload:skipped`. Extensions stay a pre-filter — the server decides by
 magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
+
+**Playback modes, resume and recommendations.** The renderer player store (`store/player.ts`)
+owns shuffle (a permutation of queue slots, current first, remapped by every queue mutation),
+repeat (off/all/one) and the one-shot pending seek; the player bar is the only place that touches
+the `<audio>` element and reports `positionMs` on each telemetry segment. `GET /server/playback`
+feeds a once-per-session cross-device resume prompt (`components/ResumePrompt.tsx`, pure pick in
+`lib/resume.ts`), gated on the `playback.resume` capability. `GET /recommendations/*` feeds the
+capability-gated `/for-you` lists and the track panel's radio action; every row shows its
+server `reason` (`lib/recommendations.ts`) in the table and the queue panel. Auto-update stays a
+main-process policy ([ADR-0022](adr/0022-desktop-auto-update.md)); main additionally pushes its
+phase (`berry:auto-update:changed`, read at mount over `berry:auto-update:get`) for the
+Settings → Updates row — no signature behaviour changes, and builds remain unsigned until the
+owner's deferred certificates exist.
 
 ### 8.2 React Native (`apps/mobile`)
 
@@ -660,8 +673,8 @@ capabilities in `/server/info`.
 | [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted |
 | [0019](adr/0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted |
 | [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
-| [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
-| [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
 | [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
+| [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
+| [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

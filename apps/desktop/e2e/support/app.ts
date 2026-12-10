@@ -37,7 +37,6 @@ export async function launchApp(
       // The suite must not put a window on the machine running it (ADR-0020). `hidden` is the
       // test seam in `apps/desktop/src/main/index.ts` that skips `show()`; set
       // `BERRYDISCO_E2E_WINDOW=visible` in the shell to watch a journey while debugging.
-      BERRYDISCO_E2E_WINDOW: process.env.BERRYDISCO_E2E_WINDOW ?? 'hidden',
       // The packaged binary must not phone the update feed (or show an install dialog) mid-journey
       // (ADR-0022): `BERRYDISCO_AUTO_UPDATE=off` is the seam in `main/index.ts`.
       BERRYDISCO_AUTO_UPDATE: 'off',

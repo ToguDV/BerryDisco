@@ -99,6 +99,7 @@ const EVENT_CHANNELS = new Set<string>([
   ipcChannels.sessionChanged,
   ipcChannels.uploadChanged,
   ipcChannels.uploadSkipped,
+  ipcChannels.autoUpdateChanged,
 ]);
 
 /** Channels whose handler parses a payload before doing anything else. */
@@ -236,6 +237,7 @@ beforeEach(async () => {
     telemetry: stubs.telemetry as unknown as TelemetryQueue,
     getWindow: () => stubs.window as never,
     allowedCodecs: () => ['flac', 'mp3'],
+    autoUpdateState: () => ({ status: 'idle', version: null }),
   });
   desktop = await loadPreload();
 });
@@ -269,10 +271,10 @@ describe('IPC contract: registration', () => {
     );
 
     expect([...electron.handlers.keys()].sort()).toEqual([...requestChannels].sort());
-    // The three main -> renderer channels are events, never invoke targets.
+    // The four main -> renderer channels are events, never invoke targets.
     for (const channel of EVENT_CHANNELS) expect(electron.handlers.has(channel)).toBe(false);
-    // 18 handlers, each registered exactly once (`ipcMain.handle` threw otherwise).
-    expect(electron.handlers.size).toBe(18);
+    // 19 handlers, each registered exactly once (`ipcMain.handle` threw otherwise).
+    expect(electron.handlers.size).toBe(19);
   });
 
   it('has a preload call for every handled channel and a handler for every preload call', async () => {
@@ -299,10 +301,12 @@ describe('IPC contract: registration', () => {
       trackId: UUID,
       startedAt: '2026-12-10T00:00:00Z',
       msPlayed: 1_000,
+      positionMs: 500,
       completed: false,
     });
     await desktop.telemetry.flush();
     await desktop.settings.clearCache();
+    await desktop.autoUpdate.get();
 
     const invokedOnce = [...new Set(electron.invoked)];
     expect(invokedOnce.sort()).toEqual([...electron.handlers.keys()].sort());
@@ -312,6 +316,7 @@ describe('IPC contract: registration', () => {
     desktop.session.onChange(() => undefined);
     desktop.uploads.onDelta(() => undefined);
     desktop.uploads.onSkipped(() => undefined);
+    desktop.autoUpdate.onChange(() => undefined);
 
     expect([...new Set(electron.subscribed)].sort()).toEqual([...EVENT_CHANNELS].sort());
   });

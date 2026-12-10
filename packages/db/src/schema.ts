@@ -310,7 +310,7 @@ export const importJobs = pgTable(
  * M4 audio analysis (ADR-0012): one terminal row per analysed track. `done` rows carry the
  * complete feature set; `failed` rows record exhausted attempts. No row means pending, which
  * is the backfill's resumable state. `embedding` is `double precision[]` (512 dims) rather
- * than pgvector — see migration 0006.
+ * than pgvector — see migration 0008.
  */
 export const trackFeatures = pgTable(
   'track_features',

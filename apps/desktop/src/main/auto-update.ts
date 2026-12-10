@@ -28,6 +28,7 @@
  * loading this module in a test does not load Electron.
  */
 import type { AppUpdater, UpdateDownloadedEvent, UpdateInfo } from 'electron-updater';
+import type { AutoUpdateState } from '@berrydisco/contracts';
 import type { Logger } from './logger.js';
 
 /** How often a running client re-checks the feed: 6 * 60 * 60 * 1000 ms. */
@@ -58,6 +59,7 @@ export interface AutoUpdaterPort {
   getFeedURL?: () => string | null | undefined;
   onCheckingForUpdate(listener: () => void): void;
   onUpdateAvailable(listener: (info: UpdateLike) => void): void;
+  onUpdateNotAvailable?: (listener: (info: UpdateLike) => void) => void;
   onUpdateDownloaded(listener: (info: UpdateLike) => void): void;
   onError(listener: (error: unknown) => void): void;
 }
@@ -82,6 +84,8 @@ export interface AutoUpdateDeps {
    */
   confirmUnsignedInstall?: (info: UpdateLike) => Promise<boolean>;
   log?: Logger;
+  /** Renderer-visible phase changes (Settings → Updates). Absent in tests that do not care. */
+  onState?: (state: AutoUpdateState) => void;
   /** Timer seam for the tests; the defaults are the real `setInterval`/`clearInterval`. */
   setIntervalFn?: (callback: () => void, intervalMs: number) => unknown;
   clearIntervalFn?: (handle: unknown) => void;
@@ -92,6 +96,8 @@ export interface AutoUpdateHandle {
   stop(): void;
   /** Runs one check now. Resolves `false` when skipped, already in flight, or the check failed. */
   checkNow(): Promise<boolean>;
+  /** The latest phase emitted to the renderer bridge; `off` until a packaged check runs. */
+  state(): AutoUpdateState;
   readonly intervalMs: number;
 }
 
@@ -152,15 +158,22 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
   let stopped = false;
   let timer: unknown = null;
   let inFlight: Promise<boolean> | null = null;
+  let current: AutoUpdateState = { status: deps.packaged ? 'idle' : 'off', version: null };
+  const emit = (state: AutoUpdateState): void => {
+    current = state;
+    deps.onState?.(state);
+  };
 
   const checkNow = (): Promise<boolean> => {
     if (!deps.packaged || stopped) return Promise.resolve(false);
     if (inFlight) return Promise.resolve(false);
     const pending = (async (): Promise<boolean> => {
+      emit({ status: 'checking', version: current.version });
       try {
         await deps.updater.checkForUpdates();
         return true;
       } catch (error) {
+        emit({ status: 'error', version: current.version });
         deps.log?.error('autoupdate.check.failed', { err: error, version: deps.version });
         return false;
       } finally {
@@ -173,7 +186,7 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
 
   if (!deps.packaged) {
     deps.log?.debug('autoupdate.skipped', { reason: 'not-packaged', version: deps.version });
-    return { stop: () => undefined, checkNow, intervalMs: UPDATE_CHECK_INTERVAL_MS };
+    return { stop: () => undefined, checkNow, state: () => current, intervalMs: UPDATE_CHECK_INTERVAL_MS };
   }
 
   const { updater } = deps;
@@ -185,11 +198,16 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
     deps.log?.info('autoupdate.checking', { ...feedLogFields(updater), version: deps.version });
   });
   updater.onUpdateAvailable((info: UpdateLike) => {
+    emit({ status: 'available', version: info.version });
     deps.log?.info('autoupdate.available', { ...feedLogFields(updater), version: info.version });
+  });
+  updater.onUpdateNotAvailable?.((info: UpdateLike) => {
+    emit({ status: 'idle', version: info.version });
   });
   updater.onUpdateDownloaded((info: UpdateLike) => {
     void (async (): Promise<void> => {
       try {
+        emit({ status: 'downloaded', version: info.version });
         if (!unsignedBuild) {
           // Signed build: `autoInstallOnAppQuit` installs at the next quit, which is the
           // behaviour §8.2 specifies. No dialog, no immediate quit.
@@ -215,6 +233,7 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
     })();
   });
   updater.onError((error: unknown) => {
+    emit({ status: 'error', version: current.version });
     deps.log?.error('autoupdate.error', { err: error, version: deps.version });
   });
 
@@ -227,6 +246,7 @@ export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
   return {
     intervalMs: UPDATE_CHECK_INTERVAL_MS,
     checkNow,
+    state: (): AutoUpdateState => current,
     stop: (): void => {
       stopped = true;
       if (timer !== null) {
@@ -275,6 +295,9 @@ export function electronAutoUpdaterPort(updater: AppUpdater): AutoUpdaterPort {
     },
     onUpdateDownloaded: (listener: (info: UpdateLike) => void): void => {
       updater.on('update-downloaded', (info: UpdateDownloadedEvent) => listener(info));
+    },
+    onUpdateNotAvailable: (listener: (info: UpdateLike) => void): void => {
+      updater.on('update-not-available', (info: UpdateInfo) => listener(info));
     },
     onError: (listener: (error: unknown) => void): void => {
       updater.on('error', (error: Error) => listener(error));

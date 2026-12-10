@@ -98,6 +98,10 @@ class FakeUpdater implements AutoUpdaterPort {
     this.add('update-available', listener as Listener);
   }
 
+  onUpdateNotAvailable(listener: (info: UpdateLike) => void): void {
+    this.add('update-not-available', listener as Listener);
+  }
+
   onUpdateDownloaded(listener: (info: UpdateLike) => void): void {
     this.add('update-downloaded', listener as Listener);
   }
@@ -112,6 +116,10 @@ class FakeUpdater implements AutoUpdaterPort {
 
   emitAvailable(info: UpdateLike): void {
     for (const listener of this.listeners.get('update-available') ?? []) listener(info as never);
+  }
+
+  emitNotAvailable(info: UpdateLike): void {
+    for (const listener of this.listeners.get('update-not-available') ?? []) listener(info as never);
   }
 
   emitDownloaded(info: UpdateLike): void {
@@ -132,6 +140,8 @@ interface Harness {
   clearedWith: unknown[];
   stop: () => void;
   checkNow: () => Promise<boolean>;
+  state: () => { status: string; version: string | null };
+  states: Array<{ status: string; version: string | null }>;
 }
 
 /** Starts the policy against fakes, capturing the timer instead of using a real one. */
@@ -141,6 +151,7 @@ function start(overrides: {
   unsignedBuild?: boolean;
   log?: Logger;
   confirmUnsignedInstall?: (info: UpdateLike) => Promise<boolean>;
+  states?: Array<{ status: string; version: string | null }>;
 } = {}): Harness {
   const updater = new FakeUpdater();
   const fakeLog = new FakeLogger();
@@ -155,6 +166,7 @@ function start(overrides: {
     packaged: overrides.packaged ?? true,
     unsignedBuild: overrides.unsignedBuild,
     confirmUnsignedInstall: overrides.confirmUnsignedInstall,
+    onState: (state) => overrides.states?.push(state),
     setIntervalFn: (callback, ms) => {
       tick = callback;
       intervalMs = ms;
@@ -164,7 +176,7 @@ function start(overrides: {
       clearedWith.push(timer);
     },
   });
-  return { updater, log: fakeLog, tick: () => tick(), intervalMs, clearedWith, stop: handle.stop, checkNow: handle.checkNow };
+  return { updater, log: fakeLog, tick: () => tick(), intervalMs, clearedWith, stop: handle.stop, checkNow: handle.checkNow, state: handle.state, states: overrides.states ?? [] };
 }
 
 /** Lets the fire-and-forget check and event handlers settle. */
@@ -386,6 +398,43 @@ describe('startAutoUpdate install policy', () => {
     expect(harness.updater.quitAndInstallCalls).toBe(0);
     expect(harness.updater.autoInstallOnAppQuit).toBe(false);
     expect(harness.log.find('autoupdate.install.failed')?.level).toBe('error');
+    harness.stop();
+  });
+});
+
+describe('renderer-visible state (Settings → Updates)', () => {
+  it('reports off without claiming a version when unpackaged', async () => {
+    const states: Array<{ status: string; version: string | null }> = [];
+    const harness = start({ packaged: false, states });
+    await flush();
+    expect(harness.state()).toEqual({ status: 'off', version: null });
+    expect(harness.updater.checkCalls).toBe(0);
+    harness.stop();
+  });
+
+  it('emits checking → available → downloaded with the found version', async () => {
+    const states: Array<{ status: string; version: string | null }> = [];
+    const harness = start({ states, confirmUnsignedInstall: async () => false });
+    await flush();
+    harness.updater.emitAvailable({ version: '0.3.0' });
+    harness.updater.emitDownloaded({ version: '0.3.0' });
+    await flush();
+    expect(states).toContainEqual({ status: 'checking', version: null });
+    expect(states).toContainEqual({ status: 'available', version: '0.3.0' });
+    expect(harness.state()).toEqual({ status: 'downloaded', version: '0.3.0' });
+    harness.stop();
+  });
+
+  it('emits error when the check fails and idle when the feed has nothing newer', async () => {
+    const states: Array<{ status: string; version: string | null }> = [];
+    const harness = start({ states });
+    await flush();
+    harness.updater.checkImpl = () => Promise.reject(new Error('offline'));
+    await harness.checkNow();
+    expect(harness.state().status).toBe('error');
+
+    harness.updater.emitNotAvailable({ version: '0.2.0' });
+    expect(harness.state()).toEqual({ status: 'idle', version: '0.2.0' });
     harness.stop();
   });
 });

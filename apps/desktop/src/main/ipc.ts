@@ -13,6 +13,7 @@ import {
   uploadRetryManyResultSchema,
   uploadRowInputSchema,
   type ApiResult,
+  type AutoUpdateState,
   type IpcFailure,
   type IpcResult,
 } from '@berrydisco/contracts';
@@ -34,6 +35,8 @@ interface IpcContext {
   getWindow: () => BrowserWindow | null;
   /** `limits.allowedCodecs` from `GET /server/info`: the one list of what the picker offers. */
   allowedCodecs: () => readonly string[];
+  /** Latest auto-update phase for the renderer's Settings → Updates row (ADR-0022). */
+  autoUpdateState: () => AutoUpdateState;
 }
 
 function toFailure(error: unknown): IpcFailure {
@@ -298,4 +301,6 @@ export function registerIpc(context: IpcContext): void {
     api.clearEtagCache();
     return null;
   });
+
+  handle(ipcChannels.autoUpdateGet, () => context.autoUpdateState());
 }

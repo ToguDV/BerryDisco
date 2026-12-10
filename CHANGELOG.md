@@ -10,6 +10,20 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Desktop playback modes, cross-device resume and recommendation surfaces.** The player bar's
+  shuffle and repeat controls are live: shuffle is a permutation of queue slots with the current
+  track first (previous walks it backwards; adds, play-next, removals and reorders remap it),
+  repeat cycles off → all → one (repeat-one restarts at a natural end; manual next still
+  advances), and telemetry now reports `positionMs`. When the server advertises
+  `playback.resume`, another device's mid-track stop is offered once per session as a data-only
+  dialog and resumes through a pending seek. The capability-gated Recommendations screen lists
+  forgotten favourites and the discovery mix with each row's server `reason` visible, the track
+  panel gains `Play radio` seeded by that track, and the queue keeps the reason while a radio
+  queue plays. Settings → Updates shows the auto-update phase main pushes over
+  `berry:auto-update:changed` (no signing change: macOS/Windows signing stays deferred by the
+  owner, 2026-12-10, and no physical-device or signed-build run is claimed). Semantics are covered
+  by `store/player.test.ts`, `lib/resume.test.ts` and `lib/recommendations.test.ts`; bandwidth
+  cap was not built — no server setting backs it.
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
@@ -17,7 +31,7 @@ are met (first `1.0.0`).
   with `unaccent`, plus `pg_trgm` similarity for misspellings — no external search engine. The
   contract change is additive: the response gains `nextCursors` (one opaque cursor per requested
   group) and the request gains `cursor`, which is only valid together with a single `types` value
-  because a cursor is a position in that group's ranking. Migration `0006_search_tuning.sql` adds
+  because a cursor is a position in that group's ranking. Migration `0007_search_tuning.sql` adds
   the two trigram indexes the fuzzy branches need (`albums.title_key`, `artists.name_key`) and
   backfills `tracks.search_doc` with `unaccent`, which the import and tag-edit writers now apply
   as well. `apps/api/test/integration/search.test.ts` asserts the M3 acceptance case (expected

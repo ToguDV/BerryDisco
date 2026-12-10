@@ -3,6 +3,7 @@ import {
   ipcChannels,
   type ApiRequestInput,
   type ApiResult,
+  type AutoUpdateState,
   type DesktopApi,
   type IpcResult,
   type SessionState,
@@ -76,6 +77,10 @@ const api: DesktopApi = {
   },
   settings: {
     clearCache: () => ipcRenderer.invoke(ipcChannels.settingsClearCache),
+  },
+  autoUpdate: {
+    get: (): Promise<AutoUpdateState> => ipcRenderer.invoke(ipcChannels.autoUpdateGet),
+    onChange: (listener) => subscribe<AutoUpdateState>(ipcChannels.autoUpdateChanged, listener),
   },
 };
 

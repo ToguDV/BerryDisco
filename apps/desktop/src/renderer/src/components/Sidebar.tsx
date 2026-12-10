@@ -7,6 +7,7 @@ import {
   ListMusic,
   Mic2,
   Plus,
+  Radio,
   Settings,
   Tags,
   Upload,
@@ -16,6 +17,7 @@ import type { Collection, Playlist, ServerStats } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { formatCount, hostOf, plural } from '../lib/format';
 import { useSessionState } from '../lib/session';
+import { hasRecommendations } from '../lib/recommendations';
 import { useUploadActiveCount } from '../hooks/useUploads';
 import { useUi } from '../store/ui';
 import { PlaylistDialog } from './PlaylistDialog';
@@ -104,6 +106,7 @@ export function Sidebar(): ReactNode {
   });
 
   const needsReview = collections.data?.items.find((collection) => collection.slug === 'needs-review');
+  const recommendations = hasRecommendations(session?.serverInfo ?? undefined);
   const online = stats.isSuccess;
   const trackCount = stats.data?.trackCount ?? 0;
 
@@ -142,6 +145,9 @@ export function Sidebar(): ReactNode {
           label="Needs review"
           count={needsReview?.trackCount}
         />
+        {recommendations ? (
+          <NavItem to="/for-you" icon={<Radio className="icon" />} label="Recommendations" />
+        ) : null}
       </nav>
 
       <nav className="nav-group nav-playlists" aria-label="Playlists">

@@ -203,6 +203,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
       while (pendingOrganise.size > 0) {
         if (Date.now() > deadline) throw new Error('library.organise jobs did not finish in time');
         await Promise.all([...pendingOrganise]);
+      }
+    },
     ffmpegRuns: () => ffmpegRuns,
     awaitJobs: async () => {
       const deadline = Date.now() + 30_000;

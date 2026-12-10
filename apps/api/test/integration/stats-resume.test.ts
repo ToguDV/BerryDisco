@@ -118,7 +118,9 @@ describe('stats.detail and playback.resume', () => {
     expect(info.body.features).toMatchObject({
       statsDetail: true,
       multiDeviceResume: true,
-      search: false,
+      // Merged reality: the search slice ships alongside stats, so the flag is true here
+      // even though this branch's base asserted false.
+      search: true,
     });
   });
 
