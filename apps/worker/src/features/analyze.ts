@@ -61,15 +61,21 @@ async function existingRow(sql: Sql, trackId: string): Promise<ExistingRow | nul
   return rows[0] ?? null;
 }
 
-/** Essentia first, signal fallback second. Exported for tests that bypass decode and the DB. */
+/**
+ * Essentia first, signal fallback second. Exported for tests that bypass decode and the DB.
+ * `onFallback` receives the error essentia threw: a silent catch would turn a systemic WASM
+ * failure into a whole library quietly labelled `signal-fallback` with no log line.
+ */
 export async function analyzeSamples(
   samples: Float32Array,
   deps: AnalyzeDeps = {},
+  onFallback?: (error: unknown) => void,
 ): Promise<SignalFeatures> {
   if (deps.analyze) return deps.analyze(samples);
   try {
     return await essentiaFeatures(samples);
-  } catch {
+  } catch (error) {
+    onFallback?.(error);
     return fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
   }
 }
@@ -106,7 +112,9 @@ export async function analyzeTrack(
     const absolutePath = await resolveLibraryPath(ctx.libraryRoot, track.file_path);
     const samples = await decode(absolutePath, track.container, track.codec);
     if (samples.length === 0) throw new Error('decoded signal is empty');
-    const features = await analyzeSamples(samples, deps);
+    const features = await analyzeSamples(samples, deps, (error) => {
+      ctx.logger.warn({ trackId, err: error }, 'essentia failed; using the signal fallback');
+    });
     const embedding = buildEmbedding(samples, ANALYSIS_SAMPLE_RATE);
     await ctx.sql`
       INSERT INTO track_features (
