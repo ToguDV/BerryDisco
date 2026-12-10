@@ -362,7 +362,7 @@ one place to look, and the contract wins if the two drift.
 | Stream, download, cover | 600 | 1 min | account | range and cover floods |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
 | `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
-| `GET /search` (M3) | 120 | 1 min | account | query cost |
+| `GET /search` | 120 | 1 min | account | query cost |
 
 All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
 than retry immediately.

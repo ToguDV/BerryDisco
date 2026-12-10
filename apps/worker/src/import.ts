@@ -340,7 +340,7 @@ async function indexFile(
             ${relativePath}, ${sha256}, ${fileSize},
             to_tsvector(
               'simple',
-              ${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album}
+              unaccent(${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album})
             )
           )
           ON CONFLICT (sha256) DO NOTHING

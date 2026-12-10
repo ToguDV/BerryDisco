@@ -419,7 +419,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Playback | `POST /playback/events` |
-| Search | `GET /search` (M3, reserved in the contract) |
+| Search | `GET /search` — ranked `tsvector` + `pg_trgm`, grouped, one cursor per group |
 
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
 (`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list

@@ -66,7 +66,7 @@ function cursorK(value: unknown, field: string): string | number | null {
   return String(value);
 }
 
-interface RawAlbumRow {
+export interface RawAlbumRow {
   id: string;
   title: string;
   album_artist_id: string;
@@ -80,7 +80,7 @@ interface RawAlbumRow {
   total: string | number;
 }
 
-function mapAlbum(row: RawAlbumRow): Album {
+export function mapAlbum(row: RawAlbumRow): Album {
   return {
     id: row.id,
     title: row.title,
@@ -186,7 +186,7 @@ export async function getAlbum(sql: Sql, id: string): Promise<Album | null> {
   return rows[0] ? mapAlbum(rows[0]) : null;
 }
 
-interface RawArtistRow {
+export interface RawArtistRow {
   id: string;
   name: string;
   sort_name: string;
@@ -196,7 +196,7 @@ interface RawArtistRow {
   total: string | number;
 }
 
-function mapArtist(row: RawArtistRow): Artist {
+export function mapArtist(row: RawArtistRow): Artist {
   return {
     id: row.id,
     name: row.name,

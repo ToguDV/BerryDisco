@@ -856,10 +856,11 @@ These are the criteria, not a status report. Where a criterion is not met, the g
 so rather than quietly rewording the criterion.
 
 **M1 — backend usable.** Every MVP route — every operation in `openapi.yaml` **without**
-`x-berry-milestone: M3` (playlists, collections and search are reserved, [API §13](../api/API.md))
-— has an integration test for the happy path, an auth failure and a validation failure; all 27
-SEC-* cases pass; the branch floors in §2 are enforced; the fixtures import end to end against a
-real Postgres; and the required checks in §9 are green. No client tests exist yet.
+`x-berry-milestone: M3`, plus `GET /search`, the one M3 operation that now ships — has an
+integration test for the happy path, an auth failure and a validation failure
+(`apps/api/test/integration/search.test.ts` for search, [API §13](../api/API.md)); all 27 SEC-*
+cases pass; the branch floors in §2 are enforced; the fixtures import end to end against a real
+Postgres; and the required checks in §9 are green. No client tests exist yet.
 
 **M2 — both clients.** Desktop: six e2e scenarios green, axe clean, visual snapshots stable,
 packaging smoke green, IPC contract tests on every channel. Mobile: Jest suites per feature, the
@@ -888,3 +889,4 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | No `redocly`/`oasdiff`/`schemathesis`/`prism` | M3 "the `oasdiff` gate has been exercised" | Install them and add the CI jobs (§5, §9.1) |
 | No nightly or release workflow; `pnpm audit` unwired | M2/M3 §9 rows | The jobs listed in §9.1 |
 | §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and `scripts/seed/perf-library.ts` / `scripts/bench/import.ts` (named in §6) do not exist — the real tools are `scripts/bench-browse.ts` and `scripts/bench-import.ts` | M3 perf | Re-record §6 with the real script names |
+| Search correctness is asserted (top 3 for 50 hand-written queries) over a 60-track synthetic catalogue, not the 20k fixture, and `pnpm bench:load` has no `/search` phase, so the `p95 < 200 ms` half of the M3 exit criterion is unmeasured | M3 exit 1 (ROADMAP) | Add a search phase to `scripts/load-test.ts` against the seeded 20k catalogue and paste the p95 into the release notes |
