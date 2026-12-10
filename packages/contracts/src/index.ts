@@ -64,7 +64,9 @@ export const CAPABILITIES = [
   'playback.events',
   'search',
   'stats.detail',
-  'playback.resume',] as const;
+  'playback.resume',
+  'library.organise',
+] as const;
 
 export type ErrorCode =
   | 'invalid_request'
@@ -568,6 +570,18 @@ export const importIdsQuerySchema = z.object({
     ),
 });
 
+/**
+ * `POST /library/organise/apply` is deliberately not idempotent-but-forgiving:
+ * moving the user's files needs an explicit `confirm: true`, and the dry-run is
+ * a separate operation. The worker recomputes the plan, so this body names an
+ * intention, not a frozen list of renames.
+ */
+export const organiseApplySchema = z.object({ confirm: z.literal(true) }).strict();
+
+export const organisePlanQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
 export const collectionTrackQuerySchema = trackQuerySchema.omit({
   albumId: true,
   artistId: true,
@@ -623,6 +637,10 @@ export type PlaybackEventBatch = z.infer<typeof playbackEventBatchSchema>;
 export type ImportWarning = Schema['ImportWarning'];
 export type ImportError = Schema['ImportError'];
 export type ImportJobList = Schema['ImportJobList'];
+export type OrganisePlan = Schema['OrganisePlan'];
+export type OrganiseApplyAccepted = Schema['OrganiseApplyAccepted'];
+export type OrganiseApplyInput = z.infer<typeof organiseApplySchema>;
+export type OrganisePlanQuery = z.infer<typeof organisePlanQuerySchema>;
 
 export type TrackQuery = z.infer<typeof trackQuerySchema>;
 export type AlbumQuery = z.infer<typeof albumQuerySchema>;

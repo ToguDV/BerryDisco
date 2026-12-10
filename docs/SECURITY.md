@@ -757,7 +757,9 @@ leaked too.
   Play Store update checks, which are the platform's, not ours.
 - **Metrics and crash reporting are off by default** and need an explicit environment variable plus
   a restart ([ARCHITECTURE §10](ARCHITECTURE.md), [ADR-0011](adr/0011-observability-and-backups.md));
-  `/metrics` requires `METRICS_TOKEN` when enabled.
+  `/metrics` requires `METRICS_TOKEN` when enabled. The route is not registered while
+  `METRICS_ENABLED` is false, and the server refuses to boot with the flag on and no token
+  (`packages/config/src/config.test.ts`), so "enabled but open" is not a reachable state.
 - **What leaves the device by default:** the login request and library, stream and playback requests
   to the user's own server. Nothing else, and no exception for "anonymous usage statistics".
 - **MusicBrainz / Cover Art Archive enrichment** ([ADR-0006](adr/0006-metadata-and-classification.md))

@@ -37,6 +37,12 @@ const envSchema = z.object({
 
   MIGRATIONS_DIR: z.string().optional(),
   METRICS_ENABLED: bool.default('false'),
+  // Empty in `.env.example` and optional in development; required (and ≥ 32
+  // bytes) the moment METRICS_ENABLED is true. SECURITY.md §10.
+  METRICS_TOKEN: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(32).optional(),
+  ),
   CRASH_REPORTING_URL: z.string().optional(),
 });
 
@@ -81,6 +87,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('ADMIN_PASSWORD still contains the example placeholder');
   }
   if (raw.ALLOW_SIGNUP) throw new Error('ALLOW_SIGNUP must stay false in BerryDisco v1');
+  if (raw.METRICS_ENABLED && !raw.METRICS_TOKEN) {
+    throw new Error(
+      'METRICS_ENABLED=true requires METRICS_TOKEN (>= 32 bytes): /metrics is never anonymous (SECURITY.md §10)',
+    );
+  }
+  if (raw.METRICS_TOKEN) assertNotPlaceholder(raw.METRICS_TOKEN, 'METRICS_TOKEN');
   if (!/^postgres(ql)?:\/\//.test(raw.DATABASE_URL)) {
     throw new Error('DATABASE_URL must be a postgres:// connection string');
   }

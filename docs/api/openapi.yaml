@@ -55,6 +55,11 @@ tags:
     description: >-
       Server-curated and rule-based smart collections, including the seeded "Needs review"
       collection. Rules are a closed field/operator enum, never arbitrary expressions.
+  - name: Organise
+    description: >-
+      The explicit, opt-in action that renames and moves files into the canonical
+      `{AlbumArtist}/{Album}/{NN} {Title}.{ext}` tree. A dry-run plan and a separate
+      apply; never runs implicitly and never on an import.
   - name: Playback
     description: Playback telemetry ingestion (append-only play events).
   - name: Search
@@ -172,6 +177,7 @@ paths:
                   - playback.events
                   - stats.detail
                   - playback.resume
+                  - library.organise
                 limits:
                   maxUploadBytes: 2147483648
                   allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -2786,6 +2792,108 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /library/organise/plan:
+    get:
+      operationId: planLibraryOrganise
+      summary: Dry-run the canonical-tree rename diff
+      description: >-
+        Computes the rename plan and touches nothing: no file is moved, renamed or
+        created. Each entry is a `from` → `to` pair; `collision` is set when the
+        canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50
+        attempts) was chosen instead. Names are compared case-insensitively over
+        the whole relative path, because SMB, NTFS and default APFS volumes treat
+        `Song.flac` and `song.flac` as one file; a track whose path differs from
+        its canonical path only by case counts as `unchanged`.
+
+        The plan is ordered by track id and is deterministic for a given index,
+        but it is advisory: `POST /library/organise/apply` recomputes it inside
+        the worker, and files the index does not know about are re-checked on
+        disk before anything moves. `summary` covers the whole library while
+        `entries` is capped by `limit`; `truncated` says whether entries were
+        dropped from the response only.
+      tags: [Organise]
+      parameters:
+        - $ref: '#/components/parameters/OrganiseLimit'
+      responses:
+        "200":
+          description: The plan.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganisePlan'
+              example:
+                generatedAt: "2026-12-10T09:12:00Z"
+                summary: {tracks: 4312, moves: 128, unchanged: 4184, collisions: 3, blocked: 0}
+                truncated: false
+                entries:
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    from: inbox-import/01 Xtal.flac
+                    to: Aphex Twin/Selected Ambient Works 85-92/01 Xtal.flac
+                    collision: null
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32
+                    from: inbox-import/02 Tha.flac
+                    to: Aphex Twin/Selected Ambient Works 85-92/02 Tha (2).flac
+                    collision:
+                      kind: case_insensitive
+                      path: Aphex Twin/selected ambient works 85-92/02 Tha.flac
+                      suffix: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /library/organise/apply:
+    post:
+      operationId: applyLibraryOrganise
+      summary: Move files into the canonical tree (explicit apply)
+      description: >-
+        The only operation that moves a user's files, and it must be asked for
+        explicitly with `{"confirm": true}`. Enqueues the `library.organise` job
+        and answers `202` immediately: the worker computes the plan, reserves
+        each destination with an exclusive create so a differently-cased sibling
+        cannot be overwritten, renames, and updates `tracks.file_path`. Browse and
+        streaming keep serving throughout; the rename is never on the request
+        path. The dry-run is a separate operation and nothing moves without this
+        call. Re-running is safe: tracks already at their canonical path are
+        skipped, and the job is idempotent per track.
+      tags: [Organise]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganiseApplyRequest'
+            example: {confirm: true}
+      responses:
+        "202":
+          description: The apply job was queued.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganiseApplyAccepted'
+              example:
+                status: queued
+                jobId: 0194d3f2-9b6d-7c3e-8f1a-2a4f5c8e1a31
+                queuedAt: "2026-12-10T09:13:02Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /search:
     get:
       operationId: searchLibrary
@@ -2929,6 +3037,19 @@ components:
         maximum: 200
         default: 50
       example: 50
+    OrganiseLimit:
+      name: limit
+      in: query
+      required: false
+      description: >-
+        Maximum plan entries returned. The `summary` counters always describe the
+        whole library; `truncated` marks a response that dropped entries.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 100
+      example: 100
     LimitSearch:
       name: limit
       in: query
@@ -3661,6 +3782,79 @@ components:
         Accept-Ranges:
           $ref: '#/components/headers/AcceptRanges'
   schemas:
+    OrganiseCollision:
+      type: object
+      description: >-
+        A destination that was already taken, and the suffix used instead. The
+        comparison is case-insensitive across the whole path (` (2)` is appended
+        before the extension).
+      required: [kind, path, suffix]
+      properties:
+        kind:
+          type: string
+          enum: [case_insensitive]
+          description: The only reason v1 resolves a collision; other kinds are additive.
+        path:
+          type: string
+          description: The already-taken path, in the spelling the index or disk used.
+        suffix:
+          type: integer
+          minimum: 2
+          maximum: 50
+          description: The number appended in parentheses; 50 attempts then the entry is `blocked`.
+    OrganiseEntry:
+      type: object
+      required: [trackId, from, to, collision]
+      properties:
+        trackId: {type: string, format: uuid}
+        from:
+          type: string
+          description: Current `file_path`, relative to `data/library`.
+        to:
+          type: string
+          description: Canonical destination, relative to `data/library`.
+        collision:
+          description: Null when the canonical name was free.
+          oneOf:
+            - $ref: '#/components/schemas/OrganiseCollision'
+            - type: "null"
+    OrganisePlan:
+      type: object
+      required: [generatedAt, summary, truncated, entries]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        summary:
+          type: object
+          required: [tracks, moves, unchanged, collisions, blocked]
+          properties:
+            tracks: {type: integer, description: Tracks considered.}
+            moves: {type: integer, description: Entries in the plan, before `limit` truncation.}
+            unchanged: {type: integer, description: Already canonical (case-only differences count as unchanged).}
+            collisions: {type: integer, description: Entries that needed a suffix.}
+            blocked: {type: integer, description: Entries abandoned after 50 suffixes; always zero on a sane library.}
+        truncated: {type: boolean, description: True when `entries` was capped by `limit`.}
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganiseEntry'
+    OrganiseApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+          description: >-
+            Explicit acknowledgement that this moves files. A false or missing
+            value is `422 validation_failed`; there is no default.
+    OrganiseApplyAccepted:
+      type: object
+      required: [status, jobId, queuedAt]
+      properties:
+        status: {type: string, enum: [queued]}
+        jobId: {type: string, format: uuid, description: pg-boss job id, for log correlation.}
+        queuedAt: {type: string, format: date-time}
     Cursor:
       type: string
       description: >-
@@ -4731,7 +4925,7 @@ components:
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
             `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
             `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`,
-            `stats.detail` and `playback.resume`. M3 adds `search` and
+            `stats.detail`, `playback.resume` and `library.organise`. M3 adds
             `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
           items: {type: string}
         limits:
@@ -4759,6 +4953,7 @@ components:
           - playback.events
           - stats.detail
           - playback.resume
+          - library.organise
         limits:
           maxUploadBytes: 2147483648
           allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]

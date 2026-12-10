@@ -34,6 +34,26 @@ are met (first `1.0.0`).
   stopped; clients report the playhead as the additive `positionMs` field on
   `POST /playback/events` (migration `0006` adds the nullable `play_events.position_ms` column,
   and older events resume at `msPlayed`).
+- **`organise library` is an explicit, two-step action.** `GET /library/organise/plan` returns the
+  rename diff into the canonical `{AlbumArtist}/{Album}/{NN} {Title}.{ext}` tree without touching
+  anything, with `from`/`to` per track and a `collision` when a ` (2)` suffix was needed; names are
+  compared case-insensitively over the whole path because SMB, NTFS and default APFS volumes fold
+  case. `POST /library/organise/apply` requires `{"confirm": true}`, answers `202` and enqueues a new
+  `library.organise` pg-boss queue, so the worker — not the request — does the renaming and updates
+  `tracks.file_path`; the destination is reserved with an exclusive create, so a sibling the index
+  does not know about is never overwritten. Import and organise now share one definition of the
+  canonical path (`packages/fs/src/organise.ts`), and the dry-run is deterministic and covered by a
+  unit test; apply is covered end to end on a 300-track fixture. The 20k-track wall clock is not
+  measured, and no client exposes the action yet (ADR-0005, API.md §8.3).
+- **Prometheus `/metrics`, off by default and never anonymous.** With `METRICS_ENABLED=true` the
+  API serves the families in `docs/ops/OBSERVABILITY.md` §6 in text format; `METRICS_TOKEN`
+  (≥ 32 bytes) is mandatory and the server refuses to boot without it, so an enabled endpoint is
+  never open. While the flag is off the route is not registered at all. HTTP request count,
+  duration histogram and response bytes are recorded per templated route (never a raw path), plus
+  stream Range/byte counters, `import_jobs` status counts, queue depth, library size, inbox bytes,
+  this process's pool connections and the readiness gauge. `/metrics` is an ops surface, not part
+  of the JSON contract in `openapi.yaml`.
+
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per
