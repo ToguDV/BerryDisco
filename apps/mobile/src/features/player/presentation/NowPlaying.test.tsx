@@ -41,6 +41,10 @@ jest.mock('./playback', () => {
     seek: jest.fn(async () => {}),
     retry: jest.fn(async () => {}),
     stop: jest.fn(async () => {}),
+    setShuffle: jest.fn(),
+    setRepeat: jest.fn(),
+    acceptResume: jest.fn(async () => {}),
+    dismissResume: jest.fn(),
   }));
   return { usePlayback: store, playbackMachine: jest.fn(), playFrom: jest.fn() };
 });
@@ -94,9 +98,9 @@ describe('NowPlaying', () => {
     expect(screen.getByLabelText('Previous')).toBeTruthy();
     expect(screen.getByLabelText('Next')).toBeTruthy();
     expect(screen.getByLabelText('Pause')).toBeTruthy();
-    // M3 modes: present, disabled, named.
-    expect(screen.getByLabelText('Shuffle').props.accessibilityState).toEqual({ disabled: true });
-    expect(screen.getByLabelText('Repeat').props.accessibilityState).toEqual({ disabled: true });
+    // M3 modes: enabled, and their state is in the accessible name and in `selected`.
+    expect(screen.getByLabelText('Shuffle').props.accessibilityState).toEqual({ selected: false });
+    expect(screen.getByLabelText('Repeat off').props.accessibilityState).toEqual({ selected: false });
   });
 
   it('drives the transport through the store', async () => {

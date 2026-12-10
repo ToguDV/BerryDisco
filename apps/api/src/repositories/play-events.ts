@@ -20,10 +20,10 @@ export async function recordPlaybackEvents(
     }
     const inserted = await sql<{ id: string }[]>`
       INSERT INTO play_events
-        (id, event_id, device_id, track_id, started_at, ms_played, completed, source)
+        (id, event_id, device_id, track_id, started_at, ms_played, position_ms, completed, source)
       VALUES (
         ${uuidv7()}, ${event.eventId}, ${event.deviceId}, ${event.trackId},
-        ${new Date(event.startedAt)}, ${event.msPlayed}, ${event.completed}, ${event.source}
+        ${new Date(event.startedAt)}, ${event.msPlayed}, ${event.positionMs ?? null}, ${event.completed}, ${event.source}
       )
       ON CONFLICT (device_id, event_id) DO NOTHING
       RETURNING id
@@ -46,6 +46,9 @@ export async function statsForServer(sql: Sql): Promise<{
   addedLast7Days: number;
   totalDurationMs: number;
   totalFileSizeBytes: number;
+  featuresAnalyzedCount: number;
+  featuresPendingCount: number;
+  featuresFailedCount: number;
   lastPlaybackAt: string | null;
 }> {
   const rows = await sql<{
@@ -59,6 +62,8 @@ export async function statsForServer(sql: Sql): Promise<{
     added_last_7_days: number;
     total_duration_ms: string | number;
     total_file_size_bytes: string | number;
+    features_analyzed_count: number;
+    features_failed_count: number;
     last_playback_at: Date | string | null;
   }[]>`
     SELECT
@@ -80,6 +85,8 @@ export async function statsForServer(sql: Sql): Promise<{
       (SELECT count(*)::int FROM tracks WHERE added_at > now() - interval '7 days') AS added_last_7_days,
       (SELECT COALESCE(sum(duration_ms), 0)::bigint FROM tracks) AS total_duration_ms,
       (SELECT COALESCE(sum(file_size), 0)::bigint FROM tracks) AS total_file_size_bytes,
+      (SELECT count(*)::int FROM track_features WHERE status = 'done') AS features_analyzed_count,
+      (SELECT count(*)::int FROM track_features WHERE status = 'failed') AS features_failed_count,
       (SELECT max(started_at) FROM play_events) AS last_playback_at
   `;
   const row = rows[0];
@@ -95,6 +102,14 @@ export async function statsForServer(sql: Sql): Promise<{
     addedLast7Days: Number(row.added_last_7_days),
     totalDurationMs: Number(row.total_duration_ms),
     totalFileSizeBytes: Number(row.total_file_size_bytes),
+    featuresAnalyzedCount: Number(row.features_analyzed_count),
+    featuresFailedCount: Number(row.features_failed_count),
+    // Derived rather than counted, so the three counters always sum to trackCount even while a
+    // backfill job is between its row write and the next read.
+    featuresPendingCount:
+      Number(row.track_count) -
+      Number(row.features_analyzed_count) -
+      Number(row.features_failed_count),
     lastPlaybackAt: row.last_playback_at
       ? new Date(row.last_playback_at).toISOString()
       : null,

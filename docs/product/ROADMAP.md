@@ -80,10 +80,9 @@ schema applied to a real database.
   reorder (`PATCH /playlists/{id}/items`), and JSONB rule evaluation compiled to a `tracks` query
   with a closed field/operator enum ([ADR-0006](../adr/0006-metadata-and-classification.md)).
 - `apps/worker`: `import.upload`, `import.scan`, `tags.write` and `library.gc` consumers with
-  retries and a dead-letter table. There is no transcode queue: the derivative it would feed is M4
-  work ([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) scope table, “M4 — Analysis and recommendations”), so
-  the queue and its consumer arrive together in that milestone. Declaring the name early made
-  `docs/ARCHITECTURE.md` describe a queue nothing filled.
+  retries and a dead-letter table. M4 adds `media.derivative` (ADR-0021): the queue is created and
+  worked only when `TRANSCODE_ENABLED` is true, so a v1 deployment still runs four consumers and
+  nothing declares a queue it does not fill.
 - Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Proposed): `PATCH /tracks/{id}` rewrites
   MP3/FLAC/M4A tags so the edit survives a rescan; other containers report `unsupported` instead of
   pretending the file changed.
@@ -175,8 +174,15 @@ web UI.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
   bandwidth cap.
-- Organise library: dry-run diff, collision policy, apply as an explicit action.
+- Organise library: dry-run diff, collision policy, apply as an explicit action. Implemented in
+  v1: `GET /library/organise/plan`, `POST /library/organise/apply` and the `library.organise`
+  worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2); the
+  20k-track wall clock is not measured on this host.
 - Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
+  Both ship in `apps/mobile` (2026-12-10): the player offers another device's position as one button
+  and reports `positionMs` with every listen; the four void playlist writes queue in SQLite and
+  replay once per batch key. A create and a rename stay online-only, and the SQLite statements are
+  unproven on a device (`docs/qa/TESTING.md` §8.4).
 
 **Exit criteria**
 
@@ -208,7 +214,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 - Recommendation surfaces: "Start radio" from a track/artist/album, "Forgotten favourites",
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative
-  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)).
+  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)). Served by the API
+  and shipped in `apps/mobile` (2026-12-10): the *For you* chip lists Forgotten favourites and
+  Discovery, and a track's detail screen starts radio from that row; every row shows its reason as
+  a badge. The ranking uses stored metadata and play history, not audio features — no surface
+  reads `track_features` yet.
 
 **Exit criteria**
 

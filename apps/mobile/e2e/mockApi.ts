@@ -302,6 +302,33 @@ export async function installMockApi(pageUnderTest: Page, options: MockOptions =
     if (path === '/genres' && method === 'GET') return json(200, page(genres, options));
     if (path === '/playlists' && method === 'GET') return json(200, page(playlists, options));
     if (path === '/collections' && method === 'GET') return json(200, page(collections, options));
+    // M4 recommendation surfaces: every row states its reason (API.md §15). The first three
+    // tracks stand in for the three reasons so the screenshot shows all three labels.
+    if (path === '/recommendations/forgotten') {
+      return json(200, {
+        items: [
+          { track: tracks[1], reason: 'rediscover' },
+          { track: tracks[2], reason: 'rediscover' },
+        ],
+      });
+    }
+    if (path === '/recommendations/discovery') {
+      return json(200, {
+        items: [
+          { track: tracks[3], reason: 'because_you_play' },
+          { track: tracks[4], reason: 'rediscover' },
+        ],
+      });
+    }
+    if (path === '/recommendations/radio') {
+      return json(200, {
+        items: [
+          { track: tracks[5], reason: 'similar_to' },
+          { track: tracks[6], reason: 'because_you_play' },
+          { track: tracks[7], reason: 'rediscover' },
+        ],
+      });
+    }
 
     // --- details ------------------------------------------------------------
     const trackMatch = /^\/tracks\/([^/]+)$/.exec(path);

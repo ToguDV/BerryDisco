@@ -3,6 +3,16 @@ import type { Track } from '@/features/library/domain/entities';
 import type { PlayEventDraft, TelemetrySink } from '@/features/telemetry/domain/playEvent';
 import type { AudioEngine, AudioProcessing, StreamSourceFor, Unsubscribe } from './audioEngine';
 import {
+  afterCompletion,
+  firstInOrder,
+  linearOrder,
+  nextInOrder,
+  previousInOrder,
+  remapOrder,
+  shuffledOrder,
+  type RepeatMode,
+} from './playOrder';
+import {
   copyPlayer,
   currentTrack,
   idlePlayer,
@@ -13,6 +23,16 @@ import {
 /** The previous button restarts the current track after this much playback. */
 const RESTART_THRESHOLD_MS = 3_000;
 
+/**
+ * How far into a track another device's position has to be before it is worth offering: five
+ * seconds is a mis-tap, not a place to continue from. The end is excluded too — a track that was
+ * finished has nothing left to resume.
+ */
+export const RESUME_MIN_POSITION_MS = 5_000;
+
+/** The fraction of the track after which a position means "finished", not "continue". */
+export const RESUME_MAX_RATIO = 0.95;
+
 export type PlayerMachineDeps = {
   engine: AudioEngine;
   /** The only telemetry path in the client: every listen ends here. */
@@ -20,7 +40,28 @@ export type PlayerMachineDeps = {
   streamSource: StreamSourceFor;
   /** Injected so a session's `msPlayed` is arithmetic, not wall-clock waiting. */
   now?: () => number;
+  /**
+   * Another device's position for a track (`GET /server/playback`), or null when there is none.
+   * Optional so the machine runs without a network, and awaited off the play path so a slow
+   * lookup never delays the first audio frame.
+   */
+  resumeFor?: (track: Track) => Promise<ResumePoint | null>;
+  /** Seed source for the shuffle order; injected by tests so the permutation is data. */
+  newSeed?: () => number;
 };
+
+/** A resume position that survived `isResumable`. */
+export type ResumePoint = { positionMs: number };
+
+/**
+ * Whether a position is worth offering. Pure and exported because the rule is the design: a few
+ * seconds in is a mis-tap and the last few percent is a finished track (`DESIGN.md` §11.3).
+ */
+export function isResumable(positionMs: number, durationMs: number): boolean {
+  if (!Number.isFinite(positionMs) || positionMs < RESUME_MIN_POSITION_MS) return false;
+  if (durationMs > 0 && positionMs >= durationMs * RESUME_MAX_RATIO) return false;
+  return true;
+}
 
 /**
  * The player state machine: queue, transport, position, and the one telemetry record a listen
@@ -32,12 +73,14 @@ export class PlayerMachine {
   private readonly listeners = new Set<(state: PlayerState) => void>();
   private readonly unsubscribes: Unsubscribe[] = [];
   private readonly now: () => number;
+  private readonly newSeed: () => number;
   private session: PlaySession | null = null;
   private completedCurrent = false;
   private disposed = false;
 
   constructor(private readonly deps: PlayerMachineDeps) {
     this.now = deps.now ?? (() => Date.now());
+    this.newSeed = deps.newSeed ?? (() => Math.floor(Math.random() * 0xffffffff));
     const { engine } = deps;
     this.unsubscribes.push(
       engine.onPosition((positionMs) => this.onPosition(positionMs)),
@@ -63,20 +106,48 @@ export class PlayerMachine {
   }
 
   /** Starts `queue` at `startIndex`: activating a row plays it and replaces the queue. */
-  async playQueue(queue: Track[], options: { startIndex?: number; context?: string } = {}): Promise<void> {
+  async playQueue(
+    queue: Track[],
+    options: { startIndex?: number; context?: string; shuffle?: boolean } = {},
+  ): Promise<void> {
     if (queue.length === 0) return;
     const index = Math.min(Math.max(options.startIndex ?? 0, 0), queue.length - 1);
+    const shuffle = options.shuffle ?? this.stateValue.shuffle;
     this.closeSession();
     this.commit({
       queue: [...queue],
       index,
+      order: shuffle ? shuffledOrder(queue.length, index, this.newSeed()) : linearOrder(queue.length),
+      shuffle,
+      repeat: this.stateValue.repeat,
       phase: 'loading',
       positionMs: 0,
       durationMs: queue[index]?.durationMs ?? 0,
       context: options.context ?? null,
       failureMessage: null,
+      resume: null,
     });
     await this.loadCurrent();
+  }
+
+  /**
+   * Enables or disables shuffle. The row that is playing stays first: turning shuffle on does not
+   * restart a track, and turning it off restores the queue's own order from that row.
+   */
+  setShuffle(on: boolean): void {
+    const state = this.stateValue;
+    if (state.queue.length === 0 || state.shuffle === on) return;
+    const order = on
+      ? shuffledOrder(state.queue.length, state.index, this.newSeed())
+      : linearOrder(state.queue.length);
+    this.commit(copyPlayer(state, { shuffle: on, order }));
+  }
+
+  /** Repeat is a transport rule: `one` replays the row that ended, `all` wraps the order. */
+  setRepeat(mode: RepeatMode): void {
+    const state = this.stateValue;
+    if (state.repeat === mode) return;
+    this.commit(copyPlayer(state, { repeat: mode }));
   }
 
   async toggle(): Promise<void> {
@@ -109,26 +180,55 @@ export class PlayerMachine {
     this.commit(copyPlayer(state, { phase: 'paused' }));
   }
 
-  /** With no next item the queue stops on the last one (linear, no repeat). */
+  /** Next follows the play order; at its end it wraps with `repeat: all` and otherwise stops. */
   async next(): Promise<void> {
     const state = this.stateValue;
-    if (!(state.index + 1 < state.queue.length)) {
-      await this.deps.engine.pause();
-      this.closeSession();
-      this.commit(copyPlayer(state, { phase: 'paused', positionMs: state.durationMs }));
+    const next = nextInOrder(state.order, state.index);
+    if (next !== null) {
+      await this.moveTo(next);
       return;
     }
-    await this.moveTo(state.index + 1);
+    if (state.repeat === 'all') {
+      const first = firstInOrder(state.order);
+      if (first !== null) {
+        await this.moveTo(first);
+        return;
+      }
+    }
+    await this.deps.engine.pause();
+    this.closeSession();
+    this.commit(copyPlayer(state, { phase: 'paused', positionMs: state.durationMs }));
   }
 
+  /**
+   * Previous restarts the track after three seconds, otherwise it walks the play order backwards —
+   * the shuffled order when shuffle is on, so Previous never plays a row the order skipped.
+   */
   async previous(): Promise<void> {
     const state = this.stateValue;
     if (!currentTrack(state)) return;
-    if (state.positionMs > RESTART_THRESHOLD_MS || state.index === 0) {
+    const previous = previousInOrder(state.order, state.index);
+    if (state.positionMs > RESTART_THRESHOLD_MS || previous === null) {
       await this.seek(0);
       return;
     }
-    await this.moveTo(state.index - 1);
+    await this.moveTo(previous);
+  }
+
+  /** Takes another device's position for the current track, and clears the offer. */
+  async acceptResume(): Promise<void> {
+    const state = this.stateValue;
+    const offer = state.resume;
+    if (!offer) return;
+    this.commit(copyPlayer(state, { clearResume: true }));
+    await this.seek(offer.positionMs);
+  }
+
+  /** Dismisses the offer without moving the playhead. */
+  dismissResume(): void {
+    const state = this.stateValue;
+    if (!state.resume) return;
+    this.commit(copyPlayer(state, { clearResume: true }));
   }
 
   /** Seeks within the current track, clamped to its length and optimistic on screen. */
@@ -184,14 +284,20 @@ export class PlayerMachine {
         return;
       }
       const index = Math.min(state.index, queue.length - 1);
+      const removedIndexes = state.queue
+        .map((track, position) => ({ track, position }))
+        .filter((entry) => removed.has(entry.track.id))
+        .map((entry) => entry.position);
       this.commit(
         copyPlayer(state, {
           queue,
           index,
+          order: remapOrder(state.order, removedIndexes),
           phase: 'paused',
           positionMs: 0,
           durationMs: queue[index]?.durationMs ?? 0,
           clearFailure: true,
+          clearResume: true,
         }),
       );
       return;
@@ -199,7 +305,19 @@ export class PlayerMachine {
 
     const index =
       currentId === null ? 0 : Math.max(0, queue.findIndex((track) => track.id === currentId));
-    this.commit(copyPlayer(state, { queue, index }));
+    // The play order indexes the queue, so the indexes that survived shift down by the number of
+    // dropped rows before them; dropping a track must not reshuffle the rest mid-listen.
+    const removedIndexes = state.queue
+      .map((track, position) => ({ track, position }))
+      .filter((entry) => removed.has(entry.track.id))
+      .map((entry) => entry.position);
+    this.commit(
+      copyPlayer(state, {
+        queue,
+        index,
+        order: remapOrder(state.order, removedIndexes),
+      }),
+    );
   }
 
   async dispose(): Promise<void> {
@@ -224,6 +342,7 @@ export class PlayerMachine {
         positionMs: 0,
         durationMs: track.durationMs,
         clearFailure: true,
+        clearResume: true,
       }),
     );
     await this.loadCurrent();
@@ -248,8 +367,30 @@ export class PlayerMachine {
       if (this.disposed) return;
       this.openSession();
       this.commit(copyPlayer(this.stateValue, { phase: 'playing' }));
+      void this.offerResume(track);
     } catch (error) {
       this.fail(error);
+    }
+  }
+
+  /**
+   * Asks the server where another device stopped in this track and puts it in the state as an
+   * offer. Fire-and-forget: it resolves after playback has started, and a failed or slow lookup
+   * leaves the player untouched — a resume point is a convenience, never a gate on audio.
+   */
+  private async offerResume(track: Track): Promise<void> {
+    const lookup = this.deps.resumeFor;
+    if (!lookup) return;
+    try {
+      const point = await lookup(track);
+      if (this.disposed || !point) return;
+      const state = this.stateValue;
+      // The user may have moved on while the lookup was in flight.
+      if (currentTrack(state)?.id !== track.id) return;
+      if (!isResumable(point.positionMs, state.durationMs)) return;
+      this.commit(copyPlayer(state, { resume: { positionMs: point.positionMs } }));
+    } catch {
+      // No offer is the correct outcome when the server cannot answer.
     }
   }
 
@@ -294,7 +435,7 @@ export class PlayerMachine {
         this.completedCurrent = true;
         // Reaching the end is the one event that is unambiguously completed.
         this.closeSession(true);
-        void this.next();
+        void this.advanceAfterCompletion();
         return;
       case 'buffering':
         this.commit(copyPlayer(state, { phase: 'buffering' }));
@@ -312,6 +453,31 @@ export class PlayerMachine {
         return;
       }
     }
+  }
+
+  /**
+   * A finished track advances by the repeat rule: `one` replays it, `all` wraps the order, and
+   * `off` stops on the last row of the order.
+   */
+  private async advanceAfterCompletion(): Promise<void> {
+    const state = this.stateValue;
+    const target = afterCompletion(state.order, state.index, state.repeat);
+    if (target === null) {
+      await this.deps.engine.pause();
+      this.commit(copyPlayer(this.stateValue, { phase: 'paused' }));
+      return;
+    }
+    if (target === state.index) {
+      // Repeat one: restart the same source instead of reloading it, so the listen is continuous.
+      // The flag is cleared so the *next* completion replays again instead of being swallowed.
+      this.completedCurrent = false;
+      await this.seek(0);
+      await this.deps.engine.play();
+      this.openSession();
+      this.commit(copyPlayer(this.stateValue, { phase: 'playing' }));
+      return;
+    }
+    await this.moveTo(target);
   }
 
   private openSession(): void {
@@ -335,11 +501,15 @@ export class PlayerMachine {
     this.session = null;
     const playedMs = session.stop(this.now());
     if (playedMs <= 0) return;
+    const state = this.stateValue;
+    const positionMs = currentTrack(state)?.id === session.trackId ? state.positionMs : playedMs;
     this.deps.telemetry.record({
       trackId: session.trackId,
       startedAt: new Date(session.startedAt).toISOString(),
       msPlayed: playedMs,
       completed,
+      // The playhead, so another device can continue here (`GET /server/playback`).
+      positionMs: Math.max(0, Math.round(positionMs)),
     });
   }
 }

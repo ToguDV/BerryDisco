@@ -15,8 +15,9 @@ info:
 
     Auth is a 900 s JWT access token plus a 2592000 s opaque rotating refresh token. Removing
     or renaming a field requires `/api/v2`; within v1 only additive changes are allowed, and
-    clients must ignore unknown response fields. Operations marked `x-berry-milestone` (currently
-    only `GET /search`) are reserved in the contract and are not implemented by a v1 server.
+    clients must ignore unknown response fields. `x-berry-milestone` names the milestone an
+    operation belongs to; a server built before it answers 404 for it, so clients gate the
+    call on the corresponding capability instead of on `version`.
 
     Licensed under AGPL-3.0-only (ADR-0013).
   license:
@@ -54,10 +55,21 @@ tags:
     description: >-
       Server-curated and rule-based smart collections, including the seeded "Needs review"
       collection. Rules are a closed field/operator enum, never arbitrary expressions.
+  - name: Organise
+    description: >-
+      The explicit, opt-in action that renames and moves files into the canonical
+      `{AlbumArtist}/{Album}/{NN} {Title}.{ext}` tree. A dry-run plan and a separate
+      apply; never runs implicitly and never on an import.
   - name: Playback
     description: Playback telemetry ingestion (append-only play events).
+  - name: Recommendations
+    description: >-
+      Deterministic recommendation surfaces derived from the track index and play history. Every
+      row states its `reason`; no model and no external service are involved.
   - name: Search
-    description: Full-text search. Reserved for M3; not implemented in v1.
+    description: >-
+      Full-text search over tracks, albums and artists. Ranked by Postgres `tsvector` with
+      `unaccent` and `pg_trgm` typo tolerance; grouped and cursor-paginated.
     x-berry-milestone: M3
 paths:
   /health:
@@ -161,11 +173,17 @@ paths:
                   - stream.etag
                   - media.cover
                   - library.patch
+                  - library.patch.tag-writeback
                   - library.delete
                   - playlists.reorder
+                  - playlists.mutations.replay
                   - collections.smart
                   - tracks.filter.metadataConfidence
                   - playback.events
+                  - search
+                  - stats.detail
+                  - playback.resume
+                  - library.organise
                 limits:
                   maxUploadBytes: 2147483648
                   allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -177,9 +195,9 @@ paths:
                   transcodeCache: false
                   smartCollections: true
                   playbackEvents: true
-                  search: false
-                  statsDetail: false
-                  multiDeviceResume: false
+                  search: true
+                  statsDetail: true
+                  multiDeviceResume: true
                   externalEnrichment: false
                   recommendations: false
                   totp: false
@@ -195,8 +213,9 @@ paths:
       summary: Library counters
       description: >-
         Cheap aggregate counters derived from the index at read time. Detailed listening
-        statistics (per-genre, per-year, top tracks over a window) are M3 and are not part of
-        v1; this endpoint deliberately returns totals only.
+        statistics live on the sibling `stats.detail` endpoints (`/server/stats/tracks`,
+        `/server/stats/albums`, `/server/stats/artists`, `/server/stats/year-in-review`);
+        this endpoint deliberately returns totals only.
       tags: [Server]
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -227,6 +246,296 @@ paths:
                 generatedAt: "2026-12-05T10:15:00Z"
         "304":
           $ref: '#/components/responses/NotModified'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/tracks:
+    get:
+      operationId: getTrackStats
+      summary: Per-track listening aggregates over a window
+      description: >-
+        Aggregates derived from `play_events` at read time (no counter columns): one row per
+        played track with `playCount`, `lastPlayedAt`, `totalMsPlayed` and `completedCount`.
+        The optional window is `[from, to)` over the event start instants. Rows sort by the
+        chosen metric descending, ties broken by track id ascending; there is no cursor
+        because `limit` caps the ranking the client asked for.
+      tags: [Server]
+      parameters:
+        - $ref: '#/components/parameters/StatsFrom'
+        - $ref: '#/components/parameters/StatsTo'
+        - $ref: '#/components/parameters/StatsSort'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Per-track play aggregates.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackStatsList'
+              example:
+                items:
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    title: Track One
+                    albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    albumTitle: Album One
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: The Artist
+                    playCount: 12
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 3528000
+                    completedCount: 10
+                from: null
+                to: null
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/albums:
+    get:
+      operationId: getAlbumStats
+      summary: Per-album listening aggregates over a window
+      description: >-
+        Same derivation and window semantics as `/server/stats/tracks`, grouped by album.
+        `playedTrackCount` counts distinct tracks of the album with at least one event in
+        the window.
+      tags: [Server]
+      parameters:
+        - $ref: '#/components/parameters/StatsFrom'
+        - $ref: '#/components/parameters/StatsTo'
+        - $ref: '#/components/parameters/StatsSort'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Per-album play aggregates.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlbumStatsList'
+              example:
+                items:
+                  - albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    title: Album One
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: The Artist
+                    playCount: 34
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 10080000
+                    completedCount: 30
+                    playedTrackCount: 9
+                from: null
+                to: null
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/artists:
+    get:
+      operationId: getArtistStats
+      summary: Per-artist listening aggregates over a window
+      description: >-
+        Same derivation and window semantics as `/server/stats/tracks`, grouped by credited
+        artist (`track_artists`); a track with no credited artist falls back to its album
+        artist, which is the same identity `Track.artists` exposes. A play on a track with
+        two credited artists counts once for each of them.
+      tags: [Server]
+      parameters:
+        - $ref: '#/components/parameters/StatsFrom'
+        - $ref: '#/components/parameters/StatsTo'
+        - $ref: '#/components/parameters/StatsSort'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Per-artist play aggregates.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistStatsList'
+              example:
+                items:
+                  - artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    name: The Artist
+                    playCount: 34
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 10080000
+                    completedCount: 30
+                    playedTrackCount: 9
+                from: null
+                to: null
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/year-in-review:
+    get:
+      operationId: getYearInReviewStats
+      summary: One calendar year's listening aggregate
+      description: >-
+        Totals for one UTC calendar year (the current year when `year` is omitted): play and
+        completion counts, distinct tracks/albums/artists, the twelve monthly buckets and the
+        ten most played tracks. The artist identity is the credited-artist rule of
+        `/server/stats/artists`.
+      tags: [Server]
+      parameters:
+        - name: year
+          in: query
+          required: false
+          description: Calendar year in UTC; defaults to the server's current year.
+          schema:
+            type: integer
+            minimum: 1000
+            maximum: 9999
+          example: 2026
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Year-in-review aggregate.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/YearInReviewStats'
+              example:
+                year: 2026
+                from: "2026-01-01T00:00:00Z"
+                to: "2027-01-01T00:00:00Z"
+                playCount: 18234
+                totalMsPlayed: 5400000000
+                completedCount: 16000
+                uniqueTrackCount: 2400
+                uniqueAlbumCount: 310
+                uniqueArtistCount: 180
+                firstPlayedAt: "2026-01-02T09:00:00Z"
+                lastPlayedAt: "2026-12-04T22:41:09Z"
+                byMonth:
+                  - {month: 1, playCount: 1500, totalMsPlayed: 450000000}
+                  - {month: 12, playCount: 1400, totalMsPlayed: 420000000}
+                topTracks:
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    title: Track One
+                    albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    albumTitle: Album One
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: The Artist
+                    playCount: 120
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 35280000
+                    completedCount: 100
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/playback:
+    get:
+      operationId: getPlaybackResume
+      summary: Latest playback position per device and track
+      description: >-
+        Multi-device resume. Returns the latest play event for each `(deviceId, trackId)`
+        pair — filtered by `deviceId` and/or `trackId` when given — newest first. With only
+        `trackId`, a client on another device learns where playback stopped elsewhere; with
+        neither, it gets a bounded "continue listening" list of the most recent positions.
+        `positionMs` is the client-reported offset when the event carried one, otherwise
+        `msPlayed`. A `completed` row is a finished listen, not a resume offer; the client
+        decides whether to restart it.
+      tags: [Playback]
+      parameters:
+        - name: deviceId
+          in: query
+          required: false
+          description: Restrict to one client install.
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+        - name: trackId
+          in: query
+          required: false
+          description: Restrict to one track, across devices.
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Latest position per device/track pair.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackResumeList'
+              example:
+                items:
+                  - deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+                    trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    positionMs: 183000
+                    msPlayed: 183000
+                    completed: false
+                    startedAt: "2026-12-05T09:58:12Z"
+                    receivedAt: "2026-12-05T09:58:13Z"
+                    source: android
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "429":
@@ -780,7 +1089,13 @@ paths:
         an unsatisfiable range returns 416 with `Content-Range: bytes */<size>`. The weak ETag
         lets a client revalidate without re-downloading, and `Cache-Control` is deliberately
         `private, max-age=0, must-revalidate` so a seek never serves a stale file after a
-        re-import.
+        re-import. When the server advertises `transcode.cache` and a derivative of this track
+        exists, the same response carries the derivative instead: `X-Berry-Audio-Source:
+        derivative`, the profile name in `X-Berry-Transcode-Profile`, the derivative's container
+        `Content-Type` and its own weak ETag. Without a derivative the bytes are the original and
+        `X-Berry-Audio-Source` says `original`; the server enqueues the transcode job, so a later
+        play can use it. `GET /tracks/{trackId}/download` is unaffected: it always serves the
+        original file.
       tags: [Media]
       parameters:
         - $ref: '#/components/parameters/TrackId'
@@ -804,12 +1119,16 @@ paths:
               $ref: '#/components/headers/CacheControlMedia'
             Content-Disposition:
               $ref: '#/components/headers/ContentDispositionInline'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
           content:
             audio/*:
               schema:
                 type: string
                 format: binary
-                description: Raw audio bytes of the stored original.
+                description: Raw audio bytes of the served file (original or derivative).
             application/octet-stream:
               schema:
                 type: string
@@ -831,6 +1150,10 @@ paths:
               $ref: '#/components/headers/ETag'
             Cache-Control:
               $ref: '#/components/headers/CacheControlMedia'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
           content:
             audio/*:
               schema:
@@ -856,9 +1179,10 @@ paths:
       operationId: headTrackStream
       summary: Headers for the stream (HEAD)
       description: >-
-        Same resolution and headers as `GET /tracks/{trackId}/stream` without a body. Clients
+        Same resolution and headers as `GET /tracks/{trackId}/stream` without a body, including
+        `X-Berry-Audio-Source` and `X-Berry-Transcode-Profile` when a derivative answers. Clients
         use it to probe `Content-Length`, `Accept-Ranges`, the container `Content-Type` and the
-        ETag before deciding whether to seek or to request a transcode in a later milestone.
+        ETag before deciding whether to seek.
       tags: [Media]
       parameters:
         - $ref: '#/components/parameters/TrackId'
@@ -880,6 +1204,10 @@ paths:
               $ref: '#/components/headers/ETag'
             Cache-Control:
               $ref: '#/components/headers/CacheControlMedia'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
         "206":
           description: Same headers as a partial GET; no body.
           headers:
@@ -893,6 +1221,10 @@ paths:
               $ref: '#/components/headers/ContentLength'
             ETag:
               $ref: '#/components/headers/ETag'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
         "304":
           $ref: '#/components/responses/NotModifiedMedia'
         "401":
@@ -2300,6 +2632,93 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /playlists/mutations:
+    post:
+      operationId: replayPlaylistMutations
+      summary: Replay a queued batch of playlist mutations
+      description: >-
+        The server side of the offline playlist queue (M3, ADR-0007): a client that edited
+        playlists while unreachable sends its queued operations once, in order, and the server
+        applies them exactly once. The batch is atomic: one transaction applies every operation
+        in array order or none, and any failure (unknown playlist or track, smart-playlist
+        mutation, non-permutation reorder) rolls the whole batch back and answers with the
+        failing operation's error. `Idempotency-Key` is required: replaying the same key with
+        the same body returns the original response with `Idempotent-Replay: true` and applies
+        nothing twice; the same key with a different body returns 409 `conflict`
+        (`details.reason: idempotency_key_payload_mismatch`). A `create_playlist` operation may
+        carry a client-generated `clientId`; later operations in the same batch may use that
+        id in place of `playlistId` and the server resolves it to the created playlist. Each
+        result echoes the resolved `playlistId` and, for creates, the `clientId`, so the client
+        can replace its temporary ids. `replace_items` lists server item ids, so it can only
+        reorder items that existed before the batch; items added earlier in the same batch are
+        known to the client only after the replay answers. Clients gate on the
+        `playlists.mutations.replay` capability.
+      tags: [Playlists]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistMutationReplay'
+            example:
+              operations:
+                - type: create_playlist
+                  clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+                  playlist: {name: Late night}
+                - type: add_items
+                  playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+                  trackIds:
+                    - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12
+      responses:
+        "200":
+          description: Batch applied, or the original response replayed for this key.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotent-Replay:
+              $ref: '#/components/headers/IdempotentReplay'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistMutationReplayResult'
+              example:
+                appliedCount: 2
+                results:
+                  - index: 0
+                    type: create_playlist
+                    playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+                    clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+                    itemCount: 0
+                    items: []
+                  - index: 1
+                    type: add_items
+                    playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+                    clientId: null
+                    itemCount: 2
+                    items:
+                      - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61
+                        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+                        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                        position: 0
+                        addedAt: "2026-12-05T10:34:00Z"
+                        track: null
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /collections:
     get:
       operationId: listCollections
@@ -2489,16 +2908,273 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /library/organise/plan:
+    get:
+      operationId: planLibraryOrganise
+      summary: Dry-run the canonical-tree rename diff
+      description: >-
+        Computes the rename plan and touches nothing: no file is moved, renamed or
+        created. Each entry is a `from` → `to` pair; `collision` is set when the
+        canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50
+        attempts) was chosen instead. Names are compared case-insensitively over
+        the whole relative path, because SMB, NTFS and default APFS volumes treat
+        `Song.flac` and `song.flac` as one file; a track whose path differs from
+        its canonical path only by case counts as `unchanged`.
+
+        The plan is ordered by track id and is deterministic for a given index,
+        but it is advisory: `POST /library/organise/apply` recomputes it inside
+        the worker, and files the index does not know about are re-checked on
+        disk before anything moves. `summary` covers the whole library while
+        `entries` is capped by `limit`; `truncated` says whether entries were
+        dropped from the response only.
+      tags: [Organise]
+      parameters:
+        - $ref: '#/components/parameters/OrganiseLimit'
+      responses:
+        "200":
+          description: The plan.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganisePlan'
+              example:
+                generatedAt: "2026-12-10T09:12:00Z"
+                summary: {tracks: 4312, moves: 128, unchanged: 4184, collisions: 3, blocked: 0}
+                truncated: false
+                entries:
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    from: inbox-import/01 Xtal.flac
+                    to: Aphex Twin/Selected Ambient Works 85-92/01 Xtal.flac
+                    collision: null
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32
+                    from: inbox-import/02 Tha.flac
+                    to: Aphex Twin/Selected Ambient Works 85-92/02 Tha (2).flac
+                    collision:
+                      kind: case_insensitive
+                      path: Aphex Twin/selected ambient works 85-92/02 Tha.flac
+                      suffix: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /library/organise/apply:
+    post:
+      operationId: applyLibraryOrganise
+      summary: Move files into the canonical tree (explicit apply)
+      description: >-
+        The only operation that moves a user's files, and it must be asked for
+        explicitly with `{"confirm": true}`. Enqueues the `library.organise` job
+        and answers `202` immediately: the worker computes the plan, reserves
+        each destination with an exclusive create so a differently-cased sibling
+        cannot be overwritten, renames, and updates `tracks.file_path`. Browse and
+        streaming keep serving throughout; the rename is never on the request
+        path. The dry-run is a separate operation and nothing moves without this
+        call. Re-running is safe: tracks already at their canonical path are
+        skipped, and the job is idempotent per track.
+      tags: [Organise]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganiseApplyRequest'
+            example: {confirm: true}
+      responses:
+        "202":
+          description: The apply job was queued.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganiseApplyAccepted'
+              example:
+                status: queued
+                jobId: 0194d3f2-9b6d-7c3e-8f1a-2a4f5c8e1a31
+                queuedAt: "2026-12-10T09:13:02Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /recommendations/radio:
+    get:
+      operationId: startRadio
+      summary: Start radio from a track, album or artist
+      description: >-
+        Returns up to `limit` tracks in a deterministic order. Three signals fill the list, in
+        this order: tracks resembling the seed (same album, album artist, genre or a nearby
+        release year) carry `similar_to`; tracks the account plays often carry
+        `because_you_play`; owned tracks that were never played, or not played for 30 days, fill
+        the rest with `rediscover`. A `track` seed never appears in its own list; an `album` or
+        `artist` seed is a similarity source, not a ban. Audio-feature similarity (ADR-0012) is
+        not populated yet, so resemblance is derived from stored metadata; the response shape
+        does not change when features land. An empty library answers 200 with `items: []`.
+      tags: [Recommendations]
+      parameters:
+        - name: seedType
+          in: query
+          required: true
+          description: Entity kind the seed id refers to.
+          schema:
+            type: string
+            enum: [track, album, artist]
+          example: track
+        - name: seedId
+          in: query
+          required: true
+          description: Id of the seed track, album or artist.
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        - $ref: '#/components/parameters/LimitRecommendations'
+      responses:
+        "200":
+          description: Up to `limit` recommendations, seed excluded when it is a track.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationList'
+              example:
+                items:
+                  - track:
+                      id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a13
+                      title: Ptolemy
+                      albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                      albumTitle: Selected Ambient Works 85-92
+                      albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                      albumArtistName: Aphex Twin
+                      artists:
+                        - {id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31, name: Aphex Twin}
+                      genreId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a41
+                      genreSlug: ambient
+                      genreName: Ambient
+                      trackNo: 3
+                      discNo: 1
+                      year: 1992
+                      durationMs: 403000
+                      codec: mp3
+                      container: mp3
+                      bitrateKbps: 320
+                      bitrateMode: lossy
+                      sampleRateHz: 44100
+                      channels: 2
+                      fileSizeBytes: 16128000
+                      sha256: 7c2e9f1a4b8d3c6e0f5a2b9d8c7e6f1a4b3c2d9e8f7a6b5c4d3e2f1a0b9c8d7e
+                      metadataConfidence: high
+                      playCount: 9
+                      lastPlayedAt: "2026-12-01T20:11:03Z"
+                      addedAt: "2026-10-01T09:15:00Z"
+                      updatedAt: "2026-10-01T09:15:00Z"
+                      hasCover: true
+                    reason: similar_to
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /recommendations/forgotten:
+    get:
+      operationId: getForgottenFavourites
+      summary: Tracks you played often and have not played for 30 days
+      description: >-
+        Tracks with at least one play event whose last play is older than 30 days, ordered by
+        play count descending and then by oldest last play. Every row carries `rediscover`.
+        Unlike the other two surfaces this one never falls back to the whole library: a caller
+        with no qualifying history gets `items: []`, because an unplayed track is not forgotten.
+      tags: [Recommendations]
+      parameters:
+        - $ref: '#/components/parameters/LimitRecommendations'
+      responses:
+        "200":
+          description: Up to `limit` tracks, most-played first.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationList'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /recommendations/discovery:
+    get:
+      operationId: getDiscoveryMix
+      summary: Never-played tracks from what you play most
+      description: >-
+        Tracks with no play event, ordered by how strongly their genre or album artist matches the
+        account's most-played genres and album artists (recency-weighted play score), then by
+        newest addition. Rows carry `because_you_play`. With no play history at all the same query
+        degrades to the newest never-played tracks, and those rows carry `rediscover` because no
+        listening signal chose them. When every track has been played the list is empty.
+      tags: [Recommendations]
+      parameters:
+        - $ref: '#/components/parameters/LimitRecommendations'
+      responses:
+        "200":
+          description: Up to `limit` never-played tracks.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationList'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /search:
     get:
       operationId: searchLibrary
-      summary: Full-text search (reserved for M3)
+      summary: Full-text search
       description: >-
-        Reserved in the v1 contract for M3 and not implemented by any v1 server: clients must
-        check the `search` capability from `GET /server/info` before calling it, and a v1
-        server answers 404. The shape below is the intended contract (Postgres full-text over
-        title/artist/album with trigram typo tolerance) so generated clients do not need a
-        breaking change when it ships.
+        Ranked search over the library, grouped by entity. Ranking is Postgres full-text
+        (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm`
+        similarity, so a misspelling or a missing accent still matches; the score itself is not
+        exposed, only the order. Each group is capped by `limit` and paginated independently:
+        the response carries one opaque cursor per requested group, and a cursor is only
+        accepted together with a single value in `types`, because it belongs to that group.
+        Clients must check the `search` capability from `GET /server/info` before calling it;
+        a server built before M3 answers 404.
       tags: [Search]
       x-berry-milestone: M3
       deprecated: false
@@ -2526,9 +3202,12 @@ paths:
             uniqueItems: true
             default: [tracks, albums, artists]
         - $ref: '#/components/parameters/LimitSearch'
+        - $ref: '#/components/parameters/CursorParam'
       responses:
         "200":
-          description: Grouped results; each group is capped by `limit`.
+          description: >-
+            Grouped results; each group is capped by `limit`. A group absent from `types` comes
+            back as an empty array.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/XRequestId'
@@ -2538,6 +3217,10 @@ paths:
                 $ref: '#/components/schemas/SearchResults'
               example:
                 query: aphex
+                nextCursors:
+                  tracks: eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiN2YzYzlhMjFiODRkMGU1ZiJ9
+                  albums: null
+                  artists: null
                 tracks:
                   - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
                     title: Xtal
@@ -2580,7 +3263,9 @@ paths:
         "401":
           $ref: '#/components/responses/Unauthorized'
         "404":
-          description: Search is not implemented by this server (expected on v1).
+          description: >-
+            This server does not implement search (a v1 build older than M3). The `search`
+            capability is absent or `features.search` is false.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/XRequestId'
@@ -2620,6 +3305,19 @@ components:
         maximum: 200
         default: 50
       example: 50
+    OrganiseLimit:
+      name: limit
+      in: query
+      required: false
+      description: >-
+        Maximum plan entries returned. The `summary` counters always describe the
+        whole library; `truncated` marks a response that dropped entries.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 100
+      example: 100
     LimitSearch:
       name: limit
       in: query
@@ -2631,6 +3329,49 @@ components:
         maximum: 50
         default: 10
       example: 10
+    StatsFrom:
+      name: from
+      in: query
+      required: false
+      description: Window start (inclusive) over play-event start instants, ISO-8601 UTC.
+      schema:
+        type: string
+        format: date-time
+      example: "2026-01-01T00:00:00Z"
+    StatsTo:
+      name: to
+      in: query
+      required: false
+      description: >-
+        Window end (exclusive) over play-event start instants, ISO-8601 UTC. Must be after
+        `from` when both are given, otherwise the request is 400 `invalid_request`.
+      schema:
+        type: string
+        format: date-time
+      example: "2027-01-01T00:00:00Z"
+    StatsSort:
+      name: sort
+      in: query
+      required: false
+      description: Ranking metric, always descending with id-ascending tie-break.
+      schema:
+        type: string
+        enum: [playCount, lastPlayedAt, totalMsPlayed]
+        default: playCount
+      example: playCount
+    LimitRecommendations:
+      name: limit
+      in: query
+      required: false
+      description: >-
+        Maximum number of recommendations. Fewer are returned when the library or the play
+        history cannot fill the list.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+      example: 20
     CursorParam:
       name: cursor
       in: query
@@ -3014,11 +3755,28 @@ components:
       example: 1048576
     ContentTypeAudio:
       description: >-
-        Container-derived media type of the stored original (for example `audio/flac`,
-        `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/wav`). Clients should not assume it.
+        Container-derived media type of the served file (for example `audio/flac`,
+        `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/wav`). A derivative (transcode cache)
+        answers with its own container, normally `audio/mp4`. Clients should not assume it.
       schema:
         type: string
       example: audio/flac
+    XBerryAudioSource:
+      description: >-
+        Which byte source answered a media request. `original` is the file stored in the
+        library; `derivative` is a transcode cache entry, advertised as `transcode.cache`.
+      schema:
+        type: string
+        enum: [original, derivative]
+      example: derivative
+    XBerryTranscodeProfile:
+      description: >-
+        Profile of the derivative being served. Present only when `X-Berry-Audio-Source` is
+        `derivative`; the same name appears in the cache path
+        `derived/transcode/{sha256}/{profile}.{ext}`. Unknown profiles are ignored.
+      schema:
+        type: string
+      example: aac-160
     CacheControlMedia:
       description: Forces revalidation so a re-imported file is never served stale.
       schema:
@@ -3324,6 +4082,79 @@ components:
         Accept-Ranges:
           $ref: '#/components/headers/AcceptRanges'
   schemas:
+    OrganiseCollision:
+      type: object
+      description: >-
+        A destination that was already taken, and the suffix used instead. The
+        comparison is case-insensitive across the whole path (` (2)` is appended
+        before the extension).
+      required: [kind, path, suffix]
+      properties:
+        kind:
+          type: string
+          enum: [case_insensitive]
+          description: The only reason v1 resolves a collision; other kinds are additive.
+        path:
+          type: string
+          description: The already-taken path, in the spelling the index or disk used.
+        suffix:
+          type: integer
+          minimum: 2
+          maximum: 50
+          description: The number appended in parentheses; 50 attempts then the entry is `blocked`.
+    OrganiseEntry:
+      type: object
+      required: [trackId, from, to, collision]
+      properties:
+        trackId: {type: string, format: uuid}
+        from:
+          type: string
+          description: Current `file_path`, relative to `data/library`.
+        to:
+          type: string
+          description: Canonical destination, relative to `data/library`.
+        collision:
+          description: Null when the canonical name was free.
+          oneOf:
+            - $ref: '#/components/schemas/OrganiseCollision'
+            - type: "null"
+    OrganisePlan:
+      type: object
+      required: [generatedAt, summary, truncated, entries]
+      properties:
+        generatedAt: {type: string, format: date-time}
+        summary:
+          type: object
+          required: [tracks, moves, unchanged, collisions, blocked]
+          properties:
+            tracks: {type: integer, description: Tracks considered.}
+            moves: {type: integer, description: Entries in the plan, before `limit` truncation.}
+            unchanged: {type: integer, description: Already canonical (case-only differences count as unchanged).}
+            collisions: {type: integer, description: Entries that needed a suffix.}
+            blocked: {type: integer, description: Entries abandoned after 50 suffixes; always zero on a sane library.}
+        truncated: {type: boolean, description: True when `entries` was capped by `limit`.}
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganiseEntry'
+    OrganiseApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          enum: [true]
+          description: >-
+            Explicit acknowledgement that this moves files. A false or missing
+            value is `422 validation_failed`; there is no default.
+    OrganiseApplyAccepted:
+      type: object
+      required: [status, jobId, queuedAt]
+      properties:
+        status: {type: string, enum: [queued]}
+        jobId: {type: string, format: uuid, description: pg-boss job id, for log correlation.}
+        queuedAt: {type: string, format: date-time}
     Cursor:
       type: string
       description: >-
@@ -4026,6 +4857,185 @@ components:
             position: 0
             addedAt: "2026-11-02T21:13:05Z"
             track: null
+    PlaylistMutationCreatePlaylist:
+      type: object
+      additionalProperties: false
+      required: [type, playlist]
+      description: >-
+        Create a playlist queued offline. `clientId` is a client-generated UUIDv7 aliasing the
+        new playlist for later operations in the same batch; the server answers with the real
+        playlist id in the matching result.
+      properties:
+        type: {type: string, enum: [create_playlist]}
+        clientId: {type: string, format: uuid, description: Client-generated alias for the playlist being created.}
+        playlist:
+          $ref: '#/components/schemas/PlaylistCreate'
+      example:
+        type: create_playlist
+        clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+        playlist: {name: Late night}
+    PlaylistMutationPatchPlaylist:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, playlist]
+      description: Rename a playlist or change its smart rules; same body as `PATCH /playlists/{playlistId}`.
+      properties:
+        type: {type: string, enum: [patch_playlist]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        playlist:
+          $ref: '#/components/schemas/PlaylistPatch'
+      example:
+        type: patch_playlist
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        playlist: {name: Late night (v2)}
+    PlaylistMutationAddItems:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, trackIds]
+      description: Append or insert tracks; same body as `POST /playlists/{playlistId}/items`.
+      properties:
+        type: {type: string, enum: [add_items]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        trackIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: {type: string, format: uuid}
+        position: {type: integer, minimum: 0}
+      example:
+        type: add_items
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        trackIds:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+    PlaylistMutationReplaceItems:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, itemIds]
+      description: >-
+        Replace the item order with a full permutation of the current server item ids; same
+        body as `PATCH /playlists/{playlistId}/items`. Item ids created earlier in the same
+        batch are not known to the client until the replay answers.
+      properties:
+        type: {type: string, enum: [replace_items]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        itemIds:
+          type: array
+          minItems: 1
+          maxItems: 5000
+          uniqueItems: true
+          items: {type: string, format: uuid}
+      example:
+        type: replace_items
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        itemIds:
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a62
+          - 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61
+    PlaylistMutationRemoveItem:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, itemId]
+      description: Remove one item by its server item id. Removing an absent item is a no-op, as on the item endpoint.
+      properties:
+        type: {type: string, enum: [remove_item]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+        itemId: {type: string, format: uuid, description: Playlist item UUIDv7.}
+      example:
+        type: remove_item
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        itemId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a61
+    PlaylistMutationDeletePlaylist:
+      type: object
+      additionalProperties: false
+      required: [type, playlistId]
+      description: Delete the playlist and its items; tracks are never deleted.
+      properties:
+        type: {type: string, enum: [delete_playlist]}
+        playlistId: {type: string, format: uuid, description: Server playlist id, or the `clientId` of an earlier create in this batch.}
+      example:
+        type: delete_playlist
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+    PlaylistMutation:
+      description: >-
+        One queued playlist edit. Operations apply in array order inside one transaction; see
+        `POST /playlists/mutations`.
+      oneOf:
+        - $ref: '#/components/schemas/PlaylistMutationCreatePlaylist'
+        - $ref: '#/components/schemas/PlaylistMutationPatchPlaylist'
+        - $ref: '#/components/schemas/PlaylistMutationAddItems'
+        - $ref: '#/components/schemas/PlaylistMutationReplaceItems'
+        - $ref: '#/components/schemas/PlaylistMutationRemoveItem'
+        - $ref: '#/components/schemas/PlaylistMutationDeletePlaylist'
+    PlaylistMutationReplay:
+      type: object
+      additionalProperties: false
+      required: [operations]
+      description: >-
+        A queued batch of playlist edits to replay once. The batch is atomic and is keyed by
+        the request `Idempotency-Key` for 24 hours.
+      properties:
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PlaylistMutation'
+      example:
+        operations:
+          - type: patch_playlist
+            playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+            playlist: {name: Late night (v2)}
+    PlaylistMutationResult:
+      type: object
+      description: >-
+        Outcome of one applied operation, in request order. `playlistId` is always the resolved
+        server id (the `clientId` alias of an earlier create is replaced); `clientId` echoes
+        the alias a create carried, and is null for every other operation. `itemCount` is the
+        playlist's item count after the operation (0 after a delete). `items` carries the
+        affected items for add and reorder operations and is empty otherwise.
+      required: [index, type, playlistId, clientId, itemCount, items]
+      properties:
+        index: {type: integer, minimum: 0, description: Zero-based position of the operation in the batch.}
+        type:
+          type: string
+          enum: [create_playlist, patch_playlist, add_items, replace_items, remove_item, delete_playlist]
+        playlistId: {type: string, format: uuid, description: Resolved server playlist UUIDv7.}
+        clientId:
+          type: [string, "null"]
+          format: uuid
+          description: Client alias supplied by a create operation, or null.
+        itemCount: {type: integer, minimum: 0, description: Items in the playlist after this operation.}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaylistItem'
+      example:
+        index: 0
+        type: create_playlist
+        playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+        clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+        itemCount: 0
+        items: []
+    PlaylistMutationReplayResult:
+      type: object
+      required: [appliedCount, results]
+      description: >-
+        One result per operation, in request order. A replayed delivery returns this body
+        unchanged with `Idempotent-Replay: true` and applies nothing again.
+      properties:
+        appliedCount: {type: integer, minimum: 1, description: Number of operations applied.}
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaylistMutationResult'
+      example:
+        appliedCount: 1
+        results:
+          - index: 0
+            type: create_playlist
+            playlistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a51
+            clientId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01
+            itemCount: 0
+            items: []
     Collection:
       type: object
       description: >-
@@ -4322,7 +5332,10 @@ components:
         maxUploadBytes: {type: integer, minimum: 1, description: Largest accepted upload in bytes.}
         allowedCodecs:
           type: array
-          description: Acceptable container/codec extensions, lowercase.
+          description: >-
+            Acceptable container/codec extensions, lowercase. A server with
+            `features.transcodeCache: true` also lists `wma`, `ape` and `dsf`, which it accepts
+            at import and streams through the transcode cache.
           items: {type: string}
         maxTrackDurationSec: {type: integer, minimum: 1, description: Longest accepted audio duration in seconds.}
       example:
@@ -4353,12 +5366,12 @@ components:
         uploadResume: {type: boolean, description: Chunked resumable uploads are available.}
         dedupeBySha256: {type: boolean, description: Duplicate detection by content digest.}
         rangeStreaming: {type: boolean, description: HTTP Range and 206 responses are supported.}
-        transcodeCache: {type: boolean, description: Transcode cache exists (M4).}
+        transcodeCache: {type: boolean, description: Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false, those codecs are rejected at import with `unsupported_codec`.}
         smartCollections: {type: boolean, description: Rule-based playlists and collections are available.}
         playbackEvents: {type: boolean, description: Playback telemetry ingestion.}
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
-        statsDetail: {type: boolean, description: Detailed listening statistics (M3).}
-        multiDeviceResume: {type: boolean, description: Cross-device playback resume (M3).}
+        statsDetail: {type: boolean, description: Detailed listening statistics endpoints are implemented.}
+        multiDeviceResume: {type: boolean, description: Cross-device playback resume endpoint is implemented.}
         externalEnrichment: {type: boolean, description: Opt-in MusicBrainz enrichment (M3).}
         recommendations: {type: boolean, description: Recommendation surface (M4).}
         totp: {type: boolean, description: TOTP second factor (post-v1).}
@@ -4369,11 +5382,11 @@ components:
         transcodeCache: false
         smartCollections: true
         playbackEvents: true
-        search: false
-        statsDetail: false
-        multiDeviceResume: false
+        search: true
+        statsDetail: true
+        multiDeviceResume: true
         externalEnrichment: false
-        recommendations: false
+        recommendations: true
         totp: false
     ServerInfo:
       type: object
@@ -4392,10 +5405,11 @@ components:
             Stable capability strings. Clients feature-gate on these and must ignore strings
             they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`,
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
-            `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`,
-            `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds
-            `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and
-            `recommendations`.
+            `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
+            `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`,
+            `stats.detail`, `playback.resume` and `library.organise`. M3 adds
+            `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server
+            implementing the offline playlist queue also advertises `playlists.mutations.replay`.
           items: {type: string}
         limits:
           $ref: '#/components/schemas/ServerLimits'
@@ -4414,11 +5428,18 @@ components:
           - stream.etag
           - media.cover
           - library.patch
+          - library.patch.tag-writeback
           - library.delete
           - playlists.reorder
+          - playlists.mutations.replay
           - collections.smart
           - tracks.filter.metadataConfidence
           - playback.events
+          - search
+          - stats.detail
+          - playback.resume
+          - library.organise
+          - recommendations
         limits:
           maxUploadBytes: 2147483648
           allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -4430,17 +5451,20 @@ components:
           transcodeCache: false
           smartCollections: true
           playbackEvents: true
-          search: false
-          statsDetail: false
-          multiDeviceResume: false
+          search: true
+          statsDetail: true
+          multiDeviceResume: true
           externalEnrichment: false
-          recommendations: false
+          recommendations: true
           totp: false
     ServerStats:
       type: object
       description: >-
-        Aggregate counters computed at read time. Deliberately shallow: per-genre, per-year and
-        top-track breakdowns are M3 (`stats.detail`) and are not part of v1.
+        Aggregate counters computed at read time. Deliberately shallow: per-track, per-album,
+        per-artist and year-in-review breakdowns are the sibling `stats.detail` endpoints. The
+        `features*` counters (M4) report the low-priority audio-analysis backfill: how many tracks
+        have completed features, how many still await analysis, and how many exhausted their
+        attempts.
       required:
         - trackCount
         - albumCount
@@ -4452,6 +5476,9 @@ components:
         - addedLast7Days
         - totalDurationMs
         - totalFileSizeBytes
+        - featuresAnalyzedCount
+        - featuresPendingCount
+        - featuresFailedCount
         - lastPlaybackAt
         - generatedAt
       properties:
@@ -4465,6 +5492,9 @@ components:
         addedLast7Days: {type: integer, minimum: 0}
         totalDurationMs: {type: integer, minimum: 0}
         totalFileSizeBytes: {type: integer, minimum: 0}
+        featuresAnalyzedCount: {type: integer, minimum: 0, description: Tracks with completed audio features (`track_features.status = done`).}
+        featuresPendingCount: {type: integer, minimum: 0, description: Tracks still awaiting analysis, including retryable failures. `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs.}
+        featuresFailedCount: {type: integer, minimum: 0, description: Tracks whose analysis exhausted its attempts without producing features.}
         lastPlaybackAt:
           type: [string, "null"]
           format: date-time
@@ -4481,7 +5511,302 @@ components:
         addedLast7Days: 41
         totalDurationMs: 1140480000
         totalFileSizeBytes: 318767104000
+        featuresAnalyzedCount: 3900
+        featuresPendingCount: 412
+        featuresFailedCount: 0
         lastPlaybackAt: "2026-12-04T22:41:09Z"
+        generatedAt: "2026-12-05T10:15:00Z"
+    TrackStat:
+      type: object
+      description: Per-track play aggregate derived from `play_events` over the requested window.
+      required: [trackId, title, albumId, albumTitle, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount]
+      properties:
+        trackId: {type: string, format: uuid}
+        title: {type: string}
+        albumId: {type: string, format: uuid}
+        albumTitle: {type: string}
+        albumArtistId: {type: string, format: uuid}
+        albumArtistName: {type: string}
+        playCount: {type: integer, minimum: 0, description: Events for this track in the window.}
+        lastPlayedAt: {type: string, format: date-time, description: Latest event start in the window.}
+        totalMsPlayed: {type: integer, minimum: 0, description: Sum of `msPlayed` in the window.}
+        completedCount: {type: integer, minimum: 0, description: Events completed in the window.}
+      example:
+        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        title: Track One
+        albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+        albumTitle: Album One
+        albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+        albumArtistName: The Artist
+        playCount: 12
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        totalMsPlayed: 3528000
+        completedCount: 10
+    TrackStatsList:
+      type: object
+      description: Ranked per-track aggregates plus the window they were computed over.
+      required: [items, from, to, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrackStat'
+        from:
+          type: [string, "null"]
+          format: date-time
+          description: Echo of the window start, or null for no lower bound.
+        to:
+          type: [string, "null"]
+          format: date-time
+          description: Echo of the window end (exclusive), or null for no upper bound.
+        generatedAt: {type: string, format: date-time, description: When the aggregates were computed.}
+      example:
+        items:
+          - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+            title: Track One
+            albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+            albumTitle: Album One
+            albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            albumArtistName: The Artist
+            playCount: 12
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 3528000
+            completedCount: 10
+        from: null
+        to: null
+        generatedAt: "2026-12-05T10:15:00Z"
+    AlbumStat:
+      type: object
+      description: Per-album play aggregate derived from `play_events` over the requested window.
+      required: [albumId, title, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount]
+      properties:
+        albumId: {type: string, format: uuid}
+        title: {type: string}
+        albumArtistId: {type: string, format: uuid}
+        albumArtistName: {type: string}
+        playCount: {type: integer, minimum: 0}
+        lastPlayedAt: {type: string, format: date-time}
+        totalMsPlayed: {type: integer, minimum: 0}
+        completedCount: {type: integer, minimum: 0}
+        playedTrackCount: {type: integer, minimum: 0, description: Distinct tracks of the album played in the window.}
+      example:
+        albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+        title: Album One
+        albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+        albumArtistName: The Artist
+        playCount: 34
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        totalMsPlayed: 10080000
+        completedCount: 30
+        playedTrackCount: 9
+    AlbumStatsList:
+      type: object
+      description: Ranked per-album aggregates plus the window they were computed over.
+      required: [items, from, to, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlbumStat'
+        from:
+          type: [string, "null"]
+          format: date-time
+        to:
+          type: [string, "null"]
+          format: date-time
+        generatedAt: {type: string, format: date-time, description: When the aggregates were computed.}
+      example:
+        items:
+          - albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+            title: Album One
+            albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            albumArtistName: The Artist
+            playCount: 34
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 10080000
+            completedCount: 30
+            playedTrackCount: 9
+        from: null
+        to: null
+        generatedAt: "2026-12-05T10:15:00Z"
+    ArtistStat:
+      type: object
+      description: >-
+        Per-artist play aggregate. The artist identity is the credited performer
+        (`track_artists`), falling back to the album artist when a track has no credit.
+      required: [artistId, name, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount]
+      properties:
+        artistId: {type: string, format: uuid}
+        name: {type: string}
+        playCount: {type: integer, minimum: 0}
+        lastPlayedAt: {type: string, format: date-time}
+        totalMsPlayed: {type: integer, minimum: 0}
+        completedCount: {type: integer, minimum: 0}
+        playedTrackCount: {type: integer, minimum: 0}
+      example:
+        artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+        name: The Artist
+        playCount: 34
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        totalMsPlayed: 10080000
+        completedCount: 30
+        playedTrackCount: 9
+    ArtistStatsList:
+      type: object
+      description: Ranked per-artist aggregates plus the window they were computed over.
+      required: [items, from, to, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtistStat'
+        from:
+          type: [string, "null"]
+          format: date-time
+        to:
+          type: [string, "null"]
+          format: date-time
+        generatedAt: {type: string, format: date-time, description: When the aggregates were computed.}
+      example:
+        items:
+          - artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            name: The Artist
+            playCount: 34
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 10080000
+            completedCount: 30
+            playedTrackCount: 9
+        from: null
+        to: null
+        generatedAt: "2026-12-05T10:15:00Z"
+    YearMonthStat:
+      type: object
+      description: One UTC calendar month bucket of a year-in-review aggregate.
+      required: [month, playCount, totalMsPlayed]
+      properties:
+        month: {type: integer, minimum: 1, maximum: 12}
+        playCount: {type: integer, minimum: 0}
+        totalMsPlayed: {type: integer, minimum: 0}
+      example: {month: 1, playCount: 1500, totalMsPlayed: 450000000}
+    YearInReviewStats:
+      type: object
+      description: One UTC calendar year's listening aggregate, derived from `play_events`.
+      required: [year, from, to, playCount, totalMsPlayed, completedCount, uniqueTrackCount, uniqueAlbumCount, uniqueArtistCount, firstPlayedAt, lastPlayedAt, byMonth, topTracks, generatedAt]
+      properties:
+        year: {type: integer, minimum: 1000, maximum: 9999}
+        from: {type: string, format: date-time, description: "Window start, inclusive: 1 January, 00:00 UTC."}
+        to: {type: string, format: date-time, description: "Window end, exclusive: next 1 January, 00:00 UTC."}
+        playCount: {type: integer, minimum: 0}
+        totalMsPlayed: {type: integer, minimum: 0}
+        completedCount: {type: integer, minimum: 0}
+        uniqueTrackCount: {type: integer, minimum: 0}
+        uniqueAlbumCount: {type: integer, minimum: 0}
+        uniqueArtistCount: {type: integer, minimum: 0, description: Distinct credited artists, with the album-artist fallback.}
+        firstPlayedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Earliest event in the year, or null when nothing was played.
+        lastPlayedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Latest event in the year, or null when nothing was played.
+        byMonth:
+          type: array
+          minItems: 12
+          maxItems: 12
+          description: Twelve buckets, months 1-12 in order; empty months are zero.
+          items:
+            $ref: '#/components/schemas/YearMonthStat'
+        topTracks:
+          type: array
+          maxItems: 10
+          description: Most played tracks of the year (at most ten).
+          items:
+            $ref: '#/components/schemas/TrackStat'
+        generatedAt: {type: string, format: date-time, description: When the aggregate was computed.}
+      example:
+        year: 2026
+        from: "2026-01-01T00:00:00Z"
+        to: "2027-01-01T00:00:00Z"
+        playCount: 18234
+        totalMsPlayed: 5400000000
+        completedCount: 16000
+        uniqueTrackCount: 2400
+        uniqueAlbumCount: 310
+        uniqueArtistCount: 180
+        firstPlayedAt: "2026-01-02T09:00:00Z"
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        byMonth:
+          - {month: 1, playCount: 1500, totalMsPlayed: 450000000}
+          - {month: 2, playCount: 0, totalMsPlayed: 0}
+          - {month: 3, playCount: 0, totalMsPlayed: 0}
+          - {month: 4, playCount: 0, totalMsPlayed: 0}
+          - {month: 5, playCount: 0, totalMsPlayed: 0}
+          - {month: 6, playCount: 0, totalMsPlayed: 0}
+          - {month: 7, playCount: 0, totalMsPlayed: 0}
+          - {month: 8, playCount: 0, totalMsPlayed: 0}
+          - {month: 9, playCount: 0, totalMsPlayed: 0}
+          - {month: 10, playCount: 0, totalMsPlayed: 0}
+          - {month: 11, playCount: 0, totalMsPlayed: 0}
+          - {month: 12, playCount: 1400, totalMsPlayed: 420000000}
+        topTracks:
+          - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+            title: Track One
+            albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+            albumTitle: Album One
+            albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            albumArtistName: The Artist
+            playCount: 120
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 35280000
+            completedCount: 100
+        generatedAt: "2026-12-05T10:15:00Z"
+    PlaybackResume:
+      type: object
+      description: >-
+        The latest play event for one `(deviceId, trackId)` pair. `positionMs` is the
+        client-reported playback offset when the event carried one, otherwise `msPlayed`.
+      required: [deviceId, trackId, positionMs, msPlayed, completed, startedAt, receivedAt, source]
+      properties:
+        deviceId: {type: string, format: uuid}
+        trackId: {type: string, format: uuid}
+        positionMs: {type: integer, minimum: 0, description: Last known playback offset in milliseconds.}
+        msPlayed: {type: integer, minimum: 0}
+        completed: {type: boolean, description: Whether that listen reached the end of the track.}
+        startedAt: {type: string, format: date-time, description: Client-reported listen start.}
+        receivedAt: {type: string, format: date-time, description: Server receive time of that event.}
+        source:
+          type: string
+          enum: [desktop, android, cli, unknown]
+      example:
+        deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        positionMs: 183000
+        msPlayed: 183000
+        completed: false
+        startedAt: "2026-12-05T09:58:12Z"
+        receivedAt: "2026-12-05T09:58:13Z"
+        source: android
+    PlaybackResumeList:
+      type: object
+      description: Latest playback positions, newest first.
+      required: [items, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaybackResume'
+        generatedAt: {type: string, format: date-time, description: When the positions were read.}
+      example:
+        items:
+          - deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+            trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+            positionMs: 183000
+            msPlayed: 183000
+            completed: false
+            startedAt: "2026-12-05T09:58:12Z"
+            receivedAt: "2026-12-05T09:58:13Z"
+            source: android
         generatedAt: "2026-12-05T10:15:00Z"
     PlaybackEvent:
       type: object
@@ -4497,6 +5822,14 @@ components:
         trackId: {type: string, format: uuid, description: Track that was played.}
         startedAt: {type: string, format: date-time, description: Client wall-clock start instant in UTC.}
         msPlayed: {type: integer, minimum: 0, maximum: 14400000, description: Milliseconds actually played.}
+        positionMs:
+          type: integer
+          minimum: 0
+          maximum: 14400000
+          description: >-
+            Playback offset in milliseconds when this listen was reported. Optional and
+            additive: events without it report `msPlayed` as the position to
+            `GET /server/playback`.
         completed: {type: boolean, description: True when the track reached its end.}
         source:
           type: string
@@ -4543,14 +5876,43 @@ components:
       example:
         accepted: 9
         duplicates: 1
+    RecommendationItem:
+      type: object
+      description: One recommended track and the explicit reason it is in the list.
+      required: [track, reason]
+      properties:
+        track:
+          $ref: '#/components/schemas/Track'
+        reason:
+          type: string
+          enum: [similar_to, because_you_play, rediscover]
+          description: >-
+            Why the row is here: `similar_to` resembles the seed or a top-played genre/artist,
+            `because_you_play` comes from the listening history, `rediscover` is owned but never
+            played or not played for 30 days. Every row states one; there is no unlabelled row.
+    RecommendationList:
+      type: object
+      description: Ordered recommendations; the order is stable for a given library and history.
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RecommendationItem'
     SearchResults:
       type: object
       description: >-
-        Grouped search results, reserved for M3. Each group is capped by `limit`; `tracks` uses
-        the same shape as `GET /tracks`, so clients reuse the existing models.
+        Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as
+        `GET /tracks`, so clients reuse the existing models. A group not requested in `types`
+        is an empty array.
       required: [query, tracks, albums, artists]
       properties:
-        query: {type: string, description: Echo of the normalised query string.}
+        query:
+          type: string
+          description: Echo of the normalised query (NFKC, lower-cased, whitespace collapsed).
+        nextCursors:
+          $ref: '#/components/schemas/SearchCursors'
         tracks:
           type: array
           items:
@@ -4565,9 +5927,22 @@ components:
             $ref: '#/components/schemas/Artist'
       example:
         query: aphex
+        nextCursors: {tracks: null, albums: null, artists: null}
         tracks: []
         albums: []
         artists: []
+    SearchCursors:
+      type: object
+      additionalProperties: false
+      description: >-
+        One opaque continuation token per requested group, or null when that group has no further
+        page. Send one back as `cursor` with `types` restricted to the group it came from;
+        combining a cursor with a different query, `limit` or group set returns 400
+        `invalid_request` (`details.reason: cursor_query_mismatch`).
+      properties:
+        tracks: {type: [string, "null"], description: Cursor for the next page of tracks.}
+        albums: {type: [string, "null"], description: Cursor for the next page of albums.}
+        artists: {type: [string, "null"], description: Cursor for the next page of artists.}
     HealthStatus:
       type: object
       description: Liveness payload. It says nothing about dependencies; use readiness for that.

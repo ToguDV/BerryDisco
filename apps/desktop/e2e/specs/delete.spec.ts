@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { launchApp, signIn, waitForTracks } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import { FIXTURES } from '../support/env';
 import {
   apiRequest,
@@ -106,6 +107,7 @@ test('delete: the row action removes one track and its file, behind a typed word
     const dialog = confirmDialog(page);
     // One track names the title, not the count (DESIGN.md §6.4).
     await expect(dialog.getByRole('heading')).toHaveText(`Remove “${target.title}”?`);
+    await expectAccessible(page, 'remove dialog');
 
     // Files are deleted by default, so the typed word is the only way forward and the confirm
     // button stays dead until it matches. Nothing has happened on disk while it is missing.

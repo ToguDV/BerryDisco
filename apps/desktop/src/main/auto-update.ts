@@ -1,0 +1,284 @@
+/**
+ * Desktop auto-update: the scheduling and install policy around `electron-updater`.
+ *
+ * The feed and publication half already exists since v0.1.1 (`docs/ops/CI_CD.md` §8.1): the
+ * `release` job attaches `latest-linux.yml`, `latest.yml` and `latest-mac.yml` to the GitHub
+ * Release whose tag equals the feed `version`. This module is the consuming half §8.2 specifies:
+ * `autoDownload: true`, `autoInstallOnAppQuit: true`, a check on launch and every 6 h,
+ * `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged, and an unsigned-build
+ * dialog before an install. ([ADR-0021](../../../../docs/adr/0022-desktop-auto-update.md))
+ *
+ * Two honesty constraints shape the code:
+ *
+ *  1. Code signing for macOS and Windows is deferred by the owner (2026-12-10; a procurement
+ *     problem, not an engineering one). Today's builds are therefore unsigned, so the default is
+ *     `unsignedBuild: true`: a downloaded update is installed only after the user confirms in a
+ *     dialog, and declining also turns `autoInstallOnAppQuit` off, because electron-updater would
+ *     otherwise install it silently at the next quit — the exact outcome the dialog exists to
+ *     prevent. `docs/ops/CI_CD.md` §8 calls this the "existing unsigned-build dialog"; no such
+ *     dialog was in the tree, so it is implemented here, injected by `index.ts`.
+ *  2. Nothing here has been executed against a real install. Squirrel.Mac refuses unsigned
+ *     updates and an unnotarized arm64 build does not launch (`docs/ops/CI_CD.md` §8.2), so the
+ *     real-install run of the rollback procedure stays pending until signing exists. The unit
+ *     tests exercise this module against a fake updater; they are not evidence of an install.
+ *
+ * The updater is a port (`AutoUpdaterPort`), never the concrete `electron-updater` object, so
+ * `auto-update.test.ts` drives the scheduling, prerelease and dialog policy without Electron.
+ * `electronAutoUpdaterPort` is the one adapter, and its `electron-updater` import is type-only:
+ * loading this module in a test does not load Electron.
+ */
+import type { AppUpdater, UpdateDownloadedEvent, UpdateInfo } from 'electron-updater';
+import type { Logger } from './logger.js';
+
+/** How often a running client re-checks the feed: 6 * 60 * 60 * 1000 ms. */
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+/** The slice of an update payload the policy reads. Both `electron-updater` event types carry it. */
+export interface UpdateLike {
+  version: string;
+}
+
+/**
+ * `allowPrerelease` is true only for `-rc.` builds: a release-candidate install follows the
+ * prerelease channel, a stable install never does. `-rc` without the dot, `-beta.` and `-alpha.`
+ * are not the channel this repository publishes (`vX.Y.Z-rc.N`, `docs/ops/CI_CD.md` §8.2 staged
+ * rollout), so they do not qualify.
+ */
+export function allowsPrerelease(version: string): boolean {
+  return version.includes('-rc.');
+}
+
+/** The slice of `electron-updater`'s `AppUpdater` this policy uses; `AppUpdater` satisfies it. */
+export interface AutoUpdaterPort {
+  autoDownload: boolean;
+  autoInstallOnAppQuit: boolean;
+  allowPrerelease: boolean;
+  checkForUpdates(): Promise<unknown>;
+  quitAndInstall(): void;
+  getFeedURL?: () => string | null | undefined;
+  onCheckingForUpdate(listener: () => void): void;
+  onUpdateAvailable(listener: (info: UpdateLike) => void): void;
+  onUpdateDownloaded(listener: (info: UpdateLike) => void): void;
+  onError(listener: (error: unknown) => void): void;
+}
+
+export interface AutoUpdateDeps {
+  updater: AutoUpdaterPort;
+  /** The running build's version (`app.getVersion()` in main); drives `allowPrerelease`. */
+  version: string;
+  /**
+   * Whether this process is a packaged install. electron-updater can only check a packaged app,
+   * and `index.ts` also folds its `BERRYDISCO_AUTO_UPDATE=off` seam into this flag.
+   */
+  packaged: boolean;
+  /**
+   * Whether the running build is unsigned. Defaults to `true` — the safe default while macOS
+   * signing/notarization and Windows signing are deferred (owner, 2026-12-10).
+   */
+  unsignedBuild?: boolean;
+  /**
+   * Asks before installing an unsigned build; resolves `true` only on an explicit install.
+   * Absent means decline. Injected by `index.ts` (the native dialog lives there, with Electron).
+   */
+  confirmUnsignedInstall?: (info: UpdateLike) => Promise<boolean>;
+  log?: Logger;
+  /** Timer seam for the tests; the defaults are the real `setInterval`/`clearInterval`. */
+  setIntervalFn?: (callback: () => void, intervalMs: number) => unknown;
+  clearIntervalFn?: (handle: unknown) => void;
+}
+
+export interface AutoUpdateHandle {
+  /** Stops the interval. A check already in flight settles; no new check starts after this. */
+  stop(): void;
+  /** Runs one check now. Resolves `false` when skipped, already in flight, or the check failed. */
+  checkNow(): Promise<boolean>;
+  readonly intervalMs: number;
+}
+
+interface TimerHandle {
+  unref?: () => void;
+}
+
+/** Structural check for the return of the global `setInterval` (a `Timeout` in Node/Electron main). */
+function unref(handle: unknown): void {
+  if (typeof handle === 'object' && handle !== null && 'unref' in handle) {
+    const candidate = (handle as TimerHandle).unref;
+    if (typeof candidate === 'function') candidate.call(handle);
+  }
+}
+
+/** The resolved feed URL for a log line, or `null` when the updater cannot name one yet. */
+function feedUrlOf(updater: AutoUpdaterPort): string | null {
+  try {
+    return updater.getFeedURL?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Log fields for the feed URL. `feedPath` is the same URL without its scheme: the desktop
+ * logger's path rule (`logger.ts` rule 4) reduces a full `https://…/latest-linux.yml` to
+ * `https:<redacted>/latest-linux.yml`, which loses the host and release tag a support log
+ * needs. A scheme-less host/path string is not an absolute path to that rule and survives
+ * intact; `feedUrl` is kept for callers whose logger does not redact.
+ */
+function feedLogFields(updater: AutoUpdaterPort): { feedUrl: string | null; feedPath: string | null } {
+  const feedUrl = feedUrlOf(updater);
+  if (feedUrl === null) return { feedUrl: null, feedPath: null };
+  try {
+    const parsed = new URL(feedUrl);
+    return { feedUrl, feedPath: `${parsed.host}${parsed.pathname}` };
+  } catch {
+    return { feedUrl, feedPath: feedUrl };
+  }
+}
+
+/**
+ * Starts auto-update for a packaged install: configures the updater, logs the resolved feed URL
+ * on every check, checks once at launch and then every {@link UPDATE_CHECK_INTERVAL_MS}.
+ *
+ * A check failure is logged and swallowed — an unreachable feed must never stop the app from
+ * starting or keep it from serving the library (single-user client; the feed is GitHub Releases).
+ * Checks never overlap: a tick that arrives while the previous check is in flight is dropped,
+ * and the next tick retries.
+ */
+export function startAutoUpdate(deps: AutoUpdateDeps): AutoUpdateHandle {
+  const unsignedBuild = deps.unsignedBuild ?? true;
+  const setIntervalFn =
+    deps.setIntervalFn ?? ((callback: () => void, intervalMs: number): unknown => setInterval(callback, intervalMs));
+  const clearIntervalFn = deps.clearIntervalFn ?? ((handle: unknown): void => clearInterval(handle as ReturnType<typeof setInterval>));
+
+  let stopped = false;
+  let timer: unknown = null;
+  let inFlight: Promise<boolean> | null = null;
+
+  const checkNow = (): Promise<boolean> => {
+    if (!deps.packaged || stopped) return Promise.resolve(false);
+    if (inFlight) return Promise.resolve(false);
+    const pending = (async (): Promise<boolean> => {
+      try {
+        await deps.updater.checkForUpdates();
+        return true;
+      } catch (error) {
+        deps.log?.error('autoupdate.check.failed', { err: error, version: deps.version });
+        return false;
+      } finally {
+        inFlight = null;
+      }
+    })();
+    inFlight = pending;
+    return pending;
+  };
+
+  if (!deps.packaged) {
+    deps.log?.debug('autoupdate.skipped', { reason: 'not-packaged', version: deps.version });
+    return { stop: () => undefined, checkNow, intervalMs: UPDATE_CHECK_INTERVAL_MS };
+  }
+
+  const { updater } = deps;
+  updater.autoDownload = true;
+  updater.autoInstallOnAppQuit = true;
+  updater.allowPrerelease = allowsPrerelease(deps.version);
+
+  updater.onCheckingForUpdate(() => {
+    deps.log?.info('autoupdate.checking', { ...feedLogFields(updater), version: deps.version });
+  });
+  updater.onUpdateAvailable((info: UpdateLike) => {
+    deps.log?.info('autoupdate.available', { ...feedLogFields(updater), version: info.version });
+  });
+  updater.onUpdateDownloaded((info: UpdateLike) => {
+    void (async (): Promise<void> => {
+      try {
+        if (!unsignedBuild) {
+          // Signed build: `autoInstallOnAppQuit` installs at the next quit, which is the
+          // behaviour §8.2 specifies. No dialog, no immediate quit.
+          deps.log?.info('autoupdate.downloaded', { version: info.version });
+          return;
+        }
+        const confirmed = deps.confirmUnsignedInstall
+          ? await deps.confirmUnsignedInstall(info)
+          : false;
+        if (!confirmed) {
+          // Declined (or no dialog available): never let the quit path install it silently.
+          updater.autoInstallOnAppQuit = false;
+          deps.log?.info('autoupdate.install.deferred', { version: info.version });
+          return;
+        }
+        deps.log?.info('autoupdate.install.confirmed', { version: info.version });
+        updater.quitAndInstall();
+      } catch (error) {
+        // A dialog that throws declines: unsigned code does not install on a failed question.
+        updater.autoInstallOnAppQuit = false;
+        deps.log?.error('autoupdate.install.failed', { err: error, version: info.version });
+      }
+    })();
+  });
+  updater.onError((error: unknown) => {
+    deps.log?.error('autoupdate.error', { err: error, version: deps.version });
+  });
+
+  void checkNow();
+  timer = setIntervalFn(() => {
+    void checkNow();
+  }, UPDATE_CHECK_INTERVAL_MS);
+  unref(timer);
+
+  return {
+    intervalMs: UPDATE_CHECK_INTERVAL_MS,
+    checkNow,
+    stop: (): void => {
+      stopped = true;
+      if (timer !== null) {
+        clearIntervalFn(timer);
+        timer = null;
+      }
+    },
+  };
+}
+
+/**
+ * The one adapter from electron-updater's `AppUpdater` to {@link AutoUpdaterPort}. Type-only
+ * import, so this file stays loadable in the unit tests; `index.ts` passes the real
+ * `autoUpdater` singleton.
+ */
+export function electronAutoUpdaterPort(updater: AppUpdater): AutoUpdaterPort {
+  const port: AutoUpdaterPort = {
+    get autoDownload(): boolean {
+      return updater.autoDownload;
+    },
+    set autoDownload(value: boolean) {
+      updater.autoDownload = value;
+    },
+    get autoInstallOnAppQuit(): boolean {
+      return updater.autoInstallOnAppQuit;
+    },
+    set autoInstallOnAppQuit(value: boolean) {
+      updater.autoInstallOnAppQuit = value;
+    },
+    get allowPrerelease(): boolean {
+      return updater.allowPrerelease;
+    },
+    set allowPrerelease(value: boolean) {
+      updater.allowPrerelease = value;
+    },
+    checkForUpdates: (): Promise<unknown> => updater.checkForUpdates(),
+    quitAndInstall: (): void => {
+      updater.quitAndInstall();
+    },
+    getFeedURL: (): string | null | undefined => updater.getFeedURL(),
+    onCheckingForUpdate: (listener: () => void): void => {
+      updater.on('checking-for-update', listener);
+    },
+    onUpdateAvailable: (listener: (info: UpdateLike) => void): void => {
+      updater.on('update-available', (info: UpdateInfo) => listener(info));
+    },
+    onUpdateDownloaded: (listener: (info: UpdateLike) => void): void => {
+      updater.on('update-downloaded', (info: UpdateDownloadedEvent) => listener(info));
+    },
+    onError: (listener: (error: unknown) => void): void => {
+      updater.on('error', (error: Error) => listener(error));
+    },
+  };
+  return port;
+}

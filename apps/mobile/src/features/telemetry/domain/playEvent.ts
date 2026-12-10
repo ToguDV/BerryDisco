@@ -5,6 +5,11 @@ export type PlayEventDraft = {
   startedAt: string;
   msPlayed: number;
   completed: boolean;
+  /**
+   * The playhead when the listen was reported, milliseconds. Additive on the wire and what
+   * `GET /server/playback` hands another device to continue from; absent means "use `msPlayed`".
+   */
+  positionMs?: number;
 };
 
 /** A draft plus the two fields that make a retry safe. */
@@ -33,6 +38,8 @@ export type PlayEvent = {
   startedAt: string;
   msPlayed: number;
   completed: boolean;
+  /** The reported playhead, when the player knew one. */
+  positionMs?: number;
   source: PlaybackSource;
 };
 

@@ -5,9 +5,12 @@
 import { JOB_RETRY_LIMIT, QUEUES } from '@berrydisco/db';
 import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
+import { analyzeTrack, enqueueMissingFeatures } from './features/analyze.js';
 import { runGc } from './gc.js';
 import { importUpload, scanLibrary, type WorkerContext } from './import.js';
+import { organiseLibrary } from './organise.js';
 import { reapTagWrites, TAG_WRITE_REAP_INTERVAL_MS, writeTrackTags } from './tag-write.js';
+import { runDerivativeJob } from './transcode.js';
 
 export interface ImportJobData {
   importId: string;
@@ -87,6 +90,25 @@ export async function registerQueues(
     },
   );
 
+  await boss.work(QUEUES.libraryOrganise, { batchSize: 1 }, async (jobs) => {
+    for (const job of jobs) {
+      logger.info({ jobId: job.id }, 'library.organise');
+      const outcome = await organiseLibrary(ctx);
+      logger.info({ jobId: job.id, ...outcome }, 'library.organise finished');
+    }
+  });
+
+  // Audio analysis is CPU-bound WASM work: one track at a time, whatever the import
+  // concurrency is, and its jobs travel below priority 0 (sent with priority -1). The handler
+  // itself is idempotent — a finished track is skipped before any decoding — so the sweep and
+  // a restart may both re-send without recomputing anything.
+  await boss.work<{ trackId: string }>(QUEUES.featuresAnalyze, { batchSize: 1 }, async (jobs) => {
+    for (const job of jobs) {
+      const outcome = await analyzeTrack(ctx, job.data.trackId, job.retryCount, JOB_RETRY_LIMIT);
+      logger.info({ jobId: job.id, trackId: job.data.trackId, outcome }, 'features.analyze');
+    }
+  });
+
   await boss.work(QUEUES.libraryGc, { batchSize: 1 }, async (jobs) => {
     for (const job of jobs) {
       logger.info({ jobId: job.id }, 'library.gc');
@@ -94,8 +116,34 @@ export async function registerQueues(
       // Lost `tags.write` jobs (enqueue failure, worker crash, the window between
       // rename() and the digest update) are re-sent from the row state.
       await requeueStaleTagWrites(boss, ctx);
+      // The feature backfill resumes the same way: the sweep enqueues whatever has no
+      // `done` row yet, so a worker restart never recomputes a finished track.
+      await enqueueMissingFeatures(boss, ctx).catch((error: unknown) => {
+        logger.warn({ err: error }, 'features backfill sweep failed');
+      });
     }
   });
+
+  // Transcode is opt-in (ADR-0021). Registering the consumer only when the operator enabled the
+  // cache means a disabled worker does not poll a queue nothing enqueues, and a job left over from
+  // an enabled run stays queued instead of being silently completed as a no-op. `batchSize: 1`:
+  // ffmpeg is the only CPU-heavy consumer in this process, and one encode at a time is what a Pi
+  // can hold next to an import.
+  if (ctx.config.TRANSCODE_ENABLED) {
+    await boss.work<{ trackId: string; profile?: string }>(
+      QUEUES.mediaDerivative,
+      { batchSize: 1 },
+      async (jobs) => {
+        for (const job of jobs) {
+          const outcome = await runDerivativeJob(ctx, job.data);
+          logger.info(
+            { jobId: job.id, trackId: job.data.trackId, retryCount: job.retryCount, ...outcome },
+            'media.derivative',
+          );
+        }
+      },
+    );
+  }
 
   return {
     imports,

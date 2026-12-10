@@ -147,9 +147,9 @@ Every deferral names where the item went and why. "Later" is not a reason.
 | Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), proposed). |
 | Transcode cache (ALAC, APE, WMA, DSD) | → M4 | Live transcoding costs CPU on a Pi and adds TTFB. Until then, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
 | Offline downloads (Android) | → M3 | MVP is online streaming with a read-through cache. Downloads add storage management, eviction, and sync-state UI. |
-| Offline mutation queue | → M3 | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits are the first write worth queueing. |
-| Multi-device resume | → M3 | Needs play events and per-device last-position; neither exists in the MVP. |
-| Shuffle and repeat modes | → M3 | MVP playback is queue + seek. Shuffle needs a seeded order and a definition of "previous" after a shuffle; that is UX design, not a client one-liner. |
+| Offline mutation queue | → M3, **shipped in the Android client** (2026-12-10) | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits were the first write worth queueing; the four void writes (reorder, add, remove, delete) now queue in SQLite and replay once per batch key. A create and a rename stay online-only, and no replay has run from a physical Android device (owner exception). |
+| Multi-device resume | → M3, **shipped in Android and the API** (2026-12-10) | Needs play events and per-device last-position. Both exist: `GET /server/playback` and the additive `positionMs` on the event; the player offers another device's position as one button. The offer is untested on a physical device (owner exception). |
+| Shuffle and repeat modes | → M3, **shipped in the Android client** (2026-12-10) | MVP playback is queue + seek. Shuffle needs a seeded order and a definition of "previous" after a shuffle; both are specified in `design/DESIGN.md` §5.6 and implemented in `apps/mobile/src/features/player/domain/playOrder.ts` with the state machine's tests. |
 | Auto-update (Electron) | → M3 | M2 ships an installer; auto-update adds an update channel and a rollback story. |
 | "Organise library" (rename files to canonical tree) | → M3 | Renaming user files is destructive. By default the server never moves files it did not upload ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
 | Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, optional | Adds a network dependency and rate limits to import. Only justified if the "needs review" share of a real library stays above 15% after M2 dogfooding. |
@@ -270,10 +270,14 @@ source of truth.
 
 ### 7.8 Unsupported codec rejection
 
-- **AC-21** Given a `.wma`, `.ape`, `.dsf` or ALAC-in-`.m4a` file, when it is uploaded, then the
-  server rejects it with `unsupported_codec`, the message names the detected codec and states that
-  transcoding arrives in M4, the file is not indexed and does not remain in `data/library`, and any
-  staging copy in `data/inbox` is cleaned up.
+- **AC-21** Given a `.wma`, `.ape`, `.dsf` or ALAC-in-`.m4a` file, when it is uploaded to a server
+  whose transcode cache is disabled (the default), then the server rejects it with
+  `unsupported_codec`, the message names the detected codec and states that the cache is disabled
+  (`TRANSCODE_ENABLED`), the file is not indexed and does not remain in `data/library`, and any
+  staging copy in `data/inbox` is cleaned up. With the cache enabled (M4,
+  [ADR-0021](../adr/0021-transcode-cache.md)) the file is accepted, indexed, and plays through
+  `derived/transcode/{sha256}/{profile}.{ext}`; the original bytes are served by `/download` and,
+  until the derivative exists, by `/stream` as well.
 
 ### 7.9 Import failure recovery
 
@@ -398,9 +402,9 @@ differentiator is not working) and **does the owner reopen the client without be
 | **Hosting security** — the server is often on a public port | A single-user server with a weak password and no TLS is a file-disclosure incident | Caddy TLS profile in Compose, no insecure defaults (`JWT_SECRET` and `POSTGRES_PASSWORD` mandatory, boot refuses examples), Argon2id, login rate limits, upload allow-list, `no-new-privileges` ([`../SECURITY.md`](../SECURITY.md)). |
 | **Scope creep** — every conversation suggests "just add" search/web/share/social | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
 | **Solo maintainer burnout** | Project stalls at 70%, which is worse than not starting | Fixed scope per milestone, M3/M4 explicitly negotiable after 1.0, effort estimates with 30% buffer ([`ROADMAP.md`](ROADMAP.md)), no external deadline, and a 1.0 that is useful without stats or recommendations. |
-| **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with an M4 date, and the allow-list is enforced at import so nothing silently disappears. |
+| **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with the switch that enables it, and the allow-list is enforced at import so nothing silently disappears. M4 ships the opt-in transcode cache ([ADR-0021](../adr/0021-transcode-cache.md)): enabled, the same files import and play. |
 | **Android background upload** — Doze and OEM battery policies kill long uploads | Large uploads fail on real devices, not in the debug build | Foreground service during active uploads, persisted queue, resume on next launch, and AC-09 tested on a physical device with the screen off, not just the emulator. |
-| **Storage growth from derivatives** | `data/derived` grows without bound; disk fills silently | `library.gc` job reaps orphan derivatives and stale `inbox/` (48 h), reported in `/server/stats`; AC-24 blocks uploads under 2 GB free. |
+| **Storage growth from derivatives** | `data/derived` grows without bound; disk fills silently | `library.gc` job reaps orphan derivatives and stale `inbox/` (48 h), and the transcode cache is capped by `TRANSCODE_CACHE_MAX_MB` with least-recently-used eviction ([ADR-0021](../adr/0021-transcode-cache.md)); AC-24 blocks uploads under 2 GB free. |
 
 Open questions, tracked here until they get an ADR:
 

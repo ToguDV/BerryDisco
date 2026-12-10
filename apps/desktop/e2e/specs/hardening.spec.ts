@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openExternalChannel } from '../../src/shared/external-links';
 import { launchApp } from '../support/app';
+import { expectAccessible } from '../support/axe';
 
 /**
  * The controls `docs/SECURITY.md` §4.1 attributes to the process boundary, asserted on the
@@ -37,6 +38,12 @@ test.describe('Electron hardening', () => {
       expect(header).toContain('media-src http://127.0.0.1:*');
       expect(header).toContain('connect-src \'self\'');
       expect(header).toContain("object-src 'none'");
+
+      // The accessibility gate runs under this policy: `@axe-core/playwright` injects axe through
+      // `page.evaluate`, not through a `<script>` element, so `script-src 'self'` does not block it
+      // (support/axe.ts). If that ever changes, this assertion fails before the other journeys do.
+      await page.getByRole('heading', { name: 'Connect' }).waitFor();
+      await expectAccessible(page, 'connect under the shipped CSP');
     } finally {
       await close();
     }

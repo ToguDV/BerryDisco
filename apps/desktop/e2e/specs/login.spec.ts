@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { connectToServer, launchApp, rendererStorage, submitCredentials } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from '../support/env';
 import { readStack } from '../support/stack';
 
@@ -10,6 +11,7 @@ test('login: wrong password is generic, the right one reaches the library', asyn
     const { page } = launched;
 
     await expect(page.getByRole('heading', { name: 'Connect' })).toBeVisible();
+    await expectAccessible(page, 'connect');
 
     // Packaging smoke (TESTING.md §7.4), folded in because this is the first window of the
     // unpacked binary: the renderer gets the contextBridge surface and nothing else.
@@ -32,6 +34,7 @@ test('login: wrong password is generic, the right one reaches the library', asyn
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'All tracks' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'All tracks' })).toBeVisible();
+    await expectAccessible(page, 'library');
 
     // Token custody: nothing the renderer persists may look like a JWT.
     const stored = await rendererStorage(page);

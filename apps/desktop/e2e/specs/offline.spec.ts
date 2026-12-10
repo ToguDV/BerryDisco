@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { launchApp, rendererStorage, signIn, waitForTracks } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import {
   apiRequest,
   login,
@@ -59,6 +60,7 @@ test('offline: the banner appears, the retry restores the UI, nothing is queued'
     await expect(banner).toContainText('No response from that address.');
     await expect(banner.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'All tracks' })).toHaveCount(0);
+    await expectAccessible(page, 'offline library');
 
     // --- the API comes back ------------------------------------------------
     current = await restartApi(current);

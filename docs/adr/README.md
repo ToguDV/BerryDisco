@@ -37,7 +37,7 @@ Copy [`0000-template.md`](0000-template.md).
 | [0002](0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify | Accepted | Backend |
 | [0003](0003-postgres-only-state.md) | Postgres as the only stateful service | Accepted | Infra |
 | [0004](0004-single-user-auth.md) | Single-user authentication | Accepted | Security |
-| [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted | Media |
+| [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted (amended by 0021) | Media |
 | [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted | Domain |
 | [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted (amended by 0018) | Clients |
 | [0008](0008-contract-first-api.md) | Contract-first API | Superseded by 0014 | API |
@@ -53,3 +53,5 @@ Copy [`0000-template.md`](0000-template.md).
 | [0018](0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted | Clients |
 | [0019](0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted | API |
 | [0020](0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows | Accepted | Quality |
+| [0021](0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in switch | Accepted | Media |
+| [0022](0022-desktop-auto-update.md) | Desktop auto-update through electron-updater, gated on an unsigned-build dialog | Accepted | Clients |

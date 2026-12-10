@@ -7,8 +7,22 @@ import { derivedDir, inboxDir, libraryDir } from './config.js';
 import { errors, zodToDetails } from './lib/errors.js';
 import type { AuthService } from './lib/auth.js';
 import type { RateLimiter } from './lib/rate-limit.js';
+import { createApiMetrics, type MetricsRegistry } from './lib/metrics.js';
 
-export type EnqueueFn = (queue: QueueName, data: JobEnvelope) => Promise<string | null>;
+export interface EnqueueOptions {
+  /**
+   * pg-boss singleton key: while a job with this key is queued or active, another send with the
+   * same key is ignored. The stream route uses it so ten cache-miss plays of an ALAC track
+   * enqueue one `media.derivative` job, not ten (ADR-0021).
+   */
+  singletonKey?: string;
+}
+
+export type EnqueueFn = (
+  queue: QueueName,
+  data: JobEnvelope,
+  options?: EnqueueOptions,
+) => Promise<string | null>;
 
 export interface AppContext {
   sql: Sql;
@@ -19,6 +33,8 @@ export interface AppContext {
   libraryRoot: string;
   derivedRoot: string;
   inboxRoot: string;
+  /** In-process Prometheus series; exposed only when METRICS_ENABLED is true. */
+  metrics: MetricsRegistry;
 }
 
 export function createContext(
@@ -37,6 +53,7 @@ export function createContext(
     libraryRoot: libraryDir(config),
     derivedRoot: derivedDir(config),
     inboxRoot: inboxDir(config),
+    metrics: createApiMetrics(),
   };
 }
 

@@ -18,7 +18,8 @@ import { usePagedQuery } from '@/features/library/presentation/usePagedQuery';
 import { playFrom } from '@/features/player/presentation/playback';
 import { t } from '@/i18n';
 
-import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
+import type { PlaylistsRepository } from '../data/playlistsApiRepository';
+import { playlistsRepository } from '../data/playlistService';
 import { playlistsKeys } from './queryKeys';
 import { trackSecondary } from './widgets/copy';
 import { SmartRulesSummary } from './widgets/smartRulesSummary';

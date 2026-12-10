@@ -3,22 +3,23 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, open, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import type { AppConfig } from '@berrydisco/config';
-import type { Sql, Tx } from '@berrydisco/db';
+import type { JobEnvelope, QueueName, Sql, Tx } from '@berrydisco/db';
 import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import type { ImportWarning } from '@berrydisco/contracts';
 import {
+  canonicalRelativePath,
   isAllowedExtension,
   normalizeGenreKey,
   normalizeNameKey,
   resolveLibraryPath,
   cleanDisplayName,
-  sanitizeSegment,
   sha256File,
   slugify,
   sortName,
   UnsupportedCodecError,
 } from '@berrydisco/fs';
 import { parseTrack, type AlbumHint } from './metadata.js';
+import { enqueueDerivative } from './transcode.js';
 
 export interface WorkerLogger {
   info: (obj: object, msg?: string) => void;
@@ -33,6 +34,12 @@ export interface WorkerContext {
   derivedRoot: string;
   inboxRoot: string;
   logger: WorkerLogger;
+  /**
+   * Enqueue a follow-up job (`media.derivative` after an import or scan). Optional so a unit test
+   * or a CLI path can construct a context without a pg-boss instance; the worker wires it to
+   * `boss.send` (ADR-0021).
+   */
+  enqueue?: (queue: QueueName, data: JobEnvelope) => Promise<unknown>;
 }
 
 interface UploadRow {
@@ -143,14 +150,17 @@ async function moveFile(source: string, destination: string): Promise<void> {
 }
 
 function baseRelativePath(parsed: Awaited<ReturnType<typeof parseTrack>>): string {
-  const albumArtist = sanitizeSegment(parsed.albumArtist, 'Unknown Artist');
-  const album = sanitizeSegment(parsed.album, 'Unknown Album');
-  const title = sanitizeSegment(parsed.title, 'Untitled');
-  const trackNo = String(parsed.trackNo || 0).padStart(2, '0');
-  const discPrefix = parsed.discNo > 1 ? `${parsed.discNo}-` : '';
-  return join(albumArtist, album, `${discPrefix}${trackNo} ${title}.${parsed.detected.extension}`)
-    .split(sep)
-    .join('/');
+  // One definition of the canonical tree, shared with `organise library`
+  // (`packages/fs/src/organise.ts`): an import must not create a path organise
+  // would immediately rewrite.
+  return canonicalRelativePath({
+    albumArtist: parsed.albumArtist,
+    album: parsed.album,
+    title: parsed.title,
+    trackNo: parsed.trackNo,
+    discNo: parsed.discNo,
+    extension: parsed.detected.extension,
+  });
 }
 
 function candidatePath(base: string, sha256: string, attempt: number): string {
@@ -288,7 +298,9 @@ async function indexFile(
   }
 
   const header = await readHeader(sourcePath);
-  const parsed = await parseTrack(sourcePath, filename, header, ctx.derivedRoot, hint);
+  const parsed = await parseTrack(sourcePath, filename, header, ctx.derivedRoot, hint, {
+    allowTranscodeCodecs: ctx.config.TRANSCODE_ENABLED,
+  });
 
   let relativePath: string;
   let destination: string;
@@ -340,7 +352,7 @@ async function indexFile(
             ${relativePath}, ${sha256}, ${fileSize},
             to_tsvector(
               'simple',
-              ${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album}
+              unaccent(${parsed.title} || ' ' || ${parsed.artist} || ' ' || ${parsed.album})
             )
           )
           ON CONFLICT (sha256) DO NOTHING
@@ -376,12 +388,16 @@ async function indexFile(
       return landing.id;
     });
 
-    return {
+    const result: IndexResult = {
       trackId,
       warnings: parsed.warnings,
       status: parsed.warnings.length > 0 ? 'partial' : 'succeeded',
       reused: false,
     };
+    // The derivative is a follow-up job, not part of the import: a slow encode must not hold the
+    // import (AC-07) and a failed one must not fail a track that is already indexed (ADR-0021).
+    await enqueueDerivative(ctx, trackId, parsed.codec);
+    return result;
   } catch (error) {
     if (moved) await rm(destination, { force: true }).catch(() => undefined);
     throw error;
@@ -397,7 +413,7 @@ function errorCodeFor(error: unknown): { code: 'unsupported_codec' | 'import_fai
     const codec = message.split(':')[1] ?? 'unknown';
     return {
       code: 'unsupported_codec',
-      message: `${codec} is not supported in v1; transcoding arrives in M4.`,
+      message: `${codec} is not supported by this server; the transcode cache is disabled (TRANSCODE_ENABLED).`,
     };
   }
   if (message === 'track_too_long') {

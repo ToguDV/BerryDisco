@@ -26,7 +26,8 @@ import { playFrom } from '@/features/player/presentation/playback';
 import { t } from '@/i18n';
 
 import type { PlaylistEntry } from '../domain/entities';
-import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
+import type { PlaylistsRepository } from '../data/playlistsApiRepository';
+import { playlistsRepository } from '../data/playlistService';
 import { draggedIndex } from './reorder';
 import { playlistsKeys } from './queryKeys';
 import { usePlaylistDetail, usePlaylistEntries } from './usePlaylistEntries';

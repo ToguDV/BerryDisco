@@ -16,7 +16,11 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
 import { registerCollectionRoutes } from './routes/collections.js';
 import { registerPlaybackRoutes } from './routes/playback.js';
+import { registerMetricsRoute } from './routes/metrics.js';
+import { registerOrganiseRoutes } from './routes/organise.js';
 import { registerPlaylistRoutes } from './routes/playlists.js';
+import { registerRecommendationRoutes } from './routes/recommendations.js';
+import { registerSearchRoutes } from './routes/search.js';
 import { registerServerRoutes } from './routes/server.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import { registerTrackRoutes } from './routes/tracks.js';
@@ -129,7 +133,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       credentials: false,
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'content-range', 'if-none-match'],
-      exposedHeaders: ['etag', 'x-request-id', 'idempotent-replay', 'retry-after', 'content-range'],
+      exposedHeaders: [
+        'etag',
+        'x-request-id',
+        'idempotent-replay',
+        'retry-after',
+        'content-range',
+        'x-berry-audio-source',
+        'x-berry-transcode-profile',
+      ],
       maxAge: 600,
     });
   }
@@ -143,6 +155,32 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     reply.header('referrer-policy', 'no-referrer');
     reply.header('permissions-policy', 'interest-cohort=()');
     reply.header('cross-origin-resource-policy', 'same-origin');
+  });
+
+  // Prometheus series (docs/ops/OBSERVABILITY.md §6). The route is registered
+  // only when METRICS_ENABLED is true, but recording is unconditional: enabling
+  // the flag needs a restart either way, and a branch on every response to save
+  // one map update is not worth the divergence between the two modes.
+  app.addHook('onResponse', async (request, reply) => {
+    const route = request.routeOptions.url;
+    // Match only registered templates. A 404 for an arbitrary path must not
+    // become a label, or a scanner forks the series count into the thousands.
+    if (!route || !route.startsWith('/api/v1') || request.method === 'HEAD') return;
+    const method = request.method;
+    ctx.metrics.increment('berrydisco_http_requests_total', {
+      method,
+      route,
+      status: String(reply.statusCode),
+    });
+    ctx.metrics.observe(
+      'berrydisco_http_request_duration_seconds',
+      { method, route },
+      reply.elapsedTime / 1000,
+    );
+    const bytes = Number(reply.getHeader('content-length') ?? 0);
+    if (Number.isFinite(bytes) && bytes > 0) {
+      ctx.metrics.increment('berrydisco_http_response_bytes_total', { route }, bytes);
+    }
   });
 
 /**
@@ -248,6 +286,8 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
       .send(errorEnvelope(request, 'internal_error', 'An unexpected server error occurred.'));
   });
 
+  if (config.METRICS_ENABLED) registerMetricsRoute(app, ctx);
+
   await app.register(
     async (api) => {
       registerAuthRoutes(api, ctx);
@@ -258,18 +298,10 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
       registerUploadRoutes(api, ctx);
       registerPlaylistRoutes(api, ctx);
       registerCollectionRoutes(api, ctx);
+      registerOrganiseRoutes(api, ctx);
       registerPlaybackRoutes(api, ctx);
-
-
-      api.get('/search', async (request, reply) => {
-        return reply
-          .code(404)
-          .send(
-            errorEnvelope(request, 'not_found', 'Search is reserved for M3 and not implemented by this server.', {
-              reason: 'search_not_implemented',
-            }),
-          );
-      });
+      registerRecommendationRoutes(api, ctx);
+      registerSearchRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
   );

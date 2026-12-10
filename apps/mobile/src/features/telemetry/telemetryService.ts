@@ -82,6 +82,7 @@ export class TelemetryService implements TelemetrySink {
       startedAt: event.draft.startedAt,
       msPlayed: event.draft.msPlayed,
       completed: event.draft.completed,
+      ...(event.draft.positionMs === undefined ? {} : { positionMs: event.draft.positionMs }),
       // The platform is a property of the event on the wire, not of the batch: the draft has no
       // source, so it is stamped here, once, for every event of every batch.
       source: apiConfig.platform,

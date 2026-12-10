@@ -98,7 +98,7 @@ Thirteen jobs in `ci.yml`, plus the standalone weekly `audit` workflow. This tab
 | `contract-breaking` | Pull requests only | Fetches the PR base branch, installs the pinned checksum-verified oasdiff 1.42.0 binary (`linux_amd64` tarball checked against the release `checksums.txt`), then runs `scripts/check-contract-breaking.sh` (`oasdiff breaking` against `origin/<base>` with `--fail-on WARN`, TESTING §5). PR-only because a base revision exists there; on a push to `main` base and revision are the same commit. A job rather than a step in `verify`, because oasdiff is a Go binary and `verify` must run in a clean clone with no fetch beyond the lockfile | Reports on every PR; **not yet a required check** (§6) — requiring it is a branch-protection setting, and the name the workflow produces is now `contract-breaking` |
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A single-arch build smoke: no registry, no SBOM, no scan |
 | `publish-image` | `v*` tags only, after `verify` and `image` | buildx multi-arch (`linux/amd64,linux/arm64`) `docker/build-push-action`, login with `GITHUB_TOKEN` (`packages: write`), `docker/metadata-action` tags: `sha-<short>`, `vX.Y.Z`, `X.Y`, and `latest` on every tag that is not an `-rc.`; `sbom: true`, `provenance: mode=max`, gha layer cache; `cosign sign --yes` on the pushed digest with `id-token: write` (keyless); the image reference is `ghcr.io/<owner>/<repo>` lower-cased from `github.repository` | Blocking on a tag. No Trivy. The package is created **private** on first push: make it public once on the package settings page, or an anonymous `docker compose pull` fails |
-| `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
+| `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the twelve §7.3 tests (eight scenarios) against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite), each ending in the axe scan of §10; Playwright report, traces and `.e2e/logs` uploaded on failure. The `visual` project is not run here: it needs a composited window and fonts the repository does not ship (TESTING §7.3) | Blocking |
 | `desktop-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR | A three-way matrix of the real packager, one runner per platform: `ubuntu-latest` → `electron-builder --linux AppImage deb`, `windows-latest` → `--win nsis`, `macos-latest` → `--mac dmg zip`, each with `--publish never`, then a `yaml` parse of the feed it wrote (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) asserting the version and that **every** file the feed lists exists (on Linux that includes the `.deb`, listed second behind the AppImage), then `actions/upload-artifact@v4` (`berrydisco-linux`, `berrydisco-windows-nsis`, `berrydisco-macos`, 14 days). `fail-fast: false`: one platform failing must not cancel the other two | Not a required check and not on PRs: minutes long per platform, and the correctness gate is `verify` + `desktop-e2e`. Advisory in practice, not by `continue-on-error`: a tag whose installer does not build is visible as red |
 | `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs |
 | `manifest` | after `mobile` | JDK 21, then `expo prebuild --platform android --no-install`, `./gradlew :app:processReleaseManifest --no-daemon` (AGP's manifest merger, **release**: the debug source set Expo generates allows cleartext for Metro and is not shipped), then `pnpm run check:manifest` — `scripts/check-generated-manifest.mjs` reads the **merged** manifest under `android/app/build/intermediates/merged_manifests/` and asserts the SECURITY §4.2 controls: cleartext denied, backups off, the exact permission set, none of the blocked permissions granted, no `VIEW` filter, expo-audio's playback service present and unexported, and only the launcher plus the `DUMP`-guarded profile installer exported (M1–M4, M7, M10, M12). On failure the job prints the merged file to the log | **Blocking.** It named controls no other job can report, and an advisory gate on a security control is not a gate. Its first runner run (2026-12-08) failed while asserting the debug merge and was fixed to assert release |
@@ -204,7 +204,7 @@ change for the owner, recorded here so the name is available when that change is
   `v*` tags). Requiring any of them would leave every PR waiting for a check that reports nothing
   until the tag exists.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
-  step is the docs check) and `desktop-e2e` (packaging plus seven journeys). Making a docs PR cheap
+  step is the docs check) and `desktop-e2e` (packaging plus twelve tests). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
 
 ### Changing the protection
@@ -324,17 +324,28 @@ The "never built" half of that sentence stays true until a `workflow_dispatch` r
 
 ### 8.2 Auto-update (M3)
 
-Auto-update is not implemented and `electron-updater` is **not** a dependency of `apps/desktop`:
-the feed is produced, nothing consumes it. What M3 has to add, in full: `electron-updater` as a
-dependency of `apps/desktop` and the wiring in the main process (`autoDownload: true`,
+Auto-update is wired in the main process ([ADR-0021](../adr/0022-desktop-auto-update.md),
+2026-12-10): `electron-updater` (^6.8.11) is a runtime dependency of `apps/desktop`, and
+`src/main/auto-update.ts` implements the full §8.2 list — `autoDownload: true`,
 `autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
-`-rc.` builds, the resolved feed URL logged, and the existing unsigned-build dialog shown before an
-install); the publish half already exists since v0.1.1 — the `release` job attaches the three
-feeds, their assets and blockmaps to the GitHub Release whose tag equals `version` in each feed,
-because a feed that points at a release with a different tag is silently never offered to
-clients; a Developer ID on macOS, because Squirrel.Mac refuses to install an unsigned update and an
-unnotarized arm64 build does not launch at all; and one executed run of the rollback procedure
-below on a real install, which is the gate the milestone already names.
+`-rc.` builds, the resolved feed URL logged (`autoupdate.checking`, as a scheme-less `feedPath`
+so it survives the logger's path redaction), and a native unsigned-build dialog shown before an
+install. That dialog was described below as already existing; it was not in the tree (the only
+`dialog` uses were the file-open dialogs), so it is implemented with this slice in
+`main/index.ts`, injected into the policy module. Declining it — the default button is `Later` —
+lands in `autoupdate.install.deferred` and also sets `autoInstallOnAppQuit: false`, so an
+unsigned update can never install silently at the next quit. The policy (6 h scheduling,
+single-flight checks, `-rc.` gating, dialog outcomes, error logging) is unit-tested against a
+fake updater in `auto-update.test.ts`; nothing runs unpackaged, and
+`BERRYDISCO_AUTO_UPDATE=off` disables it for the E2E journeys. The publish half already exists
+since v0.1.1 — the `release` job attaches the three feeds, their assets and blockmaps to the
+GitHub Release whose tag equals `version` in each feed, because a feed that points at a release
+with a different tag is silently never offered to clients. Still missing, both deferred by the
+owner on 2026-12-10 as a procurement problem rather than engineering work: a Developer ID on
+macOS, because Squirrel.Mac refuses to install an unsigned update and an unnotarized arm64
+build does not launch at all; and one executed run of the rollback procedure below on a real
+install, which is the gate the milestone already names. Until signing exists the wiring is
+unexecuted against a real install, and no doc here claims otherwise.
 
 **Timing (authoritative: [`../product/ROADMAP.md`](../product/ROADMAP.md)).** Auto-update ships in
 **M3**, not at `1.0.0`: M2 produces the feed and the packaging matrix exercises it, M3 consumes it.
@@ -357,9 +368,13 @@ unsigned arm64 binaries do not start, a DMG that is ever published must be label
 manual approval" in the release notes, and the artefact is evidence that the target builds, not a
 supported download. Signing and notarisation wait for a Developer ID to exist, which is a
 procurement problem, not an engineering one. The mitigation humans see is an explicit dialog, not a
-silent install experience: on first launch of an unsigned build the main process shows a modal
-naming the build as unsigned, states the SHA-256 of the running executable and links to the release
-page, and the About panel permanently shows `unsigned build`. No security theatre, no hiding it.
+silent install experience: before a downloaded unsigned update is installed, the main process
+shows a modal naming the build as unsigned (`This build is unsigned.`, `Install update` /
+`Later`, default `Later`), and declining also disarms install-on-quit so the update is not
+installed silently at the next quit (ADR-0021). This replaced an earlier version of this
+paragraph that described a first-launch modal and a permanent About-panel `unsigned build`
+label: neither was in the tree, and this paragraph no longer claims them. No security theatre,
+no hiding it.
 
 Staged rollout: `electron-updater` has no first-party percentage rollout (verify against the
 version pinned in `apps/desktop`; do not assume `stagedRollout` exists — it is not a

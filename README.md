@@ -85,9 +85,12 @@ success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
 player, playlists, smart rules, metadata review). The Android client implements the same flows on
 Expo (connect, login, library, upload with resume, player, playlists, smart rules, settings). The
-search/stats/downloads surfaces (M3) are not implemented on either client, and the API contract in
-[`docs/api/openapi.yaml`](docs/api/openapi.yaml) is frozen for v1; `/search` is reserved and
-returns `404`. Neither client has been exercised on a physical phone or over the internet yet: what
+search/stats/downloads surfaces are not implemented on either client yet: the server answers
+`GET /search` (M3), the Android client still shows a labelled placeholder for it and the desktop
+client has no search surface at all, while stats detail
+and offline downloads have no endpoint. The API contract in
+[`docs/api/openapi.yaml`](docs/api/openapi.yaml) is frozen for v1.
+Neither client has been exercised on a physical phone or over the internet yet: what
 is and is not verifiable on a development host is [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4.
 
 ## Desktop client
