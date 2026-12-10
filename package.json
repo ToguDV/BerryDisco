@@ -48,6 +48,8 @@
     "bench:browse": "tsx scripts/bench-browse.ts",
     "bench:upload": "tsx scripts/bench-upload.ts",
     "bench:load": "tsx scripts/load-test.ts",
+    "bench:organise": "tsx scripts/bench-organise.ts",
+    "seed:real": "tsx scripts/seed-real-library.ts",
     "lint:docs": "node scripts/check-docs.mjs",
     "mobile:typecheck": "pnpm --dir apps/mobile typecheck",
     "mobile:test": "pnpm --dir apps/mobile test",

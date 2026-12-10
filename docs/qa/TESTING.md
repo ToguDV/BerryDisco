@@ -74,7 +74,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
 | Contract doc lint and breaking changes | Redocly + oasdiff | `pnpm contract:lint` (`@redocly/cli` devDependency, `redocly.yaml` at the root; the `recommended` ruleset over `docs/api/openapi.yaml`) runs inside `pnpm verify`. Breaking-change detection against the PR base runs as the `contract-breaking` CI job (`scripts/check-contract-breaking.sh`, pinned oasdiff 1.42.0 binary, checksum-verified; §5) — a job, not a `verify` step, because oasdiff is a Go binary and `pnpm verify` must run in a clean clone with no fetch beyond the lockfile. `schemathesis`/`prism` remain **not installed**: they need a seeded fixture database and a Python toolchain outside the root lockfile, and there is no nightly seeded-stack job to host them (§5, §9.1) | Every PR (`contract:lint` in `verify`; `contract-breaking` job on PRs) | Yes for `contract:lint`; `contract-breaking` reports on every PR but is not yet a required check (CI_CD §6) | Lint errors fail the build (the one tolerated warning is the deliberate localhost server entry); oasdiff exercised 2026-12-10 with a deliberate breaking change (§5) |
-| Organise library | Vitest, unit + Postgres integration | `packages/fs/src/organise.test.ts` (18 cases: canonical tree, case folding, suffix chain including the ` (50)` / `blocked` boundary, order independence, self-move) and `apps/api/test/integration/organise.test.ts` (5 cases over a 300-track reduced fixture: dry-run, collisions, explicit confirm, apply, re-run) | Every PR, `pnpm test` | Yes | Dry-run moves nothing; apply resolves every case-insensitive collision, including one the index does not know about, and a second run is a no-op. The highest suffix a plan can carry is 50, the `OrganiseCollision.suffix` maximum; the next collision is `blocked`, never ` (51)`. The 20k-track wall clock is **not** measured here. The desktop calls the action (Settings → Library, behind the typed `ORGANISE` confirmation, gated on `library.organise`); the mobile client does not. |
+| Organise library | Vitest, unit + Postgres integration | `packages/fs/src/organise.test.ts` (18 cases: canonical tree, case folding, suffix chain including the ` (50)` / `blocked` boundary, order independence, self-move) and `apps/api/test/integration/organise.test.ts` (5 cases over a 300-track reduced fixture: dry-run, collisions, explicit confirm, apply, re-run) | Every PR, `pnpm test` | Yes | Dry-run moves nothing; apply resolves every case-insensitive collision, including one the index does not know about, and a second run is a no-op. The highest suffix a plan can carry is 50, the `OrganiseCollision.suffix` maximum; the next collision is `blocked`, never ` (51)`. The 20k wall clock is measured separately (§6.1: 341 ms plan, 42.8 s apply, browse p95 247 ms during the apply). The desktop calls the action (Settings → Library, behind the typed `ORGANISE` confirmation, gated on `library.organise`); the mobile client does not. |
 | Metrics endpoint | Vitest, unit + Postgres integration | `apps/api/src/lib/metrics.test.ts` (rendering, escaping, buckets, determinism), `packages/config/src/config.test.ts` (flag/token rules) and `apps/api/test/integration/metrics.test.ts` (off: route absent, 404; on: 401 without token, documented families rendered, real stream requests and bytes move the Range/byte counters) | Every PR, `pnpm test` | Yes | Off by default, never anonymous, templated route labels only |
 | Desktop unit | Vitest | **Twenty-one** files, 195 cases: `main/auto-update.test.ts` (22: the launch and 6 h checks, the `-rc.` gate, feed logging, install-on-quit disarmed before the unsigned-build dialog opens, a quit while the dialog is open installing nothing, a download that finishes after `stop()` opening no dialog, a failed dialog disarming install-on-quit, a rejected in-flight download observed instead of crashing main), `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `lib/dev-credentials.test.ts` (3), `main/upload-engine.test.ts` (27: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `main/logger.test.ts` (12: no credential shape survives, circular and non-enumerable errors, path reduced to its leaf), `main/api-paths.test.ts` (9: the generated route table equals the document, both the prefixed and the renderer's prefix-less spelling resolve, the helper refuses an unknown operation, no hand-written URL is left), `shared/codecs.test.ts` (14), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2), `lib/selection.test.ts` (4: the set behind `Ctrl/Cmd+A`, `Ctrl/Cmd+click` and `Delete`), `main/ipc.test.ts` (11: every request/response channel registered exactly once and exercised through the real preload module, an untrusted sender refused on all of them, an invalid payload answered `invalid_request` with the payload-channel set derived from the handlers, `apiRequest` refusing a path the document does not define and the three credential prefixes, `uploadSkipped` emitted once per selection and the auto-update state bridge), `lib/capabilities.test.ts` (4: the `search`/`stats.detail`/`library.organise` gates), `lib/organise.test.ts` (3: the plan projection), `store/player.test.ts` (14: shuffle permutation and remapping, repeat off/all/one, the pending resume seek, recommendation reasons in the queue), `lib/resume.test.ts` (5: the cross-device candidate pick and the mid-track window) and `lib/recommendations.test.ts` (3: reason labels and the capability gates). No React Testing Library, no MSW. No unit test or journey exercises `ResumePrompt` end to end (fetch → toast → accept → pending seek); only the pure pick in `lib/resume.ts` and the player's pending-seek slot are covered | Every PR, `pnpm test` | Yes (as far as it goes) | Component coverage stays at 0–28 % and is not gated; the sixteen Playwright tests do not feed the coverage map |
 | Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` (`--project=journeys`) | 16 tests in 10 spec files in `apps/desktop/e2e/specs/` (login, upload, play, seek, offline, tag-edit, delete, hardening, search-stats-organise, playback-modes); axe scans fourteen stable states across those files (§10), and four tests reach no scan | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries; zero critical or serious axe violations on the fourteen scanned states. Measured 2026-12-10 after the integration merge: **16/16 green** on this host in 3.6 min, no visible window (ADR-0020) |
@@ -470,10 +470,13 @@ construction, the refresh-once rule and the error mapping are all in the test pa
 Thresholds come from [ARCHITECTURE §10](../ARCHITECTURE.md) and
 [PRODUCT_SPEC §10.1](../product/PRODUCT_SPEC.md); sizing context from
 [DEPLOYMENT §7](../ops/DEPLOYMENT.md). It is **measured, not automated**: `scripts/load-test.ts`
-(`pnpm bench:load`) seeds a catalogue, runs three simulated devices for ten minutes against a stack
-whose api, worker and postgres are each capped at 1 CPU / 1 GB, and prints per-endpoint
-p50/p95/p99. The method, the numbers and what they do *not* cover live in
-[`LOAD_TEST.md`](LOAD_TEST.md); this section states which documented target each script answers.
+(`pnpm bench:load`) seeds a catalogue, runs the five phases described in
+[`LOAD_TEST.md`](LOAD_TEST.md) against a stack whose api, worker and postgres are each capped at
+1 CPU / 1 GB, and prints per-endpoint p50/p95/p99. The two measurements that need files rather than
+rows use `scripts/seed-real-library.ts` (`pnpm seed:real`, 20 000 hard-linked 180 s MP3s with real
+`file_path`s) and `scripts/bench-organise.ts` (`pnpm bench:organise`); the method, the numbers and
+what they do *not* cover live in [`LOAD_TEST.md`](LOAD_TEST.md) and §6.1. This section states which
+documented target each script answers.
 
 | Target | Source | How | Measured |
 | --- | --- | --- | --- |
@@ -482,6 +485,10 @@ p50/p95/p99. The method, the numbers and what they do *not* cover live in
 | Import > 40 tracks/min on a Pi 5 | ARCHITECTURE §10 | `scripts/bench-import.ts` on the reference Pi 5 | not measured on that hardware |
 | Desktop cold start < 2 s | ARCHITECTURE §10 | Needs a packaging smoke that records it; none exists (§7.4) | not measured |
 | 50 rps for 60 s | PRODUCT_SPEC §10.1 | **Unreachable by contract**: API §11 caps the single account at 600 authenticated reads/min, so 10 rps is the ceiling and 50 rps is 3 000 requests per window of 429 | 31 % refusals at a deliberate 15 rps probe |
+| `GET /search` p95 < 200 ms @ 20k | ROADMAP M3 exit 1 | `pnpm bench:load --run`, search phase at the contract's 120/min | **990.9 ms p95** (2026-12-10) — missed, `LOAD_TEST.md` §7.5 |
+| Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
+| Organise 20k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
+| Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **missed**: 2.1 tracks/min → ≈14.5 % in 24 h (2026-12-10, §6.1) |
 
 The wall on a 1 CPU / 1 GB container is not CPU or memory (api peaked at 16.4 % of one core and
 7.0 % of the cap): it is the account-wide read window, which every device of the single user
@@ -492,6 +499,50 @@ load test supersedes it.
 The load test is not part of `pnpm verify` and is not a gate: it needs a running capped stack and a
 seeded catalogue. `LOADTEST_FAIL_ON_MISS=1` makes it exit non-zero on a missed target when it is
 run by hand or in a nightly job that does not exist yet.
+
+### 6.1 Organise and analysis at 20 000 real files (2026-12-10)
+
+Both measurements need a library whose files exist; the load catalogue's rows point at paths that
+do not (`LOAD_TEST.md` §6). The fixture: one 180 s 128 kbps MP3 generated by the runtime image's
+ffmpeg, hard-linked 20 000 times under `seed/flat/`, and 20 000 rows inserted with distinct
+`sha256` and a real `file_path` — `pnpm seed:real` does it in 14 s, one inode of disk. Stack:
+`deploy/loadtest` overlay, api/worker/postgres each 1 CPU / 1 GB, host ext4. Commands:
+`pnpm seed:real`, `pnpm bench:organise`, and the sweep is triggered by restarting the worker.
+
+**Organise (M3 exit 5).**
+
+| Step | Result |
+| --- | --- |
+| `GET /library/organise/plan` | 20 000 tracks, **20 000 moves**, 0 unchanged, 0 collisions, 0 blocked — 341 ms |
+| `POST /library/organise/apply` | `202` in 12 ms; the worker finished in **42.8 s** (2.1 ms/track) |
+| Plan after apply | 0 moves, 20 000 unchanged — 246 ms |
+| Browse during the apply (`GET /tracks?limit=50`) | 172 requests, 0 errors, p50 26 ms, **p95 247 ms**, max 292 ms |
+| 64 KB Range during the apply (`GET /tracks/{id}/stream`) | 21 requests, 0 errors, p50 4.1 ms, **p95 254 ms**, max 263 ms |
+| Files | 20 000 under `Real Bench Artist/…`, none left in `seed/` |
+
+Verdict: the throughput and responsiveness halves are met. Two halves are **not** proven here:
+the host's ext4 is case-sensitive, so "on a case-insensitive volume" rests on
+`packages/fs/src/organise.test.ts`; and the fixture's titles are unique, so 0 collisions is by
+construction — the collision path is covered by that unit suite and the 300-track integration test
+(§2).
+
+**Audio features (M4 exit 1).**
+
+| Measurement | Result |
+| --- | --- |
+| `essentiaFeatures` on one 180 s track, host, uncapped (benchmark) | decode 0.3 s + essentia **10–12 s** |
+| Through the pipeline, 1 CPU cap | **28.9 s/track** — 21 rows in 607 s, worker at 102 % of its core |
+| Rate | **2.1 tracks/min ≈ 124/h** |
+| 20 000 tracks | ≈**161 h**; in 24 h ≈2 900 = **14.5 %**, against the 95 % the criterion asks |
+| Sweep enqueue | ~5 jobs/s; 2 797 of the first sweep's 10 000 cap in 9 min, so enqueue alone takes ~33 min |
+
+The criterion is **missed**, not unmeasured, and by ~6.6×. `essentia.js` at 44.1 kHz over a whole
+file does not cost the 1–3 s/track [ADR-0012](../adr/0012-recommendations-approach.md) budgets; the
+cap matters less than the algorithm, because `features.analyze` runs `batchSize: 1` — a 4 vCPU
+VPS buys nothing. An analysis window (the first 60 s of the file instead of all of it) or a lower
+analysis sample rate (22 050) are the two engineering candidates; both change what the row means
+and need `ADR-0012` amended first. A longer fixture would be slower still, so these numbers are
+optimistic for a real library.
 
 ## 7. Desktop testing
 
@@ -1074,7 +1125,8 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, play-order, resume, offline-queue, recommendations, search, stats and downloads suites exist and all run in `pnpm test` (§8.1). The M3 items added on 2026-12-10 (shuffle/repeat, the resume offer, the offline playlist queue, search, stats and offline downloads) are covered as far as Jest reaches and no further: a queued playlist edit has never replayed from a phone, a download has never completed on a device, and the queues' SQLite statements have never run on one. | M2 mobile half, M3 exit 2 | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |
 | `schemathesis`/`prism` not installed (the `redocly`/`oasdiff` half of this row closed 2026-12-10: `pnpm contract:lint` runs in `verify`, and the `contract-breaking` job runs oasdiff on PRs, exercised locally with a deliberate breaking change, §5; the job had not yet run on a hosted runner at the time of writing) | M3 "the `oasdiff` gate has been exercised" | A nightly seeded-stack job to host schemathesis (seeded fixture DB, auth, stateful sequences) plus its Python toolchain (§5, §9.1) |
 | `pnpm audit` wired weekly but non-blocking (the "no nightly or release workflow" half of the original row is stale: the tag-only `release` job exists, CI_CD §8; `audit.yml` runs Mondays, `continue-on-error` while findings are non-zero — 36 at 2026-12-10, §2) | M2/M3 §9 rows | Zero findings or an `audit-exceptions.json`, then drop `continue-on-error` |
-| §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and `scripts/seed/perf-library.ts` / `scripts/bench/import.ts` (named in §6) do not exist — the real tools are `scripts/bench-browse.ts` and `scripts/bench-import.ts` | M3 perf | Re-record §6 with the real script names |
+| §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and no cold-start measurement. The real-file tools now exist (`scripts/seed-real-library.ts`, `scripts/bench-organise.ts`) and §6.1 records organise and analysis at 20 000 real files; the Pi 5 import number and the desktop cold start are still absent | M3 perf | Measure import on a Pi 5 and the desktop cold start (§6 rows); the organise and analysis numbers are recorded |
+| Audio features: **missed** on the 1 CPU cap — 2.1 tracks/min (28.9 s per 180 s track), so a 24 h run covers ≈14.5 % of 20 000, not 95 % (§6.1, ROADMAP M4 exit 1) | M4 exit 1 | Amend ADR-0012's 1–3 s/track budget with the measured cost, then choose an analysis window or a 22 050 Hz analysis rate and re-run the sweep |
 | Search correctness is asserted (top 3 for 50 hand-written queries) over a 60-track synthetic catalogue, not the 20k fixture, and `pnpm bench:load` has no `/search` phase, so the `p95 < 200 ms` half of the M3 exit criterion is unmeasured | M3 exit 1 (ROADMAP) | ~~Add a search phase~~ closed 2026-12-10: the phase exists and the 20k run measured **p95 990.9 ms**, so the criterion is **missed, not unmeasured** — 0 empty results and 0 top-3 misses over five benchmark queries, so the gap is latency. Fix the query (three candidates in [LOAD_TEST §7.5](LOAD_TEST.md)) and re-run; the "browse p95 under 250 ms while 200 files import" half is still unmeasured |
 | No client consumes `GET /server/stats/year-in-review`, and radio starts only from a track although the contract accepts `album` and `artist` seeds (`seedType`): `apps/desktop/src/renderer/src/components/TrackDetailPanel.tsx` and `apps/mobile/src/features/library/presentation/TrackDetailScreen.tsx` are the only entry points | M3 stats surface and the M4 radio surface (ADR-0012 names any track/artist/album) | A year-in-review surface (or a recorded deferral) and album/artist radio entry points; both are additive under the contract |
 | `apps/api/test/integration/search.test.ts` seeds `tracks.search_doc` with `unaccent(...)` itself, so the `0006_search_tuning.sql` backfill and the import/tag-edit writers are verified by inspection of the same SQL, not by an assertion on the writing path; the accent cases (`bjork`, `sigur ros`) therefore prove the query, not the writers | M1 "every route has an integration test" for `GET /search` | Assert the stored `search_doc` lexemes after a real import of an accented title and after a `PATCH` that sets one |
