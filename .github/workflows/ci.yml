@@ -65,6 +65,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The transcode and feature-extraction suites spawn the real ffmpeg binary (the
+      # SECURITY §6.5 contract); the runner image ships none, so `spawn ffmpeg ENOENT`
+      # failed 13 tests on the first hosted run while local runs stayed green.
+      - name: Install ffmpeg
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: pnpm verify
       # The coverage floors live in vitest.config.ts and only bite when coverage is measured, so the
       # gate is this step: the same suite as `pnpm test`, instrumented, ~11 s longer.

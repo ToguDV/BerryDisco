@@ -296,7 +296,7 @@ developer tool, not a gate: it truncates the database it points at.
 
 The cache is opt-in, so its tests have two halves: the pure policy (profiles, path, eviction,
 `detectAudio` with the switch off and on) needs no database, and the job plus the HTTP behaviour
-need Postgres and a real ffmpeg (installed on this host). Nothing here runs on a sold device or
+need Postgres and a real ffmpeg (installed on this host and by the CI `verify` job). Nothing here runs on a sold device or
 uses a signed build.
 
 | File | Case | Expected |
