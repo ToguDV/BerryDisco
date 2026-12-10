@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { call, createHarness, login, type Harness } from '../helpers.js';
+import { yearInReviewStats } from '../../src/repositories/stats.js';
 
 /**
  * M3 exit criterion 3 (ROADMAP): stats match a hand-written SQL ground truth
@@ -266,6 +267,25 @@ describe('stats.detail and playback.resume', () => {
     expect(body.topTracks[0]).toMatchObject({ trackId: T1, playCount: 2 });
   });
 
+  it('buckets months in UTC even when the session time zone is not UTC', async () => {
+    // The 2026-01-01T00:00Z listen (T7, 5000 ms) is 2025-12-31 19:00 in
+    // America/Bogota: a bare `extract(month FROM started_at)` puts it in
+    // December and the twelve buckets stop summing to playCount. The contract
+    // promises UTC calendar months (openapi.yaml `YearInReviewStats`).
+    const conn = await h.sql.reserve();
+    try {
+      await conn.unsafe(`SET TIME ZONE 'America/Bogota'`);
+      const data = await yearInReviewStats(conn, 2026);
+      expect(data.playCount).toBe(5);
+      expect(data.byMonth.reduce((sum, m) => sum + m.playCount, 0)).toBe(5);
+      expect(data.byMonth[0]).toEqual({ month: 1, playCount: 1, totalMsPlayed: 5000 });
+      expect(data.byMonth[11]).toEqual({ month: 12, playCount: 0, totalMsPlayed: 0 });
+    } finally {
+      await conn.unsafe(`SET TIME ZONE 'UTC'`).catch(() => undefined);
+      conn.release();
+    }
+  });
+
   it('resume returns the latest position per device across devices', async () => {
     await postEvents([
       { deviceId: DEVICE_1, trackId: T7, startedAt: '2026-07-01T09:00:00Z', msPlayed: 10000, positionMs: 10000 },
@@ -298,6 +318,19 @@ describe('stats.detail and playback.resume', () => {
       { token },
     );
     expect(legacy.body.items[0]).toMatchObject({ positionMs: 4000, msPlayed: 4000 });
+  });
+
+  it('has the index matching the resume DISTINCT ON order', async () => {
+    // Without `(device_id, track_id, started_at DESC, received_at DESC, id DESC)`
+    // the unfiltered resume read sorts the whole play_events table
+    // (migration 0007_play_events_indexes.sql).
+    const rows = await h.sql<{ indexdef: string }[]>`
+      SELECT indexdef FROM pg_indexes
+      WHERE indexname = 'play_events_device_track_started_idx'
+    `;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.indexdef).toContain('device_id, track_id');
+    expect(rows[0]!.indexdef).toContain('started_at DESC');
   });
 
   it('requires authentication', async () => {

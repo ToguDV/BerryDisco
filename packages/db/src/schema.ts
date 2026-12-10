@@ -68,6 +68,9 @@ export const artists = pgTable(
     name: text('name').notNull(),
     nameKey: text('name_key').notNull(),
     sortName: text('sort_name').notNull(),
+    // Stored accent-folded vector for `GET /search`, trigger-maintained
+    // (migration 0007_search_group_docs.sql), GIN-indexed as `artists_search_idx`.
+    searchDoc: tsvector('search_doc'),
     createdAt: timestamps.createdAt,
   },
   (table) => [uniqueIndex('artists_name_key_key').on(table.nameKey)],
@@ -84,6 +87,9 @@ export const albums = pgTable(
     titleKey: text('title_key').notNull(),
     year: integer('year'),
     coverSha256: text('cover_sha256'),
+    // Stored accent-folded vector for `GET /search`, trigger-maintained
+    // (migration 0007_search_group_docs.sql), GIN-indexed as `albums_search_idx`.
+    searchDoc: tsvector('search_doc'),
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   },

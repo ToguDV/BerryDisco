@@ -221,6 +221,10 @@ describe('organise library', () => {
       { token, body: { confirm: true } },
     );
     expect(accepted.status).toBe(202);
+    // A 202 must not carry `Retry-After`: honouring it would re-POST the apply
+    // one second later and queue a second sweep (API.md §11 ties the header to
+    // 429/503 and import polling, not to this enqueue).
+    expect(accepted.headers.get('retry-after')).toBeNull();
     expect(accepted.body.status).toBe('queued');
     expect(accepted.body.jobId).toBeTruthy();
     await h.awaitOrganise();

@@ -21,6 +21,7 @@ interface ErrorBody {
 const TRACK = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11';
 const UPLOAD = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a12';
 const PLAYLIST = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a13';
+const PLAYLIST_ITEM = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a16';
 const COLLECTION = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a14';
 const GENRE = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a15';
 const IMPORT = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a16';
@@ -31,6 +32,16 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'GET', path: '/health/ready' },
   { method: 'GET', path: '/server/info' },
   { method: 'GET', path: '/server/stats' },
+  { method: 'GET', path: '/server/stats/tracks' },
+  { method: 'GET', path: '/server/stats/albums' },
+  { method: 'GET', path: '/server/stats/artists' },
+  { method: 'GET', path: '/server/stats/year-in-review' },
+  { method: 'GET', path: '/server/playback' },
+  { method: 'GET', path: '/library/organise/plan' },
+  { method: 'POST', path: '/library/organise/apply' },
+  { method: 'GET', path: '/recommendations/radio' },
+  { method: 'GET', path: '/recommendations/forgotten' },
+  { method: 'GET', path: '/recommendations/discovery' },
   { method: 'GET', path: '/tracks' },
   { method: 'GET', path: `/tracks/${TRACK}` },
   { method: 'PATCH', path: `/tracks/${TRACK}` },
@@ -57,7 +68,7 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'GET', path: `/playlists/${PLAYLIST}/items` },
   { method: 'POST', path: `/playlists/${PLAYLIST}/items` },
   { method: 'PATCH', path: `/playlists/${PLAYLIST}/items` },
-  { method: 'DELETE', path: `/playlists/${PLAYLIST}/items` },
+  { method: 'DELETE', path: `/playlists/${PLAYLIST}/items/${PLAYLIST_ITEM}` },
   { method: 'POST', path: '/playback/events' },
   { method: 'POST', path: '/uploads' },
   { method: 'GET', path: `/uploads/${UPLOAD}` },
@@ -65,6 +76,7 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'DELETE', path: `/uploads/${UPLOAD}` },
   { method: 'POST', path: `/uploads/${UPLOAD}/complete` },
   { method: 'GET', path: `/imports/${IMPORT}` },
+  { method: 'GET', path: '/imports' },
   { method: 'POST', path: '/imports' },
   { method: 'GET', path: '/search' },
 ];
@@ -78,6 +90,24 @@ const PUBLIC = [
 let h: Harness;
 let token: string;
 
+/**
+ * Route template key: Fastify params (`:id`) and the concrete ids used in
+ * `PROTECTED`/`PUBLIC` collapse to the same segment, so a registered route
+ * can be matched against the hand-written sweep lists.
+ */
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function templateKey(method: string, path: string): string {
+  const template = path
+    .split('/')
+    .map((segment) =>
+      segment.startsWith(':') || UUID_SEGMENT.test(segment) || /^\d+$/.test(segment)
+        ? '*'
+        : segment,
+    )
+    .join('/');
+  return `${method} ${template}`;
+}
+
 beforeAll(async () => {
   h = await createHarness();
   token = (await login(h.baseUrl)).accessToken;
@@ -88,6 +118,21 @@ afterAll(async () => {
 });
 
 describe('invariant 1: authentication on every route', () => {
+  it('covers every registered /api/v1 route in the sweep or the public list', () => {
+    // The lists above are hand-written; this assertion is what stops a new
+    // route from silently falling outside them (the M3/M4 routes did once:
+    // stats detail, playback resume, organise and recommendations were
+    // registered and authenticated, but absent from PROTECTED).
+    const covered = new Set(PROTECTED.map((route) => templateKey(route.method, route.path)));
+    const publicKeys = new Set(PUBLIC.map((route) => templateKey(route.method, route.path)));
+    for (const route of h.app.berryRoutes) {
+      if (!route.url.startsWith('/api/v1')) continue;
+      const key = templateKey(route.method, route.url.slice('/api/v1'.length));
+      if (publicKeys.has(key)) continue;
+      expect(covered.has(key), `${key} is registered but missing from PROTECTED`).toBe(true);
+    }
+  });
+
   it('refuses every protected route without an Authorization header', async () => {
     for (const route of PROTECTED) {
       const response = await call<ErrorBody>(h.baseUrl, route.method, route.path);

@@ -79,7 +79,9 @@ export function registerOrganiseRoutes(app: FastifyInstance, ctx: AppContext): v
         reason: 'job_queue_unavailable',
       });
     }
-    reply.header('retry-after', '1');
+    // No `Retry-After`: this is a fire-and-forget enqueue (the `jobId` is the
+    // handle), and honouring a retry hint on a 202 with a generic HTTP client
+    // would queue a second sweep of the same library one second later.
     return reply.code(202).send({ status: 'queued', jobId, queuedAt: nowIso() });
   });
 }

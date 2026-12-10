@@ -2290,7 +2290,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. M3 adds `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. M3 adds `enrichment.musicbrainz`; M4 adds `transcode.cache`. Current servers also advertise `recommendations` (the `/recommendations/*` surfaces). A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -2851,7 +2851,7 @@ export interface components {
         SearchResults: {
             /** @description Echo of the normalised query (NFKC, lower-cased, whitespace collapsed). */
             query: string;
-            nextCursors?: components["schemas"]["SearchCursors"];
+            nextCursors: components["schemas"]["SearchCursors"];
             tracks: components["schemas"]["Track"][];
             albums: components["schemas"]["Album"][];
             artists: components["schemas"]["Artist"][];

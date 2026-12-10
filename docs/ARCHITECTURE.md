@@ -418,6 +418,11 @@ Non-obvious choices:
   digest no track owns any more and enforces the size cap; nothing in Postgres tracks the cache.
 - **`search_doc` is a generated `tsvector`** over title/artist/album with `unaccent` +
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
+  `tracks` maintains its vector in its writers; `albums` and `artists` carry the same
+  stored vector (GIN-indexed) maintained by database triggers (migration
+  `0007_search_group_docs.sql`), so no writer can leave a group's candidates
+  unindexable. Search candidate generation is a `UNION` of per-index branches
+  (vector match, title/name trigram) over all three tables.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
   `position_ms` is nullable and additive (migration `0006`): it records the playhead offset a
