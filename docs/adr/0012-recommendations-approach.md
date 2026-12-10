@@ -1,6 +1,6 @@
 # 0012 — Recommendations approach
 
-- **Status:** Proposed (design agreed; implementation is M4)
+- **Status:** Accepted (2026-12-10)
 - **Date:** 2026-12-05
 - **Affects:** `packages/db` (feature/embedding tables), `apps/worker`, `apps/api` (`/recommendations`)
 
@@ -26,7 +26,7 @@ sequential co-listening (what gets played in the same session).
 | D. Hand-written playlists only | Zero risk, zero value | Not a recommendation system |
 | E. LLM-based tagging | Rich natural-language "sounds like" descriptions | Cost per track, non-determinism, privacy, no offline story |
 
-## Decision (proposed)
+## Decision
 
 **Two signals, combined by a simple, explainable ranker:**
 
@@ -48,7 +48,7 @@ Determinism and explainability are requirements: each recommendation row carries
 (`similar_to`, `because_you_play`, `rediscover`) and the UI states it. A black box that cannot
 explain itself is a black box the user will not trust with their library.
 
-## Consequences (if accepted)
+## Consequences
 
 **Positive**
 - Works offline and with one user; no data leaves the server.
@@ -84,3 +84,10 @@ therefore currently metadata similarity; `track_features` and `track_embeddings`
 unimplemented half (signal 1), and populating them changes the ranking inside `similar_to`
 without changing the response shape. The determinism and explainability requirements hold either
 way.
+
+Status was still `Proposed` while this shipped, which was bookkeeping rather than a missing
+decision: the accepted half (signal 2 plus the three surfaces) is in the tree and covered by
+`apps/api/src/domain/recommendations.test.ts` and
+`apps/api/test/integration/recommendations.test.ts`, and the half that is not (signal 1,
+`track_features`/`track_embeddings`) is recorded above as the remaining work. This ADR is therefore
+`Accepted` as of this note; populating signal 1 is an additive migration under it, not a new one.

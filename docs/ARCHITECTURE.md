@@ -606,7 +606,7 @@ event per device; no synchronisation protocol needed.
 | [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and TypeScript | Accepted |
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
-| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
+| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
 | [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
