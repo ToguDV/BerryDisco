@@ -360,8 +360,10 @@ Code signing status:
 | macOS | Unsigned **and unnotarized**, built by `desktop-package` on `macos-latest` — arm64 builds refuse to launch without a manual quarantine removal | Developer ID + `notarize` with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
 | Linux | Unsigned AppImage and `.deb` (normal) | unchanged |
 
-macOS signing is deferred until a Developer ID exists (no date); the deferral is recorded in
-[`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1.
+macOS signing is deferred until a Developer ID exists (no date; the owner confirmed on 2026-12-10 that
+this is a procurement problem, not an engineering one); the deferral is recorded in
+[`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1. Windows signing is deferred on the
+same terms and date.
 
 The macOS DMG exists as a build product; that is not the same as supporting the platform. Because
 unsigned arm64 binaries do not start, a DMG that is ever published must be labelled "requires

@@ -2856,7 +2856,7 @@ export interface components {
             albums: components["schemas"]["Album"][];
             artists: components["schemas"]["Artist"][];
         };
-        /** @description One opaque continuation token per requested group, or null when that group has no further page. Send one back as `cursor` with `types` restricted to the group it came from; combining a cursor with a different query, `limit` or group set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
+        /** @description One opaque continuation token per requested group, or null when that group has no further page. Send one back as `cursor` with `types` restricted to the group it came from — `types=tracks&cursor=…` — because the cursor is a position in that group's ranking. The token carries its group and query, not the `types` set of the request that issued it, so a grouped page continues correctly with a single-group request. Combining a cursor with a different query, a different `limit`, or a different group returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
         SearchCursors: {
             /** @description Cursor for the next page of tracks. */
             tracks?: string | null;

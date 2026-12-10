@@ -233,6 +233,22 @@ are met (first `1.0.0`).
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
 
+### Fixed
+
+- **A grouped `GET /search` page can be continued, which is what the contract always said.**
+  The cursor fingerprint hashed the whole `types` set of the request, so a token issued by a
+  default grouped request (`types` = all three groups, the only shape a first page has) was never
+  accepted by the documented continuation (`types=tracks&cursor=…`, API.md §6
+  and `SearchCursors` in `openapi.yaml`): every grouped page failed `decodeCursor` with 400
+  `cursor_query_mismatch`, and the paging test passed only because it started from a
+  single-group request. The fingerprint is now `{q, limit, page}` — the group the cursor belongs
+  to, not the set it was issued under — with `page` still rejecting a token used for another
+  group, and a limit or query change still returning `cursor_query_mismatch`.
+  `apps/api/test/integration/search.test.ts` takes `nextCursors.tracks` from a grouped
+  `?q=…&limit=1` response and pages with `types=tracks&cursor=…` to completion, asserting no
+  repeats. Non-normative `ServerInfo`/`ServerFeatures` examples in `openapi.yaml` also stop
+  advertising `features.search: false` and the pre-search capability list.
+
 ## [0.1.1] - 2026-12-09
 
 ### Added
