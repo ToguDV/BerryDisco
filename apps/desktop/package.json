@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "package": "electron-builder",
     "package:dir": "pnpm build && electron-builder --dir",
-    "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts --project=journeys",
+    "test:e2e:visual": "playwright test --config e2e/playwright.config.ts --project=visual",
     "package:linux": "electron-builder --linux AppImage deb",
     "package:win": "electron-builder --win nsis",
     "prebuild": "pnpm --filter @berrydisco/design-tokens build"

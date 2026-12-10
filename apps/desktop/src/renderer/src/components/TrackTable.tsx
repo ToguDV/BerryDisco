@@ -120,7 +120,9 @@ const TrackRow = memo(
       >
         <td className="col-index">
           {playing ? (
-            <span className="playing-mark" aria-label="Playing">
+            // `role="img"` is what makes the label announceable: a bare span has the generic
+            // role, and ARIA prohibits naming it (axe `aria-prohibited-attr`).
+            <span className="playing-mark" role="img" aria-label="Playing">
               <i />
               <i />
               <i />

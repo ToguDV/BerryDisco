@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { launchApp, mediaSnapshot, recordMedia, signIn, waitForTracks } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import { apiRequest, login, readLog, readStack } from '../support/stack';
 
 interface RangeRequest {
@@ -66,6 +67,7 @@ test('seek: 70% keeps playing and the media route carries a byte Range', async (
     expect(seekedTo).toBeGreaterThan(durationSeconds * 0.6);
     expect(seekedTo).toBeLessThan(durationSeconds * 0.8);
     expect(afterSeek.paused).toBe(false);
+    await expectAccessible(page, 'player after seek');
 
     // Playback continues past the seek point instead of stalling at it.
     await expect

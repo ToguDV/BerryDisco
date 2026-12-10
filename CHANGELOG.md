@@ -21,6 +21,29 @@ are met (first `1.0.0`).
   and rows get a long-press sheet. `deleteFiles` defaults to `true` and requires typing `DELETE`;
   keeping the file is the alternative in the same dialog. The player queue drops deleted tracks on
   both clients, and stops when the playhead itself is deleted.
+- **The desktop journeys now fail on an accessibility regression.** `@axe-core/playwright` scans
+  nine stable states (connect, library, the upload drawer, the player before and after a seek, the
+  offline library, track details, the remove dialog, and the connect screen again under the shipped
+  CSP) with `wcag2a`, `wcag2aa` and `wcag21aa`; critical and serious violations fail the test and
+  moderate ones are attached to the report as `axe:advisory` annotations
+  (`apps/desktop/e2e/support/axe.ts`, TESTING §10). The first run found one serious violation —
+  `aria-prohibited-attr` on the playing mark, a generic span that a label may not name — fixed by
+  giving it `role="img"` in `TrackTable.tsx` and `QueuePanel.tsx`. axe runs in legacy mode because
+  Playwright's Electron context cannot open the blank page `axe.finishRun` needs, and legacy mode
+  loses only cross-origin frame analysis, of which the renderer has none.
+- **The IPC surface has a contract test.** `apps/desktop/src/main/ipc.test.ts` keeps Electron out of
+  it — a fake IpcMain captures `.handle` and refuses a duplicate channel, and the real preload
+  module is imported — and asserts that all 18 request/response channels are registered once and
+  invoked exactly once, that the preload subscribes to exactly the three main → renderer channels,
+  that an untrusted sender is refused on every channel before parsing, that an invalid payload is
+  `invalid_request` (or, for `telemetry.enqueue`, a rejected invoke), and that `apiRequest` refuses
+  a path the document does not define and forwards the idempotency key (TESTING §7.2).
+- **Four committed visual baselines, opt-in.** `apps/desktop/e2e/specs/visual.spec.ts` resets the
+  library to three fixtures and captures `library` and `upload-drawer` at 1280 × 800 and 1440 × 900
+  with animations disabled; `pnpm test:e2e:visual` runs it as its own Playwright project. It stays
+  out of `pnpm test:e2e:desktop` for two measured reasons: the hidden-window seam never composites,
+  so a screenshot needs a visible window, and the renderer ships no font files, so text follows the
+  host's fontconfig and a baseline is valid only on the image that produced it (TESTING §7.3).
 
 ### Changed
 
