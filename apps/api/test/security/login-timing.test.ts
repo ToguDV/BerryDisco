@@ -17,7 +17,12 @@
  *
  * One clock assertion survives, as a floor rather than a band: the request must spend real hashing
  * time, which a skipped verification cannot. It is one-sided, so a loaded host (durations only go
- * up) cannot fail it. The numbers and the margin are in the case itself.
+ * up) cannot fail it — but the first version compared against an absolute 8 ms and a CI runner
+ * with faster argon2id measured a verified median of 7.27 ms (2026-12-10), which no absolute
+ * number survives. It now compares the unknown-account median against the wrong-password median
+ * **measured in the same run, interleaved**, so the hardware cancels out: a skipped verification
+ * lands near 0.17 of the hashing path, well under the 0.5 the case asserts, while both paths moving
+ * together with load cannot fail it. The numbers and the margin are in the case itself.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { call, createHarness, type Harness } from '../helpers.js';
@@ -143,21 +148,25 @@ describe('SEC-27 unknown-account verification', () => {
     await attempt(UNKNOWN, PASSWORD);
     await attempt(h.config.ADMIN_EMAIL, PASSWORD);
 
-    const samples: number[] = [];
+    // Interleaved, and compared as a ratio between the two hashing paths, so a fast or a loaded
+    // host moves both medians instead of one side of an absolute threshold.
+    const unknown: number[] = [];
+    const known: number[] = [];
     for (let sample = 0; sample < 5; sample += 1) {
-      samples.push((await attempt(UNKNOWN, PASSWORD)).durationMs);
+      unknown.push((await attempt(UNKNOWN, PASSWORD)).durationMs);
+      known.push((await attempt(h.config.ADMIN_EMAIL, PASSWORD)).durationMs);
     }
-    const unknownMedian = median(samples);
+    const unknownMedian = median(unknown);
+    const knownMedian = median(known);
 
-    // One-sided floor, deliberately not a ratio and not a percentage:
-    //  - measured on this host 2026-12-07: unknown-account median 19.6 / 22.0 / 26.9 / 32.5 / 37.7 ms
-    //    across runs (a loaded 12-core box: single samples of the same request ranged 19.3-74.4 ms);
-    //  - with the `DUMMY_HASH` branch replaced by `false` (the regression this guards against) the
-    //    same request measured a 3.5 ms median, because it is then one indexed SELECT;
-    //  - 8 ms is 2.3x above the skipped path and 2.5x below the shortest observed verified path.
-    // A floor can only fail if the request is *too fast*, so a slow or loaded host cannot fail it,
-    // which is exactly what a 15 % mean bound could not promise. It can pass falsely if load inflates
-    // a skipped verification past 8 ms — the structural cases above are the assertion that cannot.
-    expect(unknownMedian).toBeGreaterThan(8);
+    // The regression this guards against (`DUMMY_HASH` replaced by an early return) makes the
+    // unknown path one indexed SELECT: measured on this host 2026-12-07 at a 3.5 ms median against
+    // 19.6–37.7 ms for the verified path, i.e. 0.09–0.18 of it. Both real paths hash, so their
+    // medians differ by a fraction of each other, far above the 0.5 floor; the CI runner's faster
+    // argon2id (7.27 ms verified, 2026-12-10) leaves the ratio untouched.
+    //
+    // This cannot pass if both paths skip hashing: the structural cases above assert that exactly
+    // one native verification with the documented cost parameters runs on each.
+    expect(unknownMedian).toBeGreaterThan(knownMedian * 0.5);
   });
 });
