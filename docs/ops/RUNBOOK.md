@@ -297,7 +297,7 @@ only; the server and the library are untouched, and no client state lives outsid
 directory below.
 
 > **Status of this procedure: written, not executed.** Auto-update is wired
-> ([ADR-0021](../adr/0022-desktop-auto-update.md)) but no real install has run it: macOS/Windows
+> ([ADR-0022](../adr/0022-desktop-auto-update.md)) but no real install has run it: macOS/Windows
 > signing is deferred by the owner (2026-12-10), Squirrel.Mac refuses unsigned updates, and an
 > unnotarized arm64 build does not launch ([CI_CD](CI_CD.md) §8.2). Treat the commands as a plan
 > to rehearse on the first signed build, not as evidence. The policy pieces that *are* tested
@@ -325,7 +325,7 @@ In order — fix forward first, it is the only step that reaches installs that a
    on every launch, quit it and delete the pending update in the updater's cache (`<product>-updater`
    under the OS cache directory electron-updater reports in its log), then relaunch; it will
    re-check the feed (now fixed or drafted per steps 1–2). To stop checks entirely on one machine
-   while diagnosing, launch with `BERRYDISCO_AUTO_UPDATE=off` (the E2E seam; ADR-0021).
+   while diagnosing, launch with `BERRYDISCO_AUTO_UPDATE=off` (the E2E seam; ADR-0022).
 
 Diagnosis before acting: the main-process log lines are `autoupdate.checking` (with `feedPath`,
 the scheme-less feed URL), `autoupdate.available`, `autoupdate.downloaded`,

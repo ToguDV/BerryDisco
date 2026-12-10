@@ -324,7 +324,7 @@ The "never built" half of that sentence stays true until a `workflow_dispatch` r
 
 ### 8.2 Auto-update (M3)
 
-Auto-update is wired in the main process ([ADR-0021](../adr/0022-desktop-auto-update.md),
+Auto-update is wired in the main process ([ADR-0022](../adr/0022-desktop-auto-update.md),
 2026-12-10): `electron-updater` (^6.8.11) is a runtime dependency of `apps/desktop`, and
 `src/main/auto-update.ts` implements the full §8.2 list — `autoDownload: true`,
 `autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
@@ -371,7 +371,7 @@ procurement problem, not an engineering one. The mitigation humans see is an exp
 silent install experience: before a downloaded unsigned update is installed, the main process
 shows a modal naming the build as unsigned (`This build is unsigned.`, `Install update` /
 `Later`, default `Later`), and declining also disarms install-on-quit so the update is not
-installed silently at the next quit (ADR-0021). This replaced an earlier version of this
+installed silently at the next quit (ADR-0022). This replaced an earlier version of this
 paragraph that described a first-launch modal and a permanent About-panel `unsigned build`
 label: neither was in the tree, and this paragraph no longer claims them. No security theatre,
 no hiding it.

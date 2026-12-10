@@ -487,8 +487,8 @@ never in colour alone; the berry tint is reinforcement. Their slots in the trans
 MVP reserved them, so the bar did not reflow when they were enabled.
 
 **Resume from another device** is an offer, not an action: when another device stopped more than
-five seconds into this track and before its last 5 %, one button reads `Continue from 3:03` above the
-seek. Pressing it moves the playhead; ignoring it leaves playback alone. There is no sentence, no
+five seconds into this track and before its last 5 %, one button reads `Continue from 3:03` below
+the seek, above the transport row. Pressing it moves the playhead; ignoring it leaves playback alone. There is no sentence, no
 dialog and no second button (R1, R4), and the position comes from `GET /server/playback`, filtered to
 other devices and to listens that did not finish.
 
@@ -859,7 +859,7 @@ users report the confirmation as too heavy, M3 revisits a trash directory.
 2. **Desktop offline listening.** §9 forbids an offline mutation queue, but read-caching audio on
    desktop is not decided. Current answer: no — the phone is the offline client.
 3. **Multi-device resume (M3).** Decided and shipped on Android: `GET /server/playback` exists, the
-   offer is one button above the seek (`Continue from 3:03`), and the player reports `positionMs` with
+   offer is one button below the seek (`Continue from 3:03`), and the player reports `positionMs` with
    every listen so the next device has a position. A "continue listening" list across tracks is not
    built; the queue stays the user's.
    **Lyrics stay deferred** (§11.5): the now-playing tab keeps its `Arrives in M4` placeholder until
