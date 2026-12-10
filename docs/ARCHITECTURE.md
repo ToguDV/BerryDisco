@@ -665,6 +665,7 @@ capabilities in `/server/info`.
 | [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted |
 | [0019](adr/0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted |
 | [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
+| [0021](adr/0021-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 | [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
 | [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
 
