@@ -57,6 +57,12 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX IF NOT EXISTS playlist_mutations_batch ON playlist_mutations (batch_key, id);
     `,
   },
+  {
+    version: 3,
+    sql: `
+      ALTER TABLE playlist_mutations ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 export const APP_DATABASE_VERSION = MIGRATIONS.at(-1)?.version ?? 0;

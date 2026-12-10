@@ -8,19 +8,25 @@ import type { ApiFailure } from '@/core/errors/apiFailure';
  * module is the client half of that exception, and it states the three rules the screens and the
  * replay both rely on:
  *
- * 1. **One batch, one key.** Queued operations below the contract's ceiling (100) form one batch
- *    and share one `Idempotency-Key` for their whole life, minted when the *first* operation is
- *    queued. The key is stored with the rows, so a replay after a process kill sends the same key
- *    with the same body — which is exactly the case `POST /playlists/mutations` answers with its
- *    stored response and `Idempotent-Replay: true`. A second attempt therefore cannot apply
- *    anything twice.
- * 2. **Discard only on acknowledgement.** Rows leave the queue when the server answered 200, never
- *    on a send. A response lost in flight leaves the batch queued under the same key, and the next
- *    replay is a no-op on the server.
+ * 1. **One batch, one key — and the key freezes when the batch is sent.** Queued operations below
+ *    the contract's ceiling (100) form one batch and share one `Idempotency-Key`, minted when the
+ *    *first* operation is queued. The key is stored with the rows, so a replay after a process
+ *    kill sends the same key with the same body — which is exactly the case
+ *    `POST /playlists/mutations` answers with its stored response and `Idempotent-Replay: true`. A
+ *    second attempt therefore cannot apply anything twice. Because of that, a row may only join an
+ *    *open* batch: once a batch has been sent it is sealed, and an edit made after the send starts
+ *    gets a fresh key (`MutationQueue.seal`), or it would ride a key the server already knows and
+ *    be answered with the stored response — applied nothing, dropped silently.
+ * 2. **Discard only on acknowledgement, and only what was sent.** Rows leave the queue when the
+ *    server answered 200, addressed by `localId` — never by batch key and never on a send. A
+ *    response lost in flight leaves the batch queued under the same key, and the next replay is a
+ *    no-op on the server.
  * 3. **The queue is ordered and bounded.** Operations replay in the order they were made (API.md
  *    §8.4: the batch is atomic and applies in array order), and a batch is never more than 100
- *    operations: the tail stays queued for the next replay, so a long offline session replays in
- *    batches instead of being refused with a 400.
+ *    operations: rows past the ceiling are sealed into the next batch by `MutationQueue.seal` and
+ *    stay queued for the next replay, so a long offline session replays in batches instead of
+ *    being refused with a 400 — and the acknowledgement of the first 100 cannot take the tail with
+ *    it.
  *
  * What is *not* queued, and why: a create names no server id yet, so it would need an alias table
  * and an overlay of pending playlists for the list and the detail route to agree with it, and a
@@ -60,15 +66,30 @@ export type MutationReplayResult = {
 
 /** The durable store. One implementation is SQLite (`sqliteMutationQueue.ts`), one is memory. */
 export interface MutationQueue {
-  /** Appends an operation to the open batch, or starts a batch with `newKey`. */
+  /**
+   * Appends an operation to the open batch, or starts a batch with `newKey`. A sealed batch is
+   * closed: the row starts a new one, because a key that has been sent cannot accept a new body.
+   */
   enqueue(
     operation: PlaylistMutation,
     options: { newKey: () => string; now: number },
   ): Promise<QueuedMutation>;
   /** Rows in insertion order, at most `limit`. */
   pending(limit?: number): Promise<QueuedMutation[]>;
-  /** Drops the rows the server acknowledged — a whole batch, by key. */
-  acknowledge(batchKey: string): Promise<void>;
+  /**
+   * Freezes the batch about to be sent: the rows in `sent` are sealed under `batchKey`, and any row
+   * of that batch that is *not* in `sent` — the tail past the ceiling, an edit that arrived while a
+   * previous attempt was in flight — is moved to a fresh key minted by `newKey`, still unsealed.
+   * Returns how many rows moved. Called before the request goes out, so the body cannot grow
+   * between the decision to send and the send itself.
+   */
+  seal(
+    batchKey: string,
+    sent: readonly number[],
+    options: { newKey: () => string },
+  ): Promise<number>;
+  /** Drops exactly the rows the server acknowledged, by `localId`. Never a batch key. */
+  acknowledge(localIds: readonly number[]): Promise<void>;
   /** How many rows are waiting, for the settings line and for tests. */
   count(): Promise<number>;
 }
