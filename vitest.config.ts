@@ -82,7 +82,8 @@ export default defineConfig({
         // Measured global over the 158 files matched by `include` (18 833 lines):
         //   lines 56.36-56.48%  branches 74.19-74.27%  functions 80.49%  statements = lines
         // The low global is honest, not a harness fault: `apps/desktop` is most of those
-        // files (76 of 158) at 28.27% lines, because its renderer and Electron main process
+        // files (76 of 158) at 33.74% lines after the renderer component tests (28.27% before
+        // them), because its renderer and Electron main process
         // are exercised by the Playwright journeys (§7.3), which run outside this coverage
         // map — see docs/qa/TESTING.md §2.
         lines: 56,
@@ -99,7 +100,9 @@ export default defineConfig({
         // `domain/recommendations.ts` (100% on every axis).
         // The precise split of the global (2026-12-10, reused-database run, lines /
         // branches / functions): apps/api 83.39 / 76.47 / 91.83; apps/worker 81.35 / 68.41 /
-        // 96.40; apps/desktop 28.27 / 73.75 / 67.24; packages/auth 93.44 / 68.18 / 100;
+        // 96.40; apps/desktop 33.74 / 74.52 / 67.45 (after the renderer component tests; see
+        // the `apps/desktop/**` floor below for the two-run measurement); packages/auth
+        // 93.44 / 68.18 / 100;
         // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 68.75 / 90;
         // packages/db 83.58 / 84.62 / 39.39; packages/fs 94.96 / 84.51 / 93.02.
         // Statements equal lines for every group.
@@ -120,6 +123,19 @@ export default defineConfig({
           branches: 87, // measured 87.50% (64 branches)
           functions: 100, // measured 100%
           statements: 86, // measured 86.47%
+        },
+        // Renderer component tests (`DeleteTracksDialog.test.tsx`, `TrackTable.test.tsx`,
+        // jsdom via a per-file docblock) landed 2026-12-10. Two consecutive desktop coverage
+        // runs (`vitest run --coverage apps/desktop/src`) measured lines 33.74%
+        // (3173/9405, identical on both), branches 74.60% then 74.52% (931 then 930/1248)
+        // and functions 67.45% (259/384, identical on both); statements = lines. The same
+        // command before those suites measured 28.36% lines (2667/9405), 73.87% branches
+        // and 67.24% functions. Floors sit just under the lower run, as for the globals.
+        'apps/desktop/**': {
+          lines: 33,
+          branches: 74,
+          functions: 67,
+          statements: 33,
         },
       },
     },

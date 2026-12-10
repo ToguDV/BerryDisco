@@ -15,6 +15,20 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Desktop renderer component tests, and a coverage floor for `apps/desktop/**`.**
+  `@testing-library/react` and `jsdom` are root devDependencies (test-only, so neither reaches
+  the production bundle or the packaged app), used through a per-file
+  `// @vitest-environment jsdom` docblock so the node-environment suites are unchanged.
+  `DeleteTracksDialog.test.tsx` (6 cases) proves the dialog names the track or the count, the
+  file deletion is explicit and gated on typing `DELETE`, unchecking it renames the action, and
+  cancel closes without calling the mutation; `TrackTable.test.tsx` (3 cases) proves the
+  selection bar counts (singular and plural), clears, and opens that dialog through `Remove…`.
+  Two consecutive coverage runs measured `apps/desktop` at 33.74% lines (3173/9405), 74.52–74.60%
+  branches (930–931/1248) and 67.45% functions (259/384), against 28.36/73.87/67.24 before;
+  `vitest.config.ts` now gates `apps/desktop/**` at 33/74/67/33, so `pnpm coverage` goes red on
+  a renderer regression. The desktop unit count in `TESTING.md` §2 is now twenty-three files /
+  204 cases. No production renderer code changed.
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
