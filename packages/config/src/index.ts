@@ -33,6 +33,7 @@ const envSchema = z.object({
   LIBRARY_SCAN_ROOTS: z.string().default(''),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  FFMPEG_PATH: z.string().default(''),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
 
   MIGRATIONS_DIR: z.string().optional(),
@@ -50,6 +51,8 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   maxUploadBytes: number;
   maxTrackDurationSec: number;
   isProduction: boolean;
+  /** Binary the worker spawns for ffmpeg work; `ffmpeg` when `FFMPEG_PATH` is empty. */
+  ffmpegPath: string;
 }
 
 const PLACEHOLDERS = ['CHANGE_ME', 'change-me', 'example', 'your-secret'];
@@ -103,6 +106,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxUploadBytes: raw.MAX_UPLOAD_MB * 1024 * 1024,
     maxTrackDurationSec: raw.MAX_TRACK_DURATION_SEC,
     isProduction: raw.NODE_ENV === 'production',
+    ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
   };
 }
 

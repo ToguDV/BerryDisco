@@ -46,6 +46,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     MAX_UPLOAD_MB: 8,
     MAX_TRACK_DURATION_SEC: 14_400,
     WORKER_CONCURRENCY: 2,
+    FFMPEG_PATH: '',
     JOB_RETENTION_HOURS: 72,
     MIGRATIONS_DIR,
     METRICS_ENABLED: false,
@@ -57,6 +58,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     maxUploadBytes: 8 * 1024 * 1024,
     maxTrackDurationSec: 14_400,
     isProduction: false,
+    ffmpegPath: 'ffmpeg',
     ...overrides,
   };
   return {

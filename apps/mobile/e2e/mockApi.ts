@@ -265,6 +265,9 @@ export async function installMockApi(pageUnderTest: Page, options: MockOptions =
         addedLast7Days: 12,
         totalDurationMs: 2_651_000,
         totalFileSizeBytes: 41_280_000,
+        featuresAnalyzedCount: 8000,
+        featuresPendingCount: 1214,
+        featuresFailedCount: 0,
         lastPlaybackAt: '2026-12-04T21:12:00Z',
         generatedAt: '2026-12-05T10:15:00Z',
       });

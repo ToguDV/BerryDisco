@@ -1852,9 +1852,9 @@ export interface components {
             totalFileSizeBytes: number;
             /** @description Tracks with completed audio features (`track_features.status = done`). */
             featuresAnalyzedCount: number;
-            /** @description Tracks still awaiting analysis */
+            /** @description Tracks still awaiting analysis, including retryable failures (failed rows with attempts left). Equals `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs. */
             featuresPendingCount: number;
-            /** @description Tracks whose analysis exhausted its attempts without producing features. */
+            /** @description Tracks whose analysis terminally failed (attempts exhausted, `track_features.status = failed` with no attempts left) without producing features. */
             featuresFailedCount: number;
             /**
              * Format: date-time
@@ -2873,6 +2873,9 @@ export interface operations {
                      *       "addedLast7Days": 41,
                      *       "totalDurationMs": 1140480000,
                      *       "totalFileSizeBytes": 318767104000,
+                     *       "featuresAnalyzedCount": 3900,
+                     *       "featuresPendingCount": 412,
+                     *       "featuresFailedCount": 0,
                      *       "lastPlaybackAt": "2026-12-04T22:41:09Z",
                      *       "generatedAt": "2026-12-05T10:15:00Z"
                      *     }

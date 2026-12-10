@@ -1,8 +1,11 @@
 -- M4 audio analysis (ADR-0012, ADR-0006 tier 3). One row per analysed track, written only when
--- an attempt terminates: `done` carries the complete feature set, `failed` records that the
--- attempts are exhausted so the backfill sweep stops re-enqueueing the track. A track with no
--- row is pending work, which is what makes the low-priority backfill resumable after a restart
--- without recomputing finished tracks.
+-- a pg-boss round terminates: `done` carries the complete feature set; `failed` records the
+-- round's failure and the attempts so far. A `failed` row is terminal only once
+-- `attempts >= 3` (FEATURES_MAX_ATTEMPTS in the worker); below that it is retryable — the
+-- backfill sweep re-enqueues it and `/server/stats` counts it as pending, not failed. At
+-- `attempts >= 3` the sweep stops re-enqueueing the track. A track with no row is pending
+-- work, which is what makes the low-priority backfill resumable after a restart without
+-- recomputing finished tracks.
 --
 -- The 512-dim embedding is a plain `double precision[]` with a cardinality check, not a
 -- pgvector column: neither `postgres:16-alpine` (deploy/, the test database) ships the vector
@@ -24,6 +27,8 @@ CREATE TABLE IF NOT EXISTS track_features (
   -- Where the numbers came from: `essentia` (essentia.js WASM in the worker) or
   -- `signal-fallback` (BerryDisco's deterministic estimators over the decoded signal, used
   -- only when the WASM analyser cannot run). Never recorded as essentia when it was not.
+  -- `none` on `failed` rows: no analysis produced them, so `source`/`analyzer_version`
+  -- are meaningless there (the row's `error` and `attempts` are the record).
   source         text NOT NULL,
   analyzer_version text NOT NULL,
   error          text,
@@ -34,7 +39,7 @@ CREATE TABLE IF NOT EXISTS track_features (
   CONSTRAINT track_features_status_check
     CHECK (status IN ('done', 'failed')),
   CONSTRAINT track_features_source_check
-    CHECK (source IN ('essentia', 'signal-fallback')),
+    CHECK (source IN ('essentia', 'signal-fallback', 'none')),
   CONSTRAINT track_features_bpm_check
     CHECK (bpm IS NULL OR bpm > 0),
   CONSTRAINT track_features_valence_check

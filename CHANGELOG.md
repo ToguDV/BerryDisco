@@ -18,10 +18,24 @@ are met (first `1.0.0`).
   its `.wasm` stays resolvable); when the WASM analyser cannot run, deterministic signal
   estimators produce the row instead, recorded as `signal-fallback` — never as essentia.
   Valence is BerryDisco's documented heuristic in both paths (essentia core has no valence
-  algorithm). The backfill is resumable: only terminal rows are stored, the sweep re-sends
-  tracks without a `done` row, and a restart recomputes none of them. Progress is visible in
+  algorithm). The backfill is resumable: rows are stored when a job round terminates, the
+  sweep re-sends tracks without a `done` row (a `failed` row is terminal only at
+  `attempts >= 3`; below that it counts as pending), and a restart recomputes none of them. Progress is visible in
   `GET /server/stats` (`featuresAnalyzedCount`, `featuresPendingCount`,
   `featuresFailedCount`). The runtime image now ships ffmpeg, which M4 decoding requires.
+
+### Fixed
+
+- **M4 track-features review corrections.** The `featuresPendingCount` description in
+  `openapi.yaml` is now quoted (the unquoted comma split the flow mapping and dropped the
+  pending/failed formula from the contract and both generated artefacts) and the
+  `GET /server/stats` response example carries the three counters. Stats now count only
+  terminal failures (`failed` with `attempts >= 3`) as `featuresFailedCount`; a retryable
+  `failed` row counts as pending, matching the sweep. Analysis decoding uses the validated
+  `FFMPEG_PATH`/`config.ffmpegPath` instead of an undocumented `BERRYDISCO_FFMPEG` env var.
+  The backfill sweep pages until the backlog is enqueued (bounded at 10,000 jobs per run)
+  instead of 500 tracks per 6-hourly GC. ADR-0012 records the `double precision[]`
+  embedding decision in place of pgvector.
 
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to

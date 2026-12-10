@@ -220,7 +220,9 @@ Variables not visible above, all from `.env` and validated at boot by Zod: `PUBL
 match the proxy URL; it is not used to bind anything), `MAX_UPLOAD_MB` (default `2048`, must be ≤
 the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,aiff`), `LOG_LEVEL`
 (`info`), `CORS_ORIGINS` (empty; native clients do not need it), `METRICS_ENABLED` (`false`),
-`PUID`/`PGID` (`1000`). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
+`PUID`/`PGID` (`1000`), `FFMPEG_PATH` (empty; the worker's ffmpeg binary for M4 analysis
+decoding — and any other ffmpeg work — parsed into `config.ffmpegPath`, default `ffmpeg`
+when empty; leave empty to use the image's binary). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
 mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
 only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
 consumed by no code path in v1: the manual rescan takes an explicit path (`pnpm cli rescan --path`),

@@ -9,10 +9,13 @@ import { spawn } from 'node:child_process';
 import { ANALYSIS_SAMPLE_RATE } from './signal.js';
 
 export const ANALYSIS_MAX_SECONDS = 300;
-/** `BERRYDISCO_FFMPEG` overrides the binary when ffmpeg is not on PATH (tests, odd images). */
-export const FFMPEG_BINARY = process.env.BERRYDISCO_FFMPEG ?? 'ffmpeg';
 
-export async function decodeToPcm(filePath: string): Promise<Float32Array> {
+/**
+ * Decodes `filePath` with `ffmpegBinary`. The binary comes from the validated config
+ * (`config.ffmpegPath`, set via `FFMPEG_PATH`) threaded in by the caller — never from a
+ * process-wide env var here, so there is one knob and the operator cannot set two.
+ */
+export async function decodeToPcm(filePath: string, ffmpegBinary = 'ffmpeg'): Promise<Float32Array> {
   const args = [
     '-v', 'error',
     '-i', filePath,
@@ -23,7 +26,7 @@ export async function decodeToPcm(filePath: string): Promise<Float32Array> {
     '-',
   ];
   return new Promise<Float32Array>((resolve, reject) => {
-    const child = spawn(FFMPEG_BINARY, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(ffmpegBinary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const chunks: Buffer[] = [];
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -32,7 +35,7 @@ export async function decodeToPcm(filePath: string): Promise<Float32Array> {
       if (stderr.length > 4_000) stderr = stderr.slice(-4_000);
     });
     child.on('error', (error) => {
-      reject(new Error(`ffmpeg could not be started (${FFMPEG_BINARY}): ${error.message}`));
+      reject(new Error(`ffmpeg could not be started (${ffmpegBinary}): ${error.message}`));
     });
     child.on('close', (code) => {
       if (code !== 0) {
