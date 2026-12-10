@@ -14,8 +14,11 @@ import { EmptyState, ErrorBanner, Field, PageHeader, SkeletonRows } from '../com
 /**
  * `GET /search` (M3), gated on the `search` capability: a server without it never
  * renders this surface (the route redirects to Tracks, the nav item is hidden).
- * Server state is TanStack Query only — the deferred value is the debounce, and
- * the query follows it; no effect fetches anything.
+ * Server state is TanStack Query only. `useDeferredValue` is a transition hint
+ * that keeps the input responsive under load; it is not a debounce timer, so on
+ * an idle renderer it settles on each keystroke and each settled value issues
+ * one `GET /search` (bounded by the 120/min bucket in API.md §11). No effect
+ * fetches anything; the query follows the deferred value.
  */
 export function SearchPage(): ReactNode {
   const session = useSessionState();

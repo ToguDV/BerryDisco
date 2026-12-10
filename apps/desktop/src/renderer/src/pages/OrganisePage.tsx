@@ -42,7 +42,7 @@ export function OrganisePage(): ReactNode {
             <>
               <span className="t-numeric-md">{plural(data.summary.moves, 'move')}</span>
               <span className="dim">·</span>
-              <span className="t-numeric-md">{plural(data.summary.unchanged, 'unchanged')}</span>
+              <span className="t-numeric-md">{formatCount(data.summary.unchanged)} unchanged</span>
               {data.summary.collisions > 0 ? (
                 <>
                   <span className="dim">·</span>

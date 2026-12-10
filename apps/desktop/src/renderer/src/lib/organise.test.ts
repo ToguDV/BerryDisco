@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { organiseApplySchema } from '@berrydisco/contracts';
 import { canApplyOrganise, ORGANISE_CONFIRMATION, organiseApplyBody } from './organise';
 
 describe('organise confirmation', () => {
@@ -16,6 +17,9 @@ describe('organise confirmation', () => {
   });
 
   it('sends the contract body the server validates', () => {
-    expect(organiseApplyBody()).toEqual({ confirm: true });
+    // Assert against the contract schema, not the helper's own literal: if the
+    // contract body changes, this fails instead of mirroring the change.
+    expect(() => organiseApplySchema.parse(organiseApplyBody())).not.toThrow();
+    expect(organiseApplyBody()).toEqual(organiseApplySchema.parse({ confirm: true }));
   });
 });

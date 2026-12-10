@@ -162,7 +162,7 @@ async function bootstrap(): Promise<void> {
   serveRenderer(join(__dirname, '../renderer'));
   createWindow();
 
-  // Desktop auto-update (ADR-0021, docs/ops/CI_CD.md §8.2). The dialog is the unsigned-build
+  // Desktop auto-update (ADR-0022, docs/ops/CI_CD.md §8.2). The dialog is the unsigned-build
   // confirmation §8.2 requires before an install: today's builds are unsigned (macOS signing
   // and Windows signing are deferred by the owner, 2026-12-10), so `unsignedBuild` stays true
   // and declining also disarms install-on-quit inside `auto-update.ts` — no silent install.

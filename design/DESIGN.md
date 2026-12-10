@@ -183,7 +183,7 @@ the model does.
 ```
 ┌───────────────────────────────┬──────────────────────────────────────────────┐
 │ SIDEBAR 248                   │ TOPBAR 56                                    │
-│                               │  [search 280] [genre ▾] [format ▾] [upload] │
+│                               │  [upload]                                  │
 │ ◉ brand mark   Library badge  ├──────────────────────────────────────────────┤
 │                               │                                              │
 │ ── Browse ──                  │  ROUTE CONTENT                               │
@@ -193,14 +193,15 @@ the model does.
 │  Genres                       │   Album      240px art + track list          │
 │                               │   Artist     header + albums + tracks        │
 │  Needs review  (2)  filter    │   Playlist   header + ordered rows           │
-│                               │   Collection rules + result rows             │
+│  Search                       │   Collection rules + result rows             │
+│                               │   Search     grouped results by entity       │
 │ ── Playlists ──              │   Upload     drawer (over any route)         │
-│  Late night                   │   Stats      M3 preview                      │
-│  New in, 30 days              │                                              │
+│  Late night                   │   Stats      ranked track/album/artist lists │
+│  New in, 30 days              │   Organise   dry-run rename diff (Settings)  │
 │  + New playlist               │                                              │
 │                               │                                              │
 │  Upload        (4)            │                                              │
-│  Stats         M3             │                                              │
+│  Stats                        │                                              │
 │ ─────────────────             │                                              │
 │  ● pi5.lan · 9,214 tracks     │                                              │
 │  412 GB used                  │                                              │
@@ -215,10 +216,11 @@ the model does.
 ```
 
 Routes are addressable (`/tracks`, `/albums/:id`, `/artists/:id`, `/genres/:slug`,
-`/playlists/:id`, `/collections/:id`, `/upload`, `/stats`, `/settings/*`) so that Back, deep
+`/playlists/:id`, `/collections/:id`, `/upload`, `/search`, `/stats`, `/organise`, `/settings/*`) so that Back, deep
 links and window restore behave. Overlays (queue, upload drawer) are NOT routes: closing the
-drawer returns to the route underneath. Playlists and collections are MVP; `Stats` renders an
-`M3` pill and a labelled placeholder rather than a dead link. Routes exist from day one so deep
+drawer returns to the route underneath. Playlists and collections are MVP; Search, Stats and
+Organise are implemented and capability-gated: without the capability the nav item is hidden and
+the route redirects to Tracks, so an older server degrades by absence. Routes exist from day one so deep
 links never 404 in a confusing way (§4).
 
 ### 3.2 Android (React Native)
@@ -303,13 +305,13 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
-| 19 | Stats | Plays over time, top artists, composition | (read-only) | Desktop implemented, gated on `stats.detail`; the nav item and route render nothing without it | **M3** | E: icon + `No plays yet` · L: skeleton rows · Err: per-list banner with Retry |
+| 19 | Stats | Top tracks, top albums and top artists ranked by play count (no plays-over-time series or composition breakdown in the shipped screen) | (read-only) | Desktop implemented, gated on `stats.detail`; the nav item and route render nothing without it | **M3** | E: icon + `No plays yet` · L: skeleton rows · Err: per-list banner with Retry |
 | 20 | Search | Cross-entity query | Open result | Desktop implemented, gated on the `search` capability (`features.search`); the nav item and route render nothing without it | **M3** | E: `No results for "<query>"` echoes the query as data · L: 6 skeleton rows · Err: banner with Retry |
 | 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
-| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
+| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
 designed once. They ship empty-but-labelled, and no other screen may link to them as if complete.

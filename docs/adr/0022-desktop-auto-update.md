@@ -1,4 +1,4 @@
-# 0021 — Desktop auto-update through electron-updater, gated on an unsigned-build dialog
+# 0022 — Desktop auto-update through electron-updater, gated on an unsigned-build dialog
 
 - **Status:** Accepted (2026-12-10)
 - **Date:** 2026-12-10

@@ -2,6 +2,7 @@ import { renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { launchApp, signIn, waitForTracks } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import { randomUUID } from 'node:crypto';
 import {
   apiRequest,
@@ -34,6 +35,7 @@ test('search: the seeded track is found through the capability-gated surface', a
     const table = page.getByRole('table', { name: 'Search tracks' });
     await expect(table.locator('tbody tr').first()).toBeVisible();
     await expect(table).toContainText(state.seeded!.trackTitle);
+    await expectAccessible(page, 'search results');
   } finally {
     await launched.close();
   }
@@ -72,6 +74,7 @@ test('stats: a recorded play appears in Top tracks', async () => {
     await page.getByRole('link', { name: 'Stats' }).click();
     await expect(page.getByRole('heading', { name: 'Top tracks' })).toBeVisible();
     await expect(page.getByText(state.seeded!.trackTitle, { exact: true }).first()).toBeVisible();
+    await expectAccessible(page, 'stats lists');
   } finally {
     await launched.close();
   }
@@ -112,6 +115,7 @@ test('organise: the dry-run moves nothing and apply waits for the typed word', a
       [state.seeded!.trackId],
     );
     expect(before[0]?.file_path).toBe(wrongRelative);
+    await expectAccessible(page, 'organise plan');
 
     await page.getByRole('button', { name: /^Organise 1 track$/ }).click();
     const dialog = page.getByRole('dialog');
@@ -119,6 +123,7 @@ test('organise: the dry-run moves nothing and apply waits for the typed word', a
     await expect(confirm).toBeDisabled();
     await dialog.getByLabel('Type ORGANISE to confirm').fill('ORGANISE');
     await expect(confirm).toBeEnabled();
+    await expectAccessible(page, 'organise dialog');
     await confirm.click();
     await expect(dialog).toHaveCount(0);
 

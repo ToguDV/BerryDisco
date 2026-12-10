@@ -1,6 +1,6 @@
 /**
  * The auto-update policy against a fake updater: scheduling, prerelease gating, feed logging and
- * the unsigned-install dialog ([ADR-0021](../../../../docs/adr/0021-desktop-auto-update.md)).
+ * the unsigned-install dialog ([ADR-0022](../../../../docs/adr/0022-desktop-auto-update.md)).
  *
  * These tests would fail without `auto-update.ts`: the module is the only place the 6 h interval,
  * the `-rc.` rule and the "declining also disables `autoInstallOnAppQuit`" rule exist. They prove

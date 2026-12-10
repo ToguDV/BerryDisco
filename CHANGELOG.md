@@ -143,7 +143,7 @@ are met (first `1.0.0`).
   keeping the file is the alternative in the same dialog. The player queue drops deleted tracks on
   both clients, and stops when the playhead itself is deleted.
 - **The desktop client now consumes its update feed.** `electron-updater` (^6.8.11) and the
-  main-process wiring (`src/main/auto-update.ts`, ADR-0021): `autoDownload` and
+  main-process wiring (`src/main/auto-update.ts`, ADR-0022): `autoDownload` and
   `autoInstallOnAppQuit` on, a check on launch and every 6 h, `allowPrerelease` only for
   `-rc.` builds, the resolved feed URL logged on every check. Builds are still unsigned
   (macOS/Windows signing deferred by the owner, 2026-12-10), so a downloaded update installs
@@ -209,6 +209,18 @@ are met (first `1.0.0`).
   file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
+
+### Fixed
+
+- **Desktop search/stats/organise gate and documentation drift.** The three new journeys in
+  `search-stats-organise.spec.ts` now end in the axe scan (§10 of `docs/qa/TESTING.md`), bringing
+  the scanned states to thirteen across fifteen tests in nine spec files; the auto-update ADR is
+  renumbered from the duplicated 0021 to 0022 (transcode cache keeps 0021) and its cross-references
+  updated; `track_features` migration references point at 0008; `DESIGN.md` §3.1 and `mockup.html`
+  describe the implemented capability-gated Search/Stats/Organise shell instead of the M3 preview;
+  and the `verify` table in `AGENTS.md` lists `contract:lint` as step 3. No physical-device or
+  code-signing claim is made: Android on a physical device and macOS/Windows signing/notarisation
+  remain owner-deferred exceptions (TESTING §12.1).
 
 ## [0.1.1] - 2026-12-09
 

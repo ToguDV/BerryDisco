@@ -38,7 +38,7 @@ export async function launchApp(
       // test seam in `apps/desktop/src/main/index.ts` that skips `show()`; set
       // `BERRYDISCO_E2E_WINDOW=visible` in the shell to watch a journey while debugging.
       // The packaged binary must not phone the update feed (or show an install dialog) mid-journey
-      // (ADR-0021): `BERRYDISCO_AUTO_UPDATE=off` is the seam in `main/index.ts`.
+      // (ADR-0022): `BERRYDISCO_AUTO_UPDATE=off` is the seam in `main/index.ts`.
       BERRYDISCO_AUTO_UPDATE: 'off',
       BERRYDISCO_E2E_WINDOW: windowMode,
     },
