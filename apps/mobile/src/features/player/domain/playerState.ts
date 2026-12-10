@@ -1,5 +1,5 @@
 import type { Track } from '@/features/library/domain/entities';
-import { linearOrder, nextInOrder, previousInOrder, type RepeatMode } from './playOrder';
+import { nextInOrder, type RepeatMode } from './playOrder';
 
 /**
  * Where the player is, as one immutable value.
@@ -74,8 +74,6 @@ export const playerSelectors = {
     currentTrack(state) !== null && (positionInOrder(state) > 0 || state.positionMs > 0),
   progress: (state: PlayerState) =>
     state.durationMs <= 0 ? 0 : Math.min(1, Math.max(0, state.positionMs / state.durationMs)),
-  /** The queue index one step back in the order, for tests and the panel. */
-  orderPrevious: (state: PlayerState) => previousInOrder(state.order, state.index),
 };
 
 export function copyPlayer(
@@ -118,20 +116,4 @@ export function samePlayerState(a: PlayerState, b: PlayerState): boolean {
     a.queue.length === b.queue.length &&
     (currentTrack(a)?.id ?? '') === (currentTrack(b)?.id ?? '')
   );
-}
-
-/** A fresh state for a queue whose order is the linear one, modes carried over by `changes`. */
-export function queuePlayer(
-  queue: Track[],
-  index: number,
-  changes: Partial<PlayerState> = {},
-): PlayerState {
-  return {
-    ...idlePlayer,
-    ...changes,
-    queue,
-    index,
-    order: changes.order ?? linearOrder(queue.length),
-    resume: null,
-  };
 }

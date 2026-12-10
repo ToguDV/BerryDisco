@@ -3,7 +3,6 @@ import {
   aliasesFromResults,
   batchOf,
   operationsOf,
-  resolvePlaylistId,
   shouldQueueOffline,
   type QueuedMutation,
 } from '../domain/mutations';
@@ -173,8 +172,8 @@ describe('aliases', () => {
       { index: 0, type: 'create_playlist', playlistId: 's1', clientId: 'c1', itemCount: 0 },
       { index: 1, type: 'add_items', playlistId: 's1', clientId: null, itemCount: 2 },
     ]);
-    expect(resolvePlaylistId('c1', aliases)).toBe('s1');
-    expect(resolvePlaylistId('s1', aliases)).toBe('s1');
+    expect(aliases.get('c1')).toBe('s1');
+    expect(aliases.get('s1')).toBeUndefined();
   });
 });
 

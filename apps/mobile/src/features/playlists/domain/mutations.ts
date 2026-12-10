@@ -144,11 +144,6 @@ export function aliasesFromResults(results: MutationReplayResult['results']): Ma
   return aliases;
 }
 
-/** Resolves a `clientId` alias to its server id, leaving a real id untouched. */
-export function resolvePlaylistId(id: string, aliases: ReadonlyMap<string, string>): string {
-  return aliases.get(id) ?? id;
-}
-
 /**
  * Whether a failure means "the server never saw it", which is the only case worth queueing.
  *
