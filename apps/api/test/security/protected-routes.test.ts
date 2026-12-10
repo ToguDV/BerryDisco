@@ -50,6 +50,7 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'GET', path: `/collections/${COLLECTION}/tracks` },
   { method: 'GET', path: '/playlists' },
   { method: 'POST', path: '/playlists' },
+  { method: 'POST', path: '/playlists/mutations' },
   { method: 'GET', path: `/playlists/${PLAYLIST}` },
   { method: 'PATCH', path: `/playlists/${PLAYLIST}` },
   { method: 'DELETE', path: `/playlists/${PLAYLIST}` },

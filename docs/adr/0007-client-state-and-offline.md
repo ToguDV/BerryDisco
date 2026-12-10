@@ -1,6 +1,6 @@
 # 0007 — Client state, IPC custody, and offline rules
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment) and 2026-12-06 (Android stack)
+- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment) and 2026-12-06 (Android stack) and 2026-12-10 (server side of the playlist queue)
 - **Date:** 2026-12-05
 - **Affects:** `apps/desktop`, `apps/mobile`
 
@@ -59,7 +59,8 @@ place:
 
 `POST /playlists/mutations` (API §8.3) implements the replay contract this ADR anticipated:
 a client sends its queued playlist edits as one ordered batch, the server applies them in a
-single transaction under one `Idempotency-Key`, and a duplicate delivery returns the stored
+single transaction under one `Idempotency-Key` (claimed inside that transaction, so a
+concurrent duplicate delivery cannot apply twice either), and a duplicate delivery returns the stored
 response instead of applying anything twice. A `create_playlist` operation may carry a
 client-generated `clientId` that later operations in the same batch reference until the
 server assigns the real id. The capability is `playlists.mutations.replay`.

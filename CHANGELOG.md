@@ -97,7 +97,8 @@ are met (first `1.0.0`).
   batch reference until the server id comes back in the result. This is the server side of
   ADR-0007's M3 queue; the Android client sends batches from 2026-12-10 (see below), and replay
   from a physical Android device is deferred by the owner (2026-12-10) and not claimed as tested.
-  Proven by `apps/api/test/integration/playlist-mutations.test.ts` (7 cases).
+  Proven by `apps/api/test/integration/playlist-mutations.test.ts` (9 cases, including concurrent
+  duplicate delivery).
 - **The transcode cache is implemented: ALAC, APE, WMA and DSD play when `TRANSCODE_ENABLED` is
   on.** A new pg-boss queue, `media.derivative`, is drained by the worker at one job in flight; it
   spawns `ffmpeg` (bundled in the image, `MEDIA_THREADS` threads) and writes

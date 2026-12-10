@@ -14,7 +14,7 @@ import type {
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
 import { rulesCondition } from '../domain/rules.js';
-import { errors } from '../lib/errors.js';
+import { ApiError, errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { requiredIso } from '../lib/time.js';
@@ -528,31 +528,34 @@ export async function removePlaylistItem(
 /**
  * Replay a queued batch of playlist mutations (ADR-0007, M3) in one transaction: every
  * operation applies in array order or the batch rolls back whole, so a failed replay leaves
- * no half-applied queue behind and the client can correct and resend it under a new key.
- * Duplicate *delivery* of a successful batch is the caller's `Idempotency-Key` concern (see
- * `withIdempotency`): a replayed key returns the stored result without re-entering here.
+ * no half-applied queue behind. A failed batch stores no idempotency key (the claiming
+ * transaction rolls back with the work), so the corrected batch may be resent under the same
+ * key or a new one. An error raised by an operation carries `details.index`, the position
+ * of the failing operation in the batch, so the client can correct that queued edit.
+ * Duplicate *delivery* of a successful batch is the caller's `Idempotency-Key` concern:
+ * the route claims the key inside this transaction (`withIdempotencyTransactional`), so a
+ * concurrent duplicate waits, then reads the stored result without re-entering here.
  *
  * `playlistId` on any operation after a `create_playlist` may be that create's client-side
  * `clientId`; it is resolved against the creates applied earlier in this same batch, and
  * then replaced by the server id in the result.
  */
-export async function replayPlaylistMutations(
-  sql: Sql,
+export async function replayPlaylistMutationsTx(
+  txSql: Sql,
   operations: PlaylistMutation[],
 ): Promise<{ appliedCount: number; results: PlaylistMutationResult[] }> {
-  return sql.begin(async (tx) => {
-    const txSql = tx as unknown as Sql;
-    const byClientId = new Map<string, string>();
-    const resolve = (playlistId: string): string => byClientId.get(playlistId) ?? playlistId;
-    const results: PlaylistMutationResult[] = [];
+  const byClientId = new Map<string, string>();
+  const resolve = (playlistId: string): string => byClientId.get(playlistId) ?? playlistId;
+  const results: PlaylistMutationResult[] = [];
 
-    for (let index = 0; index < operations.length; index += 1) {
+  for (let index = 0; index < operations.length; index += 1) {
       const operation = operations[index]!;
       const base: { index: number; type: PlaylistMutation['type'] } = {
         index,
         type: operation.type,
       };
-      switch (operation.type) {
+      try {
+        switch (operation.type) {
         case 'create_playlist': {
           const playlist = await createPlaylist(txSql, {
             name: operation.playlist.name,
@@ -630,9 +633,26 @@ export async function replayPlaylistMutations(
           results.push({ ...base, playlistId, clientId: null, itemCount: 0, items: [] });
           break;
         }
+        }
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw new ApiError(error.status, error.code, error.message, {
+            ...error.details,
+            index,
+          }, error.headers);
+        }
+        throw error;
       }
     }
 
-    return { appliedCount: results.length, results };
-  });
+  return { appliedCount: results.length, results };
+}
+
+export async function replayPlaylistMutations(
+  sql: Sql,
+  operations: PlaylistMutation[],
+): Promise<{ appliedCount: number; results: PlaylistMutationResult[] }> {
+  return sql.begin(async (tx) =>
+    replayPlaylistMutationsTx(tx as unknown as Sql, operations),
+  );
 }

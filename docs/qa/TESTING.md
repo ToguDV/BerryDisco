@@ -1009,7 +1009,12 @@ entry has an owner and a date.
 
 Server side of the offline queue, recorded 2026-12-10: `POST /playlists/mutations` is covered by
 `apps/api/test/integration/playlist-mutations.test.ts` (ordered application, duplicate delivery
-under one key, key/body mismatch, atomic rollback, 401 and 422/400 validation).
+under one key — sequential and concurrent —, key/body mismatch, atomic rollback naming the
+failing operation, `remove_item`/`delete_playlist`, 401 and 422/400 validation). The Android
+client sends batches from 2026-12-10, and a replay from a physical Android device is deferred by
+the owner (2026-12-10) and is not claimed as tested. The 30-day dogfood is done and was
+satisfactory (owner, 2026-12-10); macOS/Windows signing remains deferred for acquisition
+reasons, not engineering.
 
 ### 12.1 Gap list (2026-12-10)
 
