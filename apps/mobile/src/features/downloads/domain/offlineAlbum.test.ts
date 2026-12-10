@@ -126,6 +126,44 @@ describe('a downloaded album with the server stopped', () => {
     ).rejects.toEqual({ kind: 'network' });
   });
 
+  it('streams instead of loading a dead file:// URI when the ready file is gone', async () => {
+    const store = new MemoryDownloadStore([makeReady({ trackId: 'a1' })]);
+    const degraded: string[] = [];
+    const streamed = async (): Promise<StreamSource> => ({
+      uri: 'https://server.example/stream/a1',
+      headers: { Authorization: 'Bearer x' },
+    });
+
+    const source = await streamSourceWithDownloads(trackOf('a1', 'Xtal'), {
+      store,
+      stream: streamed,
+      exists: async () => false,
+      onMissingFile: async (record) => {
+        degraded.push(record.trackId);
+      },
+    });
+
+    expect(source.uri).toBe('https://server.example/stream/a1');
+    expect(degraded).toEqual(['a1']);
+  });
+
+  it('plays the local file when the exists check passes', async () => {
+    const store = new MemoryDownloadStore([makeReady({ trackId: 'a1' })]);
+    const degraded: string[] = [];
+
+    const source = await streamSourceWithDownloads(trackOf('a1', 'Xtal'), {
+      store,
+      stream: serverStopped,
+      exists: async () => true,
+      onMissingFile: async (record) => {
+        degraded.push(record.trackId);
+      },
+    });
+
+    expect(source.uri).toBe('file:///downloads/a1.flac');
+    expect(degraded).toEqual([]);
+  });
+
   it('reports the album offline only from its ready rows', async () => {
     const store = new MemoryDownloadStore();
     const engine = new DownloadEngine({ store, transport, budgetBytes: 1_000_000 });

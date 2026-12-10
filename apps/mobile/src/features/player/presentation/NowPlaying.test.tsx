@@ -74,6 +74,10 @@ function verb(name: 'playQueue' | 'seek' | 'toggle'): jest.Mock {
   return usePlayback.getState()[name] as unknown as jest.Mock;
 }
 
+function dismissResume(): jest.Mock {
+  return usePlayback.getState().dismissResume as unknown as jest.Mock;
+}
+
 describe('NowPlaying', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -154,6 +158,17 @@ describe('NowPlaying', () => {
     await fireEvent.press(screen.getByLabelText('Lyrics'));
     expect(screen.getByText('Arrives in M4')).toBeTruthy();
     expect(screen.queryByLabelText('Xtal')).toBeNull();
+  });
+
+  it('offers the resume point with a way to decline it without moving the playhead', async () => {
+    usePlayback.setState({ state: playerState({ resume: { positionMs: 73_000 } }) });
+    await render(<NowPlaying />);
+
+    expect(screen.getByTestId('resume-offer')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('resume-dismiss'));
+
+    expect(dismissResume()).toHaveBeenCalledTimes(1);
+    expect(verb('seek')).not.toHaveBeenCalled();
   });
 
   it('renders an empty screen with a way back when nothing is playing', async () => {

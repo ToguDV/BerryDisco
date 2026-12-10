@@ -2,12 +2,16 @@
  * One search request, owned by TanStack.
  *
  * `useDeferredValue` keeps typing responsive without a timer: React renders the field from the
- * immediate value and the query from the deferred one, so a fast typist produces one request per
- * settled value instead of one per keystroke. No `useEffect` is involved in fetching — the rule
- * in `AGENTS.md` §5 — and `enabled` is the whole gate: an unsearchable query is not a request.
+ * immediate value and the query from the deferred one. It is a transition hint, not a debounce
+ * — on an idle renderer it settles on each keystroke, so fast typing can still issue one
+ * request per settled keystroke (bounded by the server's rate limit); what it removes is the
+ * render blocking on each one. `keepPreviousData` keeps the last answered page on screen
+ * while the next query is in flight, instead of flashing the skeleton list per keystroke.
+ * No `useEffect` is involved in fetching — the rule in `AGENTS.md` §5 — and `enabled` is the
+ * whole gate: an unsearchable query is not a request.
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useDeferredValue } from 'react';
 
 import { failureOf, type ApiFailure } from '@/core/errors/apiFailure';
@@ -50,6 +54,7 @@ export function useSearchQuery(
     enabled,
     // Ranks move as the library changes, and a stale search is worse than one extra request.
     staleTime: 0,
+    placeholderData: keepPreviousData,
   });
 
   return {

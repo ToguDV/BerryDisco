@@ -17,6 +17,8 @@ import { failureOf } from '@/core/errors/apiFailure';
 
 import {
   failDownload,
+  failInterruptedDownload,
+  failMissingFile,
   finishDownload,
   markDownloadPlayed,
   newDownload,
@@ -56,6 +58,12 @@ export class DownloadEngine {
   private draining: Promise<void> = Promise.resolve();
   /** The track the player is using; eviction never touches it. */
   private playingTrackId: string | null = null;
+  /**
+   * The track this engine is fetching right now, if any. A `downloading` row for any other
+   * track belongs to a dead process and is recovered; this one is legitimately in flight and
+   * must be left alone (see `recoverInterrupted`).
+   */
+  private inFlightTrackId: string | null = null;
 
   constructor(deps: DownloadEngineDeps) {
     this.store = deps.store;
@@ -64,9 +72,44 @@ export class DownloadEngine {
     this.now = deps.now ?? (() => Date.now());
   }
 
-  /** The offline manager's list, oldest download first. */
+  /**
+   * The offline manager's list, oldest download first.
+   *
+   * Reading also recovers: a `downloading` row no live attempt owns is a dead process's
+   * leftover, and failing it here is what makes it visible (and retryable) instead of an
+   * invisible row between the lists the screen draws.
+   */
   async list(): Promise<DownloadRecord[]> {
-    return this.store.all();
+    return this.recoverInterrupted(await this.store.all());
+  }
+
+  /**
+   * Fails every persisted `downloading` row this engine is not itself fetching.
+   *
+   * Passes are serial (`drain` chains them) and attempts update `inFlightTrackId`, so at any
+   * moment the only legitimate `downloading` row is that one; anything else was saved by a
+   * process that died mid-transfer. Recovery is `failed` (`interrupted`), not a silent
+   * requeue: the row surfaces in the manager with its retry, and `keepOffline` on a failed
+   * row is the user's own re-ask.
+   */
+  private async recoverInterrupted(
+    rows: readonly DownloadRecord[],
+  ): Promise<DownloadRecord[]> {
+    const recovered: DownloadRecord[] = [];
+    const toSave: DownloadRecord[] = [];
+    for (const row of rows) {
+      if (row.stage === 'downloading' && row.trackId !== this.inFlightTrackId) {
+        const failed = failInterruptedDownload(row, this.now());
+        recovered.push(failed);
+        toSave.push(failed);
+      } else {
+        recovered.push(row);
+      }
+    }
+    for (const row of toSave) {
+      await this.store.save(row);
+    }
+    return recovered;
   }
 
   /** The row for one track, or null. The player asks this before it builds a source. */
@@ -83,7 +126,16 @@ export class DownloadEngine {
    */
   async keepOffline(targets: readonly DownloadMetadata[]): Promise<DownloadRecord[]> {
     for (const target of targets) {
-      const existing = await this.store.get(target.trackId);
+      let existing = await this.store.get(target.trackId);
+      // A persisted `downloading` row this engine is not fetching is a dead process's
+      // leftover (see `recoverInterrupted`): fail it first so the retry below queues it in
+      // this same call, instead of skipping it as if a transfer were under way.
+      if (
+        existing?.stage === 'downloading' &&
+        existing.trackId !== this.inFlightTrackId
+      ) {
+        existing = failInterruptedDownload(existing, this.now());
+      }
       if (existing && existing.stage !== 'failed') continue;
       const record = existing
         ? retryDownload(existing, this.now())
@@ -114,7 +166,8 @@ export class DownloadEngine {
   }
 
   private async runPass(): Promise<void> {
-    const queued = (await this.store.all())
+    const rows = await this.recoverInterrupted(await this.store.all());
+    const queued = rows
       .filter((record) => record.stage === 'queued')
       .sort((left, right) => left.createdAt - right.createdAt);
     for (const record of queued) {
@@ -126,16 +179,19 @@ export class DownloadEngine {
   private async attempt(record: DownloadRecord): Promise<DownloadRecord> {
     const started = startDownload(record, this.now());
     await this.store.save(started);
+    this.inFlightTrackId = started.trackId;
     try {
       const file = await this.transport.fetch(started);
       const finished = finishDownload(started, { ...file, now: this.now() });
-      return this.store.save(finished);
+      return await this.store.save(finished);
     } catch (error) {
       const failed = failDownload(started, {
         errorCode: errorCodeOf(error),
         now: this.now(),
       });
-      return this.store.save(failed);
+      return await this.store.save(failed);
+    } finally {
+      if (this.inFlightTrackId === started.trackId) this.inFlightTrackId = null;
     }
   }
 
@@ -159,6 +215,16 @@ export class DownloadEngine {
       if (row.localUri) await this.transport.delete(row.localUri);
       await this.store.remove(row.trackId);
     }
+  }
+
+  /**
+   * Demotes a `ready` row whose file the player just found missing (`offlinePlayback`): the
+   * download is gone, so the row becomes a retryable failure instead of a playable claim.
+   */
+  async markFileMissing(trackId: string): Promise<void> {
+    const record = await this.store.get(trackId);
+    if (!record) return;
+    await this.store.save(failMissingFile(record, this.now()));
   }
 
   /** Records that the local file played. Eviction orders on it. */

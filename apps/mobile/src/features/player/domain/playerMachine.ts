@@ -48,6 +48,13 @@ export type PlayerMachineDeps = {
   resumeFor?: (track: Track) => Promise<ResumePoint | null>;
   /** Seed source for the shuffle order; injected by tests so the permutation is data. */
   newSeed?: () => number;
+  /**
+   * The player no longer holds a track: `stop()` emptied the queue, or the machine was
+   * disposed. The owner uses it to release whatever was pinned for the current row (the
+   * download engine's eviction pin, in `playback.ts`). Pause deliberately does not fire
+   * it: a paused track is still the loaded, current one, and stays protected.
+   */
+  onStop?: () => void;
 };
 
 /** A resume position that survived `isResumable`. */
@@ -258,6 +265,7 @@ export class PlayerMachine {
     this.closeSession();
     await this.deps.engine.stop();
     this.commit({ ...idlePlayer, queue: [] });
+    this.deps.onStop?.();
   }
 
   /**
@@ -324,6 +332,7 @@ export class PlayerMachine {
     if (this.disposed) return;
     this.disposed = true;
     this.closeSession();
+    this.deps.onStop?.();
     for (const unsubscribe of this.unsubscribes) unsubscribe();
     await this.deps.engine.dispose();
     this.listeners.clear();

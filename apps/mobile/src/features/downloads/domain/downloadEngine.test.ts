@@ -157,6 +157,89 @@ describe('DownloadEngine.drain', () => {
   });
 });
 
+describe('DownloadEngine.interrupted rows', () => {
+  it('fails a downloading row no live attempt owns, so the manager can show and retry it', async () => {
+    const store = new MemoryDownloadStore([
+      makeRecord({ stage: 'downloading', localUri: 'file:///partial', sizeBytes: 5 }),
+    ]);
+    const engine = engineOver(store);
+
+    const rows = await engine.list();
+
+    expect(rows[0]).toMatchObject({
+      stage: 'failed',
+      errorCode: 'interrupted',
+      localUri: null,
+      sizeBytes: 0,
+    });
+    // Persisted, not just projected: a second read over the same store agrees.
+    expect((await store.get('t1'))?.stage).toBe('failed');
+  });
+
+  it('downloads an interrupted row again when the user taps Keep offline', async () => {
+    const store = new MemoryDownloadStore([
+      makeRecord({ trackId: 'good', stage: 'downloading' }),
+    ]);
+    const engine = engineOver(store);
+
+    const rows = await engine.keepOffline([good]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ trackId: 'good', stage: 'ready' });
+  });
+
+  it('does not recover the row this engine is fetching right now', async () => {
+    const gate = deferred();
+    const store = new MemoryDownloadStore();
+    const transport: DownloadTransport = {
+      fetch: async (target) => {
+        await gate.promise;
+        return { localUri: `file:///downloads/${target.trackId}.flac`, sizeBytes: 10 };
+      },
+      delete: async () => {},
+    };
+    const engine = new DownloadEngine({ store, transport, budgetBytes: 1_000_000, now: () => 1 });
+
+    const pending = engine.keepOffline([good]);
+    await settle();
+    expect((await store.get('good'))?.stage).toBe('downloading');
+
+    // A read mid-transfer must not fail the live attempt out from under the engine.
+    expect((await engine.list()).find((row) => row.trackId === 'good')?.stage).toBe('downloading');
+
+    gate.release();
+    const rows = await pending;
+    expect(rows.find((row) => row.trackId === 'good')?.stage).toBe('ready');
+  });
+});
+
+describe('DownloadEngine.markFileMissing', () => {
+  it('demotes a ready row whose file is gone to a retryable failure', async () => {
+    const store = new MemoryDownloadStore([
+      makeRecord({ stage: 'ready', localUri: 'file:///gone.flac', sizeBytes: 10 }),
+    ]);
+    const engine = engineOver(store);
+
+    await engine.markFileMissing('t1');
+
+    expect(await store.get('t1')).toMatchObject({
+      stage: 'failed',
+      errorCode: 'file_missing',
+      localUri: null,
+      sizeBytes: 0,
+    });
+  });
+
+  it('leaves a non-ready row alone', async () => {
+    const store = new MemoryDownloadStore([makeRecord({ stage: 'queued' })]);
+    const engine = engineOver(store);
+
+    await engine.markFileMissing('t1');
+
+    expect((await store.get('t1'))?.stage).toBe('queued');
+  });
+});
+
 describe('DownloadEngine.remove', () => {
   it('deletes the file before the row, so no row points at a missing file', async () => {
     const order: string[] = [];

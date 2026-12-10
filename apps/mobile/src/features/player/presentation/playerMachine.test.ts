@@ -386,4 +386,31 @@ describe('PlayerMachine', () => {
     await withResume.dispose();
     await tooEarly.dispose();
   });
+
+  it('fires onStop on stop and dispose, but not on pause (the track is still loaded)', async () => {
+    const onStop = jest.fn();
+    const pinned = new PlayerMachine({
+      engine,
+      telemetry,
+      streamSource: async (track) => ({ uri: `http://127.0.0.1:9/${track.id}`, headers: {} }),
+      now: () => clock,
+      onStop,
+    });
+
+    await pinned.playQueue([trackFixture({ id: 't1' })]);
+    await settle();
+    await pinned.pause();
+    expect(onStop).not.toHaveBeenCalled();
+
+    await pinned.stop();
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(pinned.state.queue).toEqual([]);
+
+    await pinned.dispose();
+    expect(onStop).toHaveBeenCalledTimes(2);
+
+    // A second dispose is a no-op and must not fire again.
+    await pinned.dispose();
+    expect(onStop).toHaveBeenCalledTimes(2);
+  });
 });

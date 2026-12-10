@@ -71,6 +71,11 @@ export class MutationReplay {
     return this.options.queue.count();
   }
 
+  /** Drops the whole queue (session end); see `MutationQueue.clear`. */
+  async clear(): Promise<void> {
+    await this.options.queue.clear();
+  }
+
   /** Sends the head batch once. Safe to call from several triggers: one send at a time. */
   async replay(): Promise<ReplayOutcome> {
     if (this.inFlight) return this.inFlight;

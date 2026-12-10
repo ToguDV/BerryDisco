@@ -9,6 +9,8 @@ import { mutationReplay } from '../data/playlistService';
 export type MutationReplayPort = {
   replay: () => Promise<ReplayOutcome>;
   pendingCount: () => Promise<number>;
+  /** Drops every queued row (session end). Optional so a bare test double stays valid. */
+  clear?: () => Promise<void>;
 };
 
 type ReplayRuntimeState = {
@@ -31,6 +33,19 @@ export const useMutationReplayRuntime = create<ReplayRuntimeState>((set) => ({
   setPending: (pending) => set({ pending }),
   setOutcome: (lastOutcome) => set({ lastOutcome }),
 }));
+
+/**
+ * Session end: the queued edits name the old server's playlists, so they go with the session
+ * (the root layout calls this beside the upload queue's `cancelAll`). The pending count is
+ * zeroed here rather than waiting for the lifecycle's next refresh, which may never come
+ * while signed out.
+ */
+export async function clearQueuedMutations(
+  service: MutationReplayPort = mutationReplay,
+): Promise<void> {
+  await service.clear?.();
+  useMutationReplayRuntime.getState().setPending(0);
+}
 
 /**
  * Replays the offline playlist queue when the app comes back, and publishes its depth.

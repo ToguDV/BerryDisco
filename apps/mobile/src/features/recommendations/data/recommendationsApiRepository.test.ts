@@ -118,7 +118,7 @@ describe('ApiRecommendationsRepository', () => {
     expect(calls[0]?.url.searchParams.get('seedId')).toBeNull();
   });
 
-  it('keeps a row whose reason this build does not know, without crashing', async () => {
+  it('keeps a row whose reason this build does not know, without crashing or inventing one', async () => {
     const { api } = transport(() => ({
       body: { items: [{ track: wireTrack(TRACK), reason: 'a_reason_from_the_future' }] },
     }));
@@ -128,6 +128,7 @@ describe('ApiRecommendationsRepository', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0]?.track.id).toBe(TRACK);
-    expect(rows[0]?.reason).toBe('rediscover');
+    // Not shown downstream, and not relabelled as a motive the server never sent.
+    expect(rows[0]?.reason).toBeNull();
   });
 });

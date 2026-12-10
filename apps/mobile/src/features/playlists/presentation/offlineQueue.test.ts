@@ -356,6 +356,23 @@ describe('MemoryMutationQueue', () => {
     expect(third.batchKey).toBe('key-2');
   });
 
+  it('clear drops every row, sealed or not, and the next enqueue starts a fresh batch', async () => {
+    const queue = new MemoryMutationQueue();
+    let keys = 0;
+    const options = { newKey: () => `key-${++keys}`, now: 5 };
+
+    const sent = await queue.enqueue({ type: 'delete_playlist', playlistId: 'p1' }, options);
+    await queue.enqueue({ type: 'delete_playlist', playlistId: 'p2' }, options);
+    await queue.seal('key-1', [sent.localId], { newKey: () => `key-${++keys}` });
+
+    await queue.clear();
+
+    expect(await queue.count()).toBe(0);
+    expect(await queue.pending()).toEqual([]);
+    const after = await queue.enqueue({ type: 'delete_playlist', playlistId: 'p3' }, options);
+    expect(after.batchKey).toBe('key-3');
+  });
+
   it('closes a sealed batch: later rows get a fresh key, and the tail moves with them', async () => {
     const queue = new MemoryMutationQueue();
     let keys = 0;

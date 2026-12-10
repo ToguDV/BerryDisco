@@ -60,6 +60,11 @@ export class MemoryMutationQueue implements MutationQueue {
     this.rows = this.rows.filter((row) => !drop.has(row.localId));
   }
 
+  async clear(): Promise<void> {
+    this.rows = [];
+    this.sealed.clear();
+  }
+
   async count(): Promise<number> {
     return this.rows.length;
   }

@@ -117,6 +117,11 @@ export class SqliteMutationQueue implements MutationQueue {
     );
   }
 
+  async clear(): Promise<void> {
+    const db = await this.db;
+    await db.runAsync(`DELETE FROM ${TABLE}`);
+  }
+
   async count(): Promise<number> {
     const db = await this.db;
     const row = await db.getFirstAsync<{ total: number }>(`SELECT count(*) AS total FROM ${TABLE}`);

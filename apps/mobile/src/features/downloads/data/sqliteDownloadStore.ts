@@ -11,8 +11,12 @@ import {
  * The download rows in SQLite.
  *
  * One row per track, keyed by the server's track id — the cache is keyed by server ids and drops
- * what the server no longer returns (`ADR-0007`). The table lives in the app's own database file,
- * beside `upload_tasks`, and holds **metadata only**: the audio is a file under the document
+ * what the server no longer returns (`ADR-0007`). The table lives in its **own** database file
+ * (`berrydisco_downloads.db`, the constructor default below), not in the app's shared queue
+ * database (`core/storage/appDatabase.ts`): that file is versioned by `user_version` migrations
+ * for the upload/mutation queues, this one is created with `CREATE TABLE IF NOT EXISTS` and has
+ * no migration ladder yet — changing this table's shape later needs one planned, not assumed.
+ * It holds **metadata only**: the audio is a file under the document
  * directory, because "the filesystem is the payload, Postgres is the index" applies to the phone's
  * copy as much as to the server's library.
  *

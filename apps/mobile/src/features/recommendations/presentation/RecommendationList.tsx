@@ -46,7 +46,7 @@ export function RecommendationRow({
       leading={<Cover uri={uri} seed={item.track.albumTitle} size={theme.size.artwork.row} radius={theme.radius.sm} />}
       trailing={
         <View style={styles.trailing}>
-          <Badge label={reasonLabel(item.reason)} />
+          {item.reason !== null ? <Badge label={reasonLabel(item.reason)} /> : null}
           <IconButton icon="play" label={t('common.play')} size="md" onPress={onPlay} />
         </View>
       }
