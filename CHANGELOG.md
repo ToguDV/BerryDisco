@@ -243,6 +243,19 @@ are met (first `1.0.0`).
   2026-12-10 on a scratch config (`off` removes the warning, `error` fails the lint), so none
   is configured and the deliberate localhost-server warning stays visible. `ByteRange` in
   `apps/api/src/lib/ranges.ts` is no longer exported; only `parseRange` is imported anywhere.
+- **The contract document's flow-mapping descriptions are quoted, so no contract text is lost.**
+  Ten `description:` values in `docs/api/openapi.yaml` carried unquoted commas inside
+  flow mappings (`ServerFeatures.transcodeCache`, `ServerStats.featuresPendingCount`,
+  `YearInReviewStats.uniqueArtistCount`, the five `PlaylistMutation*` `playlistId`s,
+  `OrganisePlan.summary.moves`, `OrganiseApplyAccepted.jobId`), which truncated the scalars
+  and failed `pnpm contract:lint` with struct errors; they are now single-quoted and the
+  generated types carry the full text again (regenerated with `pnpm contract:types`). The
+  `/server/stats` example now carries the three required `features*` counters its schema
+  requires, and the year-in-review `byMonth` example lists all 12 months. TESTING §2's
+  coverage row again reads measured 2026-12-10 with floors 48/71/74/48 (matching
+  `vitest.config.ts`), and §12.1 carries one deduplicated owner-exceptions block: the 30-day
+  dogfood is done, Android on a physical device and macOS/Windows signing/notarisation stay
+  deferred and unproven, and nothing claims either is tested or signed.
 
 ## [0.1.1] - 2026-12-09
 

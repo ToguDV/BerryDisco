@@ -65,7 +65,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-07, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 122 files / 15 025 lines: global lines 49.40 %, branches 71.15 %, functions 74.91 %, statements 49.40 %, floors 47/68/72/47. Per-glob floors: `apps/api/src/domain/**` 77/64/100/77 (measured 77.88/64.81/100/77.88), `apps/api/src/routes/stream.ts` 80/83/100/80 (measured 2026-12-10: 80.99/83.72/100/80.99 — lowered only because the `parseRange` lines moved out of this file) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 77.07 % (80.89 % excluding `cli.ts`, 157 lines at 0 %), `domain/` branches 64.81 % |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 122 files / 15 025 lines: global lines 49.40 %, branches 71.15 %, functions 74.91 %, statements 49.40 %, floors 48/71/74/48. Per-glob floors: `apps/api/src/domain/**` 77/64/100/77 (measured 77.88/64.81/100/77.88), `apps/api/src/routes/stream.ts` 80/83/100/80 (measured 2026-12-10: 80.99/83.72/100/80.99 — lowered only because the `parseRange` lines moved out of this file) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis, the ADR-0010 floor, met). One ADR-0010 deviation persists: `domain/` branches 64.81 % against the requested 100 % |
 | Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (12 files, 68 cases: auth, library, playlists, playback, tags, track deletion, upload edges, upload throughput, batch import status, organise, metrics, contract) and `apps/worker/test/integration/**` (2 files, 13 cases: batching, pg-boss retries, SIGTERM, tag reaper). 14 files, 81 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases, before `tracks-delete.test.ts`): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
@@ -1017,24 +1017,20 @@ under one key, key/body mismatch, atomic rollback, 401 and 422/400 validation).
 
 Honest status of the criteria above, so a new agent does not read intent as fact.
 
-> **Owner exceptions, recorded 2026-12-10.**
+> **Owner exceptions recorded 2026-12-10.** The 30-day dogfood (M2 exit, PRODUCT_SPEC §10.1)
+> is done and was satisfactory (owner, 2026-12-10). Two items are **deferred by the owner**,
+> not passed and not silently dropped, and nothing in this document claims either is tested
+> or signed:
 >
 > * **Android on a physical device.** Deferred by the owner. No phone has run the app: §8.4's
 >   foreground upload service, media notification, lock-screen session and real `expo-sqlite`
->   driver are **unproven**, and the 30-day dogfood that finished satisfactorily (owner,
->   2026-12-10) does not cover them.
-> * **macOS and Windows code signing and notarisation.** Deferred for an acquisition reason (no
->   certificate for either platform), not an engineering one. Every desktop artefact is unsigned
->   (`mac.identity: null`, `notarize: false`).
+>   driver are **unproven** until a device pass happens, and the dogfood above does not cover
+>   them.
+> * **macOS and Windows code signing and notarisation.** Deferred for an acquisition reason
+>   (no certificate for either platform), not an engineering one. Every desktop artefact is
+>   unsigned (`mac.identity: null`, `notarize: false`; CI_CD §8.2).
 >
 > Nothing in this repository may be read as evidence for either.
-
-> **Owner exceptions recorded 2026-12-10.** The 30-day dogfood (M2 exit, PRODUCT_SPEC §10.1)
-> is done and was satisfactory. Two items are **deferred by the owner**, not passed and not
-> silently dropped: Android on a physical device (only the untested item left — §8.4 stays
-> unproved until a device pass happens) and macOS/Windows code signing and notarisation
-> (an acquisition/procurement problem, not engineering; the builds remain explicitly
-> unsigned, CI_CD §8.2). Nothing in this document claims either is tested or signed.
 
 | Gap | Criterion it blocks | What would close it |
 | --- | --- | --- |

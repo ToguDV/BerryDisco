@@ -978,7 +978,7 @@ export interface components {
             summary: {
                 /** @description Tracks considered. */
                 tracks: number;
-                /** @description Entries in the plan */
+                /** @description Entries in the plan, before `limit` truncation. */
                 moves: number;
                 /** @description Already canonical (case-only differences count as unchanged). */
                 unchanged: number;
@@ -1003,7 +1003,7 @@ export interface components {
             status: "queued";
             /**
              * Format: uuid
-             * @description pg-boss job id
+             * @description pg-boss job id, for log correlation.
              */
             jobId: string;
             /** Format: date-time */
@@ -1730,7 +1730,7 @@ export interface components {
             type: "patch_playlist";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             playlist: components["schemas"]["PlaylistPatch"];
@@ -1750,7 +1750,7 @@ export interface components {
             type: "add_items";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             trackIds: string[];
@@ -1772,7 +1772,7 @@ export interface components {
             type: "replace_items";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             itemIds: string[];
@@ -1790,7 +1790,7 @@ export interface components {
             type: "remove_item";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
             /**
@@ -1811,7 +1811,7 @@ export interface components {
             type: "delete_playlist";
             /**
              * Format: uuid
-             * @description Server playlist id
+             * @description Server playlist id, or the `clientId` of an earlier create in this batch.
              */
             playlistId: string;
         };
@@ -2201,7 +2201,7 @@ export interface components {
             dedupeBySha256: boolean;
             /** @description HTTP Range and 206 responses are supported. */
             rangeStreaming: boolean;
-            /** @description Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false */
+            /** @description Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false, those codecs are rejected at import with `unsupported_codec`. */
             transcodeCache: boolean;
             /** @description Rule-based playlists and collections are available. */
             smartCollections: boolean;
@@ -2329,7 +2329,7 @@ export interface components {
             totalFileSizeBytes: number;
             /** @description Tracks with completed audio features (`track_features.status = done`). */
             featuresAnalyzedCount: number;
-            /** @description Tracks still awaiting analysis */
+            /** @description Tracks still awaiting analysis, including retryable failures. `trackCount - featuresAnalyzedCount - featuresFailedCount` while a backfill runs. */
             featuresPendingCount: number;
             /** @description Tracks whose analysis exhausted its attempts without producing features. */
             featuresFailedCount: number;
@@ -2660,7 +2660,7 @@ export interface components {
             completedCount: number;
             uniqueTrackCount: number;
             uniqueAlbumCount: number;
-            /** @description Distinct credited artists */
+            /** @description Distinct credited artists, with the album-artist fallback. */
             uniqueArtistCount: number;
             /**
              * Format: date-time
@@ -3824,6 +3824,9 @@ export interface operations {
                      *       "addedLast7Days": 41,
                      *       "totalDurationMs": 1140480000,
                      *       "totalFileSizeBytes": 318767104000,
+                     *       "featuresAnalyzedCount": 3900,
+                     *       "featuresPendingCount": 412,
+                     *       "featuresFailedCount": 0,
                      *       "lastPlaybackAt": "2026-12-04T22:41:09Z",
                      *       "generatedAt": "2026-12-05T10:15:00Z"
                      *     }
@@ -4105,6 +4108,56 @@ export interface operations {
                      *           "month": 1,
                      *           "playCount": 1500,
                      *           "totalMsPlayed": 450000000
+                     *         },
+                     *         {
+                     *           "month": 2,
+                     *           "playCount": 1450,
+                     *           "totalMsPlayed": 435000000
+                     *         },
+                     *         {
+                     *           "month": 3,
+                     *           "playCount": 1520,
+                     *           "totalMsPlayed": 456000000
+                     *         },
+                     *         {
+                     *           "month": 4,
+                     *           "playCount": 1480,
+                     *           "totalMsPlayed": 444000000
+                     *         },
+                     *         {
+                     *           "month": 5,
+                     *           "playCount": 1560,
+                     *           "totalMsPlayed": 468000000
+                     *         },
+                     *         {
+                     *           "month": 6,
+                     *           "playCount": 1620,
+                     *           "totalMsPlayed": 486000000
+                     *         },
+                     *         {
+                     *           "month": 7,
+                     *           "playCount": 1580,
+                     *           "totalMsPlayed": 474000000
+                     *         },
+                     *         {
+                     *           "month": 8,
+                     *           "playCount": 1550,
+                     *           "totalMsPlayed": 465000000
+                     *         },
+                     *         {
+                     *           "month": 9,
+                     *           "playCount": 1490,
+                     *           "totalMsPlayed": 447000000
+                     *         },
+                     *         {
+                     *           "month": 10,
+                     *           "playCount": 1540,
+                     *           "totalMsPlayed": 462000000
+                     *         },
+                     *         {
+                     *           "month": 11,
+                     *           "playCount": 1544,
+                     *           "totalMsPlayed": 463200000
                      *         },
                      *         {
                      *           "month": 12,
