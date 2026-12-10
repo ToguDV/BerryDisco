@@ -27,9 +27,9 @@ section claims either is tested or signed.
     the `search` capability. Both clients gate on it: desktop route and Android tab, silent
     under two characters, an older server degrades by absence. Acceptance (expected track in
     the top 3 for 50 hand-written queries) is asserted in
-    `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture,
-    and no `/search` phase exists in the load test, so the p95 half of the M3 exit criterion is
-    unmeasured (TESTING §12.1).
+    `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture.
+    The load test now has a `/search` phase, and its 2026-12-10 run measured p95 990.9 ms against
+    the 200 ms target: the p95 half of the M3 exit criterion is **missed** (TESTING §12.1).
   - *Stats and multi-device resume.* Capabilities `stats.detail` and `playback.resume`
     (`features.statsDetail` / `features.multiDeviceResume: true`). `GET /server/stats/tracks`,
     `/albums` and `/artists` rank aggregates derived from `play_events` at read time over an
@@ -151,6 +151,16 @@ section claims either is tested or signed.
 
 ### Changed
 
+- **The load test measures `GET /search` and radio, and search misses its target.** Two new phases
+  in `scripts/load-test.ts` answer ROADMAP M3 exit criterion 1 and M4 exit criterion 2 against the
+  seeded 20k catalogue. Measured 2026-12-10 under 1 CPU / 1 GB per container: radio p95 37.8 ms
+  with 20 items, a `reason` on every row and the seed excluded on 100/100 requests (target
+  300 ms); search p95 990.9 ms with 0 empty results and 0 top-3 misses across five benchmark
+  queries — **5.0× over the 200 ms target**, Postgres at 102 % of its core, caused by a trigram
+  candidate branch that matches 19 980 of 20 000 rows plus a per-candidate artist `LATERAL`. The
+  numbers are recorded in `LOAD_TEST.md` §4.5/§7.5 and the criterion is marked missed in
+  `ROADMAP.md`; fixing it needs a query redesign, not a document edit.
+
 - **M3's upload polish is recorded as it shipped, and the bandwidth cap is deferred.**
   `ROADMAP.md` M3 listed "parallel chunk tuning, per-file retry, and a bandwidth cap"; two of the
   three exist (two files in flight, three attempts per network step, and a chunk size the server
@@ -192,6 +202,15 @@ section claims either is tested or signed.
   Both additive; `schema.ts` mirrors them.
 
 ### Fixed
+
+- **The runtime image's worker could not start.** `dist/worker.js` keeps `essentia.js` external,
+  and the image linked it under `apps/worker/node_modules`, which Node does not search from
+  `/app/dist`; the process exited with `ERR_MODULE_NOT_FOUND` on boot, so every upload stayed
+  queued. Found by the first load-test seed against a freshly built image (2026-12-10). Fixed by
+  hoisting the package at the root (`publicHoistPattern` in `pnpm-workspace.yaml`) and by loading
+  it with a dynamic `import()`, so a missing install now fails one analysis into the documented
+  `signal-fallback` row instead of killing the worker;
+  `apps/worker/src/features/essentia-load.test.ts` covers the second half.
 
 - **The migration runner could crash a second process at boot and skipped two mistakes
   silently.** `CREATE TABLE IF NOT EXISTS schema_migrations` ran before the advisory lock, and

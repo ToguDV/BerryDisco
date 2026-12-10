@@ -8,7 +8,6 @@
  * comparable.
  */
 import './essentia-types.js';
-import essentiaPkg from 'essentia.js';
 import {
   ESSENTIA_ANALYZER_VERSION,
   estimateValence,
@@ -16,11 +15,32 @@ import {
   type SignalFeatures,
 } from './signal.js';
 
-type Extractor = InstanceType<(typeof essentiaPkg)['EssentiaExtractor']>;
+type EssentiaModule = (typeof import('essentia.js'))['default'];
+type Extractor = InstanceType<EssentiaModule['EssentiaExtractor']>;
+
+let modulePromise: Promise<EssentiaModule> | null = null;
+
+/**
+ * Loads the package on first use instead of at module scope. A missing or unreadable install is
+ * one of the failures `analyzeSamples` turns into a `signal-fallback` row; a static import would
+ * kill the worker at link time, before any job could record that. Observed 2026-12-10: the
+ * production image linked the package under `apps/worker/node_modules`, Node could not resolve
+ * it from `dist/worker.js`, and the process died on boot.
+ */
+async function loadEssentia(): Promise<EssentiaModule> {
+  modulePromise ??= import('essentia.js')
+    .then((module) => module.default)
+    .catch((error: unknown) => {
+      modulePromise = null;
+      throw error;
+    });
+  return modulePromise;
+}
 
 let extractorPromise: Promise<Extractor> | null = null;
 
 async function loadExtractor(): Promise<Extractor> {
+  const essentiaPkg = await loadEssentia();
   const wasm = essentiaPkg.EssentiaWASM;
   if (!wasm.calledRun) {
     await new Promise<void>((resolve, reject) => {
