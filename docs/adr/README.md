@@ -53,3 +53,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0018](0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted | Clients |
 | [0019](0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted | API |
 | [0020](0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows | Accepted | Quality |
+| [0021](0021-desktop-auto-update.md) | Desktop auto-update through electron-updater, gated on an unsigned-build dialog | Accepted | Clients |

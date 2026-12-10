@@ -289,6 +289,54 @@ checks that the queue is *reachable*, not that a worker is consuming it (deliber
 `docker compose up -d worker`, remove the `respond` block and reload; stale `inbox/` and orphaned
 `derived/` files are reaped by the next `library.gc`.
 
+## 15. A bad desktop release is already updating clients
+
+**Symptom** — a published desktop build is broken (won't launch, corrupts local state, loop on
+start) and installed clients are checking the feed every 6 h. **Blast radius** — desktop clients
+only; the server and the library are untouched, and no client state lives outside the app data
+directory below.
+
+> **Status of this procedure: written, not executed.** Auto-update is wired
+> ([ADR-0021](../adr/0021-desktop-auto-update.md)) but no real install has run it: macOS/Windows
+> signing is deferred by the owner (2026-12-10), Squirrel.Mac refuses unsigned updates, and an
+> unnotarized arm64 build does not launch ([CI_CD](CI_CD.md) §8.2). Treat the commands as a plan
+> to rehearse on the first signed build, not as evidence. The policy pieces that *are* tested
+> (`auto-update.test.ts` against a fake updater) are the 6 h check, feed logging and the
+> unsigned-build dialog — not an install.
+
+In order — fix forward first, it is the only step that reaches installs that already updated:
+
+1. **Fix forward (default).** Ship a patch release with the same feed name and a higher
+   `version` in `apps/desktop/package.json`. `electron-updater` offers it at the next check
+   (on the user's next launch, then every 6 h); the unsigned-build dialog still gates the install
+   while builds are unsigned.
+2. **Stop the bleeding for installs that have not updated yet.** Put the GitHub Release back to
+   draft (`gh release edit <tag> --draft`) or delete the bad assets. Checks then find no matching
+   release and install nothing. This does nothing for installs that already took the bad build:
+   electron-updater **never downgrades**, and pushing an older `latest*.yml` is silently ignored.
+3. **Recover an install that already took it, by hand.** Quit the app. If it corrupts local
+   state (safeStorage tokens, the upload-resume files), delete the app data directory — exact
+   paths: `%APPDATA%\BerryDisco` (Windows), `~/Library/Application Support/BerryDisco` (macOS),
+   `~/.config/BerryDisco` (Linux) — then install the previous version from the GitHub Release
+   assets (AppImage / NSIS / DMG) and sign in again. Deleting the data directory is the destructive
+   step: the server library is unaffected, but a queued offline upload resume is lost with it;
+   keep the directory aside as `BerryDisco.broken` first when the machine allows it.
+4. **Clear a downloaded-but-not-installed update.** If a client is stuck offering the bad build
+   on every launch, quit it and delete the pending update in the updater's cache (`<product>-updater`
+   under the OS cache directory electron-updater reports in its log), then relaunch; it will
+   re-check the feed (now fixed or drafted per steps 1–2). To stop checks entirely on one machine
+   while diagnosing, launch with `BERRYDISCO_AUTO_UPDATE=off` (the E2E seam; ADR-0021).
+
+Diagnosis before acting: the main-process log lines are `autoupdate.checking` (with `feedPath`,
+the scheme-less feed URL), `autoupdate.available`, `autoupdate.downloaded`,
+`autoupdate.install.deferred`, `autoupdate.check.failed` and `autoupdate.error`.
+**Verify** — the client log shows the running `version` at `desktop.ready`, the feed serves the
+fixed version (`gh release view <tag>` lists `latest*.yml` with that `version`), and one install
+launches, signs in and plays. **Post-incident** — record which step ran and on which platform;
+only then move this section off the "not executed" list. Publishing a `-rc.` prerelease first is
+the staged-rollout gate for the fix (CI_CD §8.2): there is no percentage rollout in
+electron-updater 6.x.
+
 ## Safe commands
 
 Live — bounded cost, no schema or data-shape change: `docker compose logs|ps|stats`; `pg_dump -Fc`
