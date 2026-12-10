@@ -15,6 +15,22 @@ section claims either is tested or signed.
 
 ### Added
 
+- **A real-file fixture and an organise bench, and the two exit criteria they measured.**
+  `scripts/seed-real-library.ts` (`pnpm seed:real`) hard-links one 180 s MP3 20 000 times and
+  inserts rows with real `file_path`s — the fixture the organiser and the analyser need, because
+  `load-test --seed` opens the catalogue with rows whose paths do not exist.
+  `scripts/bench-organise.ts` (`pnpm bench:organise`) times the dry-run plan and the apply while a
+  browse loop and a 64 KB Range stream run. Measured 2026-12-10 under 1 CPU / 1 GB: plan 341 ms for
+  20 000 moves with 0 collisions and 0 blocked, apply 42.8 s (2.1 ms/track), browse p95 247 ms,
+  stream p95 254 ms — **M3 exit 5 met** on throughput and responsiveness, with the
+  case-insensitive half left to the unit suite (the host's ext4 is case-sensitive). The same
+  fixture measured **M4 exit 1 as missed**: the analyser runs at **2.1 tracks/min** (28.9 s per
+  180 s track with the worker saturated at its cap), so a 24 h backfill covers ≈14.5 % of 20 000
+  against the 95 % the criterion asks. `essentia.js` costs 10–12 s per 180 s track even uncapped,
+  against ADR-0012's 1–3 s budget; `ROADMAP.md` and `TESTING.md` §6.1 record the numbers and the
+  two engineering candidates (an analysis window, or a 22 050 Hz analysis rate) without pretending
+  either is chosen.
+
 - **Search, stats, resume, offline queue, organise and metrics (M3) are implemented on the
   server and in both clients.** The slices landed as separate branches and are integrated into
   one tree with both sides' behaviour kept (the merged `en.json` carries twelve namespaces, 189
