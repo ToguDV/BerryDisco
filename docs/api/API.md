@@ -377,12 +377,41 @@ derived artwork, which no scan can undo — which is why `DESIGN.md` §6.4 requi
 confirmation before a client sends it, and why the flag is per request rather than a server
 setting.
 
+### 8.3 Organising the library
+
+`GET /library/organise/plan` computes the rename diff into ADR-0005's canonical tree
+(`{AlbumArtist}/{Album}/{disc-}{NN} {Title}.{ext}`) and **touches nothing**: no file is created,
+renamed or moved, and no row changes. Each entry is `from` → `to`; `collision` is non-null when the
+canonical name was taken and a ` (2)` suffix (then ` (3)`, up to 50 attempts) was chosen instead.
+Paths are compared case-insensitively over the whole relative path, because SMB, NTFS and default
+APFS volumes treat `Song.flac` and `song.flac` as one file; a file that differs from its canonical
+path only by case counts as `unchanged` rather than being renamed to nothing on the volume it is
+already on. `summary` describes the whole library; `entries` is capped by `limit` (≤ 500) and
+`truncated` says so.
+
+`POST /library/organise/apply` is a separate operation and the only one that moves files. Its body
+is `{"confirm": true}` — missing or false is `422 validation_failed` — and it answers `202` with the
+pg-boss `jobId`; the worker computes the plan again, reserves each destination with an exclusive
+create so a differently-cased sibling cannot be overwritten, renames, and updates `tracks.file_path`.
+Nothing moves on the request path, so browse and streaming stay responsive. The dry-run is advisory:
+the worker re-checks the disk, so a file the index does not know about makes a track take a suffix
+that the dry-run did not predict. Re-running is safe and settles to a no-op.
+
+The dry-run reads the index only. Its plan is deterministic for a given index (ordered by track id),
+and the worker uses the same planner (`packages/fs/src/organise.ts`), so the two cannot disagree
+about the tree or the policy. Client behaviour: show the diff and its collision count, ask for an
+explicit confirmation, then poll nothing — there is no organise job resource in v1; the worker's
+`library.organise.done` log line carries the counts.
+
 ## 9. Server info and capability gating
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
 `capabilities`, never on `version` or `apiVersion`. The MVP advertises `playlists.reorder` and
 `collections.smart`; `stats.detail` and `playback.resume` are served by current servers; M3 adds
 `search` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
+`collections.smart`; the M3 `library.organise` capability ships additively in v1 (the operations
+exist and the dry-run is safe, so a client may offer the action), while `search`, `stats.detail` and
+`enrichment.musicbrainz` remain reserved; M4 adds `transcode.cache` and `recommendations`.
 
 | Capability | Meaning |
 | --- | --- |
@@ -403,6 +432,7 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 | `search` | `GET /search`: ranked, grouped, typo-tolerant full-text search (M3). |
 | `stats.detail` | Listening aggregates derived from play events: `GET /server/stats/tracks`, `/albums`, `/artists`, `/year-in-review`. |
 | `playback.resume` | `GET /server/playback`: latest position per device/track for multi-device resume. |
+| `library.organise` | `GET /library/organise/plan` and `POST /library/organise/apply` exist; the apply moves files. Absent on a server without the action. |
 
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
@@ -477,6 +507,10 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
 | Playback | [`getPlaybackResume`](./openapi.yaml) | `GET /server/playback` | Bearer | Latest position per device/track for multi-device resume. |
 | Search | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Ranked full-text search over tracks, albums and artists; one cursor per group. |
+| Organise | [`planLibraryOrganise`](./openapi.yaml) | `GET /library/organise/plan` | Bearer | Dry-run rename diff; moves nothing (see §8.3). |
+| Organise | [`applyLibraryOrganise`](./openapi.yaml) | `POST /library/organise/apply` | Bearer | Explicit `confirm`, enqueues the worker; 202. |
+| Search (M3) | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Full-text search; 404 on a v1 server. |
+
 ## 11. Rate limits
 
 Limits apply per account, IP or session as noted. 429 responses carry `Retry-After` in seconds;
@@ -526,6 +560,7 @@ completes or `DELETE`s its session.
 | Recommendations | M4 | ADR-0012 is proposed, not accepted; no endpoint or schema in v1. |
 | Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
+| Prometheus `/metrics` | ops, off by default | Not part of this JSON contract: Prometheus text on the same port, `METRICS_ENABLED=true` plus `METRICS_TOKEN` (401 without it), route absent while off. Metric names: [`OBSERVABILITY.md`](../ops/OBSERVABILITY.md) §6. |
 | Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads, no offline mutation queue. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
 ## 14. Client integration checklist

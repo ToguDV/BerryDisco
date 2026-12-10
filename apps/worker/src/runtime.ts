@@ -7,6 +7,7 @@ import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
 import { runGc } from './gc.js';
 import { importUpload, scanLibrary, type WorkerContext } from './import.js';
+import { organiseLibrary } from './organise.js';
 import { reapTagWrites, TAG_WRITE_REAP_INTERVAL_MS, writeTrackTags } from './tag-write.js';
 
 export interface ImportJobData {
@@ -86,6 +87,14 @@ export async function registerQueues(
       }
     },
   );
+
+  await boss.work(QUEUES.libraryOrganise, { batchSize: 1 }, async (jobs) => {
+    for (const job of jobs) {
+      logger.info({ jobId: job.id }, 'library.organise');
+      const outcome = await organiseLibrary(ctx);
+      logger.info({ jobId: job.id, ...outcome }, 'library.organise finished');
+    }
+  });
 
   await boss.work(QUEUES.libraryGc, { batchSize: 1 }, async (jobs) => {
     for (const job of jobs) {
