@@ -45,7 +45,8 @@ export function QueuePanel(): ReactNode {
                 >
                   <span className="queue-index t-numeric-md">
                     {position === index && isPlaying ? (
-                      <span className="playing-mark" aria-label="Playing">
+                      // Same mark, same rule as the track table: a generic span cannot be named.
+                      <span className="playing-mark" role="img" aria-label="Playing">
                         <i />
                         <i />
                         <i />

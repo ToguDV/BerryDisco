@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { launchApp, mediaSnapshot, recordMedia, signIn, waitForTracks } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import { readStack } from '../support/stack';
 
 test('play: clicking a track advances currentTime and the element reaches canplay', async () => {
@@ -37,6 +38,7 @@ test('play: clicking a track advances currentTime and the element reaches canpla
     const player = page.getByRole('region', { name: 'Player' });
     await expect(player.getByText('E2E Long Track')).toBeVisible();
     await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expectAccessible(page, 'player');
   } finally {
     await launched.close();
   }
