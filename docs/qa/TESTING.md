@@ -79,7 +79,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 | Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
 | Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 56 suites (`pnpm exec jest --listTests`): API client, errors/copy, player machine, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
 | Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts`, `manifestScript.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls read from `app.config.js`; the merged-manifest script's own rules (§8.3) | Same job | Yes | Zero findings |
-| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 17 screenshots at 390 × 844 and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
+| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 20 screenshots at 390 × 844 and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token. The mock advertises the real capability strings, so the M3 gates open and the screens render their real state |
 | Mobile merged manifest | `expo prebuild` + `./gradlew :app:processReleaseManifest` + `pnpm --dir apps/mobile check:manifest` | `scripts/check-generated-manifest.mjs` reads AGP's **merged** `AndroidManifest.xml` and asserts the SECURITY §4.2 controls (§8.3) | `manifest` job, blocking, gated by `changes` ([CI_CD](../ops/CI_CD.md) §4) | Yes, when it runs | M1–M4, M7, M10, M12 pass on the file the platform receives |
 | Mobile native compile | `expo prebuild` + Gradle `assembleDebug` / `assembleRelease` | The generated Android project from `app.config.js` | `apk` and `apk-release` jobs, both advisory | No — `continue-on-error` | Compiles; APK uploaded |
 | Mobile device behaviour | **not run** | No emulator, no device and no `integration_test/` on this host: the foreground upload service, media notification, lock-screen session and the real `expo-sqlite` driver (§8.4) | — | No | A physical-phone pass (§8.4), deferred by the owner on 2026-12-10. The 30-day dogfood was completed and judged satisfactory, and it is not evidence for §8.4 |
@@ -730,7 +730,7 @@ Measured with `/usr/bin/time -v` on 2026-12-06, one run each:
 
 ### 8.1 What the three headless gates cover
 
-**Jest (`jest-expo`, colocated `*.test.ts(x)`, 53 suites).** Every domain rule has a headless test:
+**Jest (`jest-expo`, colocated `*.test.ts(x)`, 64 suites).** Every domain rule has a headless test:
 the API client (bearer header, query construction, single refresh on `token_expired`, no retry on
 any other 401, `/auth/` never retried, network failures), the failure taxonomy and its copy budget,
 server-origin parsing, UUIDv7 and base64, the player state machine on a fake engine and a fake
@@ -777,10 +777,12 @@ variables into Metro: that is `.env` + `scripts/dev-stack.sh`, verified by hand.
   service, allowed backups and an exported provider, resolves the newest Gradle output by default,
   and refuses to fall back to the prebuild input (§8.3).
 
-**The design gate (`e2e/design.spec.ts`).** 17 tests, one per screen state, at 390 × 844 and 2×
+**The design gate (`e2e/design.spec.ts`).** 20 tests, one per screen state, at 390 × 844 and 2×
 density: connect, login, library tracks, library albums, album detail, now playing, upload sheet,
-playlists, playlist detail, smart rules, settings, search placeholder, empty library, loading
-skeletons, first-page error, empty upload sheet, and an expired session landing on login. Each
+playlists, playlist detail, smart rules, settings, a real search query grouped by entity, an empty
+library, loading skeletons, first-page error, empty upload sheet, an expired session landing on
+login, the search capability gate on a server without the capability, the three stats rankings and
+the empty offline manager. Each
 writes `e2e/screens/NN-*.png` and asserts three things: the screen rendered, nothing scrolls
 horizontally at 390 dp, and the page background is `color.surface.canvas`. `reference.spec.ts`
 captures the four Android frames from `design/mockup.html` with the same browser and viewport
@@ -795,9 +797,9 @@ output, not source: `e2e/screens/` is gitignored.
 | Area | State |
 | --- | --- |
 | `pnpm typecheck` | Clean, zero errors. The root `tsconfig.json` excludes `apps/mobile`; the app has its own `tsconfig.json` extending `expo/tsconfig.base` with `strict` and `noUncheckedIndexedAccess`. |
-| `pnpm test` | 56 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
+| `pnpm test` | 64 suites (`pnpm exec jest --listTests`); the `mobile` job runs it as `jest --ci --runInBand` and fails on any red one. The case count is a timestamp, not a constant. |
 | Design invariants | Three suites: the raw-value scan over every component and screen, `appConfig.test.ts` over every control in `app.config.js`, and `manifestScript.test.ts` over every rule the merged-manifest gate applies (§8.3). |
-| Design gate | All 17 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
+| Design gate | All 20 screens render and are captured; the four reference frames are captured from the mockup. The two are compared by eye, not by a diff. |
 | Generated artefacts | `pnpm contract:types` writes `src/api/schema.g.ts` and `pnpm tokens` writes `src/design/tokens.g.ts`; `pnpm verify` diffs both. |
 | Contract tests | The repository/mapper tests assert the request each screen produces (`limit=50`, filters only when set, `Authorization: Bearer …`) and the response mapping from sparse wire objects. |
 | Android config | Asserted from `app.config.js` by `appConfig.test.ts` (see above). `android/` is generated and gitignored. |
@@ -807,6 +809,8 @@ output, not source: `e2e/screens/` is gitignored.
 | `expo-audio` adapter | Covered on a fake plugin: `setActiveForLockScreen(true, metadata)` once per source, `clearLockScreenControls()` on stop and on dispose, no registration without metadata, and playback still works when the platform has no media session. Header handling, buffering events and the real Android media session are unverified here (§8.4). |
 | Foreground upload service | Not implemented as a native service in this port. The queue is durable in SQLite and **resumes at launch**: `app/_layout.tsx` pumps `uploadsController()` once per signed-in session, and `upload_queue_resume.test.ts` proves the second engine starts at the persisted offset rather than byte 0. The shell's own test, `__tests__/rootLayout.test.tsx`, is in `pnpm test` (§8.1). `uploadKeepAlive.ts` stays the seam a native service plugs into. Do not describe the service as working. |
 | Media notification / lock screen | `configureBackgroundAudio()` sets `setAudioModeAsync({ shouldPlayInBackground: true, interruptionMode: 'doNotMix' })` once, and `ExpoAudioEngine.replace()` registers the source's lifetime with `setActiveForLockScreen(true, metadata)` — without it Android stops the audio after about three minutes in the background. The calls are asserted against the fake plugin; the notification, the transport buttons and the three-minute behaviour need a device (§8.4). |
+| Offline downloads (state machine, eviction, offline playback) | **Proven in Jest, not on a device.** `downloadMachine.test.ts` covers `queued → downloading → ready/failed`, the retry and the rule that a `ready` row always has a file; `eviction.test.ts` covers least-recently-used order, the pinned playing track and the non-positive budget; `offlineAlbum.test.ts` downloads an album through the engine over an in-memory store and then plays every track with the stream resolver throwing (the server stopped), asserting the local file and the stale metadata, and that a non-downloaded track still fails rather than pretending. `downloadEngine.test.ts` covers one attempt at a time, a failure as a row, and eviction after a batch. This is the ROADMAP M3 exit criterion 4 at the level of state and logic. |
+| Offline downloads on Android | **Unproven.** `SqliteDownloadStore` (the `download_tracks` table) and `ApiDownloadTransport` (`expo-file-system` under the document directory) are not exercised by Jest: the in-memory store is the tested port, exactly as `upload_tasks` is. The APK download, the document-directory write and the real `expo-sqlite` round-trip need a physical device, which the owner deferred on 2026-12-10 (§8.4, §12.1). Do not describe them as tested. |
 | Hashing | Incremental SHA-256 in TypeScript over 1 MiB windows, with a yield between windows. The Flutter client used an isolate; large files will take longer, and the progress row is what shows it. |
 | Goldens | None. The design gate's PNGs are review artefacts, not committed baselines. |
 

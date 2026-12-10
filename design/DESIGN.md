@@ -299,19 +299,21 @@ present in navigation on day one but renders the *labelled* placeholder, never a
 | 12 | Player bar | Persistent transport + seek + volume | Play / pause | Desktop | MVP | L: disabled transport, no track · Err: "Could not play this file" in the bar with Retry |
 | 13 | Queue panel | Reorder, remove, see what is next | Reorder | Desktop | MVP | E: "Nothing queued" · L: skeleton 4 rows |
 | 14 | Now playing | Full-screen transport, artwork, queue/lyrics | Play / pause | Android | MVP | Lyrics tab: "Arrives in M4" · Err: offline and not downloaded → "This track is not downloaded" |
-| 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3** | Nav row labelled M3 in MVP; E: "No downloads yet" + how to keep offline · Err: storage full banner |
+| 15 | Offline manager | See and manage explicit downloads | Remove download | Android | **M3 — shipped** | E: `No downloads` with no explanatory sentence · each row is the stored copy, badged `Stored copy` · failed tracks are their own rows with one `Retry downloads` · the storage line is `used / budget` · Err: one-line banner, the list stays |
 | 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
-| 19 | Stats | Plays over time, top artists, composition | (read-only) | Both | **M3** | Whole screen labelled "M3 preview"; charts show "Not enough plays yet" under 30 events |
-| 20 | Search | Cross-entity query | Open result | Android (M3) | **M3** | E: recent + hint · L: 6 skeleton rows · `GET /search` reserved, tab is labelled M3 |
+| 19 | Stats | Top tracks, albums and artists, read-only | (read-only) | Both | **M3 — shipped, Android** | Three independent sections (`Top tracks`, `Top albums`, `Top artists`); a section under 30 plays shows `Not enough plays yet` instead of a list; each section's failure is its own one-line banner with Retry; `Stats unavailable` when `/server/info` does not advertise `stats.detail` |
+| 20 | Search | Cross-entity query | Open result | Android (M3) | **M3 — shipped** | E: `Search your library` (no recent-searches list in v1) · L: 6 skeleton rows · results grouped Tracks/Albums/Artists, each group empty when the other matches · `No results` when all three are empty · one-line banner + Retry on failure · `Search unavailable` when the capability is absent · nothing under two characters |
 | 21 | Recommendations / mood collections | Content-based suggestions | Play collection | Both | **M4** | Whole screen labelled M4; depends on `track_features` |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
-designed once. They ship empty-but-labelled, and no other screen may link to them as if complete.
+designed once. 19 (stats), 20 (search) and 15 (offline manager) ship in M3: stats is a row in
+Settings, search is a tab, and the offline manager is a row in Settings. 21 and 22 stay
+empty-but-labelled and no other screen may link to them as if complete.
 
 ---
 

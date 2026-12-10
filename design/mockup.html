@@ -857,7 +857,7 @@ svg{display:block}
   <p><b>How to read this mockup.</b> This is a single self-contained specification artefact: no build step, no network requests, no web fonts, no script. Open it from <code>file://</code> and everything renders.</p>
   <p><b>It is not production CSS.</b> The <code>:root</code> block mirrors <code>design/tokens.json</code>, which is normative. Where a value here disagrees with that file, the file is right. Frames are fixed at 1440×900 and 390×844 and scaled with a CSS transform, so what you see is real component geometry, not a responsive approximation.</p>
   <p><b>What is deliberately absent.</b> Light theme, real cover art (flat monogram tiles stand in for <code>/tracks/{id}/cover</code>), live audio, and every interaction that needs JavaScript.</p>
-  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. Later: stats, search and offline downloads (M3), lyrics (M4) — the milestone is named in the frame caption, never inside the UI.</p>
+  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. M3 (shipped on Android): stats, search and offline downloads. M4: lyrics, recommendations — the milestone is named in the frame caption, never inside the UI.</p>
 </div>
 
 <nav class="spec-nav" aria-label="Specimen sections">
@@ -1516,9 +1516,9 @@ svg{display:block}
     <!-- 2.5 STATS --------------------------------------------------------- -->
     <div class="frame-block" id="stats">
       <div class="frame-cap">
-        <b>2.5 Stats dashboard — M3 preview</b>
-        <span>Later feature (M3): the destination keeps its slot in navigation now, charts are CSS only.</span>
-        <span class="tag badge badge-warning">M3 preview</span>
+        <b>2.5 Stats dashboard — M3</b>
+        <span>Shipped in the Android client as three ranked sections (Top tracks, Top albums, Top artists), gated on the <code>stats.detail</code> capability; the client renders lists, not charts.</span>
+        <span class="tag badge badge-teal">M3</span>
       </div>
       <div class="desk">
         <div class="app">

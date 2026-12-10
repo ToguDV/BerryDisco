@@ -510,12 +510,14 @@ magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
 
 ### 8.2 React Native (`apps/mobile`)
 
-Layered by feature (`src/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
-with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query owns
-server state, Zustand owns ephemeral state (the same split as the desktop renderer, AGENTS.md §5),
-expo-router owns navigation, `expo-audio` is the only audio module and sits behind the
-`AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the upload
-queue. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native-client.md).
+Layered by feature
+(`src/features/{library,auth,settings,player,playlists,upload,telemetry,search,stats,downloads}`),
+each with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query
+owns server state, Zustand owns ephemeral state (the same split as the desktop renderer,
+AGENTS.md §5), expo-router owns navigation, `expo-audio` is the only audio module and sits behind
+the `AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the
+upload queue and the `download_tracks` table. Rationale and the rejected alternatives:
+[ADR-0018](adr/0018-react-native-client.md).
 
 | Folder | Owns |
 | --- | --- |
@@ -530,7 +532,10 @@ queue. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native
 | `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, and the screens for manual and smart collections. |
 | `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
 | `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
-| `src/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
+| `src/features/settings` | Server identity (`/server/info`), the capability gate (`useCapability`, the one place a surface asks whether the server has `search` or `stats.detail`), and the two sign-out paths. |
+| `src/features/search` | `GET /search` behind the `search` capability: the wire mapper for the three groups and their per-group cursors, the normalised query (`NFKC`, lower-cased, collapsed) that keys the cache, and the tab. Under two characters it sends nothing. |
+| `src/features/stats` | The three `stats.detail` rankings (`/server/stats/tracks`, `/albums`, `/artists`) as independent sections, each with its own failure and retry, and the design's thirty-play threshold (`Not enough plays yet`). Read-only: no counter is kept locally. |
+| `src/features/downloads` | Explicit offline audio: the `queued\|downloading\|ready\|failed` machine, the `download_tracks` table, the serial engine, least-recently-used eviction with the playing track pinned, the offline album projection marked `staleSince`, the resolver that prefers a `ready` local file over the stream, and the offline manager. Device adapters (`expo-sqlite`, `expo-file-system`) sit behind ports the Jest suites replace. |
 
 **Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header.
 `expo-audio` accepts `AudioSource.headers`, so the engine is handed

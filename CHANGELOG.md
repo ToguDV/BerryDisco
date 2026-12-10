@@ -10,6 +10,25 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **The Android client ships the M3 surfaces: search, stats and offline downloads.**
+  `SearchPlaceholderScreen` is gone; the Search tab is a real field against `GET /search`,
+  grouped by entity, normalised the way the server normalises it, silent under two characters,
+  and gated on the `search` capability — a server that lacks it shows `Search unavailable` and
+  opens no field. A new `/stats` screen renders the three `stats.detail` rankings as independent
+  sections (own skeleton, own one-line failure with Retry, `Not enough plays yet` under the
+  design's thirty plays) and is gated on `stats.detail`; it is reached from a Settings row, as is
+  the new offline manager. Offline audio is the `queued|downloading|ready|failed` machine of
+  ADR-0007 implemented for real: explicit `Keep offline` on an album, one serial attempt at a
+  time, a failure recorded as a row with a retry, least-recently-used eviction with the playing
+  track pinned, a `download_tracks` SQLite table, and a player resolver that prefers a `ready`
+  local file over the stream — so a downloaded album plays with the server stopped, its metadata
+  marked stale and no track it never had. Jest covers the machine, the eviction order, the
+  offline album projection and the server-stopped playback through the engine over an in-memory
+  store; the Android device behaviour (real `expo-sqlite`, real document-directory writes) stays
+  **unproven** and deferred by the owner (2026-12-10, `docs/qa/TESTING.md` §8.2). The design gate
+  grew three states (a real search query, the capability gate, the stats rankings and the empty
+  offline manager) and its mock now advertises the real capability strings.
+
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
