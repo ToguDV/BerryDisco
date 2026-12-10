@@ -184,6 +184,55 @@ describe('playlist mutation replay (offline queue, server side)', () => {
     expect(items.map((item) => item.trackId)).toEqual([flac.id, untagged.id]);
   });
 
+  it('applies a concurrent duplicate delivery once: same key, same body, fired together', async () => {
+    const clientId = randomUUID();
+    const key = randomUUID();
+    const body = {
+      operations: [
+        {
+          type: 'create_playlist',
+          clientId,
+          playlist: { name: 'Concurrent offline created' },
+        },
+        {
+          type: 'add_items',
+          playlistId: clientId,
+          trackIds: [flac.id, untagged.id],
+        },
+      ],
+    };
+
+    const [first, second] = await Promise.all([
+      call<ReplayBody>(h.baseUrl, 'POST', '/playlists/mutations', {
+        token,
+        headers: { 'idempotency-key': key },
+        body,
+      }),
+      call<ReplayBody>(h.baseUrl, 'POST', '/playlists/mutations', {
+        token,
+        headers: { 'idempotency-key': key },
+        body,
+      }),
+    ]);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+    // Exactly one delivery applied the batch; the other is the replay.
+    const replays = [first, second].filter(
+      (response) => response.headers.get('idempotent-replay') === 'true',
+    );
+    expect(replays).toHaveLength(1);
+    const playlistId = first.body.results[0]!.playlistId;
+
+    const rows = await h.sql<{ count: number }[]> `
+      SELECT count(*)::int AS count FROM playlists WHERE name = 'Concurrent offline created'
+    `;
+    expect(rows[0]!.count).toBe(1);
+    const items = await playlistItems(playlistId);
+    expect(items.map((item) => item.trackId)).toEqual([flac.id, untagged.id]);
+  });
+
   it('answers 409 idempotency_key_payload_mismatch for a different body on the same key', async () => {
     const key = randomUUID();
     const first = await call<ReplayBody>(h.baseUrl, 'POST', '/playlists/mutations', {
@@ -218,11 +267,12 @@ describe('playlist mutation replay (offline queue, server side)', () => {
     expect(rows[0]!.count).toBe(0);
   });
 
-  it('rolls the whole batch back when a later operation fails', async () => {
+  it('rolls the whole batch back when a later operation fails, naming its index', async () => {
     const clientId = randomUUID();
+    const key = randomUUID();
     const failed = await call<ErrorBody>(h.baseUrl, 'POST', '/playlists/mutations', {
       token,
-      headers: { 'idempotency-key': randomUUID() },
+      headers: { 'idempotency-key': key },
       body: {
         operations: [
           { type: 'create_playlist', clientId, playlist: { name: 'Should roll back' } },
@@ -235,11 +285,65 @@ describe('playlist mutation replay (offline queue, server side)', () => {
       },
     });
     expect(failed.status).toBe(422);
+    expect((failed.body.error.details as { index: number }).index).toBe(1);
 
     const rows = await h.sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM playlists WHERE name = 'Should roll back'
     `;
     expect(rows[0]!.count).toBe(0);
+
+    // A failed batch stores no key: the corrected batch may reuse the same key.
+    const corrected = await call<ReplayBody>(h.baseUrl, 'POST', '/playlists/mutations', {
+      token,
+      headers: { 'idempotency-key': key },
+      body: {
+        operations: [
+          { type: 'create_playlist', clientId, playlist: { name: 'Should roll back' } },
+          {
+            type: 'add_items',
+            playlistId: clientId,
+            trackIds: [flac.id],
+          },
+        ],
+      },
+    });
+    expect(corrected.status).toBe(200);
+    const created = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM playlists WHERE name = 'Should roll back'
+    `;
+    expect(created[0]!.count).toBe(1);
+  });
+
+  it('removes an item and deletes a playlist inside one batch', async () => {
+    const seeded = await createSeededPlaylist('Remove and delete');
+
+    const replay = await call<ReplayBody>(h.baseUrl, 'POST', '/playlists/mutations', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body: {
+        operations: [
+          { type: 'remove_item', playlistId: seeded.id, itemId: seeded.itemIds[0]! },
+        ],
+      },
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.body.results.map((result) => result.type)).toEqual(['remove_item']);
+    expect(replay.body.results[0]!.itemCount).toBe(1);
+    const remaining = await playlistItems(seeded.id);
+    expect(remaining.map((item) => item.trackId)).toEqual([untagged.id]);
+    expect(remaining.map((item) => item.position)).toEqual([0]);
+
+    const deleted = await call<ReplayBody>(h.baseUrl, 'POST', '/playlists/mutations', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body: {
+        operations: [{ type: 'delete_playlist', playlistId: seeded.id }],
+      },
+    });
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.results[0]!.itemCount).toBe(0);
+    const gone = await call(h.baseUrl, 'GET', `/playlists/${seeded.id}`, { token });
+    expect(gone.status).toBe(404);
   });
 
   it('rejects an unauthenticated replay with 401 and changes nothing', async () => {

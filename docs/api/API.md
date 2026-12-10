@@ -380,14 +380,18 @@ Each operation mirrors one online endpoint: `create_playlist` (`POST /playlists`
 `replace_items` (`PATCH .../items` body), `remove_item` and `delete_playlist`. Operations
 apply **in array order, in one transaction**: either every operation applies or none does, and
 a failure answers with that operation's error (404 unknown playlist, 409 smart-playlist or
-non-permutation reorder, 422 unknown track) and leaves no partial state. Correct the queue
-and resend it under a new key.
+non-permutation reorder, 422 unknown track; the error's `details.index` names the failing
+operation) and leaves no partial state. Correct the queue and resend it: a failed batch
+stores no key, so the corrected batch may reuse the same key or a new one.
 
 Idempotency is the same mechanism as every creating POST (§4.4), applied to the batch as a
 whole: the `Idempotency-Key` header is required, retained 24 hours. Reconnect code that retries
 a delivery it cannot confirm — the response was lost, the app was killed mid-flight — resends
-the byte-identical batch under the same key and receives the original response plus
-`Idempotent-Replay: true`; nothing is applied twice, so a playlist created offline produces
+the byte-identical batch under the same key (the same JSON, including field order: the server
+hashes the body as serialised) and receives the original response plus
+`Idempotent-Replay: true`; nothing is applied twice — even when two deliveries overlap,
+because the key is claimed inside the batch transaction, so the concurrent duplicate waits
+and replays instead of applying — so a playlist created offline produces
 exactly one server playlist. The same key with a different body is 409
 `idempotency_key_payload_mismatch`. Discard the queued batch only on a 200 response (original
 or replayed).

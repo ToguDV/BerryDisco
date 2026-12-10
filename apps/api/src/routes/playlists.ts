@@ -12,7 +12,7 @@ import type { AppContext } from '../context.js';
 import { parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
 import { sendJson } from '../lib/etag.js';
-import { withIdempotency } from '../lib/idempotency.js';
+import { withIdempotency, withIdempotencyTransactional } from '../lib/idempotency.js';
 import {
   addPlaylistItems,
   createPlaylist,
@@ -22,7 +22,7 @@ import {
   listPlaylists,
   patchPlaylist,
   removePlaylistItem,
-  replayPlaylistMutations,
+  replayPlaylistMutationsTx,
   replacePlaylistItems,
 } from '../repositories/playlists.js';
 
@@ -50,9 +50,11 @@ export function registerPlaylistRoutes(app: FastifyInstance, ctx: AppContext): v
   app.post('/playlists/mutations', async (request, reply) => {
     requireAuth(request);
     const body = parseBody(playlistMutationReplaySchema, request.body);
-    return withIdempotency(ctx.sql, request, reply, async () => ({
+    // The key is claimed inside the batch transaction: concurrent duplicate
+    // deliveries cannot both apply (exactly-once, API §8.3).
+    return withIdempotencyTransactional(ctx.sql, request, reply, async (tx) => ({
       status: 200,
-      body: await replayPlaylistMutations(ctx.sql, body.operations),
+      body: await replayPlaylistMutationsTx(tx, body.operations),
     }));
   });
 
