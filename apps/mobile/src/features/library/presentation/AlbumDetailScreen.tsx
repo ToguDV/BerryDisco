@@ -36,7 +36,9 @@ export type AlbumDetailScreenProps = {
   repository?: LibraryRepository;
   /**
    * The download list. The route injects it; when it is absent (screen tests that only assert the
-   * album) no `Keep offline` control renders and no `expo-sqlite` is loaded.
+   * album) no `Keep offline` control renders and the download engine is never reached — the
+   * module is imported statically, but its store opens its database on first use, so nothing
+   * touches SQLite for a screen that passes no controller.
    */
   downloads?: DownloadsController;
 };

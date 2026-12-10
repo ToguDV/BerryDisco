@@ -39,7 +39,7 @@ export function KeepOfflineAction({
       {downloaded ? <Badge label={t('downloads.downloaded')} tone="success" /> : null}
       <Button
         label={downloaded ? t('downloads.remove') : t('downloads.keepOffline')}
-        variant={downloaded ? 'secondary' : 'secondary'}
+        variant="secondary"
         size="md"
         busy={downloads.busy}
         disabled={tracks.length === 0}

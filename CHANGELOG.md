@@ -219,6 +219,23 @@ are met (first `1.0.0`).
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
 
+### Fixed
+
+- **`Keep offline` could not have reached `ready` on a device, and a download queued during a
+  running pass could be stranded in `queued`.** `SqliteDownloadStore.save()` built its upsert with
+  a second list of anonymous placeholders in `ON CONFLICT(track_id) DO UPDATE SET` but bound only
+  the `VALUES` list; SQLite numbers every `?` in one sequence, so each save was sixteen bindings
+  short and the `queued → downloading` write either failed the bind count or wrote NULL into the
+  `NOT NULL` columns, which is where the engine flow stopped. The `DO UPDATE` half now reads
+  `excluded.<column>` and binds nothing extra, and `sqliteDownloadStore.test.ts` runs the
+  statements through a stand-in driver that binds the way SQLite does, so the insert-then-update
+  round-trip is asserted on this host — the real driver round-trip stays a device check
+  (`docs/qa/TESTING.md` §8.4). `DownloadEngine.drain()` also returned immediately while a pass was
+  running: a second `Keep offline` or `Retry downloads` saved its rows, resolved, and left them
+  `queued` with nothing to pick them up, invisible to the offline manager, which draws only
+  `ready` and `failed` rows. Passes are now chained, so every caller's rows are downloaded before
+  its `keepOffline` resolves (`downloadEngine.test.ts`).
+
 ## [0.1.1] - 2026-12-09
 
 ### Added

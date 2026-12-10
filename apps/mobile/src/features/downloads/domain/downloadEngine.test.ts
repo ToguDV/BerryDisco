@@ -36,6 +36,18 @@ function engineOver(store: DownloadStore, budgetBytes = 1_000_000) {
 const good = makeMetadata({ trackId: 'good', trackNo: 1 });
 const bad = makeMetadata({ trackId: 'bad', trackNo: 2 });
 
+/** A promise the test releases by hand, so one transfer can be held inside `fetch`. */
+function deferred(): { promise: Promise<void>; release: () => void } {
+  let release = (): void => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+/** Lets every pending microtask and timer run once: the engine reaches its next `await`. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe('DownloadEngine.keepOffline', () => {
   it('leaves every requested track ready with a local file', async () => {
     const store = new MemoryDownloadStore();
@@ -91,6 +103,57 @@ describe('DownloadEngine.keepOffline', () => {
     const rows = await second.keepOffline([bad]);
 
     expect(rows[0]?.stage).toBe('ready');
+  });
+});
+
+describe('DownloadEngine.drain', () => {
+  it('downloads the rows a second keepOffline queued while a pass is in flight', async () => {
+    const store = new MemoryDownloadStore();
+    const gates = new Map([
+      ['first', deferred()],
+      ['second', deferred()],
+    ]);
+    const transport: DownloadTransport = {
+      fetch: async (target) => {
+        await gates.get(target.trackId)?.promise;
+        return { localUri: `file:///downloads/${target.trackId}.flac`, sizeBytes: 10_000 };
+      },
+      delete: async () => {},
+    };
+    const engine = new DownloadEngine({ store, transport, budgetBytes: 1_000_000, now: () => 1 });
+    const first = makeMetadata({ trackId: 'first', trackNo: 1 });
+    const second = makeMetadata({ trackId: 'second', trackNo: 2 });
+
+    const firstCall = engine.keepOffline([first]);
+    await settle();
+    // The first pass is inside `transport.fetch`, so its row is already `downloading`.
+    expect((await store.get('first'))?.stage).toBe('downloading');
+
+    // The second tap lands mid-pass, the way `Retry downloads` from /offline can while an album
+    // download is still running through the same engine.
+    const secondCall = engine.keepOffline([second]);
+    let secondResolved = false;
+    void secondCall.then(() => {
+      secondResolved = true;
+    });
+    await settle();
+    expect(secondResolved).toBe(false);
+
+    gates.get('first')?.release();
+    await firstCall;
+    await settle();
+    // The second pass is running: the caller must not have resolved with its row still queued.
+    expect(secondResolved).toBe(false);
+    expect((await store.get('second'))?.stage).toBe('downloading');
+
+    gates.get('second')?.release();
+    const rows = await secondCall;
+
+    expect(secondResolved).toBe(true);
+    expect(rows.map((row) => [row.trackId, row.stage])).toEqual([
+      ['first', 'ready'],
+      ['second', 'ready'],
+    ]);
   });
 });
 

@@ -49,7 +49,11 @@ export class DownloadEngine {
   private readonly transport: DownloadTransport;
   private readonly budgetBytes: number;
   private readonly now: () => number;
-  private draining = false;
+  /**
+   * The tail of the drain queue. A pass runs to completion before the next one reads the store,
+   * so a caller that queues rows during someone else's pass still gets its own pass afterwards.
+   */
+  private draining: Promise<void> = Promise.resolve();
   /** The track the player is using; eviction never touches it. */
   private playingTrackId: string | null = null;
 
@@ -90,21 +94,33 @@ export class DownloadEngine {
     return this.store.all();
   }
 
-  /** Downloads every `queued` row, oldest first, then enforces the budget. */
-  async drain(): Promise<void> {
-    if (this.draining) return;
-    this.draining = true;
-    try {
-      const queued = (await this.store.all())
-        .filter((record) => record.stage === 'queued')
-        .sort((left, right) => left.createdAt - right.createdAt);
-      for (const record of queued) {
-        await this.attempt(record);
-      }
-      await this.enforceBudget();
-    } finally {
-      this.draining = false;
+  /**
+   * Downloads every `queued` row, oldest first, then enforces the budget.
+   *
+   * Passes are chained rather than skipped: a call that arrives while a pass is running waits for
+   * it and then reads the store again. Returning early instead would leave the rows the caller
+   * just queued in `queued` after `keepOffline` has resolved, with nothing to pick them up — the
+   * offline manager draws `ready` and `failed` rows only, so they would simply not appear.
+   */
+  drain(): Promise<void> {
+    const pass = this.draining.then(() => this.runPass());
+    // The chain never rejects: one failed pass must not cancel the pass queued behind it. The
+    // caller of the failed pass still sees the rejection through `pass`.
+    this.draining = pass.then(
+      () => undefined,
+      () => undefined,
+    );
+    return pass;
+  }
+
+  private async runPass(): Promise<void> {
+    const queued = (await this.store.all())
+      .filter((record) => record.stage === 'queued')
+      .sort((left, right) => left.createdAt - right.createdAt);
+    for (const record of queued) {
+      await this.attempt(record);
     }
+    await this.enforceBudget();
   }
 
   private async attempt(record: DownloadRecord): Promise<DownloadRecord> {

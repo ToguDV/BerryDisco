@@ -17,8 +17,9 @@ import {
  * copy as much as to the server's library.
  *
  * Device-only: this host runs no Android emulator, so `TESTING.md` §8.4 names this driver's
- * round-trip as unproven rather than tested. The Jest suites exercise the same port through
- * `MemoryDownloadStore`.
+ * round-trip as unproven rather than tested. The engine suites exercise the same port through
+ * `MemoryDownloadStore`; `sqliteDownloadStore.test.ts` holds this class's own SQL to SQLite's
+ * binding rules over a stand-in driver, which is what a Node host can prove about it.
  */
 
 const TABLE = 'download_tracks';
@@ -46,8 +47,15 @@ const COLUMNS = [
 
 const COLUMN_LIST = COLUMNS.join(', ');
 const PLACEHOLDERS = COLUMNS.map(() => '?').join(', ');
+/**
+ * The `DO UPDATE` half reads `excluded`, the row the `INSERT` proposed, instead of repeating
+ * every value as a second list of placeholders. SQLite numbers each anonymous `?` sequentially
+ * across the whole statement, so a second `?` list would have to be bound again; a caller that
+ * binds only the `VALUES` list either fails the bind count or writes NULL into the `NOT NULL`
+ * columns.
+ */
 const UPDATES = COLUMNS.filter((column) => column !== 'track_id')
-  .map((column) => `${column} = ?`)
+  .map((column) => `${column} = excluded.${column}`)
   .join(', ');
 
 type Row = {
