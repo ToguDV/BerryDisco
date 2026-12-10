@@ -85,6 +85,13 @@ needs an X server even when it is never shown. No test is skipped and no asserti
   never opens; like the user-data seam, it is a test hook and not a documented option.
 - The launcher's `isVisible()` check is a tripwire for a seam that does not arrive. The proof that
   no window is mapped is external (`wmctrl`, `xwininfo`), not the application's own report.
+- **A window that is never composited is slower to test.** Measured on this host, same binary and
+  same commit: the `play` journey takes 2.0 s with `BERRYDISCO_E2E_WINDOW=visible` and 9.7 s with
+  the window hidden, and the whole suite went from 46 s to 2.6 min. Option E is not faster (10.8 s
+  for the same journey), so the cost is the renderer running without a composited window — media
+  progression and `app.close()` (4 s per launch, against 61 ms when the window was shown) — not
+  the seam. A faster suite would need one app instance shared by several journeys, which is an
+  architectural change to the harness and its own ADR.
 
 **Follow-up work**
 - If a test ever needs OS focus or window visibility, run it explicitly with

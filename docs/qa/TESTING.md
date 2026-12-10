@@ -484,7 +484,9 @@ and background throttling is off so the media and slider tests keep decoding
 `wmctrl -l`; the X11 window object is still unmapped, so a display is still required. CI keeps
 `xvfb-run -a pnpm test:e2e:desktop`, which supplies that display without a desktop. To watch a
 test while debugging, `BERRYDISCO_E2E_WINDOW=visible pnpm test:e2e:desktop`; nothing else puts a
-window on screen.
+window on screen. A window that is never composited is slower to drive: the `play` journey takes
+2.0 s with `visible` and 9.7 s hidden, so the suite is 2.6 min instead of 46 s on this host
+(measured 2026-12-07, ADR-0020's costs).
 
 `apps/desktop/e2e/global-setup.ts` owns the stack: it recreates the `berrydisco_e2e` database on
 the Postgres container at `127.0.0.1:55432`, applies migrations through `pnpm db:migrate`, starts
