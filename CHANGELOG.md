@@ -171,7 +171,7 @@ section claims either is tested or signed.
   and a `contract-breaking` CI job checks oasdiff against the PR base (pinned, checksum-
   verified 1.42.0; exercised 2026-12-10 with a deliberate breaking change). A weekly `audit`
   workflow runs `pnpm audit` over both workspaces, non-blocking while findings are non-zero
-  (36 measured 2026-12-10). The desktop journeys fail on axe regressions (fourteen scanned
+  (36 measured 2026-12-10). The desktop journeys fail on axe regressions (nineteen scanned
   states across ten spec files; critical/serious fail, moderate are `axe:advisory`
   annotations, TESTING §10), the IPC surface has a contract test (18 channels, untrusted
   sender refused, unknown path refused), and four visual baselines are opt-in via
@@ -179,6 +179,16 @@ section claims either is tested or signed.
   after the integration merge: `pnpm test` 72 files / 599 cases, desktop unit subset 21
   files / 195 cases, desktop journeys 16/16. Schemathesis and a Trivy CI step stay deferred,
   reasons in TESTING §5 and CI_CD §4.1/§7.
+
+- **The axe scan now covers the settings, albums, artists, genres and needs-review routes.**
+  Five `expectAccessible` calls folded into journeys that already reach those screens —
+  settings in the organise journey, albums list in tag-edit, artists and genres lists through
+  the sidebar in the login journey, needs-review in the delete kept-file journey on the
+  re-indexed untagged track (the seeded low-confidence row, not the empty state). Nineteen
+  scanned states across the ten spec files; measured 2026-12-10, `pnpm test:e2e:desktop`
+  is 16/16 green in 4.0 min with no `axe:advisory` annotation on the new screens
+  (TESTING §7.3, §10, §12.1). Three tests still reach no scan (the delete selection case and
+  two hardening cases).
 
 ### Changed
 

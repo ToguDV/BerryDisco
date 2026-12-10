@@ -105,6 +105,9 @@ test('organise: the dry-run moves nothing and apply waits for the typed word', a
     await waitForTracks(page);
 
     await page.getByRole('link', { name: 'Settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByText('Token storage')).toBeVisible();
+    await expectAccessible(page, 'settings');
     await page.getByRole('button', { name: 'Organise library' }).click();
     await expect(page.getByRole('heading', { name: 'Organise library' })).toBeVisible();
     // The dry-run diff names both paths, and nothing has moved yet.

@@ -36,6 +36,20 @@ test('login: wrong password is generic, the right one reaches the library', asyn
     await expect(page.getByRole('table', { name: 'All tracks' })).toBeVisible();
     await expectAccessible(page, 'library');
 
+    // The browse routes this journey passes anyway, reached through the sidebar the app
+    // renders: artists and genres with the seeded library's rows on them (the first entity
+    // link visible, not the "No artists/genres yet" empty state), scanned before going on.
+    const browse = page.getByRole('navigation', { name: 'Browse' });
+    await browse.getByRole('link', { name: 'Artists' }).click();
+    await expect(page.getByRole('heading', { name: 'Artists' })).toBeVisible();
+    await expect(page.locator('main .entity-list a').first()).toBeVisible();
+    await expectAccessible(page, 'artists list');
+
+    await browse.getByRole('link', { name: 'Genres' }).click();
+    await expect(page.getByRole('heading', { name: 'Genres' })).toBeVisible();
+    await expect(page.locator('main .entity-list a').first()).toBeVisible();
+    await expectAccessible(page, 'genres list');
+
     // Token custody: nothing the renderer persists may look like a JWT.
     const stored = await rendererStorage(page);
     expect(stored.filter((entry) => entry.includes('eyJ'))).toEqual([]);
