@@ -425,10 +425,13 @@ Non-obvious choices:
   `0007_search_group_docs.sql`), so no writer can leave a group's candidates
   unindexable. Search candidate generation is a `UNION` of per-index branches
   (vector match, title/name trigram) over all three tables. The tracks group's branches are
-  capped (500 rows per branch, exact by `ts_rank`, trigrams by `<->` distance through the GiST
-  indexes of migration `0008_search_gist_indexes.sql`) and album/artist similarity is scored
-  only for candidate rows, so a query matching most of the catalogue costs bounded work
-  (docs/qa/LOAD_TEST.md section 7.5).
+  capped (500 rows per exact/title/album branch and 1 000 for the artist branch, exact by
+  `ts_rank`, trigrams by `<->` distance through the GiST indexes of migration
+  `0008_search_gist_indexes.sql`) and album/artist similarity is scored only for candidate
+  rows through candidate-driven primary-key joins, so scoring work scales with the capped
+  candidate set; candidate generation can still grow with the catalogue (the exact branch
+  sorts its GIN match set when `ts_rank` ties), measured at 20k/60k tracks in
+  docs/qa/LOAD_TEST.md section 7.5.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
   `position_ms` is nullable and additive (migration `0006_playback_position.sql`): it records the playhead offset a

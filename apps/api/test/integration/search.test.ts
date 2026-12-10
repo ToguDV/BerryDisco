@@ -162,16 +162,13 @@ async function removeSeeded(sql: Sql, artistIds: string[], albumIds: string[]): 
   await sql`DELETE FROM artists WHERE id = ANY(${artistIds})`;
 }
 
-/** Track ids in the generated cap fixtures use the numeric-suffix shape of `uuid()`. */
-function generatedId(base: number): string {
-  return uuid(base);
-}
-
 interface GeneratedTracks {
   artistId: string;
   albumId: string;
   base: number;
   count: number;
+  /** First generated track number (the `i` in titles/ids/paths); defaults to 1. */
+  from?: number;
   /** Display title prefix and its lower-cased `title_key` form, e.g. `Zzprefix Track`. */
   titlePrefix: string;
   titleKeyPrefix: string;
@@ -181,6 +178,7 @@ interface GeneratedTracks {
 }
 
 async function insertGeneratedTracks(sql: Sql, spec: GeneratedTracks): Promise<void> {
+  const from = spec.from ?? 1;
   await sql`
     INSERT INTO tracks (
       id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
@@ -195,7 +193,7 @@ async function insertGeneratedTracks(sql: Sql, spec: GeneratedTracks): Promise<v
       4096,
       to_tsvector('simple', unaccent(
         ${spec.titlePrefix} || ' ' || i || ' ' || ${spec.albumTitle} || ' ' || ${spec.artistName}))
-    FROM generate_series(1, ${spec.count}) AS i
+    FROM generate_series(${from}::int, ${from + spec.count - 1}::int) AS i
   `;
   await sql`
     INSERT INTO track_artists (track_id, artist_id, position)
@@ -285,25 +283,11 @@ describe('GET /search', () => {
       INSERT INTO albums (id, album_artist_id, title, title_key, year)
       VALUES (${albumId}, ${artistId}, 'Qqother Album', 'qqother album', 2024)
     `;
-    await h.sql`
-      INSERT INTO tracks (
-        id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
-        codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
-        metadata_confidence, file_path, sha256, file_size, search_doc
-      )
-      SELECT
-        ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((901000 + i)::text, 12, '0'))::uuid,
-        ${albumId}, 'Zzprefix Track ' || i, 'zzprefix track ' || i,
-        i, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
-        'zzprefix/' || i || '.flac', md5('zzprefix-' || i) || md5('zzprefix-salt-' || i),
-        4096,
-        to_tsvector('simple', unaccent('Zzprefix Track ' || i || ' Qqother Album Qqother Person'))
-      FROM generate_series(1, 600) AS i
-    `;
-    await h.sql`
-      INSERT INTO track_artists (track_id, artist_id, position)
-      SELECT id, ${artistId}, 0 FROM tracks WHERE file_path LIKE 'zzprefix/%'
-    `;
+    await insertGeneratedTracks(h.sql, {
+      artistId, albumId, base: 901000, count: 600,
+      titlePrefix: 'Zzprefix Track', titleKeyPrefix: 'zzprefix track',
+      albumTitle: 'Qqother Album', artistName: 'Qqother Person', dir: 'zzprefix',
+    });
 
     try {
       const misspelled = await search('?types=tracks&q=zzprefix%20trak%20600');
@@ -362,10 +346,10 @@ describe('GET /search', () => {
 
       const ids = (await pageAllTracks('qqartfound')).map((track) => track.id);
       expect(new Set(ids).size).toBe(1000);
-      expect(ids).toContain(generatedId(911500));
-      expect(ids).toContain(generatedId(912500));
-      expect(ids).not.toContain(generatedId(911501));
-      expect(ids).not.toContain(generatedId(912501));
+      expect(ids).toContain(uuid(911500));
+      expect(ids).toContain(uuid(912500));
+      expect(ids).not.toContain(uuid(911501));
+      expect(ids).not.toContain(uuid(912501));
     } finally {
       await removeSeeded(h.sql, [artistA, artistB], [albumA, albumB]);
     }
@@ -384,39 +368,24 @@ describe('GET /search', () => {
         INSERT INTO artists (id, name, name_key, sort_name)
         VALUES (${artistId}, 'Mmowner Person', 'mmowner person', 'Mmowner Person')
       `;
-      await h.sql`
-        INSERT INTO albums (id, album_artist_id, title, title_key, year)
-        SELECT ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${albumBase} + i)::text, 12, '0'))::uuid,
-               ${artistId}, 'Qqalbum Title ' || i, 'qqalbum title ' || i, 2024
-        FROM generate_series(1, 150) AS i
-      `;
-      await h.sql`
-        INSERT INTO tracks (
-          id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
-          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
-          metadata_confidence, file_path, sha256, file_size, search_doc
-        )
-        SELECT
-          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${trackBase} + i)::text, 12, '0'))::uuid,
-          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${albumBase} + i)::text, 12, '0'))::uuid,
-          'Mmvault Tune ' || i, 'mmvault tune ' || i,
-          1, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
-          'qqalbum/' || i || '.flac', md5('qqalbum-' || i) || md5('qqalbum-salt-' || i),
-          4096,
-          to_tsvector('simple', unaccent(
-            'Mmvault Tune ' || i || ' Qqalbum Title ' || i || ' Mmowner Person'))
-        FROM generate_series(1, 150) AS i
-      `;
-      await h.sql`
-        INSERT INTO track_artists (track_id, artist_id, position)
-        SELECT id, ${artistId}, 0 FROM tracks WHERE file_path LIKE 'qqalbum/%'
-      `;
+      for (let i = 1; i <= 150; i += 1) {
+        const albumId = uuid(albumBase + i);
+        await h.sql`
+          INSERT INTO albums (id, album_artist_id, title, title_key, year)
+          VALUES (${albumId}, ${artistId}, ${`Qqalbum Title ${i}`}, ${`qqalbum title ${i}`}, 2024)
+        `;
+        await insertGeneratedTracks(h.sql, {
+          artistId, albumId, base: trackBase, count: 1, from: i,
+          titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+          albumTitle: `Qqalbum Title ${i}`, artistName: 'Mmowner Person', dir: `qqalbum-${i}`,
+        });
+      }
 
       const titles = (await pageAllTracks('qqalbum titel 150')).map((track) => track.title);
       expect(titles.length).toBeLessThanOrEqual(100);
       expect(titles).toContain('Mmvault Tune 150');
     } finally {
-      const albumIds = Array.from({ length: 150 }, (_, i) => generatedId(albumBase + i + 1));
+      const albumIds = Array.from({ length: 150 }, (_, i) => uuid(albumBase + i + 1));
       await removeSeeded(h.sql, [artistId], albumIds);
     }
   });
@@ -428,50 +397,30 @@ describe('GET /search', () => {
     // the closest (`Qqartname Alpha 25`).
     const base = 930000;
     try {
-      await h.sql`
-        INSERT INTO artists (id, name, name_key, sort_name)
-        SELECT ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid,
-               'Qqartname Alpha ' || i, 'qqartname alpha ' || i, 'Qqartname Alpha ' || i
-        FROM generate_series(1, 25) AS i
-      `;
-      await h.sql`
-        INSERT INTO albums (id, album_artist_id, title, title_key, year)
-        SELECT ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 100} + i)::text, 12, '0'))::uuid,
-               ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid,
-               'Mmvault Long ' || i, 'mmvault long ' || i, 2024
-        FROM generate_series(1, 25) AS i
-      `;
-      await h.sql`
-        INSERT INTO tracks (
-          id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
-          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
-          metadata_confidence, file_path, sha256, file_size, search_doc
-        )
-        SELECT
-          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 200} + i)::text, 12, '0'))::uuid,
-          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 100} + i)::text, 12, '0'))::uuid,
-          'Mmvault Tune ' || i, 'mmvault tune ' || i,
-          1, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
-          'qqartname/' || i || '.flac', md5('qqartname-' || i) || md5('qqartname-salt-' || i),
-          4096,
-          to_tsvector('simple', unaccent(
-            'Mmvault Tune ' || i || ' Mmvault Long ' || i || ' Qqartname Alpha ' || i))
-        FROM generate_series(1, 25) AS i
-      `;
-      await h.sql`
-        INSERT INTO track_artists (track_id, artist_id, position)
-        SELECT t.id, ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid, 0
-        FROM tracks t
-        JOIN generate_series(1, 25) AS i
-          ON t.id = ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base + 200} + i)::text, 12, '0'))::uuid
-      `;
+      for (let i = 1; i <= 25; i += 1) {
+        const artistId = uuid(base + i);
+        const albumId = uuid(base + 100 + i);
+        await h.sql`
+          INSERT INTO artists (id, name, name_key, sort_name)
+          VALUES (${artistId}, ${`Qqartname Alpha ${i}`}, ${`qqartname alpha ${i}`}, ${`Qqartname Alpha ${i}`})
+        `;
+        await h.sql`
+          INSERT INTO albums (id, album_artist_id, title, title_key, year)
+          VALUES (${albumId}, ${artistId}, ${`Mmvault Long ${i}`}, ${`mmvault long ${i}`}, 2024)
+        `;
+        await insertGeneratedTracks(h.sql, {
+          artistId, albumId, base: base + 200, count: 1, from: i,
+          titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+          albumTitle: `Mmvault Long ${i}`, artistName: `Qqartname Alpha ${i}`, dir: `qqartname-${i}`,
+        });
+      }
 
       const titles = (await pageAllTracks('qqartname alfa 25')).map((track) => track.title);
       expect(titles.length).toBeLessThanOrEqual(20);
       expect(titles).toContain('Mmvault Tune 25');
     } finally {
-      const artistIds = Array.from({ length: 25 }, (_, i) => generatedId(base + i + 1));
-      const albumIds = Array.from({ length: 25 }, (_, i) => generatedId(base + 100 + i + 1));
+      const artistIds = Array.from({ length: 25 }, (_, i) => uuid(base + i + 1));
+      const albumIds = Array.from({ length: 25 }, (_, i) => uuid(base + 100 + i + 1));
       await removeSeeded(h.sql, artistIds, albumIds);
     }
   });

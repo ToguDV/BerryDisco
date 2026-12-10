@@ -215,9 +215,10 @@ with two groups is 400 `invalid_request`. Ranking is Postgres `tsvector` over ti
 artist names, accent-folded with `unaccent`, plus `pg_trgm` similarity, so a misspelling or a
 missing accent still matches; the score is not exposed, only the order, and ties break on id.
 The response echoes the normalised query (NFKC, lower-cased, inner whitespace collapsed).
-The tracks group scores a bounded candidate set (at most 500 rows per candidate branch), so a
-group whose candidate set is exhausted returns `nextCursor: null` even when more rows in the
-library would match.
+The tracks group scores a bounded candidate set (at most 500 rows per candidate branch for
+the exact, title and album branches, and up to 1 000 rows for the artist branch), so a group
+whose candidate set is exhausted returns `nextCursor: null` even when more rows in the library
+would match.
 ## 7. Upload protocol
 ### 7.1 Two-step and resumable
 

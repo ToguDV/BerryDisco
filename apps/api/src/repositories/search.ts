@@ -56,7 +56,7 @@ function fingerprintOf(term: string, query: SearchQuery, page: SearchType): stri
  * `GET /search` — ranked, grouped, typo-tolerant.
  *
  * Candidate generation is index-driven and, for the tracks group, bounded per branch
- * (see `TRACK_CANDIDATE_CAP`); scoring is not. Each group first collects the rows that
+ * (see `TRACK_CANDIDATE_CAP`); scoring joins are candidate-driven. Each group first collects the rows that
  * either match the `tsvector` (GIN, accent-folded at write time) or clear the `pg_trgm`
  * similarity threshold on an indexed key (`tracks.title_key`, `albums.title_key`,
  * `artists.name_key`), and only those rows are scored. A misspelling therefore does not turn the
@@ -101,10 +101,23 @@ export async function searchLibrary(sql: Sql, query: SearchQuery): Promise<Searc
  * LOAD_TEST.md` §7.5) `Bench Track 12345` produced 19 980 candidates and the scoring pass cost
  * 770 ms of a 990.9 ms p95. Each branch now keeps only its best `TRACK_CANDIDATE_CAP` rows
  * (exact branch by `ts_rank`, trigram branches by `<->` distance through the GiST indexes of
- * migration 0008). Album/artist similarity is computed only for candidate rows (in `scored`
- * and `track_artist_sim`, which already join them by primary key), never for every album or
- * artist in the library, so the work per search is bounded by roughly 2 500 scored rows
- * however much of the catalogue a branch matches.
+ * migration 0008). Album/artist similarity is computed only for rows that survive a
+ * branch cap. The scoring joins are candidate-driven rather than hash joins over the
+ * whole tables: `scored` restricts `tracks` with `WHERE t.id IN (SELECT id FROM
+ * candidate)` and looks its album up by primary key through a `LATERAL`, and
+ * `track_artist_sim` restricts `track_artists` the same way, so on a 20 000-track
+ * scratch catalogue both run as primary-key index scans looped once per candidate
+ * (975 loops for `Bench Track 12345`), with no sequential scan or hash build over
+ * `tracks`/`track_artists` (docs/qa/LOAD_TEST.md §7.5). The exact branch likewise
+ * takes its `tsquery` as a direct parameter instead of through the `q` CTE, which
+ * keeps the GIN index on the plan (through the CTE the planner seq-scanned `tracks`
+ * for the same query in the full statement). Scoring work therefore scales with the
+ * capped candidate set (at most 500 rows per branch, 1 000 for the artist branch,
+ * roughly 2 500 scored rows in the worst case) — with two stated exceptions: the
+ * exact branch still sorts its GIN match set by `ts_rank` before its cap when
+ * `ts_rank` ties across the catalogue, and the small `albums`/`artists` dimension
+ * tables may be hashed or scanned once per search (similarity itself is evaluated
+ * only for candidate rows).
  *
  * The bound is a recall decision and is deliberate: a row outside every branch cap cannot
  * appear in the results, and deep cursor paging ends when the capped candidate set is
@@ -122,7 +135,12 @@ export async function searchLibrary(sql: Sql, query: SearchQuery): Promise<Searc
  * margin of close rows through the GiST KNN scan and re-sort by `(distance, id)`: ordering
  * the GiST scan by `(distance, id)` directly loses the ordered scan (measured locally as a
  * sequential scan plus top-N sort of every `%` match), while the re-sort keeps membership
- * deterministic unless the tie group at the boundary is wider than the margin.
+ * deterministic *within* the fetched margin. The margin cut itself is not id-ordered: the
+ * inner queries order by distance alone, so if the tie group at the margin boundary
+ * (the 2 000th/2 001st title row, the 400th/401st album row) is wider than the margin,
+ * which tied rows enter the margin is left to the index scan's order and the retained
+ * rows can differ between executions or plans. Membership is therefore deterministic
+ * only when no distance tie straddles the margin cut.
  */
 const TRACK_CANDIDATE_CAP = 500;
 /** Albums kept by the tracks group's album-trigram branch, closest titles first. */
@@ -149,20 +167,22 @@ async function searchTracks(
     fingerprintOf(term, query, 'tracks'),
   );
 
-  // The trigram branches take the term as a direct parameter, not through the `q` CTE:
-  // with the term behind a CTE scan the planner estimates the `<->` KNN branches from an
-  // unknown selectivity and picks a bitmap scan plus a top-N sort of every match instead of
-  // the ordered GiST scan (measured locally, docs/qa/LOAD_TEST.md section 7.5). The `q` CTE is
-  // still used for scoring, where no ordering is at stake.
+  // The trigram branches and the exact branch take the term as a direct parameter,
+  // not through the `q` CTE: with the term behind a CTE scan the planner estimates the
+  // `<->` KNN branches from an unknown selectivity and picks a bitmap scan plus a
+  // top-N sort of every match instead of the ordered GiST scan, and seq-scans `tracks`
+  // for the exact branch instead of using its GIN index (both measured locally,
+  // docs/qa/LOAD_TEST.md section 7.5). The `q` CTE is still used for scoring, where
+  // no ordering or index selectivity is at stake.
   const rows = await sql<(RawTrackRow & { score: number })[]>`
     WITH q AS (
       SELECT unaccent(${term})::text AS term,
              websearch_to_tsquery('simple', unaccent(${term})) AS tsq
     ),
     exact_cand AS MATERIALIZED (
-      SELECT t.id FROM tracks t CROSS JOIN q
-      WHERE t.search_doc @@ q.tsq
-      ORDER BY ts_rank(t.search_doc, q.tsq) DESC, t.id
+      SELECT t.id FROM tracks t
+      WHERE t.search_doc @@ websearch_to_tsquery('simple', unaccent(${term}))
+      ORDER BY ts_rank(t.search_doc, websearch_to_tsquery('simple', unaccent(${term}))) DESC, t.id
       LIMIT ${TRACK_CANDIDATE_CAP}
     ),
     title_cand AS MATERIALIZED (
@@ -226,10 +246,10 @@ async function searchTracks(
     ),
     track_artist_sim AS MATERIALIZED (
       SELECT ta.track_id, max(similarity(unaccent(a.name), q.term)) AS sim
-      FROM candidate c
-      JOIN track_artists ta ON ta.track_id = c.id
+      FROM track_artists ta
       JOIN artists a ON a.id = ta.artist_id
       CROSS JOIN q
+      WHERE ta.track_id IN (SELECT id FROM candidate)
       GROUP BY ta.track_id
     ),
     scored AS (
@@ -237,14 +257,16 @@ async function searchTracks(
              round((
                (CASE WHEN t.search_doc @@ q.tsq THEN ts_rank(t.search_doc, q.tsq) ELSE 0 END) * 4
                + similarity(unaccent(t.title), q.term)
-               + coalesce(similarity(unaccent(al.title), q.term), 0) * 0.5
+               + similarity(unaccent(al.title), q.term) * 0.5
                + coalesce(arts.sim, 0) * 0.5
              )::numeric, 6)::float8 AS score
-      FROM candidate c
-      JOIN tracks t ON t.id = c.id
+      FROM tracks t
+      CROSS JOIN LATERAL (
+        SELECT al2.title FROM albums al2 WHERE al2.id = t.album_id LIMIT 1
+      ) al
       CROSS JOIN q
-      LEFT JOIN albums al ON al.id = t.album_id
       LEFT JOIN track_artist_sim arts ON arts.track_id = t.id
+      WHERE t.id IN (SELECT id FROM candidate)
     ),
     page AS (
       SELECT s.id, s.score FROM scored s

@@ -351,35 +351,53 @@ rows, so scores for retained rows are exactly the old scores. The trigram branch
 times the cap through the GiST KNN scan and re-sort by `(distance, id)`: ordering the GiST
 scan by `(distance, id)` directly loses the ordered scan (measured locally as a sequential
 scan plus top-N sort of every `%` match, ~120 ms on the 20k catalogue), and the re-sort keeps
-membership deterministic unless the equal-distance tie group at the boundary is wider than
-the margin. The exact branch's cap is score-blind where `ts_rank` ties: for a correctly
+membership deterministic within the fetched margin. The margin cut itself is not id-ordered
+(the inner queries order by distance alone), so a distance tie straddling the margin cut can
+make the retained rows differ between executions or plans. The exact branch's cap is score-blind where `ts_rank` ties: for a correctly
 spelled query whose vector matches most of the catalogue (this fixture's `Bench Artist`
 matches all 20 000 rows, every `ts_rank` identical) it keeps the 500 lowest ids, so a row its
 title similarity would have promoted can be cut, and the branch pays a top-N sort of its
 match set. Local measurement (not the capped stack): on an uncapped local
 Postgres with a synthetic 20 000-row catalogue inflated the way §6 describes, `EXPLAIN (ANALYZE,
-BUFFERS)` of the tracks group for `Bench Track 12345` fell from **390.8 ms total cost** (first run;
-377.0 ms on the second) to **49.3 ms** (49.1 ms on the second), with the title branch moving from a
-GIN bitmap scan returning 19 980 rows (bitmap index ~10 ms plus bitmap heap ~57 ms, and no
-sort in the branch itself) to an ordered GiST scan stopping at 500. These are local
-plan execution times on a synthetic catalogue, **not** a capped-stack p95, and they do not close
-the criterion. The ranking change, stated plainly: rows outside every branch cap cannot appear,
-so for misspellings a row whose final score would have won through its album/artist components
-can now be cut before scoring (the closest title neighbours are kept, and the fixture's
-`Bench Trak 12345` still returns `Bench Track 12345` first locally); deep cursor paging ends when
-the capped candidate set is exhausted.
+BUFFERS)` of the tracks-group query through its `page` CTE (the final `SELECT_TRACK`
+projection omitted, the same truncation before and after) for `Bench Track 12345`, three runs
+each: before (main) **total cost 6697.70, execution 316.0 / 319.2 / 324.4 ms**; after (this
+branch) **total cost 4541.47, execution 39.6 / 40.7 / 40.5 ms**, with the title branch moving
+from a GIN bitmap scan returning 19 980 rows to an ordered GiST scan stopping at its 2 000-row
+margin. These are local plan costs and execution times on a synthetic catalogue, **not** a
+capped-stack p95, and they do not close the criterion. The ranking change, stated plainly:
+rows outside every branch cap cannot appear, so for misspellings a row whose final score
+would have won through its album/artist components can now be cut before scoring (the closest
+title neighbours are kept, and the fixture's `Bench Trak 12345` still returns
+`Bench Track 12345` first locally); deep cursor paging ends when the capped candidate set is
+exhausted.
 
-Review fix (F1) on the same branch: the first implementation scored album/artist similarity
-for **every** album and artist via materialised CTEs, so per-search cost grew linearly with
-the catalogue (~3.1 µs/album). Similarity is now computed inside `scored` and
-`track_artist_sim`, which already join candidate rows by primary key, so the work scales with
-the candidate set only. Re-measured locally (same synthetic catalogues, `EXPLAIN (ANALYZE,
-BUFFERS)`, `Bench Track 12345`, labelled local synthetic-catalogue plans, **not** the
-capped-stack p95): on the §6 shape (20 000 tracks / 400 albums / 1 artist) execution was
-44.9 ms before the fix and 54.0–60.0 ms after (the margin re-sort above is the difference);
-on a wide catalogue (20 000 tracks / 20 000 albums / 2 000 artists) it was 114.1 ms before
-(album similarity alone 65.4 ms) and 51.7–53.9 ms after — the wide catalogue now costs the
-same as the standard one, which is the bounded-work claim the code makes.
+Review fix (F1) on the same branch: an earlier version of this paragraph claimed the work
+"scales with the candidate set only" and was "bounded work". Its own plan contradicted that:
+`scored` was a hash join whose build side was a sequential scan of all 20 000 `tracks`
+rows (Hash 3595 kB), and `track_artist_sim` hashed a sequential scan of all 20 000
+`track_artists` rows, so per-search cost grew with the catalogue (medians through
+`searchLibrary`: `Bench Track 12345` 63.7 ms at 20k rows, 89.0 ms at 60k; `Bench Artist`
+59.6 ms, 114.0 ms). The scoring joins are now candidate-driven: `scored` restricts
+`tracks` with `t.id IN (SELECT id FROM candidate)` (Index Scan on `tracks_pkey`,
+loops = 975, the candidate count) and looks its album up by primary key through a
+`LATERAL`; `track_artist_sim` restricts `track_artists.track_id IN (SELECT id FROM
+candidate)` (Index Only Scan on `track_artists_pkey`, loops = 975); and the exact branch
+takes its `tsquery` as a direct parameter, keeping its GIN bitmap scan (0.4 ms for the
+selective query above, where the through-CTE form seq-scanned `tracks` in the full
+statement). Similarity is still computed only for candidate rows. What does **not** follow
+is that per-search work is now independent of catalogue size. Measured with the real
+`searchLibrary` (bind parameters, full query, medians of five calls, same synthetic
+catalogue inflated to 60 000 tracks): `Bench Track 12345` 43.4 ms at 20k, 66.7 ms at 60k;
+`Bench Artist` 99.6 ms, 259.5 ms; `Bench Album 42` 44.3 ms, 99.9 ms. The remaining growth
+is in candidate generation, not scoring: the exact branch sorts its GIN match set by
+`ts_rank` before its cap (`Bench Artist` matches every row, all `ts_rank` values tie),
+the GiST margin traversal deepens with the index, and the album branch scans the tracks
+of its matched albums. "Bounded" in this section therefore means: scoring work scales
+with the capped candidate set (at most 500 rows per exact/title/album branch, 1 000 for
+the artist branch); it does not mean a query over a larger catalogue costs the same.
+Local synthetic-catalogue numbers only, **not** the capped-stack p95; the criterion is
+still not claimed met.
 
 Whatever is chosen needs the ranking assertions in `apps/api/test/integration/search.test.ts` to
 hold, and a re-run of this phase to prove the number. Until then the criterion is **not met**.

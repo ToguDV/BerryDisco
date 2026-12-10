@@ -21,6 +21,6 @@
 -- more expensive to maintain on insert than GIN (a balanced tree rebalanced per write, not
 -- a pending list). Imports insert one track at a time through the worker, so this is a
 -- per-import cost paid once, against a per-search saving on the hottest read path.
-CREATE INDEX IF NOT EXISTS tracks_title_trgm_gist_idx ON tracks USING gist (title_key gist_trgm_ops);
-CREATE INDEX IF NOT EXISTS albums_title_trgm_gist_idx ON albums USING gist (title_key gist_trgm_ops);
-CREATE INDEX IF NOT EXISTS artists_name_trgm_gist_idx ON artists USING gist (name_key gist_trgm_ops);
+CREATE INDEX tracks_title_trgm_gist_idx ON tracks USING gist (title_key gist_trgm_ops);
+CREATE INDEX albums_title_trgm_gist_idx ON albums USING gist (title_key gist_trgm_ops);
+CREATE INDEX artists_name_trgm_gist_idx ON artists USING gist (name_key gist_trgm_ops);
