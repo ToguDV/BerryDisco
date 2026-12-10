@@ -258,12 +258,17 @@ describe('startAutoUpdate scheduling', () => {
 });
 
 describe('startAutoUpdate configuration', () => {
-  it('sets autoDownload and autoInstallOnAppQuit, and allowPrerelease only for an -rc. build', () => {
+  it('sets autoDownload, arms install-on-quit only for a signed build, and allowPrerelease only for an -rc. build', () => {
     const stable = start({ version: '0.2.0' });
     expect(stable.updater.autoDownload).toBe(true);
-    expect(stable.updater.autoInstallOnAppQuit).toBe(true);
+    // Unsigned is the default: install-on-quit stays disarmed until the dialog confirms.
+    expect(stable.updater.autoInstallOnAppQuit).toBe(false);
     expect(stable.updater.allowPrerelease).toBe(false);
     stable.stop();
+
+    const signed = start({ version: '0.2.0', unsignedBuild: false });
+    expect(signed.updater.autoInstallOnAppQuit).toBe(true);
+    signed.stop();
 
     const rc = start({ version: '0.2.0-rc.1' });
     expect(rc.updater.allowPrerelease).toBe(true);
@@ -317,8 +322,14 @@ describe('startAutoUpdate configuration', () => {
 });
 
 describe('startAutoUpdate install policy', () => {
-  it('an unsigned build installs only after the dialog confirms', async () => {
-    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(async () => true);
+  it('an unsigned build installs only after the dialog confirms, and never arms the quit path', async () => {
+    let answer: (value: boolean) => void = () => undefined;
+    const confirm = vi.fn<(info: UpdateLike) => Promise<boolean>>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
     const harness = start({ unsignedBuild: true, confirmUnsignedInstall: confirm });
     await flush();
 
@@ -326,8 +337,17 @@ describe('startAutoUpdate install policy', () => {
     await flush();
 
     expect(confirm).toHaveBeenCalledWith({ version: '0.3.0' });
+    // The window the dialog exists to close: while the answer is pending, a quit (closing the
+    // window, Cmd+Q, a crash-restart) must not install the build silently.
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
+    expect(harness.updater.quitAndInstallCalls).toBe(0);
+
+    answer(true);
+    await flush();
+
+    // The confirmed path installs explicitly; it does not depend on the quit flag.
     expect(harness.updater.quitAndInstallCalls).toBe(1);
-    expect(harness.updater.autoInstallOnAppQuit).toBe(true);
+    expect(harness.updater.autoInstallOnAppQuit).toBe(false);
     harness.stop();
   });
 

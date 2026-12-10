@@ -165,10 +165,10 @@ async function bootstrap(): Promise<void> {
 
   // Desktop auto-update (ADR-0022, docs/ops/CI_CD.md §8.2). The dialog is the unsigned-build
   // confirmation §8.2 requires before an install: today's builds are unsigned (macOS signing
-  // and Windows signing are deferred by the owner, 2026-12-10), so `unsignedBuild` stays true
-  // and declining also disarms install-on-quit inside `auto-update.ts` — no silent install.
-  // `BERRYDISCO_AUTO_UPDATE=off` is a test seam beside the two above: the E2E journeys launch
-  // the packaged binary and must not phone the update feed.
+  // and Windows signing are deferred by the owner, 2026-12-10), so `unsignedBuild` stays true and
+  // `auto-update.ts` never arms install-on-quit for it — no silent install, including while the
+  // dialog is open. `BERRYDISCO_AUTO_UPDATE=off` is a test seam beside the two above: the E2E
+  // journeys launch the packaged binary and must not phone the update feed.
   autoUpdate = startAutoUpdate({
     updater: electronAutoUpdaterPort(autoUpdater),
     version: app.getVersion(),
