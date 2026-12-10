@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  analysisInputFormat,
   cleanDisplayName,
   detectAudio,
+  ensureLibraryDirectory,
   isAllowedExtension,
   normalizeGenreKey,
   normalizeNameKey,
@@ -94,6 +96,30 @@ describe('detectAudio', () => {
   });
 });
 
+describe('analysisInputFormat', () => {
+  it('names the ffmpeg demuxer from the detected container, never from the file', () => {
+    expect(analysisInputFormat('flac', 'flac')).toBe('flac');
+    expect(analysisInputFormat('mp3', 'mp3')).toBe('mp3');
+    expect(analysisInputFormat('mp4', 'aac')).toBe('mov');
+    expect(analysisInputFormat('mp4', 'alac')).toBe('mov');
+    expect(analysisInputFormat('ogg', 'vorbis')).toBe('ogg');
+    expect(analysisInputFormat('ogg', 'opus')).toBe('ogg');
+    expect(analysisInputFormat('wav', 'pcm')).toBe('wav');
+    expect(analysisInputFormat('aiff', 'aiff')).toBe('aiff');
+    expect(analysisInputFormat('wma', 'wma')).toBe('asf');
+    expect(analysisInputFormat('ape', 'ape')).toBe('ape');
+    expect(analysisInputFormat('dsf', 'dsd')).toBe('dsf');
+    // `.aac` is the one extension detection stores without a container: its codec names the demuxer.
+    expect(analysisInputFormat('unknown', 'aac')).toBe('aac');
+  });
+
+  it('returns null for a pair detection never writes, so the caller refuses to spawn', () => {
+    expect(analysisInputFormat('unknown', 'unknown')).toBeNull();
+    expect(analysisInputFormat('zip', 'zip')).toBeNull();
+    expect(analysisInputFormat('', '')).toBeNull();
+  });
+});
+
 describe('resolveLibraryPath', () => {
   it('resolves a relative path inside the root', async () => {
     const root = await mkdtemp(join(tmpdir(), 'berry-path-'));
@@ -118,6 +144,31 @@ describe('resolveLibraryPath', () => {
     cleanups.push(() => rm(outside, { recursive: true, force: true }));
     await symlink(outside, join(root, 'link'));
     await expect(resolveLibraryPath(root, 'link/track.flac')).rejects.toBeInstanceOf(PathRejected);
+  });
+});
+
+describe('ensureLibraryDirectory', () => {
+  it('creates a new album directory inside the root', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'berry-path-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    const resolved = await ensureLibraryDirectory(root, 'Aphex Twin/Selected Ambient Works');
+    expect(resolved.endsWith('Aphex Twin/Selected Ambient Works')).toBe(true);
+    await expect(writeFile(join(resolved, 'probe'), 'x')).resolves.toBeUndefined();
+  });
+
+  it('rejects a symlinked component before creating anything through it', async () => {
+    // SECURITY §6.1 regression: `mkdir -p` first and `resolveLibraryPath` second created
+    // `outside/Album` before the escape was noticed. The top-down walk must stop at the link.
+    const root = await mkdtemp(join(tmpdir(), 'berry-path-'));
+    const outside = await mkdtemp(join(tmpdir(), 'berry-outside-'));
+    cleanups.push(() => rm(root, { recursive: true, force: true }));
+    cleanups.push(() => rm(outside, { recursive: true, force: true }));
+    await symlink(outside, join(root, 'Artist'));
+
+    await expect(ensureLibraryDirectory(root, 'Artist/Album')).rejects.toBeInstanceOf(PathRejected);
+    await expect(writeFile(join(outside, 'Album', 'probe'), 'x')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });
 

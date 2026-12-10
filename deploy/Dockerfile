@@ -2,7 +2,8 @@
 #
 # One image, three entrypoints: dist/server.js, dist/worker.js and dist/cli.js.
 # The build bundles the workspace TypeScript into plain ESM; only the native
-# modules (sharp, @node-rs/argon2) remain in node_modules.
+# modules (sharp, @node-rs/argon2) and essentia.js (its WASM is located next to
+# its own file) remain in node_modules.
 
 FROM node:22-bookworm-slim AS build
 
@@ -35,7 +36,7 @@ ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@11.15.1 --activate \
   && apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

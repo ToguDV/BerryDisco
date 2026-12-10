@@ -857,7 +857,7 @@ svg{display:block}
   <p><b>How to read this mockup.</b> This is a single self-contained specification artefact: no build step, no network requests, no web fonts, no script. Open it from <code>file://</code> and everything renders.</p>
   <p><b>It is not production CSS.</b> The <code>:root</code> block mirrors <code>design/tokens.json</code>, which is normative. Where a value here disagrees with that file, the file is right. Frames are fixed at 1440×900 and 390×844 and scaled with a CSS transform, so what you see is real component geometry, not a responsive approximation.</p>
   <p><b>What is deliberately absent.</b> Light theme, real cover art (flat monogram tiles stand in for <code>/tracks/{id}/cover</code>), live audio, and every interaction that needs JavaScript.</p>
-  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. Later: stats, search and offline downloads (M3), lyrics (M4) — the milestone is named in the frame caption, never inside the UI.</p>
+  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. M3 (shipped on Android): stats, search and offline downloads. M4: lyrics, recommendations — the milestone is named in the frame caption, never inside the UI.</p>
 </div>
 
 <nav class="spec-nav" aria-label="Specimen sections">
@@ -1126,7 +1126,6 @@ svg{display:block}
             <!-- main -->
             <div class="main">
               <div class="topbar">
-                <div class="search"><svg class="i i-sm"><use href="#i-search"/></svg><input type="search" placeholder="Search titles, artists, albums"><kbd>/</kbd></div>
                 <button class="chip">Genre<svg class="i i-sm"><use href="#i-chev-down"/></svg></button>
                 <button class="chip">Format<svg class="i i-sm"><use href="#i-chev-down"/></svg></button>
                 <div class="push"></div>
@@ -1245,11 +1244,11 @@ svg{display:block}
               <button class="iconbtn" aria-label="More actions"><svg class="i i-sm"><use href="#i-more"/></svg></button>
             </div>
             <div class="transport">
-              <button class="tbtn" aria-label="Shuffle" aria-disabled="true"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
+              <button class="tbtn" aria-label="Shuffle"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
               <button class="tbtn" aria-label="Previous track"><svg class="i i-fill"><use href="#i-prev"/></svg></button>
               <button class="tbtn play" aria-label="Pause"><svg class="i i-fill"><use href="#i-pause"/></svg></button>
               <button class="tbtn" aria-label="Next track"><svg class="i i-fill"><use href="#i-next"/></svg></button>
-              <button class="tbtn" aria-label="Repeat" aria-disabled="true"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
+              <button class="tbtn" aria-label="Repeat"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
             </div>
             <div class="right">
               <span class="t-num" style="color:var(--color-text-tertiary);font-size:11px">1:12 / 6:12</span>
@@ -1297,7 +1296,6 @@ svg{display:block}
             <div class="main">
               <div class="topbar">
                 <button class="iconbtn" aria-label="Back"><svg class="i"><use href="#i-chev-left"/></svg></button>
-                <div class="search"><svg class="i i-sm"><use href="#i-search"/></svg><input type="search" placeholder="Search titles, artists, albums"><kbd>/</kbd></div>
                 <div class="push"></div>
                 <button class="btn btn-primary"><svg class="i"><use href="#i-upload"/></svg>Upload</button>
               </div>
@@ -1340,11 +1338,11 @@ svg{display:block}
           <div class="player">
             <div class="now"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift · Nightshift Assembly</span></div></div>
             <div class="transport">
-              <button class="tbtn" aria-label="Shuffle" aria-disabled="true"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
+              <button class="tbtn" aria-label="Shuffle"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
               <button class="tbtn" aria-label="Previous track"><svg class="i i-fill"><use href="#i-prev"/></svg></button>
               <button class="tbtn play" aria-label="Pause"><svg class="i i-fill"><use href="#i-pause"/></svg></button>
               <button class="tbtn" aria-label="Next track"><svg class="i i-fill"><use href="#i-next"/></svg></button>
-              <button class="tbtn" aria-label="Repeat" aria-disabled="true"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
+              <button class="tbtn" aria-label="Repeat"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
             </div>
             <div class="right">
               <span class="t-num" style="color:var(--color-text-tertiary);font-size:11px">1:12 / 6:12</span>
@@ -1385,8 +1383,6 @@ svg{display:block}
             </aside>
             <div class="main">
               <div class="topbar">
-                <div class="search"><svg class="i i-sm"><use href="#i-search"/></svg><input type="search" placeholder="Search titles, artists, albums"><kbd>/</kbd></div>
-                <div class="push"></div>
                 <button class="btn btn-primary"><svg class="i"><use href="#i-upload"/></svg>Upload</button>
               </div>
               <div class="content">
@@ -1408,11 +1404,11 @@ svg{display:block}
           <div class="player">
             <div class="now"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift · Nightshift Assembly</span></div></div>
             <div class="transport">
-              <button class="tbtn" aria-label="Shuffle" aria-disabled="true"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
+              <button class="tbtn" aria-label="Shuffle"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
               <button class="tbtn" aria-label="Previous track"><svg class="i i-fill"><use href="#i-prev"/></svg></button>
               <button class="tbtn play" aria-label="Pause"><svg class="i i-fill"><use href="#i-pause"/></svg></button>
               <button class="tbtn" aria-label="Next track"><svg class="i i-fill"><use href="#i-next"/></svg></button>
-              <button class="tbtn" aria-label="Repeat" aria-disabled="true"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
+              <button class="tbtn" aria-label="Repeat"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
             </div>
             <div class="right">
               <span class="t-num" style="color:var(--color-text-tertiary);font-size:11px">1:12 / 6:12</span>
@@ -1516,9 +1512,9 @@ svg{display:block}
     <!-- 2.5 STATS --------------------------------------------------------- -->
     <div class="frame-block" id="stats">
       <div class="frame-cap">
-        <b>2.5 Stats dashboard — M3 preview</b>
-        <span>Later feature (M3): the destination keeps its slot in navigation now, charts are CSS only.</span>
-        <span class="tag badge badge-warning">M3 preview</span>
+        <b>2.5 Stats dashboard — M3</b>
+        <span>Shipped in the Android and desktop clients as three ranked sections (Top tracks, Top albums, Top artists), gated on the <code>stats.detail</code> capability; both clients render lists, not charts.</span>
+        <span class="tag badge badge-teal">M3</span>
       </div>
       <div class="desk">
         <div class="app">
@@ -1541,7 +1537,6 @@ svg{display:block}
             </aside>
             <div class="main">
               <div class="topbar">
-                <div class="search"><svg class="i i-sm"><use href="#i-search"/></svg><input type="search" placeholder="Search titles, artists, albums"><kbd>/</kbd></div>
                 <div class="push"></div>
               </div>
               <div class="content">
@@ -1611,11 +1606,11 @@ svg{display:block}
           <div class="player">
             <div class="now"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift</span></div></div>
             <div class="transport">
-              <button class="tbtn" aria-label="Shuffle" aria-disabled="true"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
+              <button class="tbtn" aria-label="Shuffle"><svg class="i i-sm"><use href="#i-shuffle"/></svg></button>
               <button class="tbtn" aria-label="Previous track"><svg class="i i-fill"><use href="#i-prev"/></svg></button>
               <button class="tbtn play" aria-label="Pause"><svg class="i i-fill"><use href="#i-pause"/></svg></button>
               <button class="tbtn" aria-label="Next track"><svg class="i i-fill"><use href="#i-next"/></svg></button>
-              <button class="tbtn" aria-label="Repeat" aria-disabled="true"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
+              <button class="tbtn" aria-label="Repeat"><svg class="i i-sm"><use href="#i-repeat"/></svg></button>
             </div>
             <div class="right"><span class="t-num" style="color:var(--color-text-tertiary);font-size:11px">1:12 / 6:12</span><div class="volume"><svg class="i i-sm"><use href="#i-volume"/></svg><div class="rail"><i></i></div></div><button class="queuebtn"><svg class="i i-sm"><use href="#i-queue"/></svg>Queue</button></div>
           </div>
@@ -1994,7 +1989,7 @@ svg{display:block}
     <div class="note"><span class="id">A12</span><p><b>Contrast is fixed at the token layer.</b> D-01, D-02 and D-03 shipped in tokens v1.1.0, and white on berry (3.51:1) stays forbidden.</p></div>
     <div class="note"><span class="id">A13</span><p><b>Playlists are MVP.</b> The desktop group and the Android tab carry no milestone label and open a real route; Needs review stays a Browse filter.</p></div>
     <div class="note"><span class="id">A14</span><p><b>Offline downloads arrive later.</b> No MVP row shows a download affordance; the milestone is named in the caption only.</p></div>
-    <div class="note"><span class="id">A15</span><p><b>Shuffle and repeat are disabled.</b> They render at 38 % with <code>aria-disabled</code> so enabling them later does not reflow the transport.</p></div>
+    <div class="note"><span class="id">A15</span><p><b>Shuffle and repeat are enabled on desktop.</b> The Android frame keeps them disabled at 38 % with <code>aria-disabled</code> until the mobile slice lands, so its transport does not reflow when they are enabled.</p></div>
   </div>
 </section>
 

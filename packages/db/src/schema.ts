@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   customType,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -67,6 +68,9 @@ export const artists = pgTable(
     name: text('name').notNull(),
     nameKey: text('name_key').notNull(),
     sortName: text('sort_name').notNull(),
+    // Stored accent-folded vector for `GET /search`, trigger-maintained
+    // (migration 0007_search_group_docs.sql), GIN-indexed as `artists_search_idx`.
+    searchDoc: tsvector('search_doc'),
     createdAt: timestamps.createdAt,
   },
   (table) => [uniqueIndex('artists_name_key_key').on(table.nameKey)],
@@ -83,6 +87,9 @@ export const albums = pgTable(
     titleKey: text('title_key').notNull(),
     year: integer('year'),
     coverSha256: text('cover_sha256'),
+    // Stored accent-folded vector for `GET /search`, trigger-maintained
+    // (migration 0007_search_group_docs.sql), GIN-indexed as `albums_search_idx`.
+    searchDoc: tsvector('search_doc'),
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   },
@@ -305,6 +312,42 @@ export const importJobs = pgTable(
   ],
 );
 
+/**
+ * M4 audio analysis (ADR-0012): one row per analysed track. `done` rows carry the
+ * complete feature set; `failed` rows record the attempts so far and are terminal only
+ * at `attempts >= 3` (below that they are retryable and count as pending in stats).
+ * No row means pending, which is the backfill's resumable state. `embedding` is
+ * `double precision[]` (512 dims) rather than pgvector — see migration
+ * `0006_track_features.sql`.
+ */
+export const trackFeatures = pgTable(
+  'track_features',
+  {
+    trackId: uuid('track_id')
+      .primaryKey()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    status: text('status').notNull(),
+    bpm: doublePrecision('bpm'),
+    key: text('key'),
+    scale: text('scale'),
+    energy: doublePrecision('energy'),
+    valence: doublePrecision('valence'),
+    loudness: doublePrecision('loudness'),
+    danceability: doublePrecision('danceability'),
+    embedding: doublePrecision('embedding').array(),
+    source: text('source').notNull(),
+    analyzerVersion: text('analyzer_version').notNull(),
+    error: text('error'),
+    attempts: integer('attempts').notNull().default(1),
+    analyzedAt: timestamp('analyzed_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  },
+  (table) => [index('track_features_status_idx').on(table.status)],
+);
+
 export const playEvents = pgTable(
   'play_events',
   {
@@ -316,6 +359,7 @@ export const playEvents = pgTable(
       .references(() => tracks.id, { onDelete: 'cascade' }),
     startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull(),
     msPlayed: integer('ms_played').notNull(),
+    positionMs: integer('position_ms'),
     completed: boolean('completed').notNull(),
     source: text('source').notNull(),
     receivedAt: timestamp('received_at', { withTimezone: true, mode: 'date' })
@@ -325,6 +369,18 @@ export const playEvents = pgTable(
   (table) => [
     uniqueIndex('play_events_device_event_key').on(table.deviceId, table.eventId),
     index('play_events_track_idx').on(table.trackId, table.startedAt),
+    // Multi-device resume (0007): `DISTINCT ON (device_id, track_id)` can only use an index that
+    // leads with both columns; the ordering tail matches the query's ORDER BY, so it also
+    // supplies the order instead of a sort.
+    index('play_events_device_track_started_idx').on(
+      table.deviceId,
+      table.trackId,
+      table.startedAt.desc(),
+      table.receivedAt.desc(),
+      table.id.desc(),
+    ),
+    // Stats windows and `max(started_at)` (0007): every `GET /server/stats/*` filters here.
+    index('play_events_started_idx').on(table.startedAt),
   ],
 );
 

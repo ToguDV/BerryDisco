@@ -32,11 +32,24 @@ const envSchema = z.object({
   ALLOWED_CODECS: z.string().default('flac,mp3,m4a,aac,ogg,opus,wav,aiff'),
   LIBRARY_SCAN_ROOTS: z.string().default(''),
 
+  // Transcode cache (ADR-0021). Off by default: `false` is the v1 server, which rejects
+  // ALAC/APE/WMA/DSD at import with `unsupported_codec` (AC-21).
+  TRANSCODE_ENABLED: bool.default('false'),
+  TRANSCODE_CACHE_MAX_MB: z.coerce.number().int().min(64).max(1_048_576).default(4096),
+  MEDIA_THREADS: z.coerce.number().int().min(1).max(16).default(1),
+  FFMPEG_PATH: z.string().default(''),
+
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
 
   MIGRATIONS_DIR: z.string().optional(),
   METRICS_ENABLED: bool.default('false'),
+  // Empty in `.env.example` and optional in development; required (and ≥ 32
+  // bytes) the moment METRICS_ENABLED is true. SECURITY.md §10.
+  METRICS_TOKEN: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(32).optional(),
+  ),
   CRASH_REPORTING_URL: z.string().optional(),
 });
 
@@ -49,7 +62,29 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   libraryScanRoots: string[];
   maxUploadBytes: number;
   maxTrackDurationSec: number;
+  /** Binary the worker spawns for ffmpeg work (`media.derivative`, M4 decoding); `ffmpeg` when `FFMPEG_PATH` is empty. */
+  ffmpegPath: string;
+  transcodeCacheMaxBytes: number;
   isProduction: boolean;
+}
+
+/**
+ * Containers the transcode cache is the only way to play (ADR-0021). ALAC is not here: it rides
+ * inside `.m4a`, which the allow-list already names, and is rejected by codec after parsing.
+ */
+export const TRANSCODE_EXTENSIONS = ['wma', 'ape', 'dsf'] as const;
+
+/**
+ * What the server actually accepts. With the cache enabled the three containers join the base
+ * list, so `POST /uploads` accepts them and `/server/info` advertises the truth instead of a
+ * list the import would contradict.
+ */
+export function effectiveAllowedCodecs(
+  base: readonly string[],
+  transcodeEnabled: boolean,
+): string[] {
+  if (!transcodeEnabled) return [...base];
+  return [...new Set([...base, ...TRANSCODE_EXTENSIONS])];
 }
 
 const PLACEHOLDERS = ['CHANGE_ME', 'change-me', 'example', 'your-secret'];
@@ -81,6 +116,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('ADMIN_PASSWORD still contains the example placeholder');
   }
   if (raw.ALLOW_SIGNUP) throw new Error('ALLOW_SIGNUP must stay false in BerryDisco v1');
+  if (raw.METRICS_ENABLED && !raw.METRICS_TOKEN) {
+    throw new Error(
+      'METRICS_ENABLED=true requires METRICS_TOKEN (>= 32 bytes): /metrics is never anonymous (SECURITY.md §10)',
+    );
+  }
+  if (raw.METRICS_TOKEN) assertNotPlaceholder(raw.METRICS_TOKEN, 'METRICS_TOKEN');
   if (!/^postgres(ql)?:\/\//.test(raw.DATABASE_URL)) {
     throw new Error('DATABASE_URL must be a postgres:// connection string');
   }
@@ -93,7 +134,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     ...raw,
     dataDir: resolve(raw.DATA_DIR),
-    allowedCodecs,
+    allowedCodecs: effectiveAllowedCodecs(allowedCodecs, raw.TRANSCODE_ENABLED),
     corsOrigins: raw.CORS_ORIGINS.split(',')
       .map((value) => value.trim())
       .filter(Boolean),
@@ -102,6 +143,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .filter(Boolean),
     maxUploadBytes: raw.MAX_UPLOAD_MB * 1024 * 1024,
     maxTrackDurationSec: raw.MAX_TRACK_DURATION_SEC,
+    ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
+    transcodeCacheMaxBytes: raw.TRANSCODE_CACHE_MAX_MB * 1024 * 1024,
     isProduction: raw.NODE_ENV === 'production',
   };
 }

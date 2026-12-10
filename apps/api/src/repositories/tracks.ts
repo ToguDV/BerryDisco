@@ -49,7 +49,8 @@ export interface TrackPage {
   nextCursor: string | null;
 }
 
-const SELECT_TRACK = (sql: Sql) => sql`
+/** Column list shared with `GET /search`, so a new field cannot appear on one route only. */
+export const SELECT_TRACK = (sql: Sql) => sql`
   t.id, t.title, t.track_no, t.disc_no, t.duration_ms, t.year, t.codec, t.container,
   t.bitrate_kbps, t.bitrate_mode, t.sample_rate_hz, t.channels, t.file_size, t.sha256,
   t.metadata_confidence, t.added_at, t.updated_at,
@@ -65,7 +66,7 @@ const SELECT_TRACK = (sql: Sql) => sql`
   ), '[]'::json) AS artists
 `;
 
-const FROM_TRACK = (sql: Sql) => sql`
+export const FROM_TRACK = (sql: Sql) => sql`
   FROM tracks t
   JOIN albums al ON al.id = t.album_id
   JOIN artists aa ON aa.id = al.album_artist_id
@@ -450,13 +451,15 @@ async function refreshSearchDoc(
   await tx`
     UPDATE tracks t SET search_doc = to_tsvector(
       'simple',
-      coalesce(t.title, '') || ' ' ||
-      coalesce(al.title, '') || ' ' ||
-      coalesce((
-        SELECT string_agg(a.name, ' ')
-        FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
-        WHERE ta.track_id = t.id
-      ), '')
+      unaccent(
+        coalesce(t.title, '') || ' ' ||
+        coalesce(al.title, '') || ' ' ||
+        coalesce((
+          SELECT string_agg(a.name, ' ' ORDER BY ta.position, a.name)
+          FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
+          WHERE ta.track_id = t.id
+        ), '')
+      )
     )
     FROM albums al
     WHERE t.id = ${trackId} AND al.id = t.album_id

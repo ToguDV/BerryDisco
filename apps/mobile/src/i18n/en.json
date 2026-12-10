@@ -33,7 +33,9 @@
     "signOutDeviceTitle": "Sign out of this device",
     "signOutDeviceBody": "You'll need your password to sign back in.",
     "signOutAllBody": "Every device must sign in again.",
-    "searchPlaceholder": "Arrives in M3"
+    "diagnosticsSection": "Diagnostics",
+    "pendingEdits": "Pending edits",
+    "librarySection": "Library"
   },
   "playlists": {
     "title": "Playlists",
@@ -127,9 +129,15 @@
     "lyricsTab": "Lyrics",
     "lyricsPlaceholder": "Arrives in M4",
     "shuffle": "Shuffle",
-    "repeat": "Repeat",
+    "repeat": {
+      "off": "Repeat off",
+      "all": "Repeat all",
+      "one": "Repeat one"
+    },
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "continueFrom": "Continue from {time}",
+    "dismissResume": "Dismiss"
   },
   "library": {
     "title": "Library",
@@ -142,7 +150,8 @@
       "tracks": "Tracks",
       "albums": "Albums",
       "artists": "Artists",
-      "genres": "Genres"
+      "genres": "Genres",
+      "forYou": "For you"
     },
     "fallbackTitle": {
       "album": "Album",
@@ -196,5 +205,52 @@
       "confirmWord": "DELETE",
       "confirm": "Remove"
     }
+  },
+  "recommendations": {
+    "forgottenTitle": "Forgotten favourites",
+    "discoveryTitle": "Discovery",
+    "forgottenEmpty": "Nothing forgotten",
+    "discoveryEmpty": "No discovery yet",
+    "radioEmpty": "Nothing similar",
+    "radio": "Start radio",
+    "reason": {
+      "similarTo": "Similar",
+      "becauseYouPlay": "You play",
+      "rediscover": "Rediscover"
+    }
+  },
+  "search": {
+    "field": "Search",
+    "placeholder": "Title, album or artist",
+    "idle": "Search your library",
+    "noResults": "No results",
+    "unavailable": "Search unavailable"
+  },
+  "stats": {
+    "title": "Stats",
+    "unavailable": "Stats unavailable",
+    "notEnoughPlays": "Not enough plays yet",
+    "sections": {
+      "tracks": "Top tracks",
+      "albums": "Top albums",
+      "artists": "Top artists"
+    },
+    "row": {
+      "trackLine": "{plays} plays · {album}",
+      "albumLine": "{plays} plays · {artist}"
+    }
+  },
+  "downloads": {
+    "title": "Downloads",
+    "onDevice": "On this device",
+    "storage": "Storage",
+    "empty": "No downloads",
+    "stale": "Stored copy",
+    "downloaded": "Downloaded",
+    "keepOffline": "Keep offline",
+    "remove": "Remove download",
+    "failed": "Failed",
+    "retry": "Retry downloads",
+    "albumLine": "{count} tracks · {size}"
   }
 }

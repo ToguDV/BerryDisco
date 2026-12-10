@@ -80,11 +80,10 @@ schema applied to a real database.
   reorder (`PATCH /playlists/{id}/items`), and JSONB rule evaluation compiled to a `tracks` query
   with a closed field/operator enum ([ADR-0006](../adr/0006-metadata-and-classification.md)).
 - `apps/worker`: `import.upload`, `import.scan`, `tags.write` and `library.gc` consumers with
-  retries and a dead-letter table. There is no transcode queue: the derivative it would feed is M4
-  work ([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) scope table, “M4 — Analysis and recommendations”), so
-  the queue and its consumer arrive together in that milestone. Declaring the name early made
-  `docs/ARCHITECTURE.md` describe a queue nothing filled.
-- Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Proposed): `PATCH /tracks/{id}` rewrites
+  retries and a dead-letter table. M4 adds `media.derivative` (ADR-0021): the queue is created and
+  worked only when `TRANSCODE_ENABLED` is true, so a v1 deployment still runs four consumers and
+  nothing declares a queue it does not fill.
+- Tag write-back ([ADR-0015](../adr/0015-tag-writeback.md), Accepted 2026-12-10): `PATCH /tracks/{id}` rewrites
   MP3/FLAC/M4A tags so the edit survives a rescan; other containers report `unsupported` instead of
   pretending the file changed.
 - CLI: reset a password, rescan `data/library` (the account itself is seeded from env at first
@@ -148,19 +147,30 @@ multi-library or folder watching.
 1. Every acceptance criterion in `PRODUCT_SPEC.md` §7 is demonstrated on the reference environment,
    except the explicitly deferred M3 items (search, shuffle, downloads).
 2. The 30-day dogfood in `PRODUCT_SPEC.md` §10.1 is completed and its numbers are recorded in the
-   release notes, including the failures.
+   release notes, including the failures. *Completed and reported satisfactory by the owner on
+   2026-12-10; the numbers live in the owner's log and are not restated here.*
 3. `docker compose up` on a clean VPS to first play is under 5 minutes median, measured three
    times by someone following only `DEPLOYMENT.md` §2. The software half is measured (2026-12-07:
    12.79 s median from `up -d` to the first 206, three runs, local images —
    [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.2); the clean-VPS, registry-pull and
    client-side halves are still unmeasured.
 4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
-   device with the screen off.
+   device with the screen off. *Open, and deferred by the owner (2026-12-10): no Android device is
+   available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
+   [`../qa/TESTING.md`](../qa/TESTING.md) §8.4.*
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
    `0.x` snapshot against a copy of the dogfood database.
 6. The playlist flow from AC-26/AC-27 is demonstrated on both clients against the production
    image: create, add 10 tracks, reorder, define rules, restart the stack, order and membership
    unchanged.
+
+**Owner record (2026-12-10).** The 30-day dogfood in criterion 2 finished and the owner judged it
+satisfactory; its numbers are not recorded in this repository, so criterion 2 is answered by the
+owner's statement and nothing here quotes a figure. Criterion 4 has **never** been demonstrated:
+no physical Android device has run the app, and the owner has deferred that pass. It is recorded as
+an open exception in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) §6.1 and [`../qa/TESTING.md`](../qa/TESTING.md)
+§8.4, which stays unproved; macOS and Windows code signing are deferred on the same date for the
+same reason (no certificate), so no release artefact is signed or notarised.
 
 **Not in M2:** offline downloads, auto-update, search, stats, transcoding, sharing,
 web UI.
@@ -174,16 +184,30 @@ web UI.
   `lastPlayedAt` derived from `play_events`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
-  bandwidth cap.
-- Organise library: dry-run diff, collision policy, apply as an explicit action.
+  bandwidth cap. Shipped: shuffle/repeat and per-file retry (2 files in flight, 3 attempts per
+  network step per file, `uploadEngineDefaults` in `apps/mobile/src/features/upload/domain/`);
+  the server decides the 8 MiB chunk at session creation, so no client tuning exists to do.
+  **Deferred by the owner (2026-12-10): the bandwidth cap.** It needs a specified setting — a
+  rate, whether it is per client or per server, and what happens to a file already in flight —
+  before there is anything to implement; a hard-coded client throttle would be an unmeasurable
+  number. Recorded in `PRODUCT_SPEC.md` §6.1.
+- Organise library: dry-run diff, collision policy, apply as an explicit action. Implemented in
+  v1: `GET /library/organise/plan`, `POST /library/organise/apply` and the `library.organise`
+  worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2); the
+  20k-track wall clock is not measured on this host.
 - Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
+  Both ship in `apps/mobile` (2026-12-10): the player offers another device's position as one button
+  and reports `positionMs` with every listen; the four void playlist writes queue in SQLite and
+  replay once per batch key. A create and a rename stay online-only, and the SQLite statements are
+  unproven on a device (`docs/qa/TESTING.md` §8.4).
 
 **Exit criteria**
 
 1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
    p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing.
-2. A playlist created offline on Android replays once on reconnect and produces exactly one server
-   state, with no duplicates after a second replay attempt (idempotency proven by test).
+2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
+   produces exactly one server state, with no duplicates after a second replay attempt
+   (idempotency proven by test); a create and a rename are online-only by design.
 3. Stats screens match a hand-written SQL ground truth for 10 tracks, including a track played
    twice in one session.
 4. A downloaded album plays with the server stopped; the UI marks metadata as stale and does not
@@ -208,7 +232,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 - Recommendation surfaces: "Start radio" from a track/artist/album, "Forgotten favourites",
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative
-  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)).
+  filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)). Served by the API
+  and shipped in `apps/mobile` (2026-12-10): the *For you* chip lists Forgotten favourites and
+  Discovery, and a track's detail screen starts radio from that row; every row shows its reason as
+  a badge. The ranking uses stored metadata and play history, not audio features — no surface
+  reads `track_features` yet.
 
 **Exit criteria**
 

@@ -5,7 +5,7 @@ import { useUploadActiveCount } from '../hooks/useUploads';
 import { useUi } from '../store/ui';
 import { Button, IconButton } from './ui';
 
-const TOP_LEVEL = new Set(['/tracks', '/albums', '/artists', '/genres', '/playlists', '/settings', '/needs-review']);
+const TOP_LEVEL = new Set(['/tracks', '/albums', '/artists', '/genres', '/playlists', '/settings', '/needs-review', '/search', '/stats', '/organise']);
 
 export function Topbar(): ReactNode {
   const location = useLocation();

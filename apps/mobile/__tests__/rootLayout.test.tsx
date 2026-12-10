@@ -41,6 +41,7 @@ const mockAuth = {
 };
 const mockUploads = { pump: jest.fn(async () => undefined), cancelAll: jest.fn(async () => 0) };
 const mockClearSessionState = jest.fn(async () => undefined);
+const mockClearQueuedMutations = jest.fn(async () => undefined);
 
 jest.mock('expo-router', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
@@ -67,6 +68,15 @@ jest.mock('@/core/services', () => ({
 
 jest.mock('@/features/upload/presentation/uploadsRuntime', () => ({
   uploadsController: () => mockUploads,
+}));
+
+// The offline playlist replay opens the app's SQLite database, which no host here has (TESTING.md
+// §8.4). This file asserts the shell's composition, so the seam is mocked the way the upload
+// controller is; the replay rules themselves are tested against the in-memory queue.
+jest.mock('@/features/playlists/presentation/mutationReplayRuntime', () => ({
+  useMutationReplayLifecycle: () => undefined,
+  clearQueuedMutations: () => mockClearQueuedMutations(),
+  useMutationReplayRuntime: (select: (state: { pending: number }) => unknown) => select({ pending: 0 }),
 }));
 
 jest.mock('@/features/player/presentation/MiniPlayer', () => {
@@ -120,6 +130,7 @@ beforeEach(() => {
   mockUploads.pump.mockClear();
   mockUploads.cancelAll.mockClear();
   mockClearSessionState.mockClear();
+  mockClearQueuedMutations.mockClear();
 });
 
 const chromeRoutes = [
@@ -213,6 +224,8 @@ describe('the boot pump', () => {
 
     expect(mockClearSessionState).toHaveBeenCalledTimes(1);
     expect(mockUploads.cancelAll).toHaveBeenCalledTimes(1);
+    // The offline playlist queue names the old server's playlists: it goes with the session too.
+    expect(mockClearQueuedMutations).toHaveBeenCalledTimes(1);
     expect(mockUploads.pump).not.toHaveBeenCalled();
   });
 });

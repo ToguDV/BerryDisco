@@ -11,15 +11,15 @@ BerryDisco is a monorepo containing a Docker-deployable backend and two native c
 | Platform | Tech | Status |
 | --- | --- | --- |
 | Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | M1 implemented |
-| Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows implemented |
-| Android (`apps/mobile`) | React Native · Expo · expo-router · TanStack Query | M2: auth, library, upload, player, playlists |
+| Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows plus the M3/M4 desktop surfaces |
+| Android (`apps/mobile`) | React Native · Expo · expo-router · TanStack Query | M2 core flows plus the M3 surfaces and M4 recommendations |
 
 Single-user product. Auth exists to protect the library over the network, not to model tenancy.
 
 ## Documentation first
 
 This repository is intentionally **documentation-first**: the documents below are the contract,
-and the M1 backend plus the M2 desktop client implement them. When the docs and the code disagree, one of them is a bug —
+and the backend plus both clients implement them. When the docs and the code disagree, one of them is a bug —
 fix it in the same pull request.
 
 | Read this | If you want to know |
@@ -83,11 +83,14 @@ MP4/M4A. A container without a writer reports `tagWriteStatus: unsupported` rath
 success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
-player, playlists, smart rules, metadata review). The Android client implements the same flows on
-Expo (connect, login, library, upload with resume, player, playlists, smart rules, settings). The
-search/stats/downloads surfaces (M3) are not implemented on either client, and the API contract in
-[`docs/api/openapi.yaml`](docs/api/openapi.yaml) is frozen for v1; `/search` is reserved and
-returns `404`. Neither client has been exercised on a physical phone or over the internet yet: what
+player, playlists, smart rules, metadata review) plus the surfaces it ships from M3/M4: search,
+stats, organise library, shuffle and repeat, cross-device resume, recommendations and auto-update.
+The Android client implements the M2 flows on Expo (connect, login, library, upload with resume,
+player, playlists, smart rules, settings) plus search, stats, offline downloads, shuffle and
+repeat, cross-device resume, the offline playlist-edit queue and the recommendation screens. The
+API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within `/api/v1`
+([`docs/api/API.md`](docs/api/API.md) §12).
+Neither client has been exercised on a physical phone or over the internet yet: what
 is and is not verifiable on a development host is [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4.
 
 ## Desktop client
@@ -129,7 +132,7 @@ pnpm dev:mobile                  # DB + migrations + API + worker, then Metro (E
 pnpm dev:desktop                 # the same stack, then Electron + Vite
 pnpm dev:stack                   # backend only, prints the local and LAN URLs
 pnpm dev:stop                    # stops the API and worker that dev:mobile/dev:desktop started
-pnpm verify                      # docs + contract + typecheck + lint + tests, then the artefact diffs
+pnpm verify                      # docs + contract (check + lint) + typecheck + lint + tests, then the artefact diffs
 pnpm build                       # bundles dist/{server,worker,cli}.js
 ```
 
@@ -138,7 +141,7 @@ pending migrations, and leave the backend detached so closing Metro does not sto
 granular commands stay available when you want watch mode in your own terminal:
 `pnpm test:db`, `pnpm dev:api`, `pnpm dev:worker`, `pnpm dev:desktop:renderer`.
 
-`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `typecheck`, `lint`, `test`,
+`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `contract:lint`, `typecheck`, `lint`, `test`,
 then `contract:types` and `tokens` followed by `git diff --exit-code` over the committed outputs,
 so a stale generated file or a broken doc link fails locally as well as in CI. It is not the whole
 of CI, though: the `image`, `desktop-e2e`, `mobile` and `manifest` jobs

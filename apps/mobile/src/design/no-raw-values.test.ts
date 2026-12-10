@@ -11,10 +11,14 @@ import { join, relative } from 'node:path';
  *
  * What it checks, in every `.ts`/`.tsx` outside the token generator, `theme.ts` and the one
  * documented `app.config.js` exception:
- *  - no hex colour, `rgb()`, `rgba()`, `hsl()` or `hsla()` literal;
- *  - no `fontSize`, `fontFamily`, `letterSpacing` or `borderRadius` numeric/string literal;
- *  - no metric literal — padding/margin/gap/inset/size/line-height/opacity/elevation — either as a
- *    style property or as a numeric JSX prop (`<Icon size={20}>`, `<Skeleton width={160}>`);
+ *  - no hex colour, `rgb()`, `rgba()`, `hsl()` or `hsla()` literal, and no named colour
+ *    (`'white'`, `'transparent'`, …) on a colour style property;
+ *  - no `fontSize`, `fontFamily`, `fontWeight`, `letterSpacing` or `borderRadius` numeric/string literal;
+ *  - no metric literal — padding/margin/gap/inset/size/line-height/opacity/elevation, border
+ *    widths, shadow opacity/radius, `zIndex` or `aspectRatio` — either as a style property or
+ *    as a numeric JSX prop (`<Icon size={20}>`, `<Skeleton width={160}>`);
+ *  - no numeric `scale`/`rotate` inside a `transform` (layout transforms over expressions,
+ *    such as a drag offset, are layout arithmetic and stay allowed);
  *  - no `boxShadow` literal at all (shadows are tokens, and React Native uses `theme.shadow`).
  *
  * Layout arithmetic is allowed because it is not a design value: `0`, `1` and `-1` (absence, a flex
@@ -56,8 +60,17 @@ const files = [...walk(join(root, 'src')), ...walk(join(root, 'app'))].filter(
 );
 
 const colourLiteral = /(#[0-9a-fA-F]{3,8}\b)|\brgba?\s*\(|\bhsla?\s*\(/;
-const typeLiteral = /\b(fontSize|fontFamily|letterSpacing|borderRadius)\s*:\s*(?:-?\d|'|"|`)/;
+/**
+ * A named colour on a colour property (`borderBottomColor: 'transparent'` was the live
+ * instance). Scoped to `*Color`/`color` keys: a palette field like Button's `bg` is a
+ * component-local alias, not a style property, and stays for the token review to judge.
+ */
+const namedColourLiteral =
+  /\b(?:\w*Color|color)\s*:\s*['"](?:white|black|transparent|red|green|blue|yellow|orange|purple|pink|brown|grey|gray|cyan|magenta)\b/;
+const typeLiteral = /\b(fontSize|fontFamily|fontWeight|letterSpacing|borderRadius)\s*:\s*(?:-?\d|'|"|`)/;
 const shadowLiteral = /\bboxShadow\b/;
+/** A numeric scale/rotation is a design value; a transform over an expression is layout math. */
+const transformLiteral = /\btransform\s*:\s*\[[^\]]*\b(?:scale|scaleX|scaleY|rotate)\s*:\s*-?\d/;
 
 /** Everything §1.4 calls a length: a box edge, a gap, a text run or a layer. */
 const METRICS = [
@@ -95,6 +108,17 @@ const METRICS = [
   'opacity',
   'lineHeight',
   'elevation',
+  'borderWidth',
+  'borderTopWidth',
+  'borderBottomWidth',
+  'borderLeftWidth',
+  'borderRightWidth',
+  'borderStartWidth',
+  'borderEndWidth',
+  'shadowOpacity',
+  'shadowRadius',
+  'zIndex',
+  'aspectRatio',
 ].join('|');
 
 /** A JSX attribute that pushes a dp value into a component, e.g. `<Icon size={20}>`. */
@@ -173,8 +197,10 @@ describe('no raw visual values (DESIGN_SYSTEM §1.4)', () => {
       const code = line.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '');
       const problems: string[] = [];
       if (colourLiteral.test(code)) problems.push('colour literal');
+      if (namedColourLiteral.test(code)) problems.push('named colour literal');
       if (typeLiteral.test(code)) problems.push('type/radius literal');
       if (shadowLiteral.test(code)) problems.push('shadow literal');
+      if (transformLiteral.test(code)) problems.push('transform scale/rotate literal');
       problems.push(...inspect(code));
       problems.forEach((problem) => offenders.push(`${index + 1}: ${problem} — ${line.trim()}`));
     });

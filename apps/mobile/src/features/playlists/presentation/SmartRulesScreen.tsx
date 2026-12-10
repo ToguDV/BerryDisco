@@ -37,7 +37,8 @@ import {
   validateRule,
   type SmartRuleDraft,
 } from '../domain/smartRules';
-import { playlistsRepository, type PlaylistsRepository } from '../data/playlistsApiRepository';
+import type { PlaylistsRepository } from '../data/playlistsApiRepository';
+import { playlistsRepository } from '../data/playlistService';
 import { playlistsKeys } from './queryKeys';
 import { SmartRulesEditor } from './smartRulesEditor';
 import { FailureView } from './widgets/failureView';

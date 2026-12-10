@@ -141,31 +141,37 @@ Every deferral names where the item went and why. "Later" is not a reason.
 
 | Item | Moved | Reason |
 | --- | --- | --- |
-| Text search (`GET /search`) | M1 → M3 | Browse + cursor pagination + trigram filters cover 20k tracks. Search ranking needs tuning time that does not gate upload/play. The path is reserved in the contract so M3 is additive. |
+| Text search (`GET /search`) | M1 → M3, **shipped in the API and both clients** (2026-12-10) | Browse + cursor pagination + trigram filters cover 20k tracks. Search ranking needed tuning time that did not gate upload/play, so the path was reserved in the contract and M3 added it: ranked `tsvector` + `pg_trgm`, grouped results with one cursor per group. |
 | Playlists and smart collections | **In the MVP** (promoted 2026-12-05) | Owner decision: a library without playlists is not a music app, and the schema was already designed for it. Cost accepted: ~1 week across M1/M2. Offline *editing* of playlists stays M3. |
 | Play history surfaces and stats | Surfaces M1 → M3; capture from M2 | Stats screens with < 100 plays are noise, so the UI waits. But the *events* are cheap and idempotent (one batched endpoint, deduped on `(deviceId, eventId)` — [ADR-0007](../adr/0007-client-state-and-offline.md)), and waiting would throw away the M2 dogfood month — the exact data that should rank M3 work and seed M4 recommendations. Decision: capture from M2, surface in M3. If the M2 client slips, capture slips with it; no backfill is invented. |
-| Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), proposed). |
-| Transcode cache (ALAC, APE, WMA, DSD) | → M4 | Live transcoding costs CPU on a Pi and adds TTFB. Until then, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
-| Offline downloads (Android) | → M3 | MVP is online streaming with a read-through cache. Downloads add storage management, eviction, and sync-state UI. |
-| Offline mutation queue | → M3 | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits are the first write worth queueing. |
-| Multi-device resume | → M3 | Needs play events and per-device last-position; neither exists in the MVP. |
-| Shuffle and repeat modes | → M3 | MVP playback is queue + seek. Shuffle needs a seeded order and a definition of "previous" after a shuffle; that is UX design, not a client one-liner. |
-| Auto-update (Electron) | → M3 | M2 ships an installer; auto-update adds an update channel and a rollback story. |
-| "Organise library" (rename files to canonical tree) | → M3 | Renaming user files is destructive. By default the server never moves files it did not upload ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). |
-| Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, optional | Adds a network dependency and rate limits to import. Only justified if the "needs review" share of a real library stays above 15% after M2 dogfooding. |
+| Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), accepted 2026-12-10; the three surfaces and the `track_features` backfill shipped, and the one open half is ranking on the stored embedding — no surface does that yet). |
+| Transcode cache (ALAC, APE, WMA, DSD) | → M4, **shipped opt-in** (2026-12-10) | Live transcoding costs CPU on a Pi and adds TTFB, so the cache stays behind `TRANSCODE_ENABLED` (off by default, [ADR-0021](../adr/0021-transcode-cache.md)). With the flag off, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The client pickers do not offer `.wma`/`.ape`/`.dsf` yet (`.m4a` ALAC is selectable). |
+| Offline downloads (Android) | → M3, **shipped in the Android client** (2026-12-10) | MVPs stream with a read-through cache; downloads add storage management, eviction and sync-state UI. `apps/mobile` now ships `download_tracks` with a serial engine and LRU eviction (`design/DESIGN.md` §5.7). No download has completed on a physical device (owner exception). |
+| Offline mutation queue | → M3, **shipped in the Android client** (2026-12-10) | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits were the first write worth queueing; the four void writes (reorder, add, remove, delete) now queue in SQLite and replay once per batch key. A create and a rename stay online-only, and no replay has run from a physical Android device (owner exception). |
+| Multi-device resume | → M3, **shipped in the API and both clients** (2026-12-10) | Needs play events and per-device last-position. Both exist: `GET /server/playback` and the additive `positionMs` on the event; the mobile player offers another device's position as one button and the desktop as a toast. The offer is untested on a physical Android device (owner exception). |
+| Shuffle and repeat modes | → M3, **shipped in both clients** (2026-12-10) | MVP playback is queue + seek. Shuffle needs a seeded order and a definition of "previous" after a shuffle; both are specified in `design/DESIGN.md` §5.6, implemented in `apps/mobile/src/features/player/domain/playOrder.ts` and `apps/desktop/src/renderer/src/store/player.ts` with the state machines' tests. |
+| Auto-update (Electron) | → M3, **shipped in the desktop client** (2026-12-10) | M2 shipped an installer; the update channel and the rollback story are [ADR-0022](../adr/0022-desktop-auto-update.md). Builds stay unsigned (owner exception), so an update installs only after the explicit unsigned-build dialog. |
+| Upload bandwidth cap (and client chunk tuning) | → post-1.0, **deferred by the owner** (2026-12-10) | Per-file retry shipped with the M3 upload engine: two files in flight and three attempts per network step (`uploadEngineDefaults` in `apps/mobile/src/features/upload/domain/uploadEngine.ts`), and the chunk size is the server's 8 MiB from the upload session, so there is no client-side chunk tuning left to do. A cap needs a specified setting — a rate, whether it is per client or per server, and what happens to a transfer already in flight — before there is anything to implement; a hard-coded client throttle would be an invented number. Nothing on the wire changes when it lands. |
+| Verification on a physical Android device | → open, **deferred by the owner** (2026-12-10), M2 exit criterion 4 in [`ROADMAP.md`](ROADMAP.md) | The 30-day dogfood was completed and reported satisfactory by the owner on 2026-12-10; the one surface it cannot cover is Android on hardware, and no device is being acquired. Every Android-only guarantee therefore stays written-but-unproven — the upload foreground service and its media notification, the ~3 minute background cut-off, the `expo-sqlite` driver round-trip, an offline playlist replay, and the resume offer on a phone. Named in [`../qa/TESTING.md`](../qa/TESTING.md) §8.4; no document claims them as tested. |
+| "Organise library" (rename files to canonical tree) | → M3, **shipped in the API and the desktop client** (2026-12-10) | Renaming user files is destructive, so the action is explicit: a dry-run plan, a typed confirmation, and the server never moves files it did not upload unless the user asked for the action ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The mobile client has no organise surface. |
+| Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, optional, **not shipped** (2026-12-10) | Adds a network dependency and rate limits to import. Only justified if the "needs review" share of a real library stays above 15% after M2 dogfooding; no server advertises `enrichment.musicbrainz`. |
 | TOTP second factor | → post-1.0 | Designed for in ADR-0004, disabled row shown in the UI. Single-user server behind TLS has a smaller threat surface than the work implies. |
-| Prometheus `/metrics` | → M3 | Env-flagged and off by default. Logs plus `/health/ready` are enough to operate one instance ([ADR-0011](../adr/0011-observability-and-backups.md)). |
+| Prometheus `/metrics` | → M3, **shipped opt-in** (2026-12-10) | `METRICS_ENABLED=true` plus a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Logs plus `/health/ready` are enough to operate one instance without it ([ADR-0011](../adr/0011-observability-and-backups.md)). |
 | Read-only web player (PWA) | → beyond M4 | Competes for maintenance with two native clients for a use case the desktop client already covers. Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
+| Code signing and notarisation (macOS Developer ID, Windows certificate) | **deferred by the owner** (2026-12-10), M2 packaging | An acquisition problem, not an engineering one: there is no certificate for either platform, so every artefact ships unsigned (`mac.identity: null`, `notarize: false`). The status table lives in [`../ops/CI_CD.md`](../ops/CI_CD.md) §8.2 and the artefact rows in [`../qa/TESTING.md`](../qa/TESTING.md) §2 — no document may describe a build as signed, notarised or accepted by an OS installer until one is. |
 
 **Promotions** (owner decisions, recorded here because they change the acceptance surface, not just
 a date): on 2026-12-05, **playlists and smart collections were promoted from M3 into the MVP**
 (AC-26–AC-29), and **play-event capture moved from M3 to M2** (no stats UI until M3). The deferred
-item that remains is offline *editing* of playlists, which needs the idempotent mutation queue.
+item that remains is offline *creation and renaming* of playlists: the four void edits queue in
+SQLite (§6.1), while a create (no server id yet) and a rename (its response is what the screen
+renders) stay online-only.
 
 **Tag write-back** was scheduled as M3 work because it changes the bytes and therefore the dedupe
-identity. [ADR-0015](../adr/0015-tag-writeback.md) (Proposed) implements it in M1 for MP3, FLAC and
+identity. [ADR-0015](../adr/0015-tag-writeback.md) (Accepted, 2026-12-10, confirmed by the owner
+through the M2 dogfood) implements it in M1 for MP3, FLAC and
 M4A/MP4 with a superseded-digest history, which keeps P1 true without a second copy of the file.
-Until the ADR is accepted, treat it as an early implementation of an M3 item, not as M1 scope.
+It is M1 scope, not an early M3 item.
 
 ## 7. MVP feature set and acceptance criteria
 
@@ -270,10 +276,14 @@ source of truth.
 
 ### 7.8 Unsupported codec rejection
 
-- **AC-21** Given a `.wma`, `.ape`, `.dsf` or ALAC-in-`.m4a` file, when it is uploaded, then the
-  server rejects it with `unsupported_codec`, the message names the detected codec and states that
-  transcoding arrives in M4, the file is not indexed and does not remain in `data/library`, and any
-  staging copy in `data/inbox` is cleaned up.
+- **AC-21** Given a `.wma`, `.ape`, `.dsf` or ALAC-in-`.m4a` file, when it is uploaded to a server
+  whose transcode cache is disabled (the default), then the server rejects it with
+  `unsupported_codec`, the message names the detected codec and states that the cache is disabled
+  (`TRANSCODE_ENABLED`), the file is not indexed and does not remain in `data/library`, and any
+  staging copy in `data/inbox` is cleaned up. With the cache enabled (M4,
+  [ADR-0021](../adr/0021-transcode-cache.md)) the file is accepted, indexed, and plays through
+  `derived/transcode/{sha256}/{profile}.{ext}`; the original bytes are served by `/download` and,
+  until the derivative exists, by `/stream` as well.
 
 ### 7.9 Import failure recovery
 
@@ -382,7 +392,7 @@ must not be assumed to hold — measure it, do not extrapolate.
 | **Library browse latency** | p95 < 150 ms @ 20k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library at the documented ceiling of 600 authenticated reads per minute per account (10 rps — API §11 enforces it; 50 rps is 3 000 requests per window of `429`), 60 s measured after 10 s of warmup discarded, server-side timing from logs. Measured 2026-12-07: p95 27.9 ms at 8 rps under 1 CPU / 1 GB per container (`qa/LOAD_TEST.md`). Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
 | **Stream start latency** | TTFB < 300 ms on LAN | Time from request to first byte of `206 Partial Content` | Server log timing on 20 random tracks, median and p95 | M1 exit |
 | **Import throughput** | > 40 tracks/min on Pi 5 | Files reaching `done` per minute in a 100-file batch | Timed batch on the secondary reference host | M1 exit |
-| **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. | M2 exit |
+| **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. **Completed satisfactorily (owner, 2026-12-10); the figures are not recorded in this repository.** | M2 exit |
 
 Why these and not "engagement": with one user, the only honest leading indicators are **does the
 upload loop get used after week two** (count uploads per week; if it drops to zero, the
@@ -398,9 +408,9 @@ differentiator is not working) and **does the owner reopen the client without be
 | **Hosting security** — the server is often on a public port | A single-user server with a weak password and no TLS is a file-disclosure incident | Caddy TLS profile in Compose, no insecure defaults (`JWT_SECRET` and `POSTGRES_PASSWORD` mandatory, boot refuses examples), Argon2id, login rate limits, upload allow-list, `no-new-privileges` ([`../SECURITY.md`](../SECURITY.md)). |
 | **Scope creep** — every conversation suggests "just add" search/web/share/social | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
 | **Solo maintainer burnout** | Project stalls at 70%, which is worse than not starting | Fixed scope per milestone, M3/M4 explicitly negotiable after 1.0, effort estimates with 30% buffer ([`ROADMAP.md`](ROADMAP.md)), no external deadline, and a 1.0 that is useful without stats or recommendations. |
-| **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with an M4 date, and the allow-list is enforced at import so nothing silently disappears. |
+| **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with the switch that enables it, and the allow-list is enforced at import so nothing silently disappears. M4 ships the opt-in transcode cache ([ADR-0021](../adr/0021-transcode-cache.md)): enabled, the same files import and play. |
 | **Android background upload** — Doze and OEM battery policies kill long uploads | Large uploads fail on real devices, not in the debug build | Foreground service during active uploads, persisted queue, resume on next launch, and AC-09 tested on a physical device with the screen off, not just the emulator. |
-| **Storage growth from derivatives** | `data/derived` grows without bound; disk fills silently | `library.gc` job reaps orphan derivatives and stale `inbox/` (48 h), reported in `/server/stats`; AC-24 blocks uploads under 2 GB free. |
+| **Storage growth from derivatives** | `data/derived` grows without bound; disk fills silently | `library.gc` job reaps orphan derivatives and stale `inbox/` (48 h), and the transcode cache is capped by `TRANSCODE_CACHE_MAX_MB` with least-recently-used eviction ([ADR-0021](../adr/0021-transcode-cache.md)); AC-24 blocks uploads under 2 GB free. |
 
 Open questions, tracked here until they get an ADR:
 

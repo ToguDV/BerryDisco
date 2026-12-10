@@ -1,6 +1,7 @@
 import { readdir, rm, stat, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { WorkerContext } from './import.js';
+import { evictTranscodeCache, listDerivatives } from './transcode-cache.js';
 
 export interface GcResult {
   expiredUploads: number;
@@ -9,6 +10,8 @@ export interface GcResult {
   loginFailures: number;
   refreshTokens: number;
   orphanCovers: number;
+  orphanDerivatives: number;
+  evictedDerivatives: number;
   importJobs: number;
 }
 
@@ -22,6 +25,8 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     loginFailures: 0,
     refreshTokens: 0,
     orphanCovers: 0,
+    orphanDerivatives: 0,
+    evictedDerivatives: 0,
     importJobs: 0,
   };
 
@@ -106,6 +111,25 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
       result.orphanCovers += 1;
     }
   }
+
+  // Transcode cache (ADR-0021): a derivative whose digest no track owns any more is an orphan;
+  // the same one-hour grace as covers protects a file an in-flight job has just written before
+  // its track row/commit is visible here.
+  const trackHashes = new Set(
+    (await ctx.sql<{ sha256: string }[]>`SELECT sha256 FROM tracks`).map((row) => row.sha256),
+  );
+  for (const entry of await listDerivatives(ctx.derivedRoot)) {
+    if (basename(entry.path).startsWith('.part-')) continue;
+    const sha = basename(dirname(entry.path));
+    if (trackHashes.has(sha)) continue;
+    if (Date.now() - entry.mtimeMs < 60 * 60 * 1000) continue;
+    await unlink(entry.path).catch(() => undefined);
+    await rm(dirname(entry.path), { recursive: false }).catch(() => undefined);
+    result.orphanDerivatives += 1;
+  }
+  result.evictedDerivatives = (
+    await evictTranscodeCache(ctx.derivedRoot, ctx.config.transcodeCacheMaxBytes)
+  ).evicted;
 
   ctx.logger.info(result, 'library.gc finished');
   return result;

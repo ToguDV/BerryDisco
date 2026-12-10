@@ -196,7 +196,7 @@ new BrowserWindow({ webPreferences: {
 | E10 | When no real keyring is available the token is **not persisted at all**: session-only login, and Settings reports `Memory only` instead of `Encrypted` (see below) | `main/token-store.ts`, `renderer/src/pages/SettingsPage.tsx` |
 | E11 | No token in renderer storage or a URL: the access token is a main-process variable and the refresh token is the sealed file above; the renderer's `localStorage`/`sessionStorage` stay empty, which `rendererStorage()` asserts in the E2E suite | `main/token-store.ts`, `main/api-client.ts`, `e2e/support/app.ts` |
 | E12 | Streaming: no token in a query string. Main runs a loopback-only media proxy with a per-session secret path segment and attaches `Authorization` upstream, so `<audio>` and the cover `<img>` fetch `http://127.0.0.1:<port>/<secret>/…` | `main/stream-proxy.ts` |
-| E13 | Auto-update: **deferred to M3** (see the note below). There is no updater and no `electron-updater` dependency in v1. The feed (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) is generated as a build artefact by the `desktop-package` CI job, but nothing consumes it and nothing is published | — |
+| E13 | Auto-update: `electron-updater` (^6.8.11) in main (`src/main/auto-update.ts`, ADR-0022). Checks the GitHub Releases feed on launch and every 6 h, `autoDownload` on, `autoInstallOnAppQuit` on only in a signed build, `allowPrerelease` only for `-rc.` builds. Today's builds are unsigned (signing deferred by the owner, 2026-12-10), so install-on-quit is never armed — and is also disarmed synchronously before the dialog opens: the update installs only through the explicit unsigned-build dialog (`quitAndInstall()` after `Install update`), and a quit while the dialog is open — or after a restart — cannot install it. Policy unit-tested against a fake updater; **no real-install execution is claimed** (Squirrel.Mac refuses unsigned updates until a Developer ID exists) | `main/auto-update.ts`, `main/index.ts` |
 | E14 | `app.enableSandbox()` before ready, so every renderer is sandboxed regardless of any future preference; devtools only when `!app.isPackaged`. CI's `--no-sandbox` (GH runners cannot install Chromium's setuid helper) is the only opt-out | `main/index.ts` |
 | E15 | `dangerouslySetInnerHTML`, `eval` and `new Function` are ESLint errors in the renderer | `eslint.config.js` (`apps/desktop/src/renderer/**`) |
 
@@ -218,11 +218,25 @@ govern CSSOM writes, so the bar renders while a `style` attribute in markup — 
 string would need — is blocked. Removing `'unsafe-inline'` was safe because the last `style={{…}}`
 prop was already CSSOM-only; the E2E suite renders every screen with the policy in force.
 
-**Auto-update is a deferred control, not a missing one (E13).** Shipping an updater is a separate
-decision with its own risks (feed compromise, downgrade, installer signature); the roadmap places
-it in M3. Until then the client is updated by installing the next release, and there is nothing to
-verify because nothing updates itself. A row here is better than silence: an absent control is a
-risk someone accepted, an unmentioned one is an audit gap.
+**Auto-update and the unsigned-build dialog (E13).** The feed is the GitHub Release published
+by the `release` job (ADR-0022): electron-updater verifies the downloaded asset against the
+SHA-512 in the feed, which is only as trustworthy as the release page itself — there is no
+signature check on the update while builds are unsigned, and that is exactly why an unsigned
+update is never installed silently. The confirmation dialog defaults to `Later`, and an unsigned
+build never arms install-on-quit at all; the flag is also turned off synchronously before the
+dialog opens, not only after a refusal, because electron-updater registers its quit installer in
+the same tick as the download event, so closing the app while the question is still on screen
+must not find the install path armed. Refusing (or a dialog that fails) leaves
+`autoInstallOnAppQuit: false`, a quit while the dialog is open (or after a restart) cannot
+install it behind the user's back, and the confirmed `Install update` is the only path, calling
+`quitAndInstall()` itself. Prerelease gating is by build version (`-rc.` only), so a stable
+install cannot be offered a prerelease. Checks run only in a packaged app,
+`BERRYDISCO_AUTO_UPDATE=off` disables them (the E2E seam), failures are logged through the
+redacting logger and never block startup (a failed in-flight download is observed so its
+rejection cannot become an unhandled rejection), and the feed URL in the log is scheme-less so it
+survives path redaction without exposing a credential. The residual risks are the deferred
+ones: feed/release compromise before signing, and macOS installs that cannot complete until a
+Developer ID exists — both recorded in ADR-0022, neither claimed as tested.
 
 **`safeStorage` on Linux (E9/E10).** Electron picks `kwallet`/`gnome-libsecret` when available and
 `basic_text` otherwise, and `basic_text` is obfuscation, not encryption (key derived from a
@@ -278,7 +292,7 @@ the artefact the platform actually receives.
 | M6 | Token storage | `expo-secure-store` (`src/core/storage/secretStore.ts`) wraps the value under an Android Keystore key; the refresh token is the only secret at rest. The access token lives in `TokenGate` memory for the process lifetime and is never written to storage, and `AuthSession` has no token field. `src/features/auth/data/authRepository.test.ts` asserts that login persists only the refresh token |
 | M7 | Backups | `android.allowBackup: false`, and `expo-secure-store` contributes `dataExtractionRules`/`fullBackupContent` rules that keep the wrapped token out of cloud backup and device transfer. Defence in depth: the first control alone is enough, the second names the file. Asserted in both checks |
 | M8 | `FLAG_SECURE` | **Login: on. Player: off.** `src/core/platform/useSecureWindow.ts` calls `expo-screen-capture`'s `preventScreenCaptureAsync()` while the credential screen is mounted and releases it on unmount; a screenshot of now-playing is legitimate and nothing secret is on it. Not verifiable without a device; the hook is guarded so platforms without capture blocking do not crash |
-| M9 | Tapjacking | **Not implemented in this port.** The Flutter client called `setFilterTouchesWhenObscured(true)` from Kotlin; React Native exposes no equivalent, and adding a native module for it is a device-only change. Compensating controls: no overlay surfaces in the app, one destructive action per screen, and the destructive confirmations name the object. Tracked as a device follow-up in the M2 gap list |
+| M9 | Tapjacking | **Not implemented in this port — deferred.** The Flutter client called `setFilterTouchesWhenObscured(true)` from Kotlin; React Native exposes no equivalent, and adding a native module for it is a device-only change. Compensating controls: no overlay surfaces in the app, one destructive action per screen, and the destructive confirmations name the object. Tracked as a device follow-up in the M2 gap list; it stays open until a physical-device pass exists (owner-deferred, 2026-12-10) and is not claimed as implemented |
 | M10 | No WebView | No `react-native-webview` dependency and no WebView component. `react-native-web` is a rendering target for the screenshot harness, not a `WebView` in the app. The generated-manifest check fails on a WebView declaration and on a `VIEW` filter |
 | M11 | No certificate pinning | Deliberate; see below and §13 R3/R4 |
 | M12 | No ad ID, no analytics | No ads, Firebase, Crashlytics or analytics dependency; there is no `AD_ID` permission in the merged manifest (the generated-manifest check asserts the exact permission set) |
@@ -362,7 +376,9 @@ one place to look, and the contract wins if the two drift.
 | Stream, download, cover | 600 | 1 min | account | range and cover floods |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
 | `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
-| `GET /search` (M3) | 120 | 1 min | account | query cost |
+| `GET /metrics` (scrape) | 120 | 1 min | client IP | a scraper loop; a valid token never pays the row below |
+| `GET /metrics` (failed token) | 30 | 1 min | client IP | token guessing: a wrong bearer answers `401` and spends this bucket, the 31st answers `429` |
+| `GET /search` | 120 | 1 min | account | query cost |
 
 All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
 than retry immediately.
@@ -458,6 +474,12 @@ input plus the failing step number, and never echo the path back.
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
 fine. A scan that meets a symlink logs `scan.symlink_skipped` and counts it in the job result.
 
+Creating a directory tree (only `organise` does, for an album that does not exist yet) goes
+through `ensureLibraryDirectory()`, which walks the segments top-down: it resolves each prefix —
+step 8 against a parent that already exists — before creating the next `mkdir`. Creating the
+whole tree first and resolving afterwards would let a symlinked component carry the `mkdir`
+outside the root before the check ran; the walk rejects the link with nothing created.
+
 **One route writes into `library/`:** the `tags.write` job rewrites a track's embedded tags
 ([ADR-0015](adr/0015-tag-writeback.md)). It resolves the path through the same function (steps
 1–8), never accepts a path from a request, opens the source `O_RDONLY` and the temporary
@@ -534,9 +556,12 @@ allow-list is `415 unsupported_codec`, the one code the contract uses for both c
 ([API §5](api/API.md)). There is no archive extraction anywhere in the pipeline, which removes a
 whole vulnerability class (zip bombs, `../` entries, symlink entries) instead of guarding it. From
 the parsed header: duration ≤ `limits.maxTrackDurationSec` (4 h), sample rate ≤ 768 kHz, channels
-≤ 8, `codec` in the MVP-decodable set (`flac, mp3, aac, vorbis, opus, pcm`). ALAC/APE/WMA/DSD are
-rejected at import with `unsupported_codec` and a readable explanation
-([ADR-0005](adr/0005-audio-storage-and-streaming.md)); nothing is transcoded in v1.
+≤ 8, `codec` in the MVP-decodable set (`flac, mp3, aac, vorbis, opus, pcm`). With the transcode
+cache off (the default) ALAC/APE/WMA/DSD are rejected at import with `unsupported_codec` and a
+readable explanation ([ADR-0005](adr/0005-audio-storage-and-streaming.md)); nothing is transcoded on
+that server. With `TRANSCODE_ENABLED=true` those four become importable and play through the
+derivative cache ([ADR-0021](adr/0021-transcode-cache.md), §6.5), so "rejected" is a property of
+the default configuration, not of every v1 server.
 
 ### 6.5 Tag parsing and `ffmpeg` — the hostile path
 
@@ -565,7 +590,7 @@ scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
 `apps/api/test/security/cover-bomb.test.ts` (end to end through the API, with the RSS bound) and the
 16 MP boundary in `apps/worker/test/metadata-cover.test.ts`.
 
-`ffmpeg` (M4 transcodes, cover fallback), no exceptions:
+`ffmpeg` (M4 transcodes and analysis decodes, cover fallback), no exceptions:
 - `spawn(ffmpegBin, argv, { shell: false, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
   killSignal: 'SIGKILL', env: { PATH }, cwd: tmpDir })`. Never `exec`, never a template string.
 - Input is always the absolute path from `resolveLibraryPath()`. Starting with `/` means it cannot
@@ -573,9 +598,14 @@ scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
 - Fixed prefix `-nostdin -hide_banner -loglevel error -nostats -protocol_whitelist file`. The
   whitelist removes `http`, `tcp`, `concat`, `gopher`, so a crafted container cannot make ffmpeg
   open a URL.
-- Demuxer taken from our own detection (`-f flac`), output capped with `-t 14400`, `-threads 1`.
+- Demuxer taken from our own detection (`-f flac`), output capped with `-t 14400`, `-threads 1`
+  (`MEDIA_THREADS`, default 1).
 - Transcode jobs run at worker concurrency 1 so a Pi 5 cannot be pinned by four jobs.
-- Output only to `derived/transcode/{sha256}/{profile}.{ext}`; ffmpeg never writes into `library/`.
+- Output only inside `derived/transcode/{sha256}/`: ffmpeg writes `.part-{uuid}` and
+  the worker `rename()`s it over the profile name, so a half-written file is never visible and
+  nothing ever writes into `library/`. The analysis decode uses the same invocation shape with
+  `-t 300` and a 1 MiB margin over the 300 s × 44.1 kHz × 4 B PCM ceiling
+  (`apps/worker/src/features/decode.ts`).
 
 ### 6.6 Outbound requests
 
@@ -737,7 +767,7 @@ leaked too.
 | --- | --- |
 | Lockfiles | `pnpm-lock.yaml` (root) and `apps/mobile/pnpm-lock.yaml` (the client's own workspace, [ADR-0018](adr/0018-react-native-client.md)) committed; every install is `--frozen-lockfile` — in each job of `.github/workflows/ci.yml` that installs, and in both `pnpm install` steps of `deploy/Dockerfile`. There is no `pubspec.lock`: the Dart client is gone |
 | Install scripts | `ignore-scripts=true` in `.npmrc`; the few needing a postinstall are listed in `pnpm.onlyBuiltDependencies` (expected: `argon2`, `sharp`, `esbuild`, `electron`) |
-| Audit | `pnpm audit --prod --audit-level=high` **blocking**; exceptions live in `audit-exceptions.json` with a mandatory `expires`, and an expired exception fails the build |
+| Audit | `pnpm audit --audit-level=high` weekly and **non-blocking** (`continue-on-error` in `.github/workflows/audit.yml`, root and mobile workspaces; [CI_CD §4.1](ops/CI_CD.md)). It becomes a gate only at zero findings or with an `audit-exceptions.json`, which does not exist yet. Measured 2026-12-10: 36 findings (8 moderate, 26 high, 2 critical), triaged weekly — no clean bill of health is claimed |
 | Updates | Renovate/Dependabot weekly, grouped; advisories open a PR immediately; major Fastify/Electron/Drizzle upgrades are manual and structural ones need an ADR |
 | Runtime | Node 22 LTS pinned by `.nvmrc`, `engines`, and a digest-pinned base image |
 | Images | Every `FROM` and `image:` pinned by digest (`node:22-bookworm-slim@sha256:…`, `postgres:16-bookworm@sha256:…`, `caddy:2-alpine@sha256:…`); tags only in commit messages |
@@ -745,7 +775,7 @@ leaked too.
 | SBOM | CycloneDX per release, attached to the GitHub release next to the image digest |
 | Runtime flags | `user: "10001:10001"`, `read_only: true`, `tmpfs: /tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `pids_limit: 256`, `mem_limit`, no host network, no socket mount |
 | npm provenance | Not applicable at MVP: every workspace package is `"private": true` and `pnpm publish` is never run. Publishing later requires `--provenance` from GitHub Actions OIDC, in the ADR that makes it public |
-| Gradle verification | **Not implemented.** `apps/mobile/android/` is generated by `expo prebuild` and gitignored (ADR-0018), so there is no committed `gradle/verification-metadata.xml` and no strict mode to turn on. The native build's integrity rests on the pinned pnpm lockfile it is generated from and on the blocking merged-manifest assertion (§4.2), not on a Gradle dependency policy. Same class of gap as M9 |
+| Gradle verification | **Not implemented — deferred.** `apps/mobile/android/` is generated by `expo prebuild` and gitignored (ADR-0018), so there is no committed `gradle/verification-metadata.xml` and no strict mode to turn on. The native build's integrity rests on the pinned pnpm lockfile it is generated from and on the blocking merged-manifest assertion (§4.2), not on a Gradle dependency policy. Same class of gap as M9; closing it needs a committed native project or a generated verification file, neither of which exists (2026-12-10) |
 | Expo | `pnpm --dir apps/mobile install --frozen-lockfile`; every `expo-*` package in `apps/mobile/package.json` is pinned to the single SDK 58 line |
 | Electron/Chromium | A Chromium fix rated high ships within **14 days**; upgrade Electron major at least every 8 weeks and stay within one major of stable. A stale Electron is the largest RCE surface in this product |
 | Rebuild cadence | Rebuild api/worker monthly for base-image patches, even with no dependency changes |
@@ -757,7 +787,9 @@ leaked too.
   Play Store update checks, which are the platform's, not ours.
 - **Metrics and crash reporting are off by default** and need an explicit environment variable plus
   a restart ([ARCHITECTURE §10](ARCHITECTURE.md), [ADR-0011](adr/0011-observability-and-backups.md));
-  `/metrics` requires `METRICS_TOKEN` when enabled.
+  `/metrics` requires `METRICS_TOKEN` when enabled. The route is not registered while
+  `METRICS_ENABLED` is false, and the server refuses to boot with the flag on and no token
+  (`packages/config/src/config.test.ts`), so "enabled but open" is not a reachable state.
 - **What leaves the device by default:** the login request and library, stream and playback requests
   to the user's own server. Nothing else, and no exception for "anonymous usage statistics".
 - **MusicBrainz / Cover Art Archive enrichment** ([ADR-0006](adr/0006-metadata-and-classification.md))
@@ -802,7 +834,8 @@ Items 1–7 are mandatory before the first public exposure.
 9. **Non-root container with `no-new-privileges`** (§9). Verify: `docker compose exec api id` shows
    uid 10001.
 10. **No docker socket in any container.** Verify: `docker compose config | grep -c docker.sock` → `0`.
-11. **Disable what you do not use:** `ENABLE_METRICS=0`, `ENABLE_ENRICHMENT=0`,
+11. **Disable what you do not use:** keep `METRICS_ENABLED=false` (the default) and enrichment
+    absent (it is not implemented; §6.6 is the contract for when it lands), and set
     `BERRYDISCO_CLI_DISABLED=1` if recovery should go through `psql`.
 12. **`TRUST_PROXY` = compose CIDR**, not `true` (§7.3).
 13. **Update cadence:** dependencies monthly, Electron/Chromium security releases within 14 days
@@ -822,9 +855,7 @@ Items 1–7 are mandatory before the first public exposure.
 
 ## 12. Vulnerability disclosure
 
-- **Report to** `security@berrydisco.example` (placeholder; replaced with a real mailbox before the
-  first public release, GitHub Security Advisories as fallback). Include the version or commit, the
-  request or file that triggers it, and the impact you believe it has.
+- **Report to** `security@berrydisco.example` (placeholder; **deferred**: there is no real mailbox yet, and none is claimed to exist — it is replaced with a real one before the first public release, GitHub Security Advisories as fallback). Include the version or commit, the request or file that triggers it, and the impact you believe it has.
 - **Acknowledgement** within 72 hours, assessment within 7 days, fix target 30 days for high
   severity and 90 days otherwise, coordinated with you. **Disclosure** 90 days after the report or
   earlier by agreement; credit by name on request.

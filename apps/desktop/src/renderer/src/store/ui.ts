@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { AutoUpdateState } from '@berrydisco/contracts';
 
 export type OverlayPanel = 'queue' | 'upload' | 'track' | null;
 
@@ -14,6 +15,7 @@ interface UiState {
   panel: OverlayPanel;
   detailTrackId: string | null;
   toast: Toast | null;
+  autoUpdate: AutoUpdateState | null;
   openQueue: () => void;
   openUpload: () => void;
   openTrack: (trackId: string) => void;
@@ -21,6 +23,7 @@ interface UiState {
   closePanel: () => void;
   showToast: (message: string, options?: { persistent?: boolean; actionLabel?: string; action?: () => void }) => void;
   dismissToast: () => void;
+  setAutoUpdate: (state: AutoUpdateState) => void;
 }
 
 let toastId = 0;
@@ -29,6 +32,7 @@ export const useUi = create<UiState>((set, get) => ({
   panel: null,
   detailTrackId: null,
   toast: null,
+  autoUpdate: null,
 
   openQueue: () => set({ panel: get().panel === 'queue' ? null : 'queue', detailTrackId: null }),
   openUpload: () => set({ panel: 'upload', detailTrackId: null }),
@@ -50,4 +54,6 @@ export const useUi = create<UiState>((set, get) => ({
   },
 
   dismissToast: () => set({ toast: null }),
+
+  setAutoUpdate: (state) => set({ autoUpdate: state }),
 }));

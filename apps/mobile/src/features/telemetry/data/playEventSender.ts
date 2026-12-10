@@ -41,6 +41,7 @@ function toWireEvent(event: PlayEvent): WirePlaybackEvent {
     startedAt: event.startedAt,
     msPlayed: event.msPlayed,
     completed: event.completed,
+    ...(event.positionMs === undefined ? {} : { positionMs: event.positionMs }),
     source: event.source,
   };
 }

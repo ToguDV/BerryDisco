@@ -147,7 +147,7 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     command: ["node", "dist/worker.js"]         # same image as api, different entrypoint
     read_only: true
-    tmpfs: ["/tmp:size=1g,mode=1777", "/run:size=8m,mode=0755"]   # ffmpeg scratch (M4)
+    tmpfs: ["/tmp:size=1g,mode=1777", "/run:size=8m,mode=0755"]   # ffmpeg scratch (M4 analysis decodes here; the image ships ffmpeg since M4)
     env_file: .env
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-berrydisco}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-berrydisco}
@@ -220,7 +220,14 @@ Variables not visible above, all from `.env` and validated at boot by Zod: `PUBL
 match the proxy URL; it is not used to bind anything), `MAX_UPLOAD_MB` (default `2048`, must be ≤
 the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,aiff`), `LOG_LEVEL`
 (`info`), `CORS_ORIGINS` (empty; native clients do not need it), `METRICS_ENABLED` (`false`),
-`PUID`/`PGID` (`1000`). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
+`METRICS_TOKEN` (empty; required ≥ 32 bytes when metrics are enabled, otherwise the API refuses to
+boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`false`, ADR-0021),
+`TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, passed to
+ffmpeg) and `FFMPEG_PATH` (empty = the `ffmpeg` in the image; parsed into `config.ffmpegPath`,
+default `ffmpeg` when empty — the worker's binary for M4 analysis decoding and any other ffmpeg
+work; leave empty to use the image's binary). Turning `TRANSCODE_ENABLED` on also
+adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
+`POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
 mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
 only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
 consumed by no code path in v1: the manual rescan takes an explicit path (`pnpm cli rescan --path`),
@@ -395,7 +402,10 @@ Overhead is `derived/` plus upload staging; `pgdata` stays under ~1 GB at 40k tr
 the fastest device; `library` can be slow and large. Import is I/O-bound (tag parse plus SHA-256 over
 the whole file): ~40/min on a Pi 5, 150–300/min on an x86 NAS for small MP3s, 4–10 s for a 700 MB
 FLAC. Transcoded formats (M4) cost about one core per concurrent job, once per track — a cache
-write, not a per-play cost ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)).
+write, not a per-play cost ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The image
+bundles `ffmpeg` (~90 MB) and runs at most one encode at a time (`media.derivative`,
+[ADR-0021](../adr/0021-transcode-cache.md)); size `TRANSCODE_CACHE_MAX_MB` against the free space
+of the data volume, not against the library.
 
 `WORKER_CONCURRENCY` is the number of imports one worker process runs at the same time (pg-boss
 batch size, settled per job), clamped to 4 in code. One in-flight import can hold a 16 MiB embedded
@@ -774,3 +784,5 @@ row — it is simply a smaller data set than that expectation describes.
 | An upgrade across `BERRYDISCO_TAG` versions (§8) | only a same-image restart was performed |
 | restic `s3:`/`sftp:` backends | local file repository only |
 | Windows/macOS hosts, Kubernetes/Swarm | not supported targets (§1) |
+| Android on a physical device (foreground upload service under Doze, media notification, lock-screen session, the real `expo-sqlite` driver) | **deferred by the owner (2026-12-10)**. The 30-day M2 dogfood is complete and was satisfactory (owner statement, recorded in [`ROADMAP.md`](../product/ROADMAP.md) M2), but no phone has run the app, and the dogfood is not evidence for any of this. Evidence stays at Jest + the web design gate + the merged-manifest assertion ([`TESTING.md`](../qa/TESTING.md) §8.4) |
+| macOS / Windows code signing and notarisation | **deferred by the owner (2026-12-10)** — an acquisition problem (no certificate exists), not an engineering one. Every desktop artefact ships unsigned (`mac.identity: null`, `notarize: false`; [`CI_CD.md`](CI_CD.md) §8.2), so no measurement here or in CI is evidence that a signed or notarised build installs or updates cleanly |

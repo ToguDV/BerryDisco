@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { mkdir } from 'node:fs/promises';
 import pino from 'pino';
 import { loadConfig, derivedDir, inboxDir, libraryDir } from '@berrydisco/config';
-import { assertSchemaCurrent, createSql, QUEUES, startBoss } from '@berrydisco/db';
+import { assertSchemaCurrent, createSql, enabledQueues, QUEUES, startBoss } from '@berrydisco/db';
 import { MAX_PARALLEL_IMPORTS } from './batch.js';
 import { registerQueues, startTagWriteReaper, type TagWriteReaper } from './runtime.js';
 import type { WorkerContext } from './import.js';
@@ -74,7 +74,13 @@ await mkdir(`${ctx.derivedRoot}/cover`, { recursive: true });
 
 try {
   await assertSchemaCurrent(sql);
-  const boss = await startBoss(config.DATABASE_URL, logger);
+  const boss = await startBoss(config.DATABASE_URL, logger, {
+    queues: enabledQueues(config.TRANSCODE_ENABLED),
+  });
+  // Late-bound so a context can exist before pg-boss does: `importUpload` enqueues the derivative
+  // after its row commits (ADR-0021). `boss.send` only inserts a row, so awaiting it costs nothing
+  // the import budget cares about.
+  ctx.enqueue = (queue, data) => boss.send(queue, data);
   const queues = await registerQueues(boss, ctx, config.WORKER_CONCURRENCY);
 
   const runGcNow = () =>
@@ -131,6 +137,7 @@ try {
       importConcurrency: queues.importConcurrency,
       maxParallelImports: MAX_PARALLEL_IMPORTS,
       queues: Object.values(QUEUES),
+      transcodeEnabled: config.TRANSCODE_ENABLED,
     },
     queues.importConcurrency < queues.requestedConcurrency
       ? `${READY_LOG} (import concurrency clamped to the memory ceiling)`

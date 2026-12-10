@@ -2,11 +2,14 @@ import { memo, useCallback, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
+  ChartNoAxesColumn,
   Diamond,
   Disc3,
   ListMusic,
   Mic2,
   Plus,
+  Radio,
+  Search,
   Settings,
   Tags,
   Upload,
@@ -14,8 +17,10 @@ import {
 } from 'lucide-react';
 import type { Collection, Playlist, ServerStats } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
+import { canSearch, canViewStats } from '../lib/capabilities';
 import { formatCount, hostOf, plural } from '../lib/format';
 import { useSessionState } from '../lib/session';
+import { hasRecommendations } from '../lib/recommendations';
 import { useUploadActiveCount } from '../hooks/useUploads';
 import { useUi } from '../store/ui';
 import { PlaylistDialog } from './PlaylistDialog';
@@ -104,6 +109,7 @@ export function Sidebar(): ReactNode {
   });
 
   const needsReview = collections.data?.items.find((collection) => collection.slug === 'needs-review');
+  const recommendations = hasRecommendations(session?.serverInfo ?? undefined);
   const online = stats.isSuccess;
   const trackCount = stats.data?.trackCount ?? 0;
 
@@ -142,6 +148,12 @@ export function Sidebar(): ReactNode {
           label="Needs review"
           count={needsReview?.trackCount}
         />
+        {canSearch(session?.serverInfo) ? (
+          <NavItem to="/search" icon={<Search className="icon" />} label="Search" />
+        ) : null}
+        {recommendations ? (
+          <NavItem to="/for-you" icon={<Radio className="icon" />} label="Recommendations" />
+        ) : null}
       </nav>
 
       <nav className="nav-group nav-playlists" aria-label="Playlists">
@@ -162,6 +174,9 @@ export function Sidebar(): ReactNode {
         <span className="nav-label">Upload</span>
         {uploads > 0 ? <span className="nav-count t-numeric-md">{formatCount(uploads)}</span> : null}
       </button>
+      {canViewStats(session?.serverInfo) ? (
+        <NavItem to="/stats" icon={<ChartNoAxesColumn className="icon" />} label="Stats" />
+      ) : null}
       <NavItem to="/settings" icon={<Settings className="icon" />} label="Settings" />
 
       <button type="button" className="library-badge" onClick={() => navigate('/settings')}>

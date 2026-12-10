@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { parseFile } from 'music-metadata';
 import { launchApp, signIn, waitForTracks } from '../support/app';
+import { expectAccessible } from '../support/axe';
 import { apiRequest, login, pollUntil, readStack, type StackState } from '../support/stack';
 
 type TagWriteStatus = 'none' | 'pending' | 'running' | 'written' | 'failed' | 'unsupported';
@@ -103,6 +104,7 @@ test('tag edit: the album rename reaches the file in place and never moves it', 
 
     const panel = page.getByRole('region', { name: 'Track details' });
     await expect(panel.getByLabel('Album')).toHaveValue(originalTitle);
+    await expectAccessible(page, 'track details');
     await panel.getByLabel('Album').fill(renamed);
     await panel.getByRole('button', { name: 'Save changes' }).click();
 

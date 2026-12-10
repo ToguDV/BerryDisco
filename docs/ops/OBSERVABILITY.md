@@ -71,6 +71,7 @@ redact: {
 | `stream.range_invalid` | 40 | api | `trackId, rangeHeader` (truncated to 64 chars), `fileSize` |
 | `library.scan.done` | 30 | worker | `root, added, updated, removed, skipped, durationMs` |
 | `library.gc.done` | 30 | worker | `reapedInboxDirs, reapedDerivedFiles, bytesFreed` |
+| `library.organise.done` | 30 | worker | `tracks, planned, moved, unchanged, collisions, blocked, failed, durationMs` |
 | `ready.failed` | 40 | api | `checks` — the same object the probe returns |
 | `config.invalid` | 60 | api, worker | `keys` (names only) — the process exits after this line |
 
@@ -126,8 +127,22 @@ schema — the worker refuses to start when the schema is ahead, which is a cras
 
 ## 6. Optional metrics
 
-`METRICS_ENABLED=true` exposes `GET /metrics` in Prometheus text format on the same port. Off by
-default; no agent, no exporter, no sidecar.
+`METRICS_ENABLED=true` exposes `GET /metrics` in Prometheus text format on the same port, and
+requires `METRICS_TOKEN` (≥ 32 bytes) — the server refuses to boot with the flag on and no token,
+and the route answers `401` without `Authorization: Bearer <METRICS_TOKEN>` (§10 of
+[`SECURITY.md`](../SECURITY.md)). While the flag is off the route is **not registered**: there is no
+`/metrics` to 404 from a handler, only the app's catch-all. No agent, no exporter, no sidecar.
+
+The endpoint is deliberately **not** in [`docs/api/openapi.yaml`](../api/openapi.yaml): that
+document is the JSON contract the clients are generated from, and this is an operational surface
+with a different media type. This table is its contract.
+
+The v1 server emits every family below except the three marked *not emitted*; those need a source
+the API does not have and are named here rather than published as a constant zero.
+
+```bash
+curl -fsS -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8080/metrics
+```
 
 | Metric | Type | Labels |
 | --- | --- | --- |
@@ -136,14 +151,14 @@ default; no agent, no exporter, no sidecar.
 | `berrydisco_http_response_bytes_total` | counter | `route` |
 | `berrydisco_stream_bytes_total` | counter | `partial` |
 | `berrydisco_stream_range_requests_total` | counter | `kind` (`full`, `range`, `invalid`) |
-| `berrydisco_imports_total` | counter | `status`, `error_code` |
-| `berrydisco_import_duration_seconds` | histogram | `codec` |
-| `berrydisco_queue_depth` / `berrydisco_jobs_in_flight` | gauge | `queue` |
-| `berrydisco_jobs_dead_lettered_total` | counter | `queue` |
-| `berrydisco_library_tracks` | gauge | — (refreshed on scan, cached 60 s) |
-| `berrydisco_inbox_bytes` | gauge | — |
-| `berrydisco_db_pool_connections` | gauge | `state` (`idle`, `active`, `waiting`) |
-| `berrydisco_ready` | gauge | — (1/0, same logic as readiness) |
+| `berrydisco_imports_total` | counter | `status`, `error_code` — derived from `import_jobs` at scrape time |
+| `berrydisco_import_duration_seconds` | histogram | `codec` — **not emitted** (the codec is a `tracks` column, not an import column) |
+| `berrydisco_queue_depth` / `berrydisco_jobs_in_flight` | gauge | `queue` — `import.upload` only; the other queues have no durable table to read |
+| `berrydisco_jobs_dead_lettered_total` | counter | `queue` — **not emitted** (pg-boss internals are not a supported read surface) |
+| `berrydisco_library_tracks` | gauge | — (read at scrape; a `count(*)` on the index) |
+| `berrydisco_inbox_bytes` | gauge | — (walked at most once per 60 s) |
+| `berrydisco_db_pool_connections` | gauge | `state` (`idle`, `active`, `waiting`) — this process's own `pg_stat_activity` rows |
+| `berrydisco_ready` | gauge | — (1/0, same checks as readiness) |
 
 Request-duration buckets: `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5`.
 

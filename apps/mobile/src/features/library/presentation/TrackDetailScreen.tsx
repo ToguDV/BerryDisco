@@ -57,6 +57,16 @@ export function TrackDetailScreen({
           track.data
             ? [
                 {
+                  // Radio from this track (`GET /recommendations/radio?seedType=track`): the one
+                  // place a seeded surface belongs, because the seed is the row on screen.
+                  icon: icons.radio,
+                  label: t('recommendations.radio'),
+                  onPress: () =>
+                    router.push(
+                      `/recommendations/radio?seedType=track&seedId=${track.data?.id ?? ''}&title=${encodeURIComponent(track.data?.title ?? '')}`,
+                    ),
+                },
+                {
                   icon: icons['trash-2'],
                   label: t('library.actions.remove'),
                   onPress: () => setRemoveOpen(true),

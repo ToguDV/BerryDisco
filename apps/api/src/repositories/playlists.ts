@@ -4,6 +4,8 @@ import type {
   PlaylistItemQuery,
   PlaylistItemsAdd,
   PlaylistItemsReplace,
+  PlaylistMutation,
+  PlaylistMutationResult,
   PlaylistPatch,
   PlaylistQuery,
   SmartRules,
@@ -12,7 +14,7 @@ import type {
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
 import { rulesCondition } from '../domain/rules.js';
-import { errors } from '../lib/errors.js';
+import { ApiError, errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { requiredIso } from '../lib/time.js';
@@ -254,13 +256,23 @@ function mapItem(row: RawItemRow, track: Track | null): PlaylistItem {
   };
 }
 
+/**
+ * The playlist row, or 404. Mutating callers pass `forUpdate` so the row lock serialises the
+ * read-modify-write that follows (`count(*)` then `INSERT`, or a `±1` position shift): without
+ * it two concurrent writers read the same count and write the same position, and
+ * `playlist_items` has no unique constraint on `(playlist_id, position)` to catch it. It is the
+ * same row lock `UPDATE playlists SET updated_at = now()` already takes at the end of each
+ * mutation, acquired before the read instead of after it.
+ */
 async function requirePlaylistRow(
   sql: Sql,
   id: string,
+  options: { forUpdate?: boolean } = {},
 ): Promise<RawPlaylistRow> {
   const rows = await sql<RawPlaylistRow[]>`
     SELECT p.id, p.name, p.description, p.is_smart, p.rules, p.created_at, p.updated_at
     FROM playlists p WHERE p.id = ${id}
+    ${options.forUpdate ? sql`FOR UPDATE` : sql``}
   `;
   if (!rows[0]) {
     throw errors.notFound('The requested playlist does not exist.', { resource: 'playlist', id });
@@ -355,7 +367,7 @@ async function mutationItems(
     SELECT pi.id, pi.playlist_id, pi.track_id, pi.position, pi.added_at
     FROM playlist_items pi
     WHERE pi.playlist_id = ${playlistId} AND pi.id IN ${sql(itemIds)}
-    ORDER BY pi.position ASC
+    ORDER BY pi.position ASC, pi.id ASC
   `;
   return rows.map((row) => mapItem(row, null));
 }
@@ -367,64 +379,115 @@ async function playlistItemCount(sql: Sql, playlistId: string): Promise<number> 
   return Number(rows[0]?.count ?? 0);
 }
 
+async function addPlaylistItemsTx(
+  tx: Sql,
+  playlistId: string,
+  input: PlaylistItemsAdd,
+): Promise<{ playlistId: string; itemCount: number; items: PlaylistItem[] }> {
+  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId, { forUpdate: true });
+  if (playlist.is_smart) {
+    throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
+      reason: 'smart_playlist_read_only',
+    });
+  }
+
+  const existing = await tx<{ track_id: string }[]>`
+    SELECT id FROM tracks WHERE id IN ${tx(input.trackIds)}
+  `;
+  if (existing.length !== new Set(input.trackIds).size) {
+    throw errors.validation('One or more tracks do not exist.', {
+      fields: [{ path: 'trackIds', message: 'unknown track id' }],
+    });
+  }
+
+  const countRows = await tx<{ count: number; max: number | null }[]>`
+    SELECT count(*)::int AS count, max(position) AS max
+    FROM playlist_items WHERE playlist_id = ${playlistId}
+  `;
+  const count = Number(countRows[0]?.count ?? 0);
+  const position = input.position ?? count;
+  if (position > count) {
+    throw errors.invalidRequest('position is beyond the end of the playlist.', {
+      reason: 'position_out_of_range',
+    });
+  }
+
+  if (position < count) {
+    await tx`
+      UPDATE playlist_items SET position = position + ${input.trackIds.length}
+      WHERE playlist_id = ${playlistId} AND position >= ${position}
+    `;
+  }
+
+  const ids: string[] = [];
+  for (let index = 0; index < input.trackIds.length; index += 1) {
+    const itemId = uuidv7();
+    ids.push(itemId);
+    await tx`
+      INSERT INTO playlist_items (id, playlist_id, track_id, position)
+      VALUES (${itemId}, ${playlistId}, ${input.trackIds[index]!}, ${position + index})
+    `;
+  }
+  await tx`UPDATE playlists SET updated_at = now() WHERE id = ${playlistId}`;
+
+  return {
+    playlistId,
+    itemCount: await playlistItemCount(tx as unknown as Sql, playlistId),
+    items: await mutationItems(tx as unknown as Sql, playlistId, ids),
+  };
+}
+
 export async function addPlaylistItems(
   sql: Sql,
   playlistId: string,
   input: PlaylistItemsAdd,
 ): Promise<{ playlistId: string; itemCount: number; items: PlaylistItem[] }> {
-  return sql.begin(async (tx) => {
-    const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId);
-    if (playlist.is_smart) {
-      throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
-        reason: 'smart_playlist_read_only',
-      });
-    }
+  return sql.begin(async (tx) =>
+    addPlaylistItemsTx(tx as unknown as Sql, playlistId, input),
+  );
+}
 
-    const existing = await tx<{ track_id: string }[]>`
-      SELECT id FROM tracks WHERE id IN ${sql(input.trackIds)}
+async function replacePlaylistItemsTx(
+  tx: Sql,
+  playlistId: string,
+  input: PlaylistItemsReplace,
+): Promise<{ playlistId: string; itemCount: number; items: PlaylistItem[] }> {
+  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId, { forUpdate: true });
+  if (playlist.is_smart) {
+    throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
+      reason: 'smart_playlist_read_only',
+    });
+  }
+
+  const current = await tx<{ id: string }[]>`
+    SELECT id FROM playlist_items WHERE playlist_id = ${playlistId}
+  `;
+  const currentIds = new Set(current.map((row) => row.id));
+  const requested = new Set(input.itemIds);
+  if (currentIds.size !== requested.size || [...requested].some((id) => !currentIds.has(id))) {
+    throw errors.conflict('The supplied item ids are not a permutation of the playlist.', {
+      reason: 'playlist_items_mismatch',
+    });
+  }
+
+  // Two-phase update: offset all positions first so no intermediate state is
+  // ever a duplicate of a final one.
+  await tx`
+    UPDATE playlist_items SET position = -1 - position WHERE playlist_id = ${playlistId}
+  `;
+  for (let index = 0; index < input.itemIds.length; index += 1) {
+    await tx`
+      UPDATE playlist_items SET position = ${index}
+      WHERE playlist_id = ${playlistId} AND id = ${input.itemIds[index]!}
     `;
-    if (existing.length !== new Set(input.trackIds).size) {
-      throw errors.validation('One or more tracks do not exist.', {
-        fields: [{ path: 'trackIds', message: 'unknown track id' }],
-      });
-    }
+  }
+  await tx`UPDATE playlists SET updated_at = now() WHERE id = ${playlistId}`;
 
-    const countRows = await tx<{ count: number; max: number | null }[]>`
-      SELECT count(*)::int AS count, max(position) AS max
-      FROM playlist_items WHERE playlist_id = ${playlistId}
-    `;
-    const count = Number(countRows[0]?.count ?? 0);
-    const position = input.position ?? count;
-    if (position > count) {
-      throw errors.invalidRequest('position is beyond the end of the playlist.', {
-        reason: 'position_out_of_range',
-      });
-    }
-
-    if (position < count) {
-      await tx`
-        UPDATE playlist_items SET position = position + ${input.trackIds.length}
-        WHERE playlist_id = ${playlistId} AND position >= ${position}
-      `;
-    }
-
-    const ids: string[] = [];
-    for (let index = 0; index < input.trackIds.length; index += 1) {
-      const itemId = uuidv7();
-      ids.push(itemId);
-      await tx`
-        INSERT INTO playlist_items (id, playlist_id, track_id, position)
-        VALUES (${itemId}, ${playlistId}, ${input.trackIds[index]!}, ${position + index})
-      `;
-    }
-    await tx`UPDATE playlists SET updated_at = now() WHERE id = ${playlistId}`;
-
-    return {
-      playlistId,
-      itemCount: await playlistItemCount(tx as unknown as Sql, playlistId),
-      items: await mutationItems(tx as unknown as Sql, playlistId, ids),
-    };
-  });
+  return {
+    playlistId,
+    itemCount: input.itemIds.length,
+    items: await mutationItems(tx as unknown as Sql, playlistId, input.itemIds),
+  };
 }
 
 export async function replacePlaylistItems(
@@ -432,44 +495,34 @@ export async function replacePlaylistItems(
   playlistId: string,
   input: PlaylistItemsReplace,
 ): Promise<{ playlistId: string; itemCount: number; items: PlaylistItem[] }> {
-  return sql.begin(async (tx) => {
-    const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId);
-    if (playlist.is_smart) {
-      throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
-        reason: 'smart_playlist_read_only',
-      });
-    }
+  return sql.begin(async (tx) =>
+    replacePlaylistItemsTx(tx as unknown as Sql, playlistId, input),
+  );
+}
 
-    const current = await tx<{ id: string }[]>`
-      SELECT id FROM playlist_items WHERE playlist_id = ${playlistId}
-    `;
-    const currentIds = new Set(current.map((row) => row.id));
-    const requested = new Set(input.itemIds);
-    if (currentIds.size !== requested.size || [...requested].some((id) => !currentIds.has(id))) {
-      throw errors.conflict('The supplied item ids are not a permutation of the playlist.', {
-        reason: 'playlist_items_mismatch',
-      });
-    }
-
-    // Two-phase update: offset all positions first so no intermediate state is
-    // ever a duplicate of a final one.
-    await tx`
-      UPDATE playlist_items SET position = -1 - position WHERE playlist_id = ${playlistId}
-    `;
-    for (let index = 0; index < input.itemIds.length; index += 1) {
-      await tx`
-        UPDATE playlist_items SET position = ${index}
-        WHERE playlist_id = ${playlistId} AND id = ${input.itemIds[index]!}
-      `;
-    }
-    await tx`UPDATE playlists SET updated_at = now() WHERE id = ${playlistId}`;
-
-    return {
-      playlistId,
-      itemCount: input.itemIds.length,
-      items: await mutationItems(tx as unknown as Sql, playlistId, input.itemIds),
-    };
-  });
+async function removePlaylistItemTx(
+  tx: Sql,
+  playlistId: string,
+  itemId: string,
+): Promise<void> {
+  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId, { forUpdate: true });
+  if (playlist.is_smart) {
+    throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
+      reason: 'smart_playlist_read_only',
+    });
+  }
+  const rows = await tx<{ position: number }[]>`
+    DELETE FROM playlist_items
+    WHERE id = ${itemId} AND playlist_id = ${playlistId}
+    RETURNING position
+  `;
+  const removed = rows[0];
+  if (!removed) return;
+  await tx`
+    UPDATE playlist_items SET position = position - 1
+    WHERE playlist_id = ${playlistId} AND position > ${removed.position}
+  `;
+  await tx`UPDATE playlists SET updated_at = now() WHERE id = ${playlistId}`;
 }
 
 export async function removePlaylistItem(
@@ -477,24 +530,139 @@ export async function removePlaylistItem(
   playlistId: string,
   itemId: string,
 ): Promise<void> {
-  await sql.begin(async (tx) => {
-    const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId);
-    if (playlist.is_smart) {
-      throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
-        reason: 'smart_playlist_read_only',
-      });
+  await sql.begin(async (tx) =>
+    removePlaylistItemTx(tx as unknown as Sql, playlistId, itemId),
+  );
+}
+
+/**
+ * Replay a queued batch of playlist mutations (ADR-0007, M3) in one transaction: every
+ * operation applies in array order or the batch rolls back whole, so a failed replay leaves
+ * no half-applied queue behind. A failed batch stores no idempotency key (the claiming
+ * transaction rolls back with the work), so the corrected batch may be resent under the same
+ * key or a new one. An error raised by an operation carries `details.index`, the position
+ * of the failing operation in the batch, so the client can correct that queued edit.
+ * Duplicate *delivery* of a successful batch is the caller's `Idempotency-Key` concern:
+ * the route claims the key inside this transaction (`withIdempotencyTransactional`), so a
+ * concurrent duplicate waits, then reads the stored result without re-entering here.
+ *
+ * `playlistId` on any operation after a `create_playlist` may be that create's client-side
+ * `clientId`; it is resolved against the creates applied earlier in this same batch, and
+ * then replaced by the server id in the result.
+ */
+export async function replayPlaylistMutationsTx(
+  txSql: Sql,
+  operations: PlaylistMutation[],
+): Promise<{ appliedCount: number; results: PlaylistMutationResult[] }> {
+  const byClientId = new Map<string, string>();
+  const resolve = (playlistId: string): string => byClientId.get(playlistId) ?? playlistId;
+  const results: PlaylistMutationResult[] = [];
+
+  for (let index = 0; index < operations.length; index += 1) {
+      const operation = operations[index]!;
+      const base: { index: number; type: PlaylistMutation['type'] } = {
+        index,
+        type: operation.type,
+      };
+      try {
+        switch (operation.type) {
+        case 'create_playlist': {
+          const playlist = await createPlaylist(txSql, {
+            name: operation.playlist.name,
+            description: operation.playlist.description,
+            isSmart: operation.playlist.isSmart === true,
+            rules: operation.playlist.rules,
+          });
+          if (operation.clientId) byClientId.set(operation.clientId, playlist.id);
+          results.push({
+            ...base,
+            playlistId: playlist.id,
+            clientId: operation.clientId ?? null,
+            itemCount: playlist.itemCount,
+            items: [],
+          });
+          break;
+        }
+        case 'patch_playlist': {
+          const playlistId = resolve(operation.playlistId);
+          const playlist = await patchPlaylist(txSql, playlistId, operation.playlist);
+          results.push({
+            ...base,
+            playlistId,
+            clientId: null,
+            itemCount: playlist.itemCount,
+            items: [],
+          });
+          break;
+        }
+        case 'add_items': {
+          const playlistId = resolve(operation.playlistId);
+          const mutation = await addPlaylistItemsTx(txSql, playlistId, {
+            trackIds: operation.trackIds,
+            position: operation.position,
+          });
+          results.push({
+            ...base,
+            playlistId,
+            clientId: null,
+            itemCount: mutation.itemCount,
+            items: mutation.items,
+          });
+          break;
+        }
+        case 'replace_items': {
+          const playlistId = resolve(operation.playlistId);
+          const mutation = await replacePlaylistItemsTx(txSql, playlistId, {
+            itemIds: operation.itemIds,
+          });
+          results.push({
+            ...base,
+            playlistId,
+            clientId: null,
+            itemCount: mutation.itemCount,
+            items: mutation.items,
+          });
+          break;
+        }
+        case 'remove_item': {
+          const playlistId = resolve(operation.playlistId);
+          await removePlaylistItemTx(txSql, playlistId, operation.itemId);
+          const playlist = (await getPlaylist(txSql, playlistId)) as Playlist;
+          results.push({
+            ...base,
+            playlistId,
+            clientId: null,
+            itemCount: playlist.itemCount,
+            items: [],
+          });
+          break;
+        }
+        case 'delete_playlist': {
+          const playlistId = resolve(operation.playlistId);
+          await deletePlaylist(txSql, playlistId);
+          results.push({ ...base, playlistId, clientId: null, itemCount: 0, items: [] });
+          break;
+        }
+        }
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw new ApiError(error.status, error.code, error.message, {
+            ...error.details,
+            index,
+          }, error.headers);
+        }
+        throw error;
+      }
     }
-    const rows = await tx<{ position: number }[]>`
-      DELETE FROM playlist_items
-      WHERE id = ${itemId} AND playlist_id = ${playlistId}
-      RETURNING position
-    `;
-    const removed = rows[0];
-    if (!removed) return;
-    await tx`
-      UPDATE playlist_items SET position = position - 1
-      WHERE playlist_id = ${playlistId} AND position > ${removed.position}
-    `;
-    await tx`UPDATE playlists SET updated_at = now() WHERE id = ${playlistId}`;
-  });
+
+  return { appliedCount: results.length, results };
+}
+
+export async function replayPlaylistMutations(
+  sql: Sql,
+  operations: PlaylistMutation[],
+): Promise<{ appliedCount: number; results: PlaylistMutationResult[] }> {
+  return sql.begin(async (tx) =>
+    replayPlaylistMutationsTx(tx as unknown as Sql, operations),
+  );
 }

@@ -4,6 +4,7 @@ import {
   Pause,
   Play,
   Repeat,
+  Repeat1,
   RotateCcw,
   Shuffle,
   SkipBack,
@@ -46,6 +47,11 @@ export function PlayerBar(): ReactNode {
   const setProgress = usePlayer((state) => state.setProgress);
   const setVolume = usePlayer((state) => state.setVolume);
   const setError = usePlayer((state) => state.setError);
+  const repeatMode = usePlayer((state) => state.repeatMode);
+  const shuffle = usePlayer((state) => state.shuffle);
+  const cycleRepeat = usePlayer((state) => state.cycleRepeat);
+  const setShuffle = usePlayer((state) => state.setShuffle);
+  const trackEnded = usePlayer((state) => state.trackEnded);
   const openQueue = useUi((state) => state.openQueue);
   const panel = useUi((state) => state.panel);
   const mediaBaseUrl = useMediaBaseUrl();
@@ -65,6 +71,7 @@ export function PlayerBar(): ReactNode {
         startedAt: segmentValue.startedAt,
         msPlayed: Math.max(0, Math.round(msPlayed)),
         completed: completed || (segmentValue.durationMs > 0 && msPlayed >= segmentValue.durationMs * 0.9),
+        positionMs: Math.max(0, Math.round(msPlayed)),
       };
       window.berry.telemetry.enqueue(event);
     },
@@ -186,6 +193,13 @@ export function PlayerBar(): ReactNode {
           if (!audio) return;
           const seconds = Number.isFinite(audio.duration) ? audio.duration : 0;
           setProgress(audio.currentTime * 1000, seconds > 0 ? seconds * 1000 : (track?.durationMs ?? 0));
+          // Multi-device resume: apply the offered offsets once the stream can seek.
+          const pendingSeekMs = usePlayer.getState().pendingSeekMs;
+          if (pendingSeekMs !== null) {
+            usePlayer.getState().clearPendingSeek();
+            audio.currentTime = pendingSeekMs / 1000;
+            seek(pendingSeekMs);
+          }
         }}
         onTimeUpdate={() => {
           const audio = audioRef.current;
@@ -195,7 +209,19 @@ export function PlayerBar(): ReactNode {
         }}
         onEnded={() => {
           flushSegment(true);
-          next();
+          const endedTrackId = track?.id ?? null;
+          trackEnded();
+          // Repeat-one (and a one-track repeat-all wrap) lands on the same element: restart it
+          // here, because the track-change effect above only reloads on an identity change.
+          const audio = audioRef.current;
+          const now = currentTrack(usePlayer.getState());
+          if (audio && endedTrackId !== null && now?.id === endedTrackId) {
+            audio.currentTime = 0;
+            audio.play().catch(() => {
+              setError('playback_failed');
+              setPlaying(false);
+            });
+          }
         }}
         onError={() => {
           if (track) {
@@ -233,7 +259,14 @@ export function PlayerBar(): ReactNode {
 
       <div className="player-center">
         <div className="transport">
-          <button type="button" className="transport-btn" aria-label="Shuffle" disabled>
+          <button
+            type="button"
+            className={cx('transport-btn', shuffle && 'is-active')}
+            aria-label="Shuffle"
+            aria-pressed={shuffle}
+            disabled={!track}
+            onClick={() => setShuffle(!shuffle)}
+          >
             <Shuffle className="icon-sm" aria-hidden />
           </button>
           <button
@@ -263,8 +296,19 @@ export function PlayerBar(): ReactNode {
           >
             <SkipForward className="icon" aria-hidden />
           </button>
-          <button type="button" className="transport-btn" aria-label="Repeat" disabled>
-            <Repeat className="icon-sm" aria-hidden />
+          <button
+            type="button"
+            className={cx('transport-btn', repeatMode !== 'off' && 'is-active')}
+            aria-label={repeatMode === 'one' ? 'Repeat one' : repeatMode === 'all' ? 'Repeat all' : 'Repeat'}
+            aria-pressed={repeatMode !== 'off'}
+            disabled={!track}
+            onClick={cycleRepeat}
+          >
+            {repeatMode === 'one' ? (
+              <Repeat1 className="icon-sm" aria-hidden />
+            ) : (
+              <Repeat className="icon-sm" aria-hidden />
+            )}
           </button>
         </div>
 

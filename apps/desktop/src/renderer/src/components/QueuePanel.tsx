@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Trash2, X } from 'lucide-react';
 import { Artwork } from './Artwork';
 import { EmptyState, IconButton, cx } from './ui';
 import { currentTrack, usePlayer } from '../store/player';
+import { reasonLabel } from '../lib/recommendations';
 import { useUi } from '../store/ui';
 
 export function QueuePanel(): ReactNode {
@@ -15,6 +16,7 @@ export function QueuePanel(): ReactNode {
   const move = usePlayer((state) => state.move);
   const removeAt = usePlayer((state) => state.removeAt);
   const clearQueue = usePlayer((state) => state.clearQueue);
+  const reasons = usePlayer((state) => state.reasons);
 
   if (panel !== 'queue') return null;
 
@@ -38,14 +40,17 @@ export function QueuePanel(): ReactNode {
             <EmptyState icon={<span className="t-title-lg">—</span>} title="Nothing queued" />
           ) : (
             <ol className="queue-list">
-              {queue.map((track, position) => (
+              {queue.map((track, position) => {
+                const reason = reasons[track.id];
+                return (
                 <li
                   key={`${track.id}-${position}`}
                   className={cx('queue-row', position === index && 'is-current', position === index && isPlaying && 'is-playing')}
                 >
                   <span className="queue-index t-numeric-md">
                     {position === index && isPlaying ? (
-                      <span className="playing-mark" aria-label="Playing">
+                      // Same mark, same rule as the track table: a generic span cannot be named.
+                      <span className="playing-mark" role="img" aria-label="Playing">
                         <i />
                         <i />
                         <i />
@@ -66,6 +71,7 @@ export function QueuePanel(): ReactNode {
                     <span className="queue-title">{track.title}</span>
                     <span className="queue-artist">
                       {track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName}
+                      {reason ? <span className="dim"> · {reasonLabel(reason)}</span> : null}
                     </span>
                   </span>
                   <span className="queue-actions">
@@ -90,7 +96,8 @@ export function QueuePanel(): ReactNode {
                     </IconButton>
                   </span>
                 </li>
-              ))}
+                );
+              })}
             </ol>
           )}
         </div>

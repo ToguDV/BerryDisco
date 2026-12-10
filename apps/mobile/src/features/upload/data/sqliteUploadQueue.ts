@@ -1,4 +1,6 @@
-import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import { openAppDatabase } from '@/core/storage/appDatabase';
 
 import {
   resetForRetry,
@@ -48,7 +50,7 @@ const COLUMN_LIST = COLUMNS.join(', ');
 const WRITABLE = COLUMNS.filter((column) => column !== 'id');
 
 export type SqliteUploadQueueDeps = {
-  /** Defaults to `berrydisco_uploads.db` in the app's own database directory. */
+  /** Defaults to the app's one database (`core/storage/appDatabase.ts`). */
   databaseName?: string;
   /** Injected by a test that has a driver; this host has none (see the class comment). */
   open?: () => Promise<SQLiteDatabase>;
@@ -76,14 +78,13 @@ export class SqliteUploadQueue implements UploadQueueStore {
   static readonly schemaVersion = 1;
   static readonly table = TABLE;
 
-  private readonly databaseName: string;
   private readonly opener: () => Promise<SQLiteDatabase>;
   private opening: Promise<SQLiteDatabase> | null = null;
   private database: SQLiteDatabase | null = null;
 
   constructor(deps: SqliteUploadQueueDeps = {}) {
-    this.databaseName = deps.databaseName ?? 'berrydisco_uploads.db';
-    this.opener = deps.open ?? (() => openDatabaseAsync(this.databaseName));
+    this.opener = () =>
+      openAppDatabase(deps.databaseName ? { databaseName: deps.databaseName } : {});
   }
 
   private get db(): Promise<SQLiteDatabase> {
@@ -92,36 +93,9 @@ export class SqliteUploadQueue implements UploadQueueStore {
   }
 
   private async openDatabase(): Promise<SQLiteDatabase> {
+    // The migration that creates `upload_tasks` lives in `core/storage/appDatabase.ts`, shared
+    // with the playlist mutation queue so the two cannot disagree about the file's version.
     const db = await this.opener();
-    await db.execAsync('PRAGMA journal_mode = WAL');
-    const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-    const version = typeof row?.user_version === 'number' ? row.user_version : 0;
-    if (version < SqliteUploadQueue.schemaVersion) {
-      await db.execAsync(`
-        CREATE TABLE IF NOT EXISTS ${TABLE} (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          file_path TEXT NOT NULL,
-          filename TEXT NOT NULL,
-          size_bytes INTEGER NOT NULL,
-          open_key TEXT NOT NULL,
-          stage TEXT NOT NULL,
-          sha256 TEXT,
-          content_type TEXT,
-          upload_id TEXT,
-          chunk_size_bytes INTEGER,
-          chunk_count INTEGER,
-          received_chunks TEXT NOT NULL DEFAULT '[]',
-          bytes_acknowledged INTEGER NOT NULL DEFAULT 0,
-          import_id TEXT,
-          track_id TEXT,
-          error_code TEXT,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS ${TABLE}_stage_created ON ${TABLE} (stage, created_at);
-        PRAGMA user_version = ${SqliteUploadQueue.schemaVersion};
-      `);
-    }
     this.database = db;
     return db;
   }

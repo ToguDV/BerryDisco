@@ -1,21 +1,45 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, ShieldCheck, Trash2 } from 'lucide-react';
-import type { ServerInfo, ServerStats } from '@berrydisco/contracts';
+import { LogOut, FolderTree, ShieldCheck, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import type { AutoUpdateState, ServerInfo, ServerStats } from '@berrydisco/contracts';
 import { get } from '../lib/api';
+import { canOrganiseLibrary } from '../lib/capabilities';
 import { errorMessage } from '../lib/errors';
 import { formatBytes, formatCount, formatDuration, hostOf, plural } from '../lib/format';
 import { useSessionState } from '../lib/session';
 import { useUi } from '../store/ui';
 import { Badge, Button, ConfirmDialog, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
 
+function autoUpdateLabel(state: AutoUpdateState | null): string {
+  switch (state?.status) {
+    case 'checking':
+      return 'Checking';
+    case 'available':
+      return 'Available';
+    case 'downloaded':
+      return 'Downloaded';
+    case 'error':
+      return 'Failed';
+    case 'off':
+      return 'Off';
+    case 'idle':
+      return 'Current';
+    default:
+      // No state from main yet (or the bridge failed): do not claim 'Current' unproven.
+      return 'Unknown';
+  }
+}
+
 export function SettingsPage(): ReactNode {
   const session = useSessionState();
   const queryClient = useQueryClient();
   const showToast = useUi((state) => state.showToast);
   const [confirm, setConfirm] = useState<'device' | 'all' | null>(null);
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const autoUpdate = useUi((state) => state.autoUpdate);
 
   const info = useQuery({
     queryKey: ['server-info'],
@@ -156,6 +180,37 @@ export function SettingsPage(): ReactNode {
             Sign out all devices
           </Button>
         </div>
+      </section>
+
+      {canOrganiseLibrary(session?.serverInfo) || canOrganiseLibrary(info.data) ? (
+        <section className="section settings-section">
+          <h2 className="t-title-sm">Library</h2>
+          <div className="settings-actions">
+            <Button
+              variant="secondary"
+              icon={<FolderTree className="icon" aria-hidden />}
+              onClick={() => navigate('/organise')}
+            >
+              Organise library
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      <section className="section settings-section">
+        <h2 className="t-title-sm">Updates</h2>
+        <dl className="settings-grid">
+          <div>
+            <dt className="t-label-xs">Status</dt>
+            <dd>{autoUpdateLabel(autoUpdate)}</dd>
+          </div>
+          {autoUpdate?.version ? (
+            <div>
+              <dt className="t-label-xs">Version</dt>
+              <dd className="t-numeric-md">{autoUpdate.version}</dd>
+            </div>
+          ) : null}
+        </dl>
       </section>
 
       <section className="section settings-section">

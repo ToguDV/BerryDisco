@@ -9,8 +9,15 @@ import { BottomNav } from '@/design/components/BottomNav';
 import type { IconRef } from '@/design/components';
 import { theme } from '@/design/theme';
 import { useDevAutoSignIn } from '@/features/auth/presentation/useDevAutoSignIn';
+// Side-effect import: the download engine registers itself as the player's offline source
+// resolver at module load, so a cold start resolves a downloaded queue before the first play.
+import '@/features/downloads/presentation/downloadsRuntime';
 import { configureBackgroundAudio } from '@/features/player/data/expoAudioEngine';
 import { MiniPlayer } from '@/features/player/presentation/MiniPlayer';
+import {
+  clearQueuedMutations,
+  useMutationReplayLifecycle,
+} from '@/features/playlists/presentation/mutationReplayRuntime';
 import { useTelemetryLifecycle } from '@/features/telemetry/presentation/useTelemetryLifecycle';
 import { uploadsController } from '@/features/upload/presentation/uploadsRuntime';
 import { t } from '@/i18n';
@@ -163,6 +170,10 @@ export default function RootLayout() {
   // owns only the fact that they start with the app.
   useTelemetryLifecycle();
 
+  // The offline playlist queue replays at launch and on every return to the foreground: the
+  // queue is durable, so a cold start is the normal "back online" moment (ADR-0007, M3).
+  useMutationReplayLifecycle(phase === 'signedIn');
+
   // Dev builds only: connect the `.env` server and sign the `.env` account in, once per launch,
   // so a cold start lands in the library with no taps (`useDevAutoSignIn`, TESTING.md §8.1).
   useDevAutoSignIn();
@@ -177,12 +188,15 @@ export default function RootLayout() {
 
   useEffect(() => {
     // Signing out must empty every cache that is keyed by a server id; a stale page answering
-    // after a sign-out would be a request the user cannot make (ADR-0007). The queue goes with
-    // it: its rows name the old server's upload ids, and the failure banner of the old session
-    // is not a failure on the new one.
+    // after a sign-out would be a request the user cannot make (ADR-0007). The queues go with
+    // it: their rows name the old server's ids — upload ids for one, playlist ids for the
+    // offline mutation queue — and replaying them against the next origin would send another
+    // server's edits to a server that never had those playlists. The failure banner of the
+    // old session is not a failure on the new one.
     if (phase !== 'signedOut') return;
     void clearSessionState();
     void uploadsController().cancelAll();
+    void clearQueuedMutations();
   }, [phase]);
 
   return (

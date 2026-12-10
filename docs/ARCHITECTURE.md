@@ -216,10 +216,15 @@ endpoint exists for scripts (`POST /imports`), documented as such.
   revalidate cheaply.
 - `Content-Disposition: inline`; a separate `/download` endpoint sets `attachment`.
 
-Codecs the clients cannot decode natively (ALAC, APE, WMA, DSD) are served through a
-**transcode cache** in M4: worker produces `derived/transcode/{sha256}/{target}.{ext}`, api
-302-redirects or serves it. There is no live streaming transcode in the MVP; the roadmap states
-plainly which formats are unsupported until then. ([ADR-0005](adr/0005-audio-storage-and-streaming.md))
+Codecs the clients cannot decode natively (ALAC, APE, WMA, DSD) go through a **transcode cache**
+(M4, [ADR-0021](adr/0021-transcode-cache.md)): the worker's `media.derivative` job produces
+`derived/transcode/{sha256}/{profile}.{ext}` and `GET /tracks/{id}/stream` serves that file with the
+same Range/ETag machinery when it exists. There is no live streaming transcode: a missing
+derivative is answered with the original bytes, so the play never waits for an encoder, and the
+request enqueues the job for the next play. The cache is opt-in (`TRANSCODE_ENABLED=false` by
+default, which keeps AC-21's import rejection) and bounded by `TRANSCODE_CACHE_MAX_MB`, evicted
+least-recently-used by mtime. `GET /tracks/{id}/download` always returns the original file.
+([ADR-0005](adr/0005-audio-storage-and-streaming.md))
 
 ### 5.3 Classification
 
@@ -232,8 +237,9 @@ ML dependency:
    query: `year < 1990`, `addedAt < now-30d`, `bitrateDepth = lossless`, `playCount = 0`.
    Deterministic, explainable, no job needed.
 3. **From audio analysis** (M4) — BPM/key/energy/loudness via `essentia.js` in the worker,
-   feeding mood categories and the recommendation model. Feature table + pgvector are designed
-   for now, populated later. ([ADR-0006](adr/0006-metadata-and-classification.md))
+   feeding mood categories and the recommendation model. The `track_features` table is
+   written by the backfill (§6); its 512-dim embedding is a `double precision[]`, not
+   pgvector — see the ADR-0012 implementation note. ([ADR-0006](adr/0006-metadata-and-classification.md))
 
 ### 5.4 Worker job execution
 
@@ -246,6 +252,8 @@ in parallel, the others deliberately do not:
 | `import.scan` | 1 | 1 | walks one tree; two scans would race over the same paths |
 | `tags.write` | 1 | 1 | rewrites one file per job; parallelism only adds write contention |
 | `library.gc` | 1 | 1 | one sweep, plus re-enqueue of lost `tags.write` jobs |
+| `media.derivative` | 1 | 1 | ffmpeg is the only CPU-heavy consumer; one encode at a time. Created and worked only when `TRANSCODE_ENABLED` is on |
+| `features.analyze` | 1 | 1 | CPU-bound WASM/decode work: one track at a time whatever the import concurrency is; jobs travel below priority 0 (priority -1) |
 
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
@@ -278,7 +286,8 @@ a given concurrency (`docs/qa/TESTING.md` §3.6).
 ## 6. Data model
 
 PostgreSQL 16. UUIDv7 primary keys (sortable by creation). All timestamps `timestamptz` in UTC.
-Full DDL lives in `packages/db/src/schema/*.ts`; this is the shape.
+The DDL lives in `packages/db/migrations/*.sql`; `packages/db/src/schema.ts` mirrors it for the
+queries, and this is the shape.
 
 ```mermaid
 erDiagram
@@ -348,8 +357,21 @@ erDiagram
                 uuid track_id FK
                 timestamptz started_at
                 int ms_played
+                int position_ms
                 bool completed
                 text source }
+  track_features { uuid track_id PK,FK
+                   text status
+                   double bpm
+                   text key
+                   text scale
+                   double energy
+                   double valence
+                   double loudness
+                   double danceability
+                   double[] embedding "512 dims"
+                   text source
+                   int attempts }
   uploads { uuid id PK
             text status
             text original_filename
@@ -390,16 +412,55 @@ Non-obvious choices:
   derivatives live in `derived/cover/{sha256[0:2]}/{sha256}.jpg` ([ADR-0005](adr/0005-audio-storage-and-streaming.md));
   the hash is the join key between the library index and the disposable cache. Re-importing the
   same album therefore reuses the artwork instead of duplicating it.
+- **Transcodes are content-addressed cache entries too**, not rows: `derived/transcode/{sha256}/{profile}.{ext}`
+  is keyed by the original digest, so the same bytes never encode twice and deleting the database
+  loses no audio ([ADR-0021](adr/0021-transcode-cache.md)). `library.gc` reaps a derivative whose
+  digest no track owns any more and enforces the size cap; nothing in Postgres tracks the cache.
 - **`search_doc` is a generated `tsvector`** over title/artist/album with `unaccent` +
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
+  Migration `0006_search_tuning.sql` adds the albums and artists trigram indexes and backfills
+  `search_doc` with `unaccent`, so rows imported before the tuning match a folded query.
+  `tracks` maintains its vector in its writers; `albums` and `artists` carry the same
+  stored vector (GIN-indexed) maintained by database triggers (migration
+  `0007_search_group_docs.sql`), so no writer can leave a group's candidates
+  unindexable. Search candidate generation is a `UNION` of per-index branches
+  (vector match, title/name trigram) over all three tables.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
+  `position_ms` is nullable and additive (migration `0006_playback_position.sql`): it records the playhead offset a
+  client reported with the event, which `ms_played` alone cannot express after a seek; events
+  ingested before it existed report `ms_played` as their resume position.
+- **Recommendations read the same rows the same way.** No precomputed table, no nightly batch, no
+  state outside Postgres. The three surfaces are bounded queries merged with explicit `reason`
+  labels (`recommendations.ts`), so the feature exists before audio analysis and does not change
+  shape when `track_features`/`track_embeddings` are populated.
 - **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
 
-Deferred but designed for: `track_features` (bpm, key, energy, valence, loudness),
-`track_embeddings` (`vector(512)`, pgvector), `lyrics`. Adding them is an additive migration.
+- **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
+  decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s), runs essentia.js (WASM) for
+  BPM/key/loudness/danceability, and stores RMS energy, a BerryDisco valence heuristic (core
+  essentia has no valence algorithm and its ML mood models are not bundled), and a 512-dim
+  mel-band embedding computed in the worker. `source` records per row whether the numbers are
+  `essentia` or the deterministic `signal-fallback` estimators used when the WASM analyser
+  cannot run; fallback rows are never presented as essentia output. A `done` row always
+  carries the complete set (enforced by CHECK constraints); a `failed` row records the
+  attempts so far and is `source = 'none'` (no analysis produced it). A `failed` row is
+  terminal only at `attempts >= 3`: below that the sweep re-enqueues the track and
+  `GET /server/stats` counts it as pending, not failed, so `featuresPendingCount` is
+  `trackCount - featuresAnalyzedCount - featuresFailedCount` and the three counters always
+  sum to `trackCount`. No row means pending, which is the resumable state of the
+  low-priority `features.analyze` backfill — a restart re-sends exactly the tracks without a
+  `done` row and recomputes none of them. The sweep pages in batches of 500 until the
+  backlog is enqueued or 10,000 jobs are sent in one run (`FEATURES_SWEEP_MAX_ENQUEUED` in
+  `apps/worker/src/features/analyze.ts`), so a 10k-track library drains in one sweep rather
+  than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`
+  (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
+  a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
+  Postgres images carry no vector extension (migration `0006_track_features.sql`).
+
+Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
 ---
 
@@ -408,23 +469,33 @@ Deferred but designed for: `track_features` (bpm, key, energy, valence, loudness
 Base path `/api/v1`. Full contract: [`docs/api/openapi.yaml`](api/openapi.yaml); conventions,
 errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 
-| Area | Endpoints (MVP) |
+| Area | Endpoints |
 | --- | --- |
 | Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
-| Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats` |
-| Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}` |
-| Media | `GET /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
-| Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres` |
-| Upload | `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
-| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
+| Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats`, `GET /server/stats/tracks`, `GET /server/stats/albums`, `GET /server/stats/artists`, `GET /server/stats/year-in-review` |
+| Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}`, `POST /tracks/delete` |
+| Media | `GET /tracks/{id}/stream`, `HEAD /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
+| Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres`, `PATCH /genres/{id}` |
+| Upload | `POST /uploads`, `GET /uploads/{id}`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
+| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `DELETE /playlists/{id}/items/{itemId}`, `POST /playlists/mutations` (offline queue replay, M3) — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
-| Playback | `POST /playback/events` |
-| Search | `GET /search` (M3, reserved in the contract) |
-
+| Organise | `GET /library/organise/plan` (dry-run diff, nothing moves), `POST /library/organise/apply` (explicit `confirm`, enqueues `library.organise`; the worker renames and updates `tracks.file_path`) |
+| Playback | `POST /playback/events`, `GET /server/playback` |
+| Recommendations | `GET /recommendations/radio`, `GET /recommendations/forgotten`, `GET /recommendations/discovery` — deterministic rows derived from the index and play history, each with a `reason` (M4) |
+| Search | `GET /search` — ranked `tsvector` + `pg_trgm`, grouped, one cursor per group |
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
 (`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list
 endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, and
 **`X-Request-Id`** echoed in every response and in logs.
+
+Recommendations are the one read surface whose answer depends on history rather than only on the
+index, so they state their basis instead of hiding it: every row carries `similar_to`,
+`because_you_play` or `rediscover`, the ordering is deterministic, and a library with no plays is a
+200 with fewer (or zero) rows, never an error. Radio is the exception to "never an error": its
+seed id is required input, so a seed the library does not contain is a `404`, and an empty library
+has no seed to offer — Forgotten favourites and Discovery are the two surfaces that answer
+`200 {items: []}` on an empty library (API.md §15). The ranking is metadata-first until ADR-0012's
+audio features land, which is why the same endpoint can ship in M4 before the analysis pass exists.
 
 ---
 
@@ -447,6 +518,14 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
 
+**Search, stats and organise (M3, desktop).** Three capability-gated surfaces ship in the
+renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
+capability `stats.detail`) and Organise library (`GET /library/organise/plan` always first,
+`POST /library/organise/apply` only behind a typed `ORGANISE` confirmation, capability
+`library.organise`). The gate is `/server/info` (`lib/capabilities.ts`): without the capability the
+nav item is hidden and the route redirects to Tracks, so an older server degrades by absence, never
+by a dead screen. Server state is TanStack Query throughout; nothing moves on the dry-run.
+
 **Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes
 through `src/main/selection.ts`, which walks a folder with `lstat` (no symlinks, no dot-entries)
 and keeps only the extensions derived from `limits.allowedCodecs`
@@ -455,29 +534,48 @@ queued, so it never becomes a failed row and `POST /uploads` is never called for
 is sent once over `berry:upload:skipped`. Extensions stay a pre-filter — the server decides by
 magic bytes ([ADR-0005](adr/0005-audio-storage-and-streaming.md)).
 
+**Playback modes, resume and recommendations.** The renderer player store (`store/player.ts`)
+owns shuffle (a permutation of queue slots, current first, remapped by every queue mutation),
+repeat (off/all/one) and the one-shot pending seek; the player bar is the only place that touches
+the `<audio>` element and reports `positionMs` on each telemetry segment. `GET /server/playback`
+feeds a once-per-session cross-device resume toast (`components/ResumePrompt.tsx`, pure pick in
+`lib/resume.ts`), gated on the `playback.resume` capability. `GET /recommendations/*` feeds the
+capability-gated `/for-you` lists and the track panel's radio action; every row shows its
+server `reason` (`lib/recommendations.ts`) in the table and the queue panel. Auto-update stays a
+main-process policy ([ADR-0022](adr/0022-desktop-auto-update.md)); main additionally pushes its
+phase (`berry:auto-update:changed`, read at mount over `berry:auto-update:get`) for the
+Settings → Updates row — no signature behaviour changes, and builds remain unsigned until the
+owner's deferred certificates exist.
+
 ### 8.2 React Native (`apps/mobile`)
 
-Layered by feature (`src/features/{library,auth,settings,player,playlists,upload,telemetry}`), each
-with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query owns
-server state, Zustand owns ephemeral state (the same split as the desktop renderer, AGENTS.md §5),
-expo-router owns navigation, `expo-audio` is the only audio module and sits behind the
-`AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the upload
-queue. Rationale and the rejected alternatives: [ADR-0018](adr/0018-react-native-client.md).
+Layered by feature
+(`src/features/{library,auth,settings,player,playlists,upload,telemetry,recommendations,search,stats,downloads}`),
+each with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query
+owns server state, Zustand owns ephemeral state (the same split as the desktop renderer,
+AGENTS.md §5), expo-router owns navigation, `expo-audio` is the only audio module and sits behind
+the `AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the
+durable queues (uploads, playlist edits and the `download_tracks` table) in one database file. Rationale and the rejected alternatives:
+[ADR-0018](adr/0018-react-native-client.md).
 
 | Folder | Owns |
 | --- | --- |
 | `app/**` | expo-router routes. `(tabs)` is the shell (failure banner, screen, mini player, 72 dp bottom nav); detail routes and the player are outside it so they render full-screen. Every route is a URL, which is what the screenshot harness navigates by. |
 | `src/api/{client,schema.g,smartRule}.ts` | `schema.g.ts` is generated from the contract and never edited; `client.ts` is the one HTTP client (bearer, single-flight refresh on `token_expired`, timeout, failure mapping); `smartRule.ts` is the hand-written codec for the one schema whose operand is a union. |
-| `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. |
+| `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. `storage/appDatabase.ts` is the one SQLite database and the migrations for every durable queue in it. |
 | `src/design/` | `tokens.g.ts` (generated), `theme.ts` (the only adapter from tokens to React Native units and platform font families), and the shared components: text, button, icon button, field, chip, app bar, nav, rows, skeleton, empty state, banners, badges, sheet, waveform seek, artwork. |
-| `src/i18n/` | `en.json`, the one string table (eight namespaces, 140 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
+| `src/i18n/` | `en.json`, the one string table (twelve namespaces, 189 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
 | `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
 | `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
-| `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `presentation/playback.ts` (the one machine per process). |
-| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, and the screens for manual and smart collections. |
+| `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `domain/playOrder.ts` (the seeded shuffle order, the repeat rule and what "previous" means after a shuffle), `domain/resume.ts` (which `GET /server/playback` row is worth offering), `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `data/resumeApiRepository.ts`, `presentation/playback.ts` (the one machine per process). |
+| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, the screens for manual and smart collections, and the offline queue: `domain/mutations.ts` (the operation set, the head batch, when a failure is queueable), `data/sqliteMutationQueue.ts` (the durable rows), `data/mutationReplay.ts` (one head batch, one key sealed at send, discard only on 200) and `presentation/mutationReplayRuntime.ts` (replay at launch and on foreground, plus the depth Settings shows). |
+| `src/features/recommendations` | The three M4 surfaces (`GET /recommendations/{radio,forgotten,discovery}`), the reason's visible name, and the two screens: the "For you" chip's two labelled lists and radio from a seed. |
 | `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
 | `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
-| `src/features/settings` | Server identity (`/server/info`) and the two sign-out paths. Presentation only. |
+| `src/features/settings` | Server identity (`/server/info`), the capability gate (`useCapability`, the one place a surface asks whether the server has `search` or `stats.detail`), and the two sign-out paths. |
+| `src/features/search` | `GET /search` behind the `search` capability: the wire mapper for the three groups and their per-group cursors, the normalised query (`NFKC`, lower-cased, collapsed) that keys the cache, and the tab. Under two characters it sends nothing. |
+| `src/features/stats` | The three `stats.detail` rankings (`/server/stats/tracks`, `/albums`, `/artists`) as independent sections, each with its own failure and retry, and the design's thirty-play threshold (`Not enough plays yet`). Read-only: no counter is kept locally. |
+| `src/features/downloads` | Explicit offline audio: the `queued\|downloading\|ready\|failed` machine, the `download_tracks` table, the serial engine, least-recently-used eviction with the playing track pinned, the offline album projection marked `staleSince`, the resolver that prefers a `ready` local file over the stream, and the offline manager. Device adapters (`expo-sqlite`, `expo-file-system`) sit behind ports the Jest suites replace. |
 
 **Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header.
 `expo-audio` accepts `AudioSource.headers`, so the engine is handed
@@ -490,6 +588,15 @@ fresh token, and the 900 s access lifetime bounds the exposure.
 mirrors into a Zustand store, so navigation and rebuilds cannot restart a track. Every listen
 produces exactly one telemetry record — on pause, on track change, on completion and on stop — and
 nothing else records a play.
+
+**Shuffle, repeat and resume.** `PlayerState` carries a play order over the queue's indexes: the
+identity permutation, or a seeded Fisher-Yates permutation with the playing row pinned first
+(`domain/playOrder.ts`). Next, Previous, end-of-track and removal all work on the order, so
+"previous" after a shuffle plays the row the user actually heard, and removing a track remaps the
+order instead of reshuffling the rest. Repeat is a transport rule (`off`, `all` wraps the order,
+`one` replays the row that ended without reloading it). A resume point is an offer, not an action:
+`GET /server/playback?trackId=` is asked after playback starts, the client ignores its own device and
+finished listens, and the offer is one button that seeks when pressed.
 
 **Generated artefacts.** `src/api/schema.g.ts` comes from `pnpm contract:types` and
 `src/design/tokens.g.ts` from `pnpm tokens`; both are committed and diffed by `pnpm verify`
@@ -516,7 +623,7 @@ normative and generated into both stacks — CSS for the desktop, TypeScript for
 
 ## 9. State, sync and consistency
 
-**The server is authoritative. There is no offline mutation queue and no CRDT.**
+**The server is authoritative. The only offline write is the playlist queue, and there is no CRDT.**
 
 Justification: one user, one library, one source of truth. Two clients writing the same track
 concurrently is not a scenario worth engineering for; a lost write from an offline phone is.
@@ -524,18 +631,36 @@ Therefore:
 
 - Reads: clients cache (HTTP cache headers + local SQLite), revalidate, and may serve stale
   metadata when offline — clearly marked (`staleSince`).
-- Writes (upload, tag edit, playlist edit, delete): **online-only** for the MVP. If the server
-  is unreachable the UI says so and offers retry; nothing is silently queued. M3 adds a
-  persisted, idempotent mutation queue for playlist edits only (replay-safe thanks to
-  `Idempotency-Key`).
+- Writes (upload, tag edit, playlist edit, delete): **online-only**, except the M3 playlist queue.
+  If the server is unreachable the UI says so and offers retry; nothing else is silently queued.
+  `POST /playlists/mutations` (API §8.4) is the server half: one atomic, ordered batch per
+  `Idempotency-Key`, so a duplicate delivery applies nothing twice.
+- The mobile client persists the queue in the app's one SQLite database — the same file as the
+  upload queue, `playlist_mutations`, schema version 3 — and replays the head batch once at launch
+  and on every return to the foreground, under the key it stored when the first edit was queued
+  (`apps/mobile/src/features/playlists/domain/mutations.ts`). The batch is sealed before the request
+  goes out, and only the rows the request carried leave on a 200, so a response lost in flight
+  replays the same bytes and the server answers with its stored result, while an edit made after the
+  send — or the tail past the batch ceiling of 100 — moves to a fresh key and is applied on its own
+  replay. Reorder, add, remove and delete of an existing playlist are queued; a create and a rename
+  are not, because a create has no server id yet and a rename returns the playlist the screen
+  renders. The queue's depth is visible in Settings → Diagnostics while it is not empty.
 - Playback telemetry is the one high-frequency write. Events are batched client-side (10 events
   or 30 s), retried with backoff, and de-duplicated server-side on
   `(deviceId, eventId)`. Losing a few events is acceptable; a blocked player is not.
 - Clock: the server stamps `startedAt`; the client sends its monotonic offset so a resumed
   session can be reconciled.
 
-Multi-device resume ("continue on your phone") is M3: `GET /server/playback` returns the last
-event per device; no synchronisation protocol needed.
+Multi-device resume ("continue on your phone") is served by `GET /server/playback`: the latest
+event per `(deviceId, trackId)` pair, filtered by either id, newest first — no synchronisation
+protocol needed, because the append-only event log is already the shared state. The mobile player
+asks for the track it is about to start, ignores its own device and finished listens, and offers the
+position as one action ("Continue from 3:03") that seeks; every telemetry record carries
+`positionMs` so the next device has a position to offer. The
+`stats.detail` endpoints (`/server/stats/tracks|albums|artists|year-in-review`) aggregate the
+same log at read time; the artist identity is the credited performer with the album-artist
+fallback, matching `Track.artists`. Both are gated by the `stats.detail` / `playback.resume`
+capabilities in `/server/info`.
 
 ---
 
@@ -545,13 +670,13 @@ event per device; no synchronisation protocol needed.
 | --- | --- |
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
-| **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
-| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
-| **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind an env flag. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
+| **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. Three migrations share the `0006_` prefix (`0006_playback_position.sql`, `0006_search_tuning.sql`, `0006_track_features.sql`) because `schema_migrations` keys rows by filename: renumbering them would re-run an already-applied migration under a new name. |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, and `media.derivative` when the transcode cache is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). |
+| **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
 | **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure and the desktop cold start are still unmeasured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
-| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (eight namespaces, 140 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
+| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (twelve namespaces, 189 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
 
 ---
 
@@ -585,21 +710,23 @@ event per device; no synchronisation protocol needed.
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
-| [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted |
+| [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted (amended by 0021) |
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
 | [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
 | [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and TypeScript | Accepted |
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
-| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Proposed (M4) |
+| [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
 | [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |
 | [0014](adr/0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted |
-| [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Proposed |
+| [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Accepted |
 | [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Superseded by 0018 |
+| [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
 | [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted |
 | [0019](adr/0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted |
 | [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
-| [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
+| [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
+| [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

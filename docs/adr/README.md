@@ -37,19 +37,21 @@ Copy [`0000-template.md`](0000-template.md).
 | [0002](0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify | Accepted | Backend |
 | [0003](0003-postgres-only-state.md) | Postgres as the only stateful service | Accepted | Infra |
 | [0004](0004-single-user-auth.md) | Single-user authentication | Accepted | Security |
-| [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted | Media |
+| [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted (amended by 0021) | Media |
 | [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted | Domain |
 | [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted (amended by 0018) | Clients |
 | [0008](0008-contract-first-api.md) | Contract-first API | Superseded by 0014 | API |
 | [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted (amended by 0018) | Design |
 | [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted (amended by 0018 and 0020) | Quality |
 | [0011](0011-observability-and-backups.md) | Observability and backups | Accepted | Ops |
-| [0012](0012-recommendations-approach.md) | Recommendations approach | Proposed | Domain |
+| [0012](0012-recommendations-approach.md) | Recommendations approach | Accepted | Domain |
 | [0013](0013-license.md) | License: AGPL-3.0-only, whole repository | Accepted | Legal |
 | [0014](0014-contract-source.md) | Contract source: OpenAPI document with generated types | Accepted | API |
-| [0015](0015-tag-writeback.md) | Tag write-back to audio files | Proposed | Media |
+| [0015](0015-tag-writeback.md) | Tag write-back to audio files | Accepted | Media |
 | [0016](0016-dart-client-generation.md) | Dart client generation: swagger_parser with plain DTOs and Dio | Superseded by 0018 | Clients |
 | [0017](0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted | Clients |
 | [0018](0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted | Clients |
 | [0019](0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted | API |
 | [0020](0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows | Accepted | Quality |
+| [0021](0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in switch | Accepted | Media |
+| [0022](0022-desktop-auto-update.md) | Desktop auto-update through electron-updater, gated on an unsigned-build dialog | Accepted | Clients |

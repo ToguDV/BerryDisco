@@ -16,10 +16,8 @@ import {
 import { theme } from '@/design/theme';
 import { t } from '@/i18n';
 import type { CollectionSummary, PlaylistSummary } from '../domain/entities';
-import {
-  playlistsRepository,
-  type PlaylistsRepository,
-} from '../data/playlistsApiRepository';
+import type { PlaylistsRepository } from '../data/playlistsApiRepository';
+import { playlistsRepository } from '../data/playlistService';
 import { PullToRefresh } from '@/features/library/presentation/widgets/pullToRefresh';
 import { playlistsKeys } from './queryKeys';
 import { CreatePlaylistFlow, type CreatePlaylistStage } from './widgets/createPlaylistFlow';

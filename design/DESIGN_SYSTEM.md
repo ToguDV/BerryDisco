@@ -588,6 +588,20 @@ because writes are online-only).
 Do: persist immediately and confirm with no toast; use for settings only. Don't: use a switch for
 an action ("Upload"), for a multi-choice, or as a tri-state; add helper copy.
 
+### 7.15 Transport mode button (shuffle, repeat)
+
+Anatomy: the 48 dp IconButton box with a 20 dp Lucide glyph — `shuffle`, `repeat` or `repeat-1`.
+Same geometry as the previous/next buttons beside it, so enabling the mode did not reflow the
+transport (`DESIGN.md` §5.6).
+States: rest (`text.secondary` glyph, no fill), active (`aria-selected`; berry.400 glyph — colour
+reinforces the state, never carries it alone), pressed (raised bg), focus-visible (ring),
+disabled (38 % `text.disabled`, used only where a mode does not exist).
+Repeat cycles off → all → one, and the accessible name states the mode (`Repeat off`, `Repeat all`,
+`Repeat one`) so a screen reader neither repeats one word nor depends on the glyph. Shuffle's name
+stays `Shuffle` with `aria-selected` carrying on/off.
+Do: keep the glyph only — no badge, no counter, no tooltip sentence. Don't: announce the mode with
+a toast, or hide the control when the mode is off.
+
 ---
 
 ## 8. Platform mapping

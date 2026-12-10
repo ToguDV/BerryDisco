@@ -1,6 +1,6 @@
 # 0007 — Client state, IPC custody, and offline rules
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment) and 2026-12-06 (Android stack)
+- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment) and 2026-12-06 (Android stack) and 2026-12-10 (server side of the playlist queue)
 - **Date:** 2026-12-05
 - **Affects:** `apps/desktop`, `apps/mobile`
 
@@ -15,7 +15,7 @@ writes are online-only. What does *not* exist yet:
 | --- | --- |
 | `drift` for the metadata cache and an explicit offline download list | No `drift` dependency, no metadata cache and no download list in `apps/mobile`. Reads live in memory per session (TanStack Query over the `ApiClient`); only cover art is cached on disk. Library metadata fetched earlier is **not** served while offline. |
 | `downloaded_tracks` table with `queued\|downloading\|ready\|failed`; downloads from M3 | Not implemented: audio is streamed and there is no download state machine. `GET /tracks/{id}/download` exists server-side ([API](../api/API.md) §8); the client does not use it. |
-| Persisted, replay-safe playlist-edit queue (M3) | Not implemented; playlist writes are online-only. |
+| Persisted, replay-safe playlist-edit queue (M3) | **Implemented for the four void mutations** (`reorder`, `addTracks`, `removeItem`, `delete`) in `apps/mobile/src/features/playlists`: rows in the app's one SQLite database (`playlist_mutations`, schema version 3, next to `upload_tasks`), one `Idempotency-Key` per batch stored with the rows, replayed once at launch and on every foreground under that key against `POST /playlists/mutations`, discarded only on a 200 and only for the rows that request carried. A batch is sealed before it is sent (`playlist_mutations.sealed`), so an edit made after the send — or the tail past the batch ceiling of 100 — replays under a key of its own instead of riding one whose stored response would apply nothing. A create and a rename stay online-only: a create has no server id yet, and a rename's response is what the screen renders. Settings → Diagnostics shows the queue's depth while it is not empty. The SQLite statements themselves are unproven on a device (§8.4 of TESTING.md); the rules are tested against the in-memory queue of the same contract. |
 | Playlist queue needs SQLite anyway | `expo-sqlite` is a dependency for **one** table: `upload_tasks` in `apps/mobile/src/features/upload/data/sqliteUploadQueue.ts` (was `sqflite_upload_queue.dart` before [ADR-0018](0018-react-native-client.md)), schema version 1, one row per file, one `UPDATE` per acknowledged chunk, plus the `(stage, created_at)` index. That is the upload resume path only (`ROADMAP.md` M2 exit criterion 4) — it holds no library metadata. |
 | Contract tests for the IPC surface (`ipc.test.ts` in each side shares the same Zod schema) | Not written. The IPC surface exists (`apps/desktop/src/preload/index.ts` over `packages/contracts`, channels from `ipc.ts`), and the desktop has exactly **one** test file, `apps/desktop/src/renderer/src/components/RuleEditor.test.ts`, which does not touch IPC. A channel added on one side only is therefore caught by `pnpm typecheck`, not by a test. |
 | Automatic cache eviction (30 days) and a "clear cache" action | Nothing is cached to evict; both are unimplemented. |
@@ -36,10 +36,63 @@ reads, online-only writes, tokens in the platform keystore — and so is the one
 | `just_audio` + `audio_service` for playback | `expo-audio` behind the `AudioEngine` port (`src/features/player/data/expoAudioEngine.ts`); each track is registered with the Android media session through `setActiveForLockScreen`, which is what keeps the audio playing in the background |
 | `flutter_secure_storage` for tokens | `expo-secure-store`, Keystore-backed, holding the refresh token only; the access token stays in `TokenGate` memory |
 
-The offline semantics table further down is therefore a specification, not a description: the only
-durable client state is the `upload_tasks` queue. The negative consequence in this ADR that counts
-three caching layers ("TanStack Query + Drift + Riverpod") lapses with the two that went: one
-remains.
+The offline semantics table further down is therefore a specification, not a description: the
+durable client state is the `upload_tasks` queue and, from 2026-12-10, the `playlist_mutations`
+queue in the same database. The negative consequence in this ADR that counts three caching layers
+("TanStack Query + Drift + Riverpod") lapses with the two that went: one remains.
+
+### Amendment (2026-12-10): mobile offline downloads ship
+
+The download half of the table above is now implemented on Android, inside the same decision:
+`src/features/downloads` holds a `download_tracks` SQLite table with the fixed
+`queued|downloading|ready|failed` vocabulary, a serial engine that records a failure as a row, a
+least-recently-used eviction policy with the currently playing track pinned, and a resolver that
+prefers a `ready` local file over the stream. An album rebuilt from local rows is marked
+`staleSince` and never gains a track the server did not return. Deleting a download deletes the
+local file only. The behaviour on a physical device is **not** claimed: no Android device or
+emulator has run it (owner deferral, 2026-12-10), and `TESTING.md` §8.2 names exactly which parts
+are proven in Jest and which are not. The decision above is unchanged; this line records that its
+download row is no longer a specification.
+
+### Amendment (2026-12-10): the playlist queue and multi-device resume ship
+
+Two rows of the table above are no longer accurate and are corrected here rather than edited in
+place:
+
+- **The persisted playlist queue exists** in `apps/mobile` (see the first table's row), which is the
+  exception this ADR granted for M3. The rule is unchanged — the server is still the only source of
+  truth, the queue replays under one `Idempotency-Key` and holds nothing but the user's own edits —
+  and the two writes whose *response* the UI renders (create, rename) stay online-only.
+- **Multi-device resume ships**: the mobile player asks `GET /server/playback?trackId=` after
+  playback starts, ignores its own device and finished listens, and offers the position as one
+  button; every telemetry record now carries `positionMs`, the additive field the contract reserved
+  for exactly this.
+
+### Amendment (2026-12-10): the server side of the playlist queue exists
+
+`POST /playlists/mutations` (API §8.4) implements the replay contract this ADR anticipated:
+a client sends its queued playlist edits as one ordered batch, the server applies them in a
+single transaction under one `Idempotency-Key` (claimed inside that transaction, so a
+concurrent duplicate delivery cannot apply twice either), and a duplicate delivery returns the stored
+response instead of applying anything twice. A `create_playlist` operation may carry a
+client-generated `clientId` that later operations in the same batch reference until the
+server assigns the real id. The capability is `playlists.mutations.replay`.
+
+Where the client stands: `apps/mobile` now persists that queue (see the amendment above and the
+first table's row), so writes from the phone are online-only *except* the four void playlist
+mutations. The endpoint is proven by server integration tests
+(`apps/api/test/integration/playlist-mutations.test.ts`); the client's batch key, replay and
+duplicate-delivery rules are proven by Jest against an in-memory queue implementing the same
+contract (`apps/mobile/src/features/playlists/presentation/offlineQueue.test.ts`). Replay from a
+physical Android device is deferred by the owner (2026-12-10) and is not claimed as tested
+anywhere, and neither are the queue's SQLite statements.
+
+One more row of the 2026-12-05 table is dated: **the IPC contract test is written.**
+`apps/desktop/src/main/ipc.test.ts` (eleven cases) exercises every request/response and event
+channel through the real preload module, refuses an untrusted sender on all of them and derives
+the payload-channel set from the handlers, so a channel added on one side only is caught by a test
+as well as by `pnpm typecheck`. The desktop also has twenty-one unit-test files, not the one that
+row names.
 
 ## Context
 

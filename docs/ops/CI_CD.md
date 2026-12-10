@@ -88,18 +88,19 @@ say "various fixes".
 
 ## 4. Pipeline
 
-Twelve jobs. This table is `.github/workflows/ci.yml`, and nothing is listed here that the workflow
-is not:
+Thirteen jobs in `ci.yml`, plus the standalone weekly `audit` workflow. This table is
+`.github/workflows/ci.yml`, and nothing is listed here that the workflow is not:
 
 | Job | Trigger | What it runs | Gate |
 | --- | --- | --- | --- |
 | `changes` | every PR, every push to `main` and every `v*` tag | `dorny/paths-filter` with one filter (`mobile`) over `apps/mobile/**`, `packages/contracts/**`, `packages/design-tokens/**`, `docs/api/openapi.yaml`, `design/tokens.json`, the two generator scripts, the workflow file | No gate; a guard, because a required check skipped by `if:` still reports while one skipped by `paths-ignore` never resolves (§6) |
-| `verify` | every PR, every push to `main` and every `v*` tag, with a `postgres:16-alpine` service on `127.0.0.1:55432` | `pnpm verify`, then `pnpm coverage` (the same suite instrumented; enforces the `coverage.thresholds` in `vitest.config.ts`, ~11 s), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
+| `verify` | every PR, every push to `main` and every `v*` tag, with a `postgres:16-alpine` service on `127.0.0.1:55432` | an `ffmpeg` install (the transcode and feature-extraction suites spawn the real binary; the runner image ships none), then `pnpm verify`, then `pnpm coverage` (the same suite instrumented; enforces the `coverage.thresholds` in `vitest.config.ts`, ~11 s), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Blocking; this is the whole JS/TS gate |
+| `contract-breaking` | Pull requests only | Fetches the PR base branch, installs the pinned checksum-verified oasdiff 1.42.0 binary (`linux_amd64` tarball checked against the release `checksums.txt`), then runs `scripts/check-contract-breaking.sh` (`oasdiff breaking` against `origin/<base>` with `--fail-on WARN`, TESTING §5). PR-only because a base revision exists there; on a push to `main` base and revision are the same commit. A job rather than a step in `verify`, because oasdiff is a Go binary and `verify` must run in a clean clone with no fetch beyond the lockfile | Reports on every PR; **not yet a required check** (§6) — requiring it is a branch-protection setting, and the name the workflow produces is now `contract-breaking` |
 | `image` | after `verify` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version` | Blocking. A single-arch build smoke: no registry, no SBOM, no scan |
 | `publish-image` | `v*` tags only, after `verify` and `image` | buildx multi-arch (`linux/amd64,linux/arm64`) `docker/build-push-action`, login with `GITHUB_TOKEN` (`packages: write`), `docker/metadata-action` tags: `sha-<short>`, `vX.Y.Z`, `X.Y`, and `latest` on every tag that is not an `-rc.`; `sbom: true`, `provenance: mode=max`, gha layer cache; `cosign sign --yes` on the pushed digest with `id-token: write` (keyless); the image reference is `ghcr.io/<owner>/<repo>` lower-cased from `github.repository` | Blocking on a tag. No Trivy. The package is created **private** on first push: make it public once on the package settings page, or an anonymous `docker compose pull` fails |
-| `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the six §7.3 journeys against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite); Playwright report, traces and `.e2e/logs` uploaded on failure | Blocking |
+| `desktop-e2e` | after `verify`, every PR, every push to `main` and every `v*` tag, **not** path-filtered | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir`, then the twelve §7.3 tests (eight scenarios) against the packaged binary with a real API, worker and the same Postgres service (`berrydisco_e2e`, created by the suite), each ending in the axe scan of §10; Playwright report, traces and `.e2e/logs` uploaded on failure. The `visual` project is not run here: it needs a composited window and fonts the repository does not ship (TESTING §7.3) | Blocking |
 | `desktop-package` | `workflow_dispatch` and `v*` tags only, after `verify`; **never** on a PR | A three-way matrix of the real packager, one runner per platform: `ubuntu-latest` → `electron-builder --linux AppImage deb`, `windows-latest` → `--win nsis`, `macos-latest` → `--mac dmg zip`, each with `--publish never`, then a `yaml` parse of the feed it wrote (`latest-linux.yml`, `latest.yml`, `latest-mac.yml`) asserting the version and that **every** file the feed lists exists (on Linux that includes the `.deb`, listed second behind the AppImage), then `actions/upload-artifact@v4` (`berrydisco-linux`, `berrydisco-windows-nsis`, `berrydisco-macos`, 14 days). `fail-fast: false`: one platform failing must not cancel the other two | Not a required check and not on PRs: minutes long per platform, and the correctness gate is `verify` + `desktop-e2e`. Advisory in practice, not by `continue-on-error`: a tag whose installer does not build is visible as red |
-| `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs |
+| `mobile` | gated by `changes` | Node 22 + pnpm, then `pnpm install --frozen-lockfile` **inside `apps/mobile`** (its own hoisted workspace), `pnpm typecheck`, `pnpm exec jest --ci --runInBand` (53 suites), `expo export --platform web`, `playwright install --with-deps chromium`, then `playwright test` — 17 screen screenshots plus the four mockup reference frames — uploaded as `berrydisco-design-screens`. No Gradle step: this job never sees a merged manifest | Blocking when it runs — a failure propagates to the required `manifest` check, which fails instead of skipping (§6) |
 | `manifest` | after `mobile` | JDK 21, then `expo prebuild --platform android --no-install`, `./gradlew :app:processReleaseManifest --no-daemon` (AGP's manifest merger, **release**: the debug source set Expo generates allows cleartext for Metro and is not shipped), then `pnpm run check:manifest` — `scripts/check-generated-manifest.mjs` reads the **merged** manifest under `android/app/build/intermediates/merged_manifests/` and asserts the SECURITY §4.2 controls: cleartext denied, backups off, the exact permission set, none of the blocked permissions granted, no `VIEW` filter, expo-audio's playback service present and unexported, and only the launcher plus the `DUMP`-guarded profile installer exported (M1–M4, M7, M10, M12). On failure the job prints the merged file to the log | **Blocking.** It named controls no other job can report, and an advisory gate on a security control is not a gate. Its first runner run (2026-12-08) failed while asserting the debug merge and was fixed to assert release |
 | `apk` | after `mobile` | `expo prebuild --platform android --no-install` (generates the project from `app.config.js`), then Gradle `assembleDebug`; artifact `berrydisco-debug-apk` | Advisory (`continue-on-error`). A compile gate only: the manifest assertions belong to `manifest`. Added with ADR-0018, first green on a runner on 2026-12-08; it is not the shipping artefact |
 | `apk-release` | after `apk` | Gradle `assembleRelease` — the only step that runs R8 and resource shrinking — artifact `berrydisco-release-apk-unsigned` | Advisory: signed with the debug keystore, not the shipping build; skipped, not failed, when the client is unchanged |
@@ -127,14 +128,14 @@ Target state, not current state. Each row says what is missing:
 
 | Planned job | Missing piece |
 | --- | --- |
-| `docs` (`lychee`, `mmdc`, `redocly lint`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency; mermaid rendering and OpenAPI lint need `mmdc`/`redocly` and a `redocly.yaml`, neither of which exists |
+| `docs` (`lychee`, `mmdc`) | `pnpm docs:check` covers links, anchors, ADR index and status lines with no dependency, and Redocly lint (`pnpm contract:lint`, `redocly.yaml`) runs inside `verify`; mermaid rendering needs `mmdc` and external link-checking needs `lychee`, neither installed |
 | `lint`, `typecheck`, `unit`, `integration` as separate jobs | They run inside `verify`; splitting them buys parallelism and a second Postgres service, and that trade has not been made |
-| `contract` (`oasdiff` + a client regeneration diff) | `oasdiff` is not installed; the two regeneration diffs that do exist (`openapi.d.ts` + `schema.g.ts`) run in `verify`, and `mobile` never rewrites them |
-| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The build half now exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy is still a human step |
+| `contract` as a required check (`oasdiff` + a client regeneration diff) | The `contract-breaking` job runs oasdiff on PRs (§4) and the two regeneration diffs run in `verify`; missing is only the branch-protection setting that requires `contract-breaking` by name (§6) |
+| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) | The build half now exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy stays a human step on the pushed digest: a CI scan would fetch an external vulnerability database inside the tag-only release path, between build and sign. Revisit when an exceptions file exists |
 | `e2e` (nightly compose smoke) | No cron entry and no seeded compose stack. `publish-image` does produce `sha-` images to pull |
 | `perf` (nightly k6) | No k6 scripts; §6 of TESTING is one recorded local run |
-| `schemathesis` (nightly) | Not installed; no fixture database |
-| `audit` (weekly) | `pnpm audit` is not wired anywhere and there is no `audit-exceptions.json` |
+| `schemathesis` (nightly) | Not installed, deliberately deferred: it needs a seeded fixture database and a Python toolchain outside the root lockfile, and there is no nightly seeded-stack job to host it (TESTING §5) |
+| `audit` (weekly) — exists, non-blocking | `.github/workflows/audit.yml` runs Mondays and on dispatch (root + mobile workspaces, `continue-on-error`). It becomes a gate only at zero findings or with an `audit-exceptions.json`; measured 2026-12-10: 36 vulnerabilities (8 moderate, 26 high, 2 critical), step exit 1 |
 | `release` (Play upload) | The GitHub Release half now exists (`release` job, §8: `.deb`, AppImage, `.apk`, feeds and blockmaps on a `v*` tag). What is still missing is the Play upload of the signed AAB (§9) and any `--publish always` from electron-builder, which `gh release create` made unnecessary |
 
 ## 5. No task runner: how the workspace is driven
@@ -176,9 +177,12 @@ merges through a pull request like anyone else.
 
 That makes the rule that follows a hard gate, not advice to whoever configures the repository:
 **only require check names the workflow actually produces.** With `ci.yml` as committed those are
-`changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest` and `apk-release`. Requiring
+`changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest`, `apk-release` and (on PRs)
+`contract-breaking`. Requiring
 `docs`, `lint`, `typecheck`, `unit`, `integration` or `contract` would block every merge, because no
-job by those names exists.
+job by those names exists. `contract-breaking` is *producible* on every PR and therefore
+requirable, but it is not in the required list above: adding it is a branch-protection setting
+change for the owner, recorded here so the name is available when that change is made.
 
 - `verify`, `desktop-e2e` and `image` run on every PR, every push to `main` and every `v*` tag, so
   they always report. `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never
@@ -190,7 +194,17 @@ job by those names exists.
 - `manifest` needs `mobile`, so it inherits the guard: it runs when the client (or the contract, the
   tokens, the workflow) changed, and reports "skipped" otherwise. It is **blocking** — it is the
   only job that reads the merged manifest, which is where a native module's declared permission or
-  exported component first becomes visible (SECURITY §4.2).
+  exported component first becomes visible (SECURITY §4.2). `mobile` itself is not in the
+  required list above, so its failure is propagated explicitly: `manifest` carries
+  `if: ${{ !cancelled() && (needs.mobile.result == 'success' || needs.mobile.result == 'failure') }}`
+  and a first step that exits 1 when `needs.mobile.result == 'failure'`. A skipped required check
+  satisfies branch protection, so without that step a red `mobile` (typecheck, Jest or the design
+  gate) would skip `manifest` and merge green; with it, a red `mobile` makes the required
+  `manifest` check fail and the merge is blocked. When the client did not change, `mobile` and
+  `manifest` are both skipped and the required check is satisfied as before. Adding `mobile` by
+  name to `required_status_checks` would also work (a skipped check satisfies it) but is a
+  branch-protection setting change, not a workflow change, and is not needed while the
+  propagation above stands; the required list in the table above is unchanged.
 - `apk` and `apk-release` are deliberately not required: both are `continue-on-error`, they compile
   the generated project rather than assert anything, and their APKs are signed with the debug
   keystore. Their result is evidence for a human, not a merge gate. (The shipping APK is signed
@@ -200,7 +214,7 @@ job by those names exists.
   `v*` tags). Requiring any of them would leave every PR waiting for a check that reports nothing
   until the tag exists.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
-  step is the docs check) and `desktop-e2e` (packaging plus seven journeys). Making a docs PR cheap
+  step is the docs check) and `desktop-e2e` (packaging plus sixteen tests). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
 
 ### Changing the protection
@@ -320,17 +334,33 @@ The "never built" half of that sentence stays true until a `workflow_dispatch` r
 
 ### 8.2 Auto-update (M3)
 
-Auto-update is not implemented and `electron-updater` is **not** a dependency of `apps/desktop`:
-the feed is produced, nothing consumes it. What M3 has to add, in full: `electron-updater` as a
-dependency of `apps/desktop` and the wiring in the main process (`autoDownload: true`,
-`autoInstallOnAppQuit: true`, a check on launch and every 6 h, `allowPrerelease` true only for
-`-rc.` builds, the resolved feed URL logged, and the existing unsigned-build dialog shown before an
-install); the publish half already exists since v0.1.1 — the `release` job attaches the three
-feeds, their assets and blockmaps to the GitHub Release whose tag equals `version` in each feed,
-because a feed that points at a release with a different tag is silently never offered to
-clients; a Developer ID on macOS, because Squirrel.Mac refuses to install an unsigned update and an
-unnotarized arm64 build does not launch at all; and one executed run of the rollback procedure
-below on a real install, which is the gate the milestone already names.
+Auto-update is wired in the main process ([ADR-0022](../adr/0022-desktop-auto-update.md),
+2026-12-10): `electron-updater` (^6.8.11) is a runtime dependency of `apps/desktop`, and
+`src/main/auto-update.ts` implements the full §8.2 list — `autoDownload: true`,
+`autoInstallOnAppQuit` on only for a signed build, a check on launch and every 6 h,
+`allowPrerelease` true only for
+`-rc.` builds, the resolved feed URL logged (`autoupdate.checking`, as a scheme-less `feedPath`
+so it survives the logger's path redaction), and a native unsigned-build dialog shown before an
+install. That dialog was described below as already existing; it was not in the tree (the only
+`dialog` uses were the file-open dialogs), so it is implemented with this slice in
+`main/index.ts`, injected into the policy module. An unsigned build never arms install-on-quit
+and `autoInstallOnAppQuit` is also turned off before the dialog opens — electron-updater registers
+its quit installer in the same tick as the download event — so closing the app while the question
+is still on screen installs nothing. Declining it — the default button is `Later` — lands in
+`autoupdate.install.deferred` and leaves install-on-quit off, and even quitting while the dialog
+is open cannot install silently at the next quit; only the explicit `Install update` button
+reaches `quitAndInstall()`. The policy (6 h scheduling,
+single-flight checks, `-rc.` gating, dialog outcomes, error logging) is unit-tested against a
+fake updater in `auto-update.test.ts`; nothing runs unpackaged, and
+`BERRYDISCO_AUTO_UPDATE=off` disables it for the E2E journeys. The publish half already exists
+since v0.1.1 — the `release` job attaches the three feeds, their assets and blockmaps to the
+GitHub Release whose tag equals `version` in each feed, because a feed that points at a release
+with a different tag is silently never offered to clients. Still missing, both deferred by the
+owner on 2026-12-10 as a procurement problem rather than engineering work: a Developer ID on
+macOS, because Squirrel.Mac refuses to install an unsigned update and an unnotarized arm64
+build does not launch at all; and one executed run of the rollback procedure below on a real
+install, which is the gate the milestone already names. Until signing exists the wiring is
+unexecuted against a real install, and no doc here claims otherwise.
 
 **Timing (authoritative: [`../product/ROADMAP.md`](../product/ROADMAP.md)).** Auto-update ships in
 **M3**, not at `1.0.0`: M2 produces the feed and the packaging matrix exercises it, M3 consumes it.
@@ -345,17 +375,23 @@ Code signing status:
 | macOS | Unsigned **and unnotarized**, built by `desktop-package` on `macos-latest` — arm64 builds refuse to launch without a manual quarantine removal | Developer ID + `notarize` with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
 | Linux | Unsigned AppImage and `.deb` (normal) | unchanged |
 
-macOS signing is deferred until a Developer ID exists (no date); the deferral is recorded in
-[`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1.
+macOS signing is deferred until a Developer ID exists (no date; the owner confirmed on 2026-12-10 that
+this is a procurement problem, not an engineering one); the deferral is recorded in
+[`../product/PRODUCT_SPEC.md`](../product/PRODUCT_SPEC.md) §6.1. Windows signing is deferred on the
+same terms and date.
 
 The macOS DMG exists as a build product; that is not the same as supporting the platform. Because
 unsigned arm64 binaries do not start, a DMG that is ever published must be labelled "requires
 manual approval" in the release notes, and the artefact is evidence that the target builds, not a
 supported download. Signing and notarisation wait for a Developer ID to exist, which is a
 procurement problem, not an engineering one. The mitigation humans see is an explicit dialog, not a
-silent install experience: on first launch of an unsigned build the main process shows a modal
-naming the build as unsigned, states the SHA-256 of the running executable and links to the release
-page, and the About panel permanently shows `unsigned build`. No security theatre, no hiding it.
+silent install experience: before a downloaded unsigned update is installed, the main process
+shows a modal naming the build as unsigned (`This build is unsigned.`, `Install update` /
+`Later`, default `Later`), and declining also disarms install-on-quit so the update is not
+installed silently at the next quit (ADR-0022). This replaced an earlier version of this
+paragraph that described a first-launch modal and a permanent About-panel `unsigned build`
+label: neither was in the tree, and this paragraph no longer claims them. No security theatre,
+no hiding it.
 
 Staged rollout: `electron-updater` has no first-party percentage rollout (verify against the
 version pinned in `apps/desktop`; do not assume `stagedRollout` exists — it is not a
@@ -477,8 +513,8 @@ for the tag's version. Before tagging, a `workflow_dispatch` run packs the same 
 (`desktop-package` + `android-package`) against `main` — the dry run that proves the three
 required assets build before a release depends on them.
 
-- [ ] `main` is green: `verify`, `image`, `desktop-e2e` and, when the client changed, `manifest`
-      passed on the exact commit being tagged; the dispatch dry run's `desktop-package` and
+- [ ] `main` is green: `verify`, `image`, `desktop-e2e` and, when the client changed, `mobile` and
+      `manifest` passed on the exact commit being tagged; the dispatch dry run's `desktop-package` and
       `android-package` are green too
 - [ ] `CHANGELOG.md` Unreleased section rewritten in user language and dated (the `release` job
       extracts this section verbatim into the release notes, under a `## [X.Y.Z]` heading)
@@ -486,8 +522,8 @@ required assets build before a release depends on them.
       (`SERVER_VERSION`), in `apps/api/src/cli.ts`, in `apps/mobile/app.config.js` and in
       `.env.example` (`BERRYDISCO_TAG`)
 - [ ] The Android `versionCode` matches `major*10000+minor*100+patch`
-- [ ] Contract diff reviewed by eye: `/api/v1` is frozen, so any breaking change is a new ADR
-      (`oasdiff` is the planned check and is not installed)
+- [ ] Contract diff reviewed by eye, and the PR's `contract-breaking` job (oasdiff against the
+      base branch, §4) is green: `/api/v1` is frozen, so any breaking change is a new ADR
 - [ ] Generated artefacts current: `pnpm contract:types` and `pnpm tokens` produce no diff
       (`pnpm verify` already proves this)
 - [ ] Migration present and tested against a dump of a real library (`pg_restore` then boot)
@@ -522,7 +558,7 @@ actions after the repository is created; each row says why it matters, not just 
 | --- | --- | --- |
 | Visibility | Public | The license ([ADR-0013](../adr/0013-license.md)) is chosen for publication |
 | Default branch, merges | `main`, squash only, delete head branches | One concern per commit; the squash message is the changelog entry (§3) |
-| Branch protection on `main` | Classic protection, no ruleset: PR required with 0 approvals; `enforce_admins: true`, so there is no bypass and the owner merges through a PR; require `changes`, `verify`, `image`, `desktop-e2e` and `manifest` (§6 — skipped, not absent, when the client is unchanged); branches up to date; linear history; no force-push, no deletion | The required names must be the ones the workflow actually produces, or every merge waits forever. An approval count above 0 would also block every merge: GitHub forbids self-approval and there is one maintainer. `desktop-package` is deliberately not required: it only runs on a tag |
+| Branch protection on `main` | Classic protection, no ruleset: PR required with 0 approvals; `enforce_admins: true`, so there is no bypass and the owner merges through a PR; require `changes`, `verify`, `image`, `desktop-e2e` and `manifest` (§6 — skipped, not absent, when the client is unchanged; a failed `mobile` fails `manifest` instead of skipping it, so a red mobile still blocks); branches up to date; linear history; no force-push, no deletion | The required names must be the ones the workflow actually produces, or every merge waits forever. An approval count above 0 would also block every merge: GitHub forbids self-approval and there is one maintainer. `desktop-package` is deliberately not required: it only runs on a tag |
 | Private vulnerability reporting | Enabled (Settings → Code security) | `SECURITY.md` and the issue-form config both send reports to `/security/advisories/new`; disabled, that link is a dead end |
 | Dependabot alerts and security updates | Enabled | `.github/dependabot.yml` only covers version updates |
 | Actions → Workflow permissions | Read-only by default, with `publish-image` requesting `packages: write` and `id-token: write` per job and `release` requesting `contents: write` | A workflow that ever needs more says so in its job, not in a repository-wide toggle |

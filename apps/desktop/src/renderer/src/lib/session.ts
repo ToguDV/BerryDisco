@@ -34,3 +34,26 @@ export function useSessionState(): SessionState | undefined {
 export function useMediaBaseUrl(): string | null {
   return useSessionState()?.mediaBaseUrl ?? null;
 }
+
+/**
+ * The auto-update phase for Settings → Updates: one fetch at mount, then main's pushes.
+ * Lives in the ui store (not a query) because pushes arrive outside any component's fetch.
+ */
+export function useAutoUpdateSync(): void {
+  useEffect(() => {
+    let live = true;
+    void window.berry.autoUpdate
+      .get()
+      .then((state) => {
+        if (live) useUi.getState().setAutoUpdate(state);
+      })
+      .catch(() => undefined);
+    const unsubscribe = window.berry.autoUpdate.onChange((state) => {
+      useUi.getState().setAutoUpdate(state);
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, []);
+}

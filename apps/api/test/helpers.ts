@@ -5,7 +5,14 @@ import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import type { EnqueueFn } from '../src/context.js';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
+import { organiseLibrary } from '../../worker/src/organise.js';
 import { writeTrackTags } from '../../worker/src/tag-write.js';
+import {
+  createFfmpegRunner,
+  runDerivativeJob,
+  TRANSCODE_TIMEOUT_MS,
+  type FfmpegRunner,
+} from '../../worker/src/transcode.js';
 import {
   fixture,
   makeTestConfig,
@@ -26,6 +33,12 @@ export interface Harness {
   workerCtx: WorkerContext;
   /** Resolves once every `tags.write` job enqueued by the app has finished. */
   awaitTagWrites: () => Promise<void>;
+  /** Resolves once an apply enqueued by `POST /library/organise/apply` has finished. */
+  awaitOrganise: () => Promise<void>;
+  /** Resolves once every detached import/transcode job has settled. */
+  awaitJobs: () => Promise<void>;
+  /** How many times ffmpeg was spawned by `media.derivative` jobs in this harness. */
+  ffmpegRuns: () => number;
   close: () => Promise<void>;
 }
 
@@ -38,9 +51,13 @@ const silentLogger = {
 export interface HarnessOptions {
   maxUploadBytes?: number;
   corsOrigins?: string[];
+  /** Enables the transcode cache (ADR-0021) and the derivative consumer in this process. */
+  transcodeEnabled?: boolean;
   /** Enables the real pino logger and forwards its output to this stream (SEC-25/26). */
   logStream?: { write: (chunk: string) => void };
   logLevel?: AppConfig['LOG_LEVEL'];
+  /** Extra config overrides, e.g. `{ METRICS_ENABLED: true, METRICS_TOKEN }`. */
+  overrides?: Partial<AppConfig>;
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -51,6 +68,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   }
   if (options.corsOrigins) overrides.corsOrigins = options.corsOrigins;
   if (options.logLevel) overrides.LOG_LEVEL = options.logLevel;
+  Object.assign(overrides, options.overrides ?? {});
+  if (options.transcodeEnabled) overrides.TRANSCODE_ENABLED = true;
   const { config, dataDir, cleanup } = await makeTestConfig(overrides);
   const sql = await openTestDatabase();
   await resetDatabase(sql);
@@ -65,7 +84,18 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     logger: silentLogger,
   };
 
+  let ffmpegRuns = 0;
+  const realFfmpeg = createFfmpegRunner({
+    binary: config.ffmpegPath,
+    timeoutMs: TRANSCODE_TIMEOUT_MS,
+  });
+  const countingFfmpeg: FfmpegRunner = async (args) => {
+    ffmpegRuns += 1;
+    await realFfmpeg(args);
+  };
+
   const pendingTagWrites = new Set<Promise<void>>();
+  const pendingOrganise = new Set<Promise<void>>();
   // Import and scan jobs are jobs, not request work: the harness starts them detached, so one can
   // still be writing into `dataDir` when a test ends. Track them and settle before the temp dir is
   // removed, or `rm` races with the write and the suite fails with ENOTEMPTY (seen on CI).
@@ -96,6 +126,17 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
           .catch(() => undefined),
       );
     }
+    if (queue === 'library.organise') {
+      // The worker handler is `batchSize: 1`; await it here so the test does not
+      // poll the filesystem to find out whether the move happened.
+      const job = new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      })
+        .then(() => organiseLibrary(workerCtx).then(() => undefined))
+        .catch(() => undefined);
+      pendingOrganise.add(job);
+      void job.finally(() => pendingOrganise.delete(job));
+    }
     if (queue === 'tags.write' && data.trackId) {
       // Same shape as the worker handler, but the harness can await it so the
       // tests are deterministic without polling.
@@ -109,8 +150,27 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
       pendingTagWrites.add(job);
       void job.finally(() => pendingTagWrites.delete(job));
     }
+    if (queue === 'media.derivative' && data.trackId) {
+      // The real consumer, awaited: an import that enqueues a derivative must have it on disk
+      // before the test asserts on `/stream` (ADR-0021).
+      const job = new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      })
+        .then(() =>
+          runDerivativeJob(
+            workerCtx,
+            { trackId: data.trackId!, ...(data.profile ? { profile: data.profile } : {}) },
+            { runFfmpeg: countingFfmpeg },
+          ),
+        )
+        .then(() => undefined)
+        .catch(() => undefined);
+      track(job);
+    }
     return `test-${randomUUID()}`;
   };
+  // The worker's follow-up enqueue (import → derivative) uses the same function.
+  workerCtx.enqueue = enqueue;
 
   const app = await buildApp({
     sql,
@@ -138,10 +198,25 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
         await Promise.all([...pendingTagWrites]);
       }
     },
+    awaitOrganise: async () => {
+      const deadline = Date.now() + 20_000;
+      while (pendingOrganise.size > 0) {
+        if (Date.now() > deadline) throw new Error('library.organise jobs did not finish in time');
+        await Promise.all([...pendingOrganise]);
+      }
+    },
+    ffmpegRuns: () => ffmpegRuns,
+    awaitJobs: async () => {
+      const deadline = Date.now() + 30_000;
+      while (pendingJobs.size > 0) {
+        if (Date.now() > deadline) throw new Error('detached jobs did not finish in time');
+        await Promise.allSettled([...pendingJobs]);
+      }
+    },
     close: async () => {
       await app.close();
       // Every detached job writes under `dataDir`; let them finish before it is removed.
-      await Promise.allSettled([...pendingTagWrites, ...pendingJobs]);
+      await Promise.allSettled([...pendingTagWrites, ...pendingOrganise, ...pendingJobs]);
       await sql.end({ timeout: 5 });
       await cleanup();
     },

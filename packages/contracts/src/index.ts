@@ -17,7 +17,21 @@ export type UploadSession = Schema['UploadSession'];
 export type ImportJob = Schema['ImportJob'];
 export type ServerInfo = Schema['ServerInfo'];
 export type ServerStats = Schema['ServerStats'];
+export type TrackStat = Schema['TrackStat'];
+export type TrackStatsList = Schema['TrackStatsList'];
+export type AlbumStat = Schema['AlbumStat'];
+export type AlbumStatsList = Schema['AlbumStatsList'];
+export type ArtistStat = Schema['ArtistStat'];
+export type ArtistStatsList = Schema['ArtistStatsList'];
+export type YearMonthStat = Schema['YearMonthStat'];
+export type YearInReviewStats = Schema['YearInReviewStats'];
+export type PlaybackResume = Schema['PlaybackResume'];
+export type PlaybackResumeList = Schema['PlaybackResumeList'];
 export type PlaybackEvent = Schema['PlaybackEvent'];
+export type SearchResults = Schema['SearchResults'];
+export type RecommendationItem = Schema['RecommendationItem'];
+export type RecommendationReason = RecommendationItem['reason'];
+export type RecommendationList = Schema['RecommendationList'];
 export type Paginated<T> = { items: T[]; nextCursor: string | null; total?: number };
 export type ApiErrorBody = Schema['Error'];
 
@@ -29,8 +43,18 @@ export const JWT_AUDIENCE = 'berrydisco-client';
 export const CHUNK_SIZE_BYTES = 8_388_608;
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
+/** `GET /search`: the contract caps each result group at 50 (`LimitSearch`). */
+export const MAX_SEARCH_PAGE_SIZE = 50;
+export const DEFAULT_SEARCH_PAGE_SIZE = 10;
+export const SEARCH_TYPES = ['tracks', 'albums', 'artists'] as const;
 /** `GET /imports?ids=` ceiling: one poll covers at most this many import jobs. */
 export const MAX_IMPORT_BATCH = 100;
+/**
+ * `GET /recommendations/*` size, mirroring the contract's `LimitRecommendations`. Twenty is the
+ * exit criterion's list length (ROADMAP M4); fifty is the ceiling a caller may ask for.
+ */
+export const DEFAULT_RECOMMENDATION_LIMIT = 20;
+export const MAX_RECOMMENDATION_LIMIT = 50;
 
 export const CAPABILITIES = [
   'auth.refresh-rotation',
@@ -44,9 +68,15 @@ export const CAPABILITIES = [
   'library.patch.tag-writeback',
   'library.delete',
   'playlists.reorder',
+  'playlists.mutations.replay',
   'collections.smart',
   'tracks.filter.metadataConfidence',
   'playback.events',
+  'search',
+  'stats.detail',
+  'playback.resume',
+  'library.organise',
+  'recommendations',
 ] as const;
 
 export type ErrorCode =
@@ -412,6 +442,7 @@ export const playbackEventSchema = z
     trackId: uuid,
     startedAt: isoUtc,
     msPlayed: z.number().int().min(0).max(14_400_000),
+    positionMs: z.number().int().min(0).max(14_400_000).optional(),
     completed: z.boolean(),
     source: z.enum(PLAYBACK_SOURCES),
   })
@@ -494,6 +525,41 @@ export const playlistItemQuerySchema = z.object({
 });
 
 /**
+ * Window shared by the `stats.detail` rankings (`openapi.yaml` `StatsFrom`/`StatsTo`/
+ * `StatsSort`): `[from, to)` over play-event starts, ranked by one metric descending.
+ * An inverted or empty window is a query error (400 on GETs), never an empty page.
+ */
+export const STATS_SORT_FIELDS = ['playCount', 'lastPlayedAt', 'totalMsPlayed'] as const;
+export type StatsSortField = (typeof STATS_SORT_FIELDS)[number];
+
+export const statsQuerySchema = z
+  .object({
+    from: isoUtc.optional(),
+    to: isoUtc.optional(),
+    sort: z.enum(STATS_SORT_FIELDS).default('playCount'),
+    limit: limitSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (value.from !== undefined && value.to !== undefined && Date.parse(value.to) <= Date.parse(value.from)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['to'],
+        message: 'to must be after from',
+      });
+    }
+  });
+
+export const yearInReviewQuerySchema = z.object({
+  year: z.coerce.number().int().min(1000).max(9999).optional(),
+});
+
+export const playbackResumeQuerySchema = z.object({
+  deviceId: uuid.optional(),
+  trackId: uuid.optional(),
+  limit: limitSchema,
+});
+
+/**
  * `GET /imports?ids=` — the batch poll the upload engine uses instead of one
  * request per importing row. The wire form is one comma-separated value
  * (`style: form`, `explode: false` in `openapi.yaml`), which is what the query
@@ -515,6 +581,35 @@ export const importIdsQuerySchema = z.object({
     ),
 });
 
+/**
+ * `POST /library/organise/apply` is deliberately not idempotent-but-forgiving:
+ * moving the user's files needs an explicit `confirm: true`, and the dry-run is
+ * a separate operation. The worker recomputes the plan, so this body names an
+ * intention, not a frozen list of renames.
+ */
+export const organiseApplySchema = z.object({ confirm: z.literal(true) }).strict();
+
+export const organisePlanQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+const recommendationLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_RECOMMENDATION_LIMIT)
+  .default(DEFAULT_RECOMMENDATION_LIMIT);
+
+/** `GET /recommendations/radio` — the seed is a track, album or artist id plus its kind. */
+export const recommendationRadioQuerySchema = z.object({
+  seedType: z.enum(['track', 'album', 'artist']),
+  seedId: uuid,
+  limit: recommendationLimitSchema,
+});
+
+/** `GET /recommendations/forgotten` and `/recommendations/discovery`. */
+export const recommendationQuerySchema = z.object({ limit: recommendationLimitSchema });
+
 export const collectionTrackQuerySchema = trackQuerySchema.omit({
   albumId: true,
   artistId: true,
@@ -526,15 +621,123 @@ export const collectionTrackQuerySchema = trackQuerySchema.omit({
   addedBefore: true,
 });
 
+/**
+ * `GET /search` query string. `types` accepts the contract's `style: form, explode: true` form
+ * (`types=tracks&types=albums`) and the comma-joined form, because both appear in the wild once
+ * a client hand-writes a URL.
+ */
+const searchTypesSchema = z.preprocess((value) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  const raw = Array.isArray(value) ? value.map(String) : [String(value)];
+  return raw
+    .flatMap((part) => part.split(','))
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}, z.array(z.enum(SEARCH_TYPES)).min(1).max(SEARCH_TYPES.length).default([...SEARCH_TYPES]));
+
+export const searchQuerySchema = z
+  .object({
+    q: z.string().trim().min(1).max(200),
+    types: searchTypesSchema,
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_SEARCH_PAGE_SIZE)
+      .default(DEFAULT_SEARCH_PAGE_SIZE),
+    cursor: cursorSchema,
+  })
+  .refine((value) => new Set(value.types).size === value.types.length, {
+    message: 'types must not contain duplicates',
+    path: ['types'],
+  })
+  .refine((value) => value.cursor === undefined || value.types.length === 1, {
+    message: 'cursor is only valid with exactly one value in types',
+    path: ['cursor'],
+  });
+
 export type PlaylistCreateInput = z.infer<typeof playlistCreateSchema>;
 export type PlaylistPatch = z.infer<typeof playlistPatchSchema>;
 export type PlaylistItemsAdd = z.infer<typeof playlistItemsAddSchema>;
 export type PlaylistItemsReplace = z.infer<typeof playlistItemsReplaceSchema>;
+
+/**
+ * `POST /playlists/mutations`: a queued batch of playlist edits replayed once on reconnect
+ * (ADR-0007, M3). Operations apply in array order inside one transaction; the batch as a
+ * whole is keyed by the request `Idempotency-Key`. A `create_playlist` may carry a
+ * client-generated `clientId` that later operations in the same batch use instead of
+ * `playlistId`.
+ */
+export const playlistMutationSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('create_playlist'),
+      clientId: uuid.optional(),
+      playlist: playlistCreateSchema,
+    })
+    .strict(),
+  z
+    .object({ type: z.literal('patch_playlist'), playlistId: uuid, playlist: playlistPatchSchema })
+    .strict(),
+  z
+    .object({
+      type: z.literal('add_items'),
+      playlistId: uuid,
+      trackIds: z.array(uuid).min(1).max(500),
+      position: z.number().int().min(0).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('replace_items'),
+      playlistId: uuid,
+      itemIds: z.array(uuid).min(1).max(5000),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal('remove_item'), playlistId: uuid, itemId: uuid })
+    .strict(),
+  z.object({ type: z.literal('delete_playlist'), playlistId: uuid }).strict(),
+]);
+
+export const playlistMutationReplaySchema = z
+  .object({ operations: z.array(playlistMutationSchema).min(1).max(100) })
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.operations.forEach((operation, index) => {
+      if (operation.type === 'replace_items' && new Set(operation.itemIds).size !== operation.itemIds.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['operations', index, 'itemIds'],
+          message: 'itemIds must not contain duplicates',
+        });
+      }
+      if (operation.type !== 'create_playlist' || !operation.clientId) return;
+      if (seen.has(operation.clientId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['operations', index, 'clientId'],
+          message: 'clientId must be unique within the batch',
+        });
+      }
+      seen.add(operation.clientId);
+    });
+  });
+
+export type PlaylistMutation = z.infer<typeof playlistMutationSchema>;
+export type PlaylistMutationReplay = z.infer<typeof playlistMutationReplaySchema>;
+export type PlaylistMutationResult = Schema['PlaylistMutationResult'];
+export type PlaylistMutationReplayResult = Schema['PlaylistMutationReplayResult'];
 export type TracksDelete = z.infer<typeof tracksDeleteSchema>;
 export type PlaybackEventBatch = z.infer<typeof playbackEventBatchSchema>;
 export type ImportWarning = Schema['ImportWarning'];
 export type ImportError = Schema['ImportError'];
 export type ImportJobList = Schema['ImportJobList'];
+export type OrganisePlan = Schema['OrganisePlan'];
+export type OrganiseApplyAccepted = Schema['OrganiseApplyAccepted'];
+export type OrganiseApplyInput = z.infer<typeof organiseApplySchema>;
+export type OrganisePlanQuery = z.infer<typeof organisePlanQuerySchema>;
 
 export type TrackQuery = z.infer<typeof trackQuerySchema>;
 export type AlbumQuery = z.infer<typeof albumQuerySchema>;
@@ -542,8 +745,14 @@ export type ArtistQuery = z.infer<typeof artistQuerySchema>;
 export type GenreQuery = z.infer<typeof genreQuerySchema>;
 export type PlaylistQuery = z.infer<typeof playlistQuerySchema>;
 export type PlaylistItemQuery = z.infer<typeof playlistItemQuerySchema>;
+export type StatsQuery = z.infer<typeof statsQuerySchema>;
+export type YearInReviewQuery = z.infer<typeof yearInReviewQuerySchema>;
+export type PlaybackResumeQuery = z.infer<typeof playbackResumeQuerySchema>;
 export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
 export type ImportIdsQuery = z.infer<typeof importIdsQuerySchema>;
+export type SearchQuery = z.infer<typeof searchQuerySchema>;
+export type RecommendationRadioQuery = z.infer<typeof recommendationRadioQuerySchema>;
+export type RecommendationQuery = z.infer<typeof recommendationQuerySchema>;
 
 export function formatZodIssues(error: z.ZodError): { path: string; message: string }[] {
   return error.issues.map((issue) => ({
