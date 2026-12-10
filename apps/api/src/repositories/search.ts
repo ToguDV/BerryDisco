@@ -46,13 +46,10 @@ function cursorCondition(
 }
 
 function fingerprintOf(term: string, query: SearchQuery, page: SearchType): string {
-  // `types` is sorted so `types=albums&types=tracks` and the reverse page the same chain.
-  return queryFingerprint({
-    q: term,
-    types: [...query.types].sort(),
-    limit: query.limit,
-    page,
-  });
+  // The group is the fingerprint, not the requested `types` set: a grouped page issues one
+  // cursor per group and the documented continuation (API.md §6) sends it back with `types`
+  // restricted to that group, so the set it was issued under must not be part of the hash.
+  return queryFingerprint({ q: term, limit: query.limit, page });
 }
 
 /**

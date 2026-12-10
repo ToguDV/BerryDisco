@@ -4384,7 +4384,7 @@ components:
         transcodeCache: false
         smartCollections: true
         playbackEvents: true
-        search: false
+        search: true
         statsDetail: false
         multiDeviceResume: false
         externalEnrichment: false
@@ -4407,10 +4407,10 @@ components:
             Stable capability strings. Clients feature-gate on these and must ignore strings
             they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`,
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
-            `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`,
-            `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds
-            `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and
-            `recommendations`.
+            `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`,
+            `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence` and
+            `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4
+            adds `transcode.cache` and `recommendations`.
           items: {type: string}
         limits:
           $ref: '#/components/schemas/ServerLimits'
@@ -4429,11 +4429,13 @@ components:
           - stream.etag
           - media.cover
           - library.patch
+          - library.patch.tag-writeback
           - library.delete
           - playlists.reorder
           - collections.smart
           - tracks.filter.metadataConfidence
           - playback.events
+          - search
         limits:
           maxUploadBytes: 2147483648
           allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -4445,7 +4447,7 @@ components:
           transcodeCache: false
           smartCollections: true
           playbackEvents: true
-          search: false
+          search: true
           statsDetail: false
           multiDeviceResume: false
           externalEnrichment: false
@@ -4594,9 +4596,12 @@ components:
       additionalProperties: false
       description: >-
         One opaque continuation token per requested group, or null when that group has no further
-        page. Send one back as `cursor` with `types` restricted to the group it came from;
-        combining a cursor with a different query, `limit` or group set returns 400
-        `invalid_request` (`details.reason: cursor_query_mismatch`).
+        page. Send one back as `cursor` with `types` restricted to the group it came from —
+        `types=tracks&cursor=…` — because the cursor is a position in that group's ranking. The
+        token carries its group and query, not the `types` set of the request that issued it, so a
+        grouped page continues correctly with a single-group request. Combining a cursor with a
+        different query, a different `limit`, or a different group returns 400 `invalid_request`
+        (`details.reason: cursor_query_mismatch`).
       properties:
         tracks: {type: [string, "null"], description: Cursor for the next page of tracks.}
         albums: {type: [string, "null"], description: Cursor for the next page of albums.}

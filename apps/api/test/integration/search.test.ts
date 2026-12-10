@@ -230,6 +230,36 @@ describe('GET /search', () => {
     expect(new Set(seen).size).toBe(3);
   });
 
+  it('continues a grouped page by paging one group with the cursor it was given', async () => {
+    // The documented flow (API.md §6): a default grouped request returns `nextCursors`, and a
+    // client continues one group with `types=<group>&cursor=…`. The cursor is issued while
+    // `types` still lists all three groups, so the fingerprint may not carry that set.
+    const first = await search('?q=aphex%20twin&limit=1');
+    expect(first.status).toBe(200);
+    expect(first.body.tracks).toHaveLength(1);
+    expect(first.body.albums).toHaveLength(1);
+    expect(first.body.artists).toHaveLength(1);
+    const cursor = first.body.nextCursors.tracks;
+    expect(cursor).toBeTruthy();
+
+    const seen = first.body.tracks.map((track) => track.id);
+    let next: string | null = cursor!;
+    for (let page = 0; page < 4 && next; page += 1) {
+      const response = await search(
+        `?q=aphex%20twin&types=tracks&limit=1&cursor=${encodeURIComponent(next)}`,
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.tracks).toHaveLength(1);
+      expect(response.body.albums).toEqual([]);
+      expect(response.body.artists).toEqual([]);
+      seen.push(...response.body.tracks.map((track) => track.id));
+      next = response.body.nextCursors.tracks ?? null;
+    }
+    expect(next).toBeNull();
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen).size).toBe(3);
+  });
+
   it('rejects a cursor issued for a different query instead of paging through a stale result', async () => {
     const first = await search('?q=aphex&types=tracks&limit=1');
     const cursor = first.body.nextCursors.tracks;

@@ -1716,7 +1716,7 @@ export interface components {
          *       "transcodeCache": false,
          *       "smartCollections": true,
          *       "playbackEvents": true,
-         *       "search": false,
+         *       "search": true,
          *       "statsDetail": false,
          *       "multiDeviceResume": false,
          *       "externalEnrichment": false,
@@ -1767,11 +1767,13 @@ export interface components {
          *         "stream.etag",
          *         "media.cover",
          *         "library.patch",
+         *         "library.patch.tag-writeback",
          *         "library.delete",
          *         "playlists.reorder",
          *         "collections.smart",
          *         "tracks.filter.metadataConfidence",
-         *         "playback.events"
+         *         "playback.events",
+         *         "search"
          *       ],
          *       "limits": {
          *         "maxUploadBytes": 2147483648,
@@ -1794,7 +1796,7 @@ export interface components {
          *         "transcodeCache": false,
          *         "smartCollections": true,
          *         "playbackEvents": true,
-         *         "search": false,
+         *         "search": true,
          *         "statsDetail": false,
          *         "multiDeviceResume": false,
          *         "externalEnrichment": false,
@@ -1813,7 +1815,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -1955,7 +1957,7 @@ export interface components {
             albums: components["schemas"]["Album"][];
             artists: components["schemas"]["Artist"][];
         };
-        /** @description One opaque continuation token per requested group, or null when that group has no further page. Send one back as `cursor` with `types` restricted to the group it came from; combining a cursor with a different query, `limit` or group set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
+        /** @description One opaque continuation token per requested group, or null when that group has no further page. Send one back as `cursor` with `types` restricted to the group it came from — `types=tracks&cursor=…` — because the cursor is a position in that group's ranking. The token carries its group and query, not the `types` set of the request that issued it, so a grouped page continues correctly with a single-group request. Combining a cursor with a different query, a different `limit`, or a different group returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
         SearchCursors: {
             /** @description Cursor for the next page of tracks. */
             tracks?: string | null;
