@@ -156,11 +156,29 @@ task runner would add a config file to express a graph that has four edges.
 
 ## 6. Required checks and the mobile guard
 
-Branch protection lives in repository settings, not in this repository, so treat this section as
-the instruction for whoever configures it: **only require check names the workflow actually
-produces.** With `ci.yml` as committed those are `changes`, `verify`, `image`, `desktop-e2e`,
-`mobile`, `manifest` and `apk-release`. Requiring `docs`, `lint`, `typecheck`, `unit`, `integration`
-or `contract` would block every merge, because no job by those names exists.
+**`main` is PR-only, for the owner too.** The mechanism is classic branch protection on
+`refs/heads/main`; there is no ruleset (`GET /repos/ToguDV/BerryDisco/rulesets` returns `[]`), so
+there is no ruleset bypass actor to remove. Read back on 2026-12-09 with
+`GET /repos/ToguDV/BerryDisco/branches/main/protection`:
+
+| Setting | Value | Effect |
+| --- | --- | --- |
+| `required_pull_request_reviews` | enabled, `required_approving_review_count: 0` | A pull request is required, an approval is not: GitHub forbids approving your own PR and the project has one maintainer (§12) |
+| `enforce_admins` | `true` | The owner is bound by the rule; no `Bypassed rule violations` path remains |
+| `required_status_checks` | `strict: true`, `changes`, `verify`, `image`, `desktop-e2e`, `manifest` | Branches must be up to date and the five checks must report |
+| `allow_force_pushes`, `allow_deletions` | `false` | `main` is neither rewritten nor deleted |
+| `required_linear_history` | `true` | Rebase or squash, never a merge commit |
+| `restrictions` | `null` | Nobody may push; the pull request is the only way in |
+
+A direct `git push origin main` is refused with `GH006: Protected branch update failed` and
+`Changes must be made through a pull request`, followed by the checks it is missing. The owner
+merges through a pull request like anyone else.
+
+That makes the rule that follows a hard gate, not advice to whoever configures the repository:
+**only require check names the workflow actually produces.** With `ci.yml` as committed those are
+`changes`, `verify`, `image`, `desktop-e2e`, `mobile`, `manifest` and `apk-release`. Requiring
+`docs`, `lint`, `typecheck`, `unit`, `integration` or `contract` would block every merge, because no
+job by those names exists.
 
 - `verify`, `desktop-e2e` and `image` run on every PR, every push to `main` and every `v*` tag, so
   they always report. `desktop-e2e` is deliberately **not** path-filtered: a skipped required check never
@@ -184,6 +202,21 @@ or `contract` would block every merge, because no job by those names exists.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
   step is the docs check) and `desktop-e2e` (packaging plus seven journeys). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
+
+### Changing the protection
+
+`PUT` replaces every field, so send the whole object; a body without `restrictions` fails with a
+422 (`"restrictions" wasn't supplied`), and `PATCH` on this path answers 404. Read the result back
+after any change:
+
+```bash
+gh api --method PUT repos/ToguDV/BerryDisco/branches/main/protection --input protection.json
+gh api repos/ToguDV/BerryDisco/branches/main/protection \
+  --jq '{enforce_admins, reviews: .required_pull_request_reviews, checks: .required_status_checks.checks}'
+```
+
+The `/rulesets` endpoint must stay empty: a ruleset over `refs/heads/main` would be a second,
+independent gate whose bypass actors `enforce_admins` does not govern.
 
 ## 7. Image publishing
 
@@ -489,7 +522,7 @@ actions after the repository is created; each row says why it matters, not just 
 | --- | --- | --- |
 | Visibility | Public | The license ([ADR-0013](../adr/0013-license.md)) is chosen for publication |
 | Default branch, merges | `main`, squash only, delete head branches | One concern per commit; the squash message is the changelog entry (§3) |
-| Branch protection on `main` | Require `changes`, `verify`, `image`, `desktop-e2e` and `manifest` (skipped, not absent, when the client is unchanged §6); require branches to be up to date; no force-push | The names must be the ones the workflow actually produces (§6); requiring a name that never resolves blocks every merge. `desktop-package` is deliberately not required: it only runs on a tag |
+| Branch protection on `main` | Classic protection, no ruleset: PR required with 0 approvals; `enforce_admins: true`, so there is no bypass and the owner merges through a PR; require `changes`, `verify`, `image`, `desktop-e2e` and `manifest` (§6 — skipped, not absent, when the client is unchanged); branches up to date; linear history; no force-push, no deletion | The required names must be the ones the workflow actually produces, or every merge waits forever. An approval count above 0 would also block every merge: GitHub forbids self-approval and there is one maintainer. `desktop-package` is deliberately not required: it only runs on a tag |
 | Private vulnerability reporting | Enabled (Settings → Code security) | `SECURITY.md` and the issue-form config both send reports to `/security/advisories/new`; disabled, that link is a dead end |
 | Dependabot alerts and security updates | Enabled | `.github/dependabot.yml` only covers version updates |
 | Actions → Workflow permissions | Read-only by default, with `publish-image` requesting `packages: write` and `id-token: write` per job and `release` requesting `contents: write` | A workflow that ever needs more says so in its job, not in a repository-wide toggle |
@@ -497,5 +530,7 @@ actions after the repository is created; each row says why it matters, not just 
 | GHCR package visibility | Public — inherited from the public repository on the first `v*` tag | An anonymous `docker compose pull` is what an operator does first. On a private package (possible when the repository is private or an org policy says so) that pull is `unauthorized` (§7) |
 | Topics / description | whatever the repository is; not enforced | Discoverability only |
 
-There is no `CODEOWNERS` and no review requirement: the project has one maintainer, and a required
-approval from someone who does not exist would block every merge.
+There is no `CODEOWNERS` and no approving-review requirement: the project has one maintainer, and a
+required approval from someone who does not exist would block every merge. The pull request itself
+is required (§6) — it is what runs the checks before `main` moves — and the owner has the same
+path as a contributor.
