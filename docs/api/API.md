@@ -132,7 +132,7 @@ the ETag, so staleness is detectable without polling.
 ### 4.4 Idempotency
 
 `Idempotency-Key` is required on `POST /uploads`, `POST /uploads/{id}/complete`,
-`POST /playlists` and `POST /playlists/{id}/items`, and recommended on `POST /imports`. The
+`POST /playlists`, `POST /playlists/{id}/items` and `POST /playlists/mutations`, and recommended on `POST /imports`. The
 server stores the key and original response for 24 hours: replaying the same key with the same
 body returns the original response plus `Idempotent-Replay: true`, while reusing it with a
 different body returns 409 `conflict` (`details.reason: idempotency_key_payload_mismatch`).
@@ -403,18 +403,51 @@ about the tree or the policy. Client behaviour: show the diff and its collision 
 explicit confirmation, then poll nothing — there is no organise job resource in v1; the worker's
 `library.organise.done` log line carries the counts.
 
+### 8.4 Offline playlist mutation replay
+
+`POST /playlists/mutations` is the server side of the offline queue (ADR-0007, M3). A client
+that edited playlists while unreachable persists each edit locally and, on reconnect, sends the
+queue once as `{operations: [...]}` (1–100 operations). Gate on the `playlists.mutations.replay`
+capability; a server without it answers 404 like any unimplemented operation.
+
+Each operation mirrors one online endpoint: `create_playlist` (`POST /playlists` body),
+`patch_playlist` (`PATCH /playlists/{id}` body), `add_items` (`POST .../items` body),
+`replace_items` (`PATCH .../items` body), `remove_item` and `delete_playlist`. Operations
+apply **in array order, in one transaction**: either every operation applies or none does, and
+a failure answers with that operation's error (404 unknown playlist, 409 smart-playlist or
+non-permutation reorder, 422 unknown track) and leaves no partial state. Correct the queue
+and resend it under a new key.
+
+Idempotency is the same mechanism as every creating POST (§4.4), applied to the batch as a
+whole: the `Idempotency-Key` header is required, retained 24 hours. Reconnect code that retries
+a delivery it cannot confirm — the response was lost, the app was killed mid-flight — resends
+the byte-identical batch under the same key and receives the original response plus
+`Idempotent-Replay: true`; nothing is applied twice, so a playlist created offline produces
+exactly one server playlist. The same key with a different body is 409
+`idempotency_key_payload_mismatch`. Discard the queued batch only on a 200 response (original
+or replayed).
+
+A playlist created offline has no server id yet, so `create_playlist` may carry a
+client-generated `clientId` (UUIDv7). Later operations in the same batch use that value in
+place of `playlistId`; each result returns the resolved server `playlistId` and echoes
+`clientId` (null for non-create operations), so the client replaces its temporary ids from the
+response. `itemCount` in each result is the playlist's count after that operation; `items`
+carries the affected items for `add_items` and `replace_items` and is empty otherwise.
+
+One limit is inherent: `replace_items` and `remove_item` name server item ids, so they can only
+reorder or remove items that existed before the batch. Items added earlier in the same batch
+get their server ids in the replay response; a reorder queued behind them applies on the next
+sync. Smart playlists reject item operations exactly as online (409 `smart_playlist_read_only`)
+and roll the batch back.
+
 ## 9. Server info and capability gating
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
 `capabilities`, never on `version` or `apiVersion`. The MVP advertises `playlists.reorder` and
-<<<<<<< HEAD
-`collections.smart`; `stats.detail` and `playback.resume` are served by current servers; M3 adds
-`search` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
-=======
-`collections.smart`; the M3 `library.organise` capability ships additively in v1 (the operations
-exist and the dry-run is safe, so a client may offer the action), while `search`, `stats.detail` and
-`enrichment.musicbrainz` remain reserved; M4 adds `transcode.cache` and `recommendations`.
->>>>>>> feat/organise-metrics
+`collections.smart`; `library.organise`, `stats.detail` and `playback.resume` are served by current
+servers, and a server implementing the offline queue also advertises
+`playlists.mutations.replay` (§8.4); M3 adds `search` and `enrichment.musicbrainz`; M4 adds
+`transcode.cache` and `recommendations`.
 
 | Capability | Meaning |
 | --- | --- |
@@ -430,6 +463,7 @@ exist and the dry-run is safe, so a client may offer the action), while `search`
 | `library.delete` | Track deletion, single (`DELETE /tracks/{id}`) and batch (`POST /tracks/delete`), including `deleteFiles`. |
 | `tracks.filter.metadataConfidence` | Backs the "Needs review" collection. |
 | `playlists.reorder` | Playlist CRUD, item reorder by full permutation. |
+| `playlists.mutations.replay` | Offline queue replay: `POST /playlists/mutations` applies a queued batch of playlist edits in order, atomically, exactly once per `Idempotency-Key` (§8.4). |
 | `collections.smart` | Rule-based collections with a closed field/operator enum. |
 | `playback.events` | Playback telemetry ingestion. |
 | `search` | `GET /search`: ranked, grouped, typo-tolerant full-text search (M3). |
@@ -504,6 +538,7 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Playlists | [`addPlaylistItems`](./openapi.yaml) | `POST /playlists/{playlistId}/items` | Bearer | Append or insert tracks. |
 | Playlists | [`replacePlaylistItems`](./openapi.yaml) | `PATCH /playlists/{playlistId}/items` | Bearer | Reorder by a full permutation of item ids. |
 | Playlists | [`removePlaylistItem`](./openapi.yaml) | `DELETE /playlists/{playlistId}/items/{itemId}` | Bearer | Remove one item and close the gap. |
+| Playlists | [`replayPlaylistMutations`](./openapi.yaml) | `POST /playlists/mutations` | Bearer | Replay a queued batch of playlist edits once, in order, atomically (§8.3). |
 | Collections | [`listCollections`](./openapi.yaml) | `GET /collections` | Bearer | Seeded and user smart collections. |
 | Collections | [`listCollectionTracks`](./openapi.yaml) | `GET /collections/{collectionId}/tracks` | Bearer | Evaluate rules into a track page. |
 | Playback | [`recordPlaybackEvent`](./openapi.yaml) | `POST /playback/events` | Bearer | Batch play events; dedupe on `(deviceId, eventId)`. |
@@ -562,7 +597,7 @@ completes or `DELETE`s its session.
 | Transcode cache | M4 | Unsupported codecs are rejected at import in v1, never transcoded. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
 | Prometheus `/metrics` | ops, off by default | Not part of this JSON contract: Prometheus text on the same port, `METRICS_ENABLED=true` plus `METRICS_TOKEN` (401 without it), route absent while off. Metric names: [`OBSERVABILITY.md`](../ops/OBSERVABILITY.md) §6. |
-| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no album/playlist ZIP downloads, no lyrics endpoint. |
+| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
 ## 14. Client integration checklist
 
@@ -572,7 +607,7 @@ Both clients must implement all of this before shipping.
 2. **Refresh single-flight.** One mutex per process, shared by every request path including the Electron upload worker and all windows. Concurrent 401s wait for the in-flight refresh; never issue parallel refreshes, which look like reuse.
 3. **401 policy.** Only `token_expired` triggers refresh-and-retry, exactly once. Any refresh 401 (`invalid_grant`) wipes both tokens and routes to login. Never retry or queue a refresh.
 4. **Error envelope.** Parse `code` before `message`, render translated copy per code, attach `requestId` to bug reports, and hide raw server messages in production UI.
-5. **Idempotency.** Generate a UUIDv7 key per logical create and keep it until success or app restart; treat 409 `conflict` on replay as a state-resync signal.
+5. **Idempotency.** Generate a UUIDv7 key per logical create and keep it until success or app restart; treat 409 `conflict` on replay as a state-resync signal. For the offline playlist queue, generate one key per batch, keep the batch byte-identical until it is acknowledged, and only then discard it (§8.3).
 6. **Resumable upload.** Persist `uploadId`, `filename`, `sizeBytes` and `sha256` before the first chunk. On startup, `GET /uploads/{uploadId}` and upload only indexes missing from `receivedChunks`; retry a chunk with the same `Content-Range`. Honour `alreadyExists` and `duplicate_track`.
 7. **Upload progress.** Derive progress from acknowledged chunks (204), not bytes written to the socket. Show import progress from `GET /imports/{id}` — or `GET /imports?ids=` when more than one file is importing — and honour `Retry-After`.
 8. **Range playback.** Seek with `Range`, expect 206 and `Content-Range`, clamp on 416, and use `HEAD` to probe length and type. Never download a whole file to start playback and never assume `audio/mpeg`.
@@ -580,4 +615,4 @@ Both clients must implement all of this before shipping.
 10. **Cursor pagination.** Follow `nextCursor` until `null`; never construct a cursor, persist one across a filter change, or assume `total` exists. Use `limit=200` for bulk hydration.
 11. **Capability gating.** Fetch `/server/info` after login, cache for the session, ignore unknown capabilities and keys, and hide M3/M4 surfaces when the capability is absent. Never branch on `version`.
 12. **Playback telemetry.** Batch ten events or thirty seconds, generate a stable `eventId` per play, retry with backoff, and accept that duplicates are counted, not rejected. Never block the player on telemetry. Report `positionMs` (the playhead offset) with each event so `GET /server/playback` can offer a cross-device resume position; events without it resume at `msPlayed`.
-13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1.
+13. **Clock and backoff.** Parse timestamps as UTC (`Z`), send UTC, tolerate +/-60 s skew, and use exponential backoff with jitter for 429, 500, 502, 503 and network errors, capped at 60 s. Reads may serve stale cache; writes are online-only in v1 except playlist edits queued and replayed through `POST /playlists/mutations` (§8.4).
