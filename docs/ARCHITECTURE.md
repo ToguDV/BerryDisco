@@ -286,7 +286,8 @@ a given concurrency (`docs/qa/TESTING.md` §3.6).
 ## 6. Data model
 
 PostgreSQL 16. UUIDv7 primary keys (sortable by creation). All timestamps `timestamptz` in UTC.
-Full DDL lives in `packages/db/src/schema/*.ts`; this is the shape.
+The DDL lives in `packages/db/migrations/*.sql`; `packages/db/src/schema.ts` mirrors it for the
+queries, and this is the shape.
 
 ```mermaid
 erDiagram

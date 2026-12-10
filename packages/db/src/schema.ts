@@ -363,7 +363,18 @@ export const playEvents = pgTable(
   (table) => [
     uniqueIndex('play_events_device_event_key').on(table.deviceId, table.eventId),
     index('play_events_track_idx').on(table.trackId, table.startedAt),
-    index('play_events_device_started_idx').on(table.deviceId, table.startedAt),
+    // Multi-device resume (0007): `DISTINCT ON (device_id, track_id)` can only use an index that
+    // leads with both columns; the ordering tail matches the query's ORDER BY, so it also
+    // supplies the order instead of a sort.
+    index('play_events_device_track_started_idx').on(
+      table.deviceId,
+      table.trackId,
+      table.startedAt.desc(),
+      table.receivedAt.desc(),
+      table.id.desc(),
+    ),
+    // Stats windows and `max(started_at)` (0007): every `GET /server/stats/*` filters here.
+    index('play_events_started_idx').on(table.startedAt),
   ],
 );
 
