@@ -27,9 +27,9 @@ section claims either is tested or signed.
     the `search` capability. Both clients gate on it: desktop route and Android tab, silent
     under two characters, an older server degrades by absence. Acceptance (expected track in
     the top 3 for 50 hand-written queries) is asserted in
-    `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture,
-    and no `/search` phase exists in the load test, so the p95 half of the M3 exit criterion is
-    unmeasured (TESTING §12.1).
+    `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture.
+    The load test now has a `/search` phase, and its 2026-12-10 run measured p95 990.9 ms against
+    the 200 ms target: the p95 half of the M3 exit criterion is **missed** (TESTING §12.1).
   - *Stats and multi-device resume.* Capabilities `stats.detail` and `playback.resume`
     (`features.statsDetail` / `features.multiDeviceResume: true`). `GET /server/stats/tracks`,
     `/albums` and `/artists` rank aggregates derived from `play_events` at read time over an
@@ -192,6 +192,15 @@ section claims either is tested or signed.
   Both additive; `schema.ts` mirrors them.
 
 ### Fixed
+
+- **The runtime image's worker could not start.** `dist/worker.js` keeps `essentia.js` external,
+  and the image linked it under `apps/worker/node_modules`, which Node does not search from
+  `/app/dist`; the process exited with `ERR_MODULE_NOT_FOUND` on boot, so every upload stayed
+  queued. Found by the first load-test seed against a freshly built image (2026-12-10). Fixed by
+  hoisting the package at the root (`publicHoistPattern` in `pnpm-workspace.yaml`) and by loading
+  it with a dynamic `import()`, so a missing install now fails one analysis into the documented
+  `signal-fallback` row instead of killing the worker;
+  `apps/worker/src/features/essentia-load.test.ts` covers the second half.
 
 - **The migration runner could crash a second process at boot and skipped two mistakes
   silently.** `CREATE TABLE IF NOT EXISTS schema_migrations` ran before the advisory lock, and
