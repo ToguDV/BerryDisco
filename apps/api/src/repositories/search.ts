@@ -55,7 +55,8 @@ function fingerprintOf(term: string, query: SearchQuery, page: SearchType): stri
 /**
  * `GET /search` — ranked, grouped, typo-tolerant.
  *
- * Candidate generation is index-driven; scoring is not. Each group first collects the rows that
+ * Candidate generation is index-driven and, for the tracks group, bounded per branch
+ * (see `TRACK_CANDIDATE_CAP`); scoring is not. Each group first collects the rows that
  * either match the `tsvector` (GIN, accent-folded at write time) or clear the `pg_trgm`
  * similarity threshold on an indexed key (`tracks.title_key`, `albums.title_key`,
  * `artists.name_key`), and only those rows are scored. A misspelling therefore does not turn the
@@ -92,6 +93,36 @@ export async function searchLibrary(sql: Sql, query: SearchQuery): Promise<Searc
   };
 }
 
+/**
+ * Per-branch candidate caps for the tracks group (10x the maximum page size of 50).
+ *
+ * Before this bound, a query whose trigram branch matched a large share of the library scored
+ * every match plus a correlated `LATERAL` per candidate: on the 20k load fixture (`docs/qa/
+ * LOAD_TEST.md` §7.5) `Bench Track 12345` produced 19 980 candidates and the scoring pass cost
+ * 770 ms of a 990.9 ms p95. Each branch now keeps only its best `TRACK_CANDIDATE_CAP` rows
+ * (exact branch by `ts_rank`, trigram branches by `<->` distance through the GiST indexes of
+ * migration 0008) and the album/artist similarity components are computed once per album/
+ * artist instead of once per candidate track, so the work per search is bounded by roughly
+ * 2 500 scored rows however much of the catalogue a branch matches.
+ *
+ * The bound is a recall decision and is deliberate: a row outside every branch cap cannot
+ * appear in the results, and deep cursor paging ends when the capped candidate set is
+ * exhausted (`nextCursor` becomes null). Scores themselves are unchanged for every retained
+ * row — the caps only decide which rows are retained. For a misspelling that means the best
+ * title-trigram neighbours are kept (the expected row in the load fixture's
+ * `Bench Trak 12345` query is the closest title), but a row whose final score would have
+ * beaten a retained row through its album/artist components can now be cut before scoring.
+ */
+const TRACK_CANDIDATE_CAP = 500;
+/** Albums kept by the tracks group's album-trigram branch, closest titles first. */
+const TRACK_ALBUM_BRANCH_CAP = 100;
+/** Artists kept by the tracks group's artist-trigram branch, closest names first. */
+const TRACK_ARTIST_BRANCH_CAP = 20;
+/** Tracks kept per matched artist in that branch (by `track_artists` index order). */
+const TRACK_ARTIST_TRACKS_CAP = 500;
+/** Total tracks kept by the artist branch across all matched artists. */
+const TRACK_ARTIST_CANDIDATE_CAP = 1000;
+
 async function searchTracks(
   sql: Sql,
   term: string,
@@ -107,40 +138,94 @@ async function searchTracks(
     fingerprintOf(term, query, 'tracks'),
   );
 
+  // The trigram branches take the term as a direct parameter, not through the `q` CTE:
+  // with the term behind a CTE scan the planner estimates the `<->` KNN branches from an
+  // unknown selectivity and picks a bitmap scan plus a top-N sort of every match instead of
+  // the ordered GiST scan (measured locally, docs/qa/LOAD_TEST.md section 7.5). The `q` CTE is
+  // still used for scoring, where no ordering is at stake.
   const rows = await sql<(RawTrackRow & { score: number })[]>`
     WITH q AS (
       SELECT unaccent(${term})::text AS term,
              websearch_to_tsquery('simple', unaccent(${term})) AS tsq
     ),
+    exact_cand AS MATERIALIZED (
+      SELECT t.id FROM tracks t CROSS JOIN q
+      WHERE t.search_doc @@ q.tsq
+      ORDER BY ts_rank(t.search_doc, q.tsq) DESC, t.id
+      LIMIT ${TRACK_CANDIDATE_CAP}
+    ),
+    title_cand AS MATERIALIZED (
+      SELECT t.id FROM tracks t
+      WHERE t.title_key % unaccent(${term})
+      ORDER BY t.title_key <-> unaccent(${term})
+      LIMIT ${TRACK_CANDIDATE_CAP}
+    ),
+    album_cand AS MATERIALIZED (
+      SELECT t.id
+      FROM albums al JOIN tracks t ON t.album_id = al.id
+      WHERE al.id IN (
+        SELECT al2.id FROM albums al2
+        WHERE al2.title_key % unaccent(${term})
+        ORDER BY al2.title_key <-> unaccent(${term})
+        LIMIT ${TRACK_ALBUM_BRANCH_CAP}
+      )
+      ORDER BY t.title_key <-> unaccent(${term})
+      LIMIT ${TRACK_CANDIDATE_CAP}
+    ),
+    artist_cand AS MATERIALIZED (
+      SELECT ta.track_id AS id
+      FROM (
+        SELECT a2.id FROM artists a2
+        WHERE a2.name_key % unaccent(${term})
+        ORDER BY a2.name_key <-> unaccent(${term})
+        LIMIT ${TRACK_ARTIST_BRANCH_CAP}
+      ) matched
+      CROSS JOIN LATERAL (
+        SELECT track_id FROM track_artists
+        WHERE artist_id = matched.id
+        ORDER BY track_id
+        LIMIT ${TRACK_ARTIST_TRACKS_CAP}
+      ) ta
+      ORDER BY ta.track_id
+      LIMIT ${TRACK_ARTIST_CANDIDATE_CAP}
+    ),
     candidate AS (
-      SELECT t.id FROM tracks t CROSS JOIN q WHERE t.search_doc @@ q.tsq
+      SELECT id FROM exact_cand
       UNION
-      SELECT t.id FROM tracks t CROSS JOIN q WHERE t.title_key % q.term
+      SELECT id FROM title_cand
       UNION
-      SELECT t.id FROM albums al JOIN tracks t ON t.album_id = al.id CROSS JOIN q
-      WHERE al.title_key % q.term
+      SELECT id FROM album_cand
       UNION
-      SELECT ta.track_id
-      FROM artists a JOIN track_artists ta ON ta.artist_id = a.id CROSS JOIN q
-      WHERE a.name_key % q.term
+      SELECT id FROM artist_cand
+    ),
+    album_sim AS MATERIALIZED (
+      SELECT al.id, similarity(unaccent(al.title), q.term) AS sim
+      FROM albums al CROSS JOIN q
+    ),
+    artist_sim AS MATERIALIZED (
+      SELECT a.id, similarity(unaccent(a.name), q.term) AS sim
+      FROM artists a CROSS JOIN q
+    ),
+    track_artist_sim AS MATERIALIZED (
+      SELECT ta.track_id, max(asim.sim) AS sim
+      FROM candidate c
+      JOIN track_artists ta ON ta.track_id = c.id
+      JOIN artist_sim asim ON asim.id = ta.artist_id
+      GROUP BY ta.track_id
     ),
     scored AS (
       SELECT t.id,
              round((
                (CASE WHEN t.search_doc @@ q.tsq THEN ts_rank(t.search_doc, q.tsq) ELSE 0 END) * 4
                + similarity(unaccent(t.title), q.term)
-               + similarity(unaccent(al.title), q.term) * 0.5
+               + coalesce(al.sim, 0) * 0.5
                + coalesce(arts.sim, 0) * 0.5
              )::numeric, 6)::float8 AS score
       FROM candidate c
       JOIN tracks t ON t.id = c.id
-      JOIN albums al ON al.id = t.album_id
       CROSS JOIN q
-      LEFT JOIN LATERAL (
-        SELECT max(similarity(unaccent(a.name), q.term)) AS sim
-        FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
-        WHERE ta.track_id = t.id
-      ) arts ON true
+      LEFT JOIN album_sim al ON al.id = t.album_id
+      LEFT JOIN track_artist_sim arts ON arts.track_id = t.id
     ),
     page AS (
       SELECT s.id, s.score FROM scored s

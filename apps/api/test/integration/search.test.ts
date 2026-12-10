@@ -186,6 +186,66 @@ describe('GET /search', () => {
     expect(names).toContain('artists_search_idx');
   });
 
+  it('keeps the GiST trigram indexes the capped tracks branches order by', async () => {
+    // The tracks group's trigram branches are capped by `<->` distance (migration 0008).
+    // Without the GiST indexes the planner falls back to fetching and sorting every
+    // `%`-matching row — correct results, unbounded cost (docs/qa/LOAD_TEST.md section 7.5).
+    const rows = await h.sql<{ indexname: string; indexdef: string }[]>`
+      SELECT indexname, indexdef FROM pg_indexes
+      WHERE tablename IN ('tracks', 'albums', 'artists') AND indexdef ILIKE '%gist%'
+    `;
+    const names = rows.map((row) => row.indexname);
+    expect(names).toContain('tracks_title_trgm_gist_idx');
+    expect(names).toContain('albums_title_trgm_gist_idx');
+    expect(names).toContain('artists_name_trgm_gist_idx');
+  });
+
+  it('still finds the closest title when more rows match than one branch keeps', async () => {
+    // 600 tracks share the `Zzprefix Track` prefix, more than the 500-row per-branch cap
+    // in `searchTracks`. The cap orders by trigram distance, so the closest title to a
+    // misspelling must survive it; an unordered cap could cut it.
+    const artistId = uuid(900000);
+    const albumId = uuid(900001);
+    await h.sql`
+      INSERT INTO artists (id, name, name_key, sort_name)
+      VALUES (${artistId}, 'Zzprefix Artist', 'zzprefix artist', 'Zzprefix Artist')
+    `;
+    await h.sql`
+      INSERT INTO albums (id, album_artist_id, title, title_key, year)
+      VALUES (${albumId}, ${artistId}, 'Zzprefix Album', 'zzprefix album', 2024)
+    `;
+    await h.sql`
+      INSERT INTO tracks (
+        id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+        codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+        metadata_confidence, file_path, sha256, file_size, search_doc
+      )
+      SELECT
+        ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((901000 + i)::text, 12, '0'))::uuid,
+        ${albumId}, 'Zzprefix Track ' || i, 'zzprefix track ' || i,
+        i, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+        'zzprefix/' || i || '.flac', md5('zzprefix-' || i) || md5('zzprefix-salt-' || i),
+        4096,
+        to_tsvector('simple', unaccent('Zzprefix Track ' || i || ' Zzprefix Album Zzprefix Artist'))
+      FROM generate_series(1, 600) AS i
+    `;
+    await h.sql`
+      INSERT INTO track_artists (track_id, artist_id, position)
+      SELECT id, ${artistId}, 0 FROM tracks WHERE file_path LIKE 'zzprefix/%'
+    `;
+
+    const misspelled = await search('?types=tracks&q=zzprefix%20trak%20600');
+    expect(misspelled.status).toBe(200);
+    expect(misspelled.body.tracks).toHaveLength(10);
+    expect(misspelled.body.tracks.slice(0, 3).map((track) => track.title)).toContain(
+      'Zzprefix Track 600',
+    );
+
+    const exact = await search('?types=tracks&q=zzprefix%20track%20600');
+    expect(exact.status).toBe(200);
+    expect(exact.body.tracks[0]!.title).toBe('Zzprefix Track 600');
+  });
+
   it('returns the expected track in the top 3 for 50 hand-written queries', async () => {
     expect(QUERIES).toHaveLength(50);
     const failures: string[] = [];

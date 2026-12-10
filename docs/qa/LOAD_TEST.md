@@ -340,6 +340,24 @@ Three ways out, none of them a document edit, and each with a different cost:
    changes the score of artists whose similarity is below the 0.3 threshold (at most 0.15 of the
    score, which can still reorder ties).
 
+**Chosen on `feat/search-latency` (implemented, not yet re-measured on the capped stack): options 2
+and 3 together, in the stronger form the plans allowed.** Each tracks-group branch is capped —
+exact by `ts_rank`, the trigram branches by `<->` distance through new GiST indexes (migration
+`0008_search_gist_indexes.sql`; the GIN indexes stay for the `%` recheck) — at 500 rows per branch
+(100 albums, 20 artists, then 500 tracks per artist), and album/artist similarity is computed once
+per album/artist in materialised CTEs and aggregated per candidate track, so scores for retained
+rows are exactly the old scores. Local measurement (not the capped stack): on an uncapped local
+Postgres with a synthetic 20 000-row catalogue inflated the way §6 describes, `EXPLAIN (ANALYZE,
+BUFFERS)` of the tracks group for `Bench Track 12345` fell from **390.8 ms total cost** (first run;
+377.0 ms on the second) to **49.3 ms** (49.1 ms on the second), with the title branch moving from a
+bitmap scan plus top-N sort of 20 000 rows to an ordered GiST scan stopping at 500. These are local
+plan execution times on a synthetic catalogue, **not** a capped-stack p95, and they do not close
+the criterion. The ranking change, stated plainly: rows outside every branch cap cannot appear,
+so for misspellings a row whose final score would have won through its album/artist components
+can now be cut before scoring (the closest title neighbours are kept, and the fixture's
+`Bench Trak 12345` still returns `Bench Track 12345` first locally); deep cursor paging ends when
+the capped candidate set is exhausted.
+
 Whatever is chosen needs the ranking assertions in `apps/api/test/integration/search.test.ts` to
 hold, and a re-run of this phase to prove the number. Until then the criterion is **not met**.
 

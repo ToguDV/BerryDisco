@@ -182,6 +182,18 @@ section claims either is tested or signed.
 
 ### Changed
 
+- **`GET /search` tracks-group scoring is bounded per branch, and misspelling ranking can change
+  at the cap.** Each candidate branch now keeps its best 500 rows (exact by `ts_rank`; title,
+  album and artist trigrams by `<->` distance through the GiST indexes of migration
+  `0008_search_gist_indexes.sql`), and album/artist similarity is computed once per album/artist
+  instead of through a correlated `LATERAL` per candidate track. Scores for retained rows are
+  unchanged; rows outside every branch cap cannot appear, so a misspelt query can lose a row
+  that would previously have won on its album/artist components, and deep cursor paging ends
+  when the capped set is exhausted. Locally (uncapped Postgres, synthetic 20 000-row catalogue,
+  `EXPLAIN (ANALYZE, BUFFERS)` of the tracks group for `Bench Track 12345`) the plan fell from
+  390.8 ms to 49.3 ms total execution time; that is not the capped-stack p95, and M3 exit
+  criterion 1 is not claimed met — see `docs/qa/LOAD_TEST.md` §7.5.
+
 - **The load test measures `GET /search` and radio, and search misses its target.** Two new phases
   in `scripts/load-test.ts` answer ROADMAP M3 exit criterion 1 and M4 exit criterion 2 against the
   seeded 20k catalogue. Measured 2026-12-10 under 1 CPU / 1 GB per container: radio p95 37.8 ms
