@@ -20,7 +20,7 @@ import {
 } from './support/stack';
 
 /**
- * Brings up everything the six scenarios need, once per run (docs/qa/TESTING.md §7.3):
+ * Brings up everything the seven scenarios need, once per run (docs/qa/TESTING.md §7.3):
  *
  *   1. drop + create `berrydisco_e2e` on the running Postgres container
  *   2. apply migrations through `pnpm db:migrate` (packages/db/src/migrate-cli.ts)

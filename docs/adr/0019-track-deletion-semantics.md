@@ -80,6 +80,9 @@ truth.
 - One request per selection; `AC-29` (playlist counts after a track delete) is exercised by one
   integration test instead of N single deletes.
 - `library.delete` in `GET /server/info` finally describes something a client does.
+- `AC-30` is asserted end to end by `apps/desktop/e2e/specs/delete.spec.ts`: the row action and a
+  `Ctrl+click` selection, the disabled confirm button until `DELETE` is typed, the 404 and the
+  missing file afterwards, and the kept file that a `pnpm cli rescan` indexes again.
 
 **Negative / accepted costs**
 
@@ -94,8 +97,6 @@ truth.
 
 **Follow-up work**
 
-- A desktop Playwright journey for the confirm dialog (the six journeys in
-  `apps/desktop/e2e/specs/` predate it).
 - `M3`: a trash directory (option D) if users report the typed confirmation as too heavy, which
   would need its own ADR.
 

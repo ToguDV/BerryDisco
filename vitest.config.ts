@@ -77,7 +77,7 @@ export default defineConfig({
         //   lines 49.40%  branches 71.12%  functions 74.92%  statements 49.40%
         // The low global is honest, not a harness fault: `apps/desktop` alone is 62 of those 122
         // files at 24.08% lines, because its renderer and Electron main process are exercised by
-        // the six Playwright journeys (§7.3), which run outside this coverage map — see
+        // the seven Playwright journeys (§7.3), which run outside this coverage map — see
         // docs/qa/TESTING.md §2.
         // The floor sits 2 points under the measurement because other work was landing in this
         // tree while it was taken: five consecutive runs of the same suite on 2026-12-07 measured

@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 /**
- * Desktop E2E: the six scenarios in docs/qa/TESTING.md §7.3, run against the packaged
+ * Desktop E2E: the seven scenarios in docs/qa/TESTING.md §7.3, run against the packaged
  * Electron binary and a real API + worker (global setup owns the stack).
  *
  * Retries follow TESTING.md §11: max 2 in CI, 0 locally. `workers: 1` because every

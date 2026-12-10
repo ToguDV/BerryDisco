@@ -182,7 +182,7 @@ or `contract` would block every merge, because no job by those names exists.
   `v*` tags). Requiring any of them would leave every PR waiting for a check that reports nothing
   until the tag exists.
 - **There is no docs-only fast path.** A PR touching only `docs/**` still runs `verify` (whose first
-  step is the docs check) and `desktop-e2e` (packaging plus six journeys). Making a docs PR cheap
+  step is the docs check) and `desktop-e2e` (packaging plus seven journeys). Making a docs PR cheap
   needs a `paths` filter on `desktop-e2e`, which the guard pattern above then has to absorb.
 
 ## 7. Image publishing

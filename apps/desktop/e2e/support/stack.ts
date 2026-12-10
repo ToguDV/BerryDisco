@@ -383,6 +383,12 @@ export async function importFile(
   return body;
 }
 
+/**
+ * Polls `GET /imports/{id}` until the job reaches a terminal state. `partial` is terminal too:
+ * the contract says so (`docs/api/openapi.yaml`, `ImportStatus`) and means the audio was imported
+ * with warnings, so treating it as unsettled hangs for the whole timeout on every fixture whose
+ * tags are incomplete or whose artwork was dropped.
+ */
 export async function waitForImport(
   state: StackState,
   token: string,
@@ -393,11 +399,32 @@ export async function waitForImport(
     async () => {
       const result = await apiRequest<ImportJob>(state, `/imports/${importId}`, { token });
       if (result.status !== 200) return null;
-      if (result.body.status === 'succeeded' || result.body.status === 'failed') return result.body;
+      const { status } = result.body;
+      if (status === 'succeeded' || status === 'partial' || status === 'failed') return result.body;
       return null;
     },
     { timeoutMs, intervalMs: 250, message: `import ${importId} did not finish` },
   );
+}
+
+/**
+ * Enqueues a library rescan through the operator CLI (`pnpm cli rescan`, `apps/api/src/cli.ts`),
+ * which is the same entrypoint `docs/ops/RUNBOOK.md` tells an operator to use. The suite's own
+ * worker owns the job, so this only proves the enqueue; a caller that needs the effect polls the
+ * index for it (`scanLibrary` imports what it finds and deletes rows whose file is gone).
+ */
+export async function rescanLibrary(state: StackState, path = '.'): Promise<void> {
+  const result = spawnSync(pnpmBin(), ['--silent', 'cli', 'rescan', '--path', path], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, ...state.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `pnpm cli rescan failed (${String(result.status)})\n${result.stdout ?? ''}\n${result.stderr ?? ''}`,
+    );
+  }
 }
 
 // --- fixtures ---------------------------------------------------------------

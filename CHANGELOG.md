@@ -24,6 +24,15 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **The desktop delete dialog is covered end to end.** `apps/desktop/e2e/specs/delete.spec.ts`
+  runs the three paths of AC-30 against the packaged app: the row action with the files deleted
+  (the confirm button disabled until `DELETE` is typed, then the row, `GET /tracks/{id}` and the
+  file on disk all gone), `deleteFiles` switched off (the row leaves the index, the bytes stay,
+  and a `pnpm cli rescan` indexes them again under a new id), and a `Ctrl+click` selection of two
+  rows pressed `Delete` (one batch, both ids 404, both files gone). The suite is now 12 tests in
+  8 spec files; `waitForImport` treats `partial` as terminal, which the contract already said it
+  was, and the fixtures the journey imports avoid the ones the upload scenario owns (TESTING
+  §7.3).
 - **`design/DESIGN.md` §6.4 and §7.1 now say what the product does**: track removal deletes the
   file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
