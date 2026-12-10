@@ -4,6 +4,7 @@ import {
   playlistItemQuerySchema,
   playlistItemsAddSchema,
   playlistItemsReplaceSchema,
+  playlistMutationReplaySchema,
   playlistPatchSchema,
   playlistQuerySchema,
 } from '@berrydisco/contracts';
@@ -21,6 +22,7 @@ import {
   listPlaylists,
   patchPlaylist,
   removePlaylistItem,
+  replayPlaylistMutations,
   replacePlaylistItems,
 } from '../repositories/playlists.js';
 
@@ -43,6 +45,15 @@ export function registerPlaylistRoutes(app: FastifyInstance, ctx: AppContext): v
       });
       return { status: 201, body: playlist };
     });
+  });
+
+  app.post('/playlists/mutations', async (request, reply) => {
+    requireAuth(request);
+    const body = parseBody(playlistMutationReplaySchema, request.body);
+    return withIdempotency(ctx.sql, request, reply, async () => ({
+      status: 200,
+      body: await replayPlaylistMutations(ctx.sql, body.operations),
+    }));
   });
 
   app.get('/playlists/:playlistId', async (request, reply) => {
