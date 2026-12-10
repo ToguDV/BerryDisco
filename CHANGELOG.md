@@ -10,6 +10,22 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **The contract-gates, Android search/stats/downloads and desktop search/stats/organise slices
+  are integrated into one tree.** The merge resolutions keep both sides' behaviour: the
+  `contract:lint` step in the `verify` chain alongside the current suite counts, the Android
+  player's download-aware stream resolver together with its cross-device resume lookup, both
+  Settings rows (pending playlist edits and the capability-gated Stats/Downloads entries), the
+  merged `en.json` (twelve namespaces, 189 leaves), and the desktop's capability-gated Search,
+  Stats and Organise surfaces. The desktop branch's migration renumbering (0006 → 0007/0008) is
+  not taken: `schema_migrations` keys rows by filename, so the files keep their current names
+  (`0006_search_tuning.sql`, `0006_track_features.sql`, the latter with the retryable-failure
+  semantics the integrated worker already implements) and no applied database sees a pending
+  rename. Generated contract types are regenerated from the merged `openapi.yaml`. Measured
+  after the merge: `pnpm verify` green at 69 files / 570 cases, mobile Jest at 70 suites / 945
+  cases, desktop unit at 18 files / 166 cases. No physical-device or signing claim is made:
+  Android on a physical device and macOS/Windows signing/notarisation remain owner-deferred
+  (TESTING §12.1).
+
 - **The Android client ships M3 playback and M4 recommendations: shuffle and repeat, resume from
   another device, an offline playlist queue, and the three recommendation surfaces.**
   - *Shuffle and repeat.* `PlayerState` carries a play order over the queue's indexes: the identity
@@ -378,8 +394,10 @@ are met (first `1.0.0`).
   `ready` and `failed` rows. Passes are now chained, so every caller's rows are downloaded before
   its `keepOffline` resolves (`downloadEngine.test.ts`).
 - **Desktop search/stats/organise gate and documentation drift.** The three new journeys in
-  `search-stats-organise.spec.ts` now end in the axe scan (§10 of `docs/qa/TESTING.md`), bringing
-  the scanned states to thirteen across fifteen tests in nine spec files; the auto-update ADR is
+  `search-stats-organise.spec.ts` now scan the search results, the stats lists and the organise
+  plan and dialog (§10 of `docs/qa/TESTING.md`), bringing the scanned states to thirteen across
+  the nine spec files (four of the fifteen tests still reach no scan: two in `delete.spec.ts`,
+  two in `hardening.spec.ts`); the auto-update ADR is
   renumbered from the duplicated 0021 to 0022 (transcode cache keeps 0021) and its cross-references
   updated; `track_features` migration references point at 0008; `DESIGN.md` §3.1 and `mockup.html`
   describe the implemented capability-gated Search/Stats/Organise shell instead of the M3 preview;
