@@ -45,6 +45,10 @@ export class ApiDownloadTransport implements DownloadTransport {
     const file = new File(localUri);
     if (file.exists) file.delete();
   }
+
+  exists(localUri: string): boolean {
+    return new File(localUri).exists;
+  }
 }
 
 function notFound(): { kind: 'server'; status: number; code: 'not_found'; details: object } {

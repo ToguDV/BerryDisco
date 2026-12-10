@@ -77,9 +77,11 @@ function toMetadata(record: DownloadRecord): DownloadMetadata {
 }
 
 /** The app's engine. Tests never import this module; screens take a controller by prop. */
+const transport = new ApiDownloadTransport();
+
 export const downloadEngine = new DownloadEngine({
   store: new SqliteDownloadStore(),
-  transport: new ApiDownloadTransport(),
+  transport,
   budgetBytes: apiConfig.downloads.budgetBytes,
 });
 
@@ -100,4 +102,8 @@ registerOfflinePlayback({
   },
   markPlayed: (trackId) => store.markPlayed(trackId),
   pin: (trackId) => store.setPlayingTrack(trackId),
+  // A `ready` row is only a claim until the file is checked: a missing file degrades the row
+  // and the play falls back to the stream instead of failing on a dead `file://` URI.
+  exists: (localUri) => transport.exists?.(localUri) ?? true,
+  onMissingFile: (record) => store.markFileMissing(record.trackId),
 });

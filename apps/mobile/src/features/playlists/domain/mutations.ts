@@ -90,6 +90,12 @@ export interface MutationQueue {
   ): Promise<number>;
   /** Drops exactly the rows the server acknowledged, by `localId`. Never a batch key. */
   acknowledge(localIds: readonly number[]): Promise<void>;
+  /**
+   * Drops every row, sealed or not. Session end only: the rows name one server's playlist
+   * ids, so carrying them into another origin's session would replay foreign edits there
+   * (and, the head batch being unanswerable, block that queue behind them for ever).
+   */
+  clear(): Promise<void>;
   /** How many rows are waiting, for the settings line and for tests. */
   count(): Promise<number>;
 }

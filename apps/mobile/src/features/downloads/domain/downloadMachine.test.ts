@@ -6,6 +6,7 @@
 
 import {
   failDownload,
+  failInterruptedDownload,
   finishDownload,
   isPlayableOffline,
   markDownloadPlayed,
@@ -87,6 +88,33 @@ describe('failDownload', () => {
     const ready = makeRecord({ stage: 'ready', localUri: 'file:///t1.flac', sizeBytes: 10 });
 
     expect(failDownload(ready, { errorCode: 'network', now: 3_000 })).toBe(ready);
+  });
+});
+
+describe('failInterruptedDownload', () => {
+  it('fails a downloading row left by a dead process and drops the partial claim', () => {
+    const orphan = makeRecord({
+      stage: 'downloading',
+      localUri: 'file:///downloads/t1.flac',
+      sizeBytes: 5,
+    });
+
+    const recovered = failInterruptedDownload(orphan, 6_000);
+
+    expect(recovered).toMatchObject({
+      stage: 'failed',
+      errorCode: 'interrupted',
+      localUri: null,
+      sizeBytes: 0,
+      updatedAt: 6_000,
+    });
+  });
+
+  it('leaves every other stage untouched', () => {
+    for (const stage of ['queued', 'ready', 'failed'] as const) {
+      const record = makeRecord({ stage });
+      expect(failInterruptedDownload(record, 6_000)).toBe(record);
+    }
   });
 });
 

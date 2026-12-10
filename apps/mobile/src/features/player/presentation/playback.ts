@@ -48,6 +48,8 @@ async function resolveStreamSource(track: Track) {
     stream: streamSourceFor,
     ...(downloads.markPlayed ? { markPlayed: downloads.markPlayed } : {}),
     ...(downloads.pin ? { pin: downloads.pin } : {}),
+    ...(downloads.exists ? { exists: downloads.exists } : {}),
+    ...(downloads.onMissingFile ? { onMissingFile: downloads.onMissingFile } : {}),
   });
 }
 
@@ -55,6 +57,9 @@ const machine = new PlayerMachine({
   engine: createAudioEngine(),
   telemetry,
   streamSource: resolveStreamSource,
+  // Stopping releases the download eviction pin: a stopped player holds no track, so the
+  // budget may evict the file it played last instead of protecting it for ever.
+  onStop: () => offlinePlaybackRegistration()?.pin?.(null),
   // Fire-and-forget: the lookup resolves after playback starts (see `offerResume`).
   resumeFor: async (track) => {
     const positionMs = await resumeRepository.resumePointFor(track);

@@ -136,6 +136,12 @@ export function NowPlaying() {
               onPress={() => void store.acceptResume()}
               testID="resume-offer"
             />
+            <Button
+              label={t('player.dismissResume')}
+              variant="ghost"
+              onPress={() => store.dismissResume()}
+              testID="resume-dismiss"
+            />
           </View>
         ) : null}
         {loading ? (
@@ -352,7 +358,7 @@ const styles = StyleSheet.create({
   title: { marginBottom: theme.space[1] },
   meta: { marginBottom: theme.space[1] },
   seek: { marginTop: theme.space[6] },
-  resume: { marginTop: theme.space[4], alignItems: 'flex-start' },
+  resume: { marginTop: theme.space[4], flexDirection: 'row', alignItems: 'center', gap: theme.space[2] },
   loading: { marginTop: theme.space[2] },
   transport: {
     marginTop: theme.space[4],
@@ -390,7 +396,9 @@ const styles = StyleSheet.create({
     // The 2 dp rule under the active tab is the label's width, not the 48 dp target's.
     paddingHorizontal: theme.space.half,
     borderBottomWidth: theme.borderWidth.focus,
-    borderBottomColor: 'transparent',
+    // The canvas under the tab row, not a transparent border: the row sits on `Screen`'s
+    // canvas, so the reserved rule vanishes without inventing a colour literal.
+    borderBottomColor: theme.color.surface.canvas,
   },
   tabSelected: { borderBottomColor: theme.color.accent.berry[400] },
   panel: { flex: 1 },

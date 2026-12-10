@@ -117,6 +117,43 @@ export function failDownload(
   };
 }
 
+/**
+ * `downloading` → `failed` with `interrupted`: the attempt belonged to a process that is no
+ * longer running (the engine saves `downloading` before the transfer, so a kill leaves exactly
+ * this row). Without this step the row is invisible — no pass selects it, `keepOffline` skips
+ * it as in-flight and the manager draws only `ready`/`failed` — and unrecoverable except by
+ * deleting the app data. A partial file is never claimed: `localUri` and the byte count go.
+ */
+export function failInterruptedDownload(record: DownloadRecord, now: number): DownloadRecord {
+  if (record.stage !== 'downloading') return record;
+  return {
+    ...record,
+    stage: 'failed',
+    localUri: null,
+    sizeBytes: 0,
+    errorCode: 'interrupted',
+    updatedAt: now,
+  };
+}
+
+/**
+ * `ready` → `failed` when the file the row points at is no longer on disk (a remove/eviction
+ * interrupted between file and row, or storage cleared outside the app). The row stops claiming
+ * a playable copy; the stream route takes over and the manager offers a retry. This is the one
+ * transition allowed to demote `ready`, and only on evidence the file is gone.
+ */
+export function failMissingFile(record: DownloadRecord, now: number): DownloadRecord {
+  if (record.stage !== 'ready') return record;
+  return {
+    ...record,
+    stage: 'failed',
+    localUri: null,
+    sizeBytes: 0,
+    errorCode: 'file_missing',
+    updatedAt: now,
+  };
+}
+
 /** `failed` → `queued`: the file never landed, so nothing is thrown away. */
 export function retryDownload(record: DownloadRecord, now: number): DownloadRecord {
   if (record.stage !== 'failed') return record;

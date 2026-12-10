@@ -14,11 +14,16 @@
  */
 
 import type { DownloadStore } from '../domain/downloadPorts';
+import type { DownloadRecord } from '../domain/downloadTask';
 
 export type OfflinePlaybackRegistration = {
   store: Pick<DownloadStore, 'get'>;
   markPlayed?: (trackId: string) => Promise<void>;
   pin?: (trackId: string | null) => void;
+  /** Whether a `ready` row's file survived on disk; absent means the row is trusted. */
+  exists?: (localUri: string) => boolean | Promise<boolean>;
+  /** Degrades a `ready` row whose file `exists` just reported missing. */
+  onMissingFile?: (record: DownloadRecord) => Promise<void>;
 };
 
 let registration: OfflinePlaybackRegistration | null = null;

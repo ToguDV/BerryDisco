@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet } from 'react-native';
 
-import { AppBar, EmptyState, Screen } from '@/design/components';
+import { AppBar, Screen } from '@/design/components';
 import { theme } from '@/design/theme';
 import { t } from '@/i18n';
 
@@ -41,9 +41,6 @@ export function RadioScreen({ seed, seedTitle, onBack }: RadioScreenProps) {
           onPlay={playFromList(radio.data ?? [], seedTitle)}
           testID="radio-list"
         />
-        {!radio.isPending && (radio.data ?? []).length === 0 && !radio.error ? (
-          <EmptyState icon="radio" title={t('recommendations.radioEmpty')} />
-        ) : null}
       </ScrollView>
     </Screen>
   );

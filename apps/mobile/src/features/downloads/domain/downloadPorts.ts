@@ -35,4 +35,9 @@ export type DownloadTransport = {
   fetch(target: DownloadMetadata): Promise<DownloadedFile>;
   /** Deletes a local file. A file that is already gone is not an error. */
   delete(localUri: string): Promise<void>;
+  /**
+   * Whether the file at `localUri` is still on disk. Optional: a transport that cannot ask
+   * (a test fake) leaves the check to the caller, which then trusts the row as before.
+   */
+  exists?(localUri: string): boolean | Promise<boolean>;
 };

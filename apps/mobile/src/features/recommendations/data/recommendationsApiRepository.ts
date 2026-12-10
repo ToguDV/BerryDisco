@@ -4,7 +4,7 @@ import { apiConfig } from '@/core/config/apiConfig';
 import { api } from '@/core/services';
 import { trackFromWire } from '@/features/library/data/wireMappers';
 
-import type { RadioSeed, Recommendation, RecommendationReason } from '../domain/entities';
+import type { RadioSeed, Recommendation } from '../domain/entities';
 import { knownReason } from '../domain/reasons';
 
 type WireRecommendationList = components['schemas']['RecommendationList'];
@@ -52,12 +52,12 @@ export class ApiRecommendationsRepository implements RecommendationsRepository {
     const response = await this.apiClient.request<WireRecommendationList>(path, { query });
     const rows: Recommendation[] = [];
     for (const item of response.items ?? []) {
-      const reason = knownReason(item.reason);
-      // An unknown reason keeps the row with the fallback name: the list is about the tracks, and
-      // the label is the one piece a newer server can change without breaking this build.
+      // An unknown reason keeps the row with `reason: null`: the list is about the tracks, the
+      // label is the one piece a newer server can change without breaking this build, and
+      // guessing a known name would state a motive the server did not send.
       rows.push({
         track: trackFromWire(item.track),
-        reason: (reason ?? 'rediscover') satisfies RecommendationReason,
+        reason: knownReason(item.reason),
       });
     }
     return rows;

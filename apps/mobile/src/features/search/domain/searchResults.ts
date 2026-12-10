@@ -18,7 +18,7 @@ export type SearchType = 'tracks' | 'albums' | 'artists';
 
 export const SEARCH_TYPES: readonly SearchType[] = ['tracks', 'albums', 'artists'];
 
-/** Below three characters the trigram index is noise; the field stays quiet (DESIGN.md §4.20). */
+/** Below two characters the trigram index is noise; the field stays quiet (DESIGN.md §4.20). */
 export const searchMinQueryLength = 2;
 
 /** The contract's per-group cap; the client asks for the maximum (`LimitSearch`). */

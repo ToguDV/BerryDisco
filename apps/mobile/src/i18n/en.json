@@ -136,7 +136,8 @@
     },
     "previous": "Previous",
     "next": "Next",
-    "continueFrom": "Continue from {time}"
+    "continueFrom": "Continue from {time}",
+    "dismissResume": "Dismiss"
   },
   "library": {
     "title": "Library",
