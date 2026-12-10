@@ -256,13 +256,23 @@ function mapItem(row: RawItemRow, track: Track | null): PlaylistItem {
   };
 }
 
+/**
+ * The playlist row, or 404. Mutating callers pass `forUpdate` so the row lock serialises the
+ * read-modify-write that follows (`count(*)` then `INSERT`, or a `±1` position shift): without
+ * it two concurrent writers read the same count and write the same position, and
+ * `playlist_items` has no unique constraint on `(playlist_id, position)` to catch it. It is the
+ * same row lock `UPDATE playlists SET updated_at = now()` already takes at the end of each
+ * mutation, acquired before the read instead of after it.
+ */
 async function requirePlaylistRow(
   sql: Sql,
   id: string,
+  options: { forUpdate?: boolean } = {},
 ): Promise<RawPlaylistRow> {
   const rows = await sql<RawPlaylistRow[]>`
     SELECT p.id, p.name, p.description, p.is_smart, p.rules, p.created_at, p.updated_at
     FROM playlists p WHERE p.id = ${id}
+    ${options.forUpdate ? sql`FOR UPDATE` : sql``}
   `;
   if (!rows[0]) {
     throw errors.notFound('The requested playlist does not exist.', { resource: 'playlist', id });
@@ -357,7 +367,7 @@ async function mutationItems(
     SELECT pi.id, pi.playlist_id, pi.track_id, pi.position, pi.added_at
     FROM playlist_items pi
     WHERE pi.playlist_id = ${playlistId} AND pi.id IN ${sql(itemIds)}
-    ORDER BY pi.position ASC
+    ORDER BY pi.position ASC, pi.id ASC
   `;
   return rows.map((row) => mapItem(row, null));
 }
@@ -374,7 +384,7 @@ async function addPlaylistItemsTx(
   playlistId: string,
   input: PlaylistItemsAdd,
 ): Promise<{ playlistId: string; itemCount: number; items: PlaylistItem[] }> {
-  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId);
+  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId, { forUpdate: true });
   if (playlist.is_smart) {
     throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
       reason: 'smart_playlist_read_only',
@@ -442,7 +452,7 @@ async function replacePlaylistItemsTx(
   playlistId: string,
   input: PlaylistItemsReplace,
 ): Promise<{ playlistId: string; itemCount: number; items: PlaylistItem[] }> {
-  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId);
+  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId, { forUpdate: true });
   if (playlist.is_smart) {
     throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
       reason: 'smart_playlist_read_only',
@@ -495,7 +505,7 @@ async function removePlaylistItemTx(
   playlistId: string,
   itemId: string,
 ): Promise<void> {
-  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId);
+  const playlist = await requirePlaylistRow(tx as unknown as Sql, playlistId, { forUpdate: true });
   if (playlist.is_smart) {
     throw errors.conflict('Smart playlists are computed from rules and are read-only.', {
       reason: 'smart_playlist_read_only',
