@@ -29,6 +29,7 @@ export function ResumePrompt(): ReactNode {
   const queueLength = usePlayer((state) => state.queue.length);
   const playQueue = usePlayer((state) => state.playQueue);
   const showToast = useUi((state) => state.showToast);
+  const toast = useUi((state) => state.toast);
   const [offeredKey, setOfferedKey] = useState<string | null>(null);
 
   const capable = session?.signedIn === true && hasPlaybackResume(session.serverInfo ?? undefined);
@@ -60,7 +61,9 @@ export function ResumePrompt(): ReactNode {
     if (!readyCandidate || !readyTrack) return;
     if (!isResumableAt(readyCandidate.positionMs, readyTrack.durationMs)) return;
     if (usePlayer.getState().queue.length > 0) return;
-    if (useUi.getState().toast) return;
+    // Not settled while another toast is showing: `toast` is a dependency below, so the
+    // effect re-runs when that toast clears and the offer is still made once this session.
+    if (toast) return;
     const key = offerKey(readyCandidate.deviceId, readyCandidate.trackId, readyCandidate.startedAt);
     settled.add(key);
     setOfferedKey(key);
@@ -73,7 +76,7 @@ export function ResumePrompt(): ReactNode {
         playQueue([readyTrack], 0, artists, { startMs: readyCandidate.positionMs });
       },
     });
-  }, [readyCandidate, readyTrack, playQueue, showToast]);
+  }, [readyCandidate, readyTrack, playQueue, showToast, toast]);
 
   return null;
 }

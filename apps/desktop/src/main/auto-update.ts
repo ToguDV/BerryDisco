@@ -6,7 +6,7 @@
  * Release whose tag equals the feed `version`. This module is the consuming half §8.2 specifies:
  * `autoDownload: true`, `autoInstallOnAppQuit: true`, a check on launch and every 6 h,
  * `allowPrerelease` only for `-rc.` builds, the resolved feed URL logged, and an unsigned-build
- * dialog before an install. ([ADR-0021](../../../../docs/adr/0022-desktop-auto-update.md))
+ * dialog before an install. ([ADR-0022](../../../../docs/adr/0022-desktop-auto-update.md))
  *
  * Two honesty constraints shape the code:
  *

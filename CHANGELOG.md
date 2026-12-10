@@ -15,8 +15,8 @@ are met (first `1.0.0`).
   track first (previous walks it backwards; adds, play-next, removals and reorders remap it),
   repeat cycles off → all → one (repeat-one restarts at a natural end; manual next still
   advances), and telemetry now reports `positionMs`. When the server advertises
-  `playback.resume`, another device's mid-track stop is offered once per session as a data-only
-  dialog and resumes through a pending seek. The capability-gated Recommendations screen lists
+  `playback.resume`, another device's mid-track stop is offered once per session as a
+  persistent toast (never a modal) and resumes through a pending seek. The capability-gated Recommendations screen lists
   forgotten favourites and the discovery mix with each row's server `reason` visible, the track
   panel gains `Play radio` seeded by that track, and the queue keeps the reason while a radio
   queue plays. Settings → Updates shows the auto-update phase main pushes over
@@ -89,7 +89,8 @@ are met (first `1.0.0`).
   `TRANSCODE_CACHE_MAX_MB` (default 4096) with least-recently-used eviction by mtime; `library.gc`
   reaps derivatives whose digest no track owns. Tests cover the job, the cache hit (ffmpeg not
   invoked twice), LRU eviction and the HTTP behaviour end to end (ADR-0021, TESTING §3.7).
-- **M4 audio analysis: `track_features` backfilled by the worker.** Migration 0006 adds one
+- **M4 audio analysis: `track_features` backfilled by the worker.** Migration 0008
+  (`0008_track_features.sql`) adds one
   row per analysed track (bpm, key/scale, energy, valence, loudness, danceability, a 512-dim
   embedding as `double precision[]` — the shipped Postgres images carry no pgvector). The new
   low-priority `features.analyze` queue (`apps/worker/src/features/`) decodes each track with
@@ -212,6 +213,17 @@ are met (first `1.0.0`).
   file by default behind a typed confirmation, instead of "remove from the index, bytes stay"
   deferred to M3. `PRODUCT_SPEC` AC-29 keeps its cascade promise and gains AC-30 for the client
   path.
+
+### Fixed
+
+- **Desktop playback/recs slice: counts, references and two renderer states corrected.** The
+  resume entry above now says persistent toast, not dialog; `track_features` is migration 0008;
+  the auto-update header cites ADR-0022; TESTING/AGENTS read 9 journey spec files / 13 tests /
+  10 axe scans, 19 desktop unit files / 183 cases, and `verify` gains its `contract:lint` step
+  (step 3, later steps renumbered). `ResumePrompt` no longer loses its offer when another toast
+  is on screen when the track fetch resolves (the toast is now an effect dependency; the offer
+  is settled only once shown), and Settings → Updates reads `Unknown`, not `Current`, before
+  main reports a phase. No physical-device or signed-build run is claimed.
 
 ## [0.1.1] - 2026-12-09
 

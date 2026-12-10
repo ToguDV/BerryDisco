@@ -117,8 +117,8 @@ the owner too, so every change lands through a pull request (`docs/ops/CI_CD.md`
 ## 7. Verification commands
 
 ```bash
-pnpm verify            # docs:check → contract:check → typecheck → lint → test → contract:types + git diff → tokens + git diff
-pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the twelve Playwright tests; no visible window (ADR-0020)
+pnpm verify            # docs:check → contract:check → contract:lint → typecheck → lint → test → contract:types + git diff → tokens + git diff
+pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the thirteen Playwright tests; no visible window (ADR-0020)
 pnpm docs:check        # broken relative links, missing anchors, ADR index, status lines
 ```
 
@@ -129,11 +129,12 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | --- | --- | --- |
 | 1 | `pnpm docs:check` | Links, anchors, ADR index, status lines |
 | 2 | `pnpm contract:check` | The OpenAPI document resolves, every operation has an id and a row in `API.md`, committed types are current |
-| 3 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
-| 4 | `pnpm lint` | `eslint .` (no prettier in this repo) |
-| 5 | `pnpm test` | `vitest run`: unit, integration and security (49 files, 393 cases on 2026-12-10, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
-| 6 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
-| 7 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
+| 3 | `pnpm contract:lint` | Redocly lint (`redocly lint`, `recommended` ruleset in `redocly.yaml`) over `docs/api/openapi.yaml` |
+| 4 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
+| 5 | `pnpm lint` | `eslint .` (no prettier in this repo) |
+| 6 | `pnpm test` | `vitest run`: unit, integration and security — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 7 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
+| 8 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
 Not covered by `verify`, and therefore run by hand when you touch that area: `pnpm --dir
 apps/mobile typecheck`, `pnpm --dir apps/mobile test`, `pnpm --dir apps/mobile test:e2e:design` and

@@ -89,7 +89,9 @@ Anything else is a design failure wearing copy as a disguise.
 - No subtitles under buttons, no inline "learn more", no onboarding paragraphs.
 - Empty state: icon + at most three words + one action (`Library empty` + Upload).
 - A list row has at most one secondary line, and only data (artist, duration) — never an
-  explanation of the row.
+  explanation of the row. The sole exception is a recommendation row (§4 #21): its secondary
+  line may also carry the server's `reason` label, which is server data about that row, not
+  explanatory copy written by the interface.
 - Toast: four words (`Upload complete`).
 - Error: one line, twelve words, one action.
 

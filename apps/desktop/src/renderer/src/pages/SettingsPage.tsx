@@ -21,8 +21,11 @@ function autoUpdateLabel(state: AutoUpdateState | null): string {
       return 'Failed';
     case 'off':
       return 'Off';
-    default:
+    case 'idle':
       return 'Current';
+    default:
+      // No state from main yet (or the bridge failed): do not claim 'Current' unproven.
+      return 'Unknown';
   }
 }
 

@@ -62,6 +62,7 @@ pnpm test:unit                # fast tests, no database
 pnpm test:integration         # real Postgres + temp filesystem (needs Docker)
 pnpm coverage                 # pnpm test + v8 coverage, then the floors in coverage.thresholds
 pnpm contract:check           # OpenAPI references, API.md coverage, generated-type drift
+pnpm contract:lint            # Redocly lint of openapi.yaml (runs inside verify)
 pnpm contract:types           # regenerate packages/contracts/src/generated/openapi.d.ts
 pnpm tokens                   # regenerate packages/design-tokens/dist from design/tokens.json
 pnpm build                    # bundle dist/{server,worker,cli}.js
