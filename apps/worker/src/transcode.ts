@@ -10,7 +10,7 @@
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   derivativeProfileByName,
   derivativeProfileFor,
@@ -110,6 +110,12 @@ export function createFfmpegRunner(options: {
       });
       let stderr = '';
       let settled = false;
+      // ffmpeg echoes the absolute input path in its own errors; a job log must not carry it
+      // (SECURITY invariant 3). The source is the operand after `-i`, which `ffmpegArgs` fixes.
+      const sourceIndex = args.indexOf('-i');
+      const sourcePath = sourceIndex === -1 ? null : args[sourceIndex + 1] ?? null;
+      const redact = (text: string): string =>
+        sourcePath ? text.split(sourcePath).join(basename(sourcePath)) : text;
       const finish = (error?: Error): void => {
         if (settled) return;
         settled = true;
@@ -132,7 +138,7 @@ export function createFfmpegRunner(options: {
           finish(new Error(`transcode_timeout after ${timeoutMs} ms (${signal ?? 'killed'})`));
           return;
         }
-        const tail = stderr.trim().split('\n').slice(-3).join(' | ');
+        const tail = redact(stderr).trim().split('\n').slice(-3).join(' | ');
         finish(new Error(`ffmpeg_exit_${String(code)}${tail ? `: ${tail}` : ''}`));
       });
     });
