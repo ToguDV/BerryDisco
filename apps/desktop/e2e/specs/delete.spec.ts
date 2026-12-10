@@ -151,12 +151,12 @@ test('delete: keeping the file leaves the index without it, and a rescan re-inde
     // irreversible is left to confirm (ADR-0019 §3).
     await dialog.getByRole('checkbox', { name: 'Also delete the audio files from the server' }).uncheck();
     await expect(dialog.getByLabel('Type DELETE to confirm')).toHaveCount(0);
-    await expect(dialog).toContainText('This removes 1 track from your library.');
-    // The promise, not the rendered wording: the singular sentence this dialog renders says "The
-    // audio file stay on the server and a rescan adds them back", where DESIGN.md §6.4 asks for
-    // "stays" and "it back". That copy defect is reported with this journey; pinning the wrong
-    // sentence here would make it the expected behaviour.
-    await expect(dialog).toContainText('on the server and a rescan adds');
+    // One sentence that agrees with its count (`DESIGN.md` §6.4): the singular says "file stays …
+    // adds it back". Asserted in full, because the wrong agreement is the defect this journey
+    // found in its first run and a prefix would not catch a relapse.
+    await expect(dialog).toContainText(
+      'This removes 1 track from your library. The audio file stays on the server and a rescan adds it back.',
+    );
 
     await dialog.getByRole('button', { name: 'Remove from library' }).click();
     await expect(dialog).toHaveCount(0);

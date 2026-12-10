@@ -30,14 +30,17 @@ export function DeleteTracksDialog({
 
   const count = plural(trackIds.length, 'track');
   const confirmed = !deleteFiles || typed.trim().toUpperCase() === 'DELETE';
-  const title =
-    trackIds.length === 1
-      ? `Remove ${trackTitle ? `“${trackTitle}”` : 'this track'}?`
-      : `Remove ${count}?`;
+  const single = trackIds.length === 1;
+  const title = single
+    ? `Remove ${trackTitle ? `“${trackTitle}”` : 'this track'}?`
+    : `Remove ${count}?`;
 
+  // One sentence that agrees with its count (`DESIGN.md` §6.4): "the audio file stays … adds it
+  // back" for one row, "the audio files stay … adds them back" for several. A plural sentence with
+  // a singular subject reads as a bug, which is what the e2e journey caught.
   const body = deleteFiles
-    ? `This removes ${count} from your library and deletes the audio ${trackIds.length === 1 ? 'file' : 'files'} from the server. It cannot be undone.`
-    : `This removes ${count} from your library. The audio ${trackIds.length === 1 ? 'file' : 'files'} stay on the server and a rescan adds them back.`;
+    ? `This removes ${count} from your library and deletes the audio ${single ? 'file' : 'files'} from the server. It cannot be undone.`
+    : `This removes ${count} from your library. The audio ${single ? 'file stays' : 'files stay'} on the server and a rescan adds ${single ? 'it' : 'them'} back.`;
 
   return (
     <Modal
