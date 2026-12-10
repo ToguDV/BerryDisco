@@ -315,6 +315,17 @@ are met (first `1.0.0`).
   is the 0.2 % of pixels) and makes `pnpm test:e2e:visual` package the app first, as
   `test:e2e:desktop` does, instead of failing on a clean tree for a missing
   `release/linux-unpacked/berrydisco`.
+- **The recommendations, auto-update and desktop-QA slices are integrated, and the counts they
+  carried are restated against the merged tree.** `GET /server/info`'s response example in
+  `openapi.yaml` now lists the `recommendations` capability *after* the M3 capabilities
+  (`search`, `stats.detail`, `playback.resume`, `library.organise`) instead of in place of them;
+  ADR-0012 keeps the track-features implementation note and gains a second one for the three
+  recommendation surfaces, because the analysis pass exists while no surface ranks on it yet;
+  and the generated contract types are regenerated from the merged document rather than picked
+  from one side. Measured after the merge: `pnpm verify` reports 67 files / 563 cases (AGENTS.md
+  §7 said 559, and TESTING.md's desktop unit row said fifteen files / 144 cases), so both now say
+  563 cases and sixteen desktop files / 159 cases — the row names `main/auto-update.test.ts`, which
+  the auto-update slice added and no test row listed.
 
 ## [0.1.1] - 2026-12-09
 
