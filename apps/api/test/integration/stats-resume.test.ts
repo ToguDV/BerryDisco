@@ -118,7 +118,8 @@ describe('stats.detail and playback.resume', () => {
     expect(info.body.features).toMatchObject({
       statsDetail: true,
       multiDeviceResume: true,
-      search: false,
+      // Search shipped in the same contract revision (`feat/search-api`), so the flag is on.
+      search: true,
     });
   });
 
