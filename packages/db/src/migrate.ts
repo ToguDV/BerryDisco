@@ -92,22 +92,35 @@ export async function migrate(sql: Sql, dir = findMigrationsDir()): Promise<stri
   return applied;
 }
 
+export interface SchemaCurrentOptions {
+  /** Polls before giving up. 30 × 2 s is the documented 60 s boot window. */
+  attempts?: number;
+  /** Poll interval. A test shortens both so the refusal path costs milliseconds. */
+  delayMs?: number;
+}
+
 /**
  * The worker must not run against a schema that has not been migrated yet.
  * It waits briefly, then fails with an actionable message instead of producing
  * half-written rows.
  */
-export async function assertSchemaCurrent(sql: Sql, dir = findMigrationsDir()): Promise<void> {
+export async function assertSchemaCurrent(
+  sql: Sql,
+  dir = findMigrationsDir(),
+  options: SchemaCurrentOptions = {},
+): Promise<void> {
+  const attempts = options.attempts ?? 30;
+  const delayMs = options.delayMs ?? 2_000;
   const expected = await listMigrations(dir);
   let missing: string[] = [];
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const rows = await sql<{ name: string }[]>`
       SELECT name FROM schema_migrations
     `.catch(() => [] as { name: string }[]);
     const done = new Set(rows.map((row) => row.name));
     missing = expected.filter((file) => !done.has(file));
     if (missing.length === 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   throw new Error(
     `Database schema is behind by: ${missing.join(', ')}. Start the API once to apply migrations.`,

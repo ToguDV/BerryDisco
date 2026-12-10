@@ -186,6 +186,54 @@ describe('migrate', () => {
     await expect(assertSchemaCurrent(sql, dir)).rejects.toThrow(/NNNN_lower_snake_case/);
   });
 
+  it('waits through a migration another process applies, instead of refusing to boot', async () => {
+    const dir = await scratchMigrations({
+      '0997_late.sql': 'CREATE TABLE migrate_late (x integer);\n',
+    });
+    scratchDirs.push(dir);
+
+    // The API applies it ~30 ms in; the worker is already waiting on the boot window.
+    const applying = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await migrate(sql, dir);
+    })();
+    await expect(
+      assertSchemaCurrent(sql, dir, { attempts: 20, delayMs: 20 }),
+    ).resolves.toBeUndefined();
+    await applying;
+    const rows = await sql<{ exists: boolean }[]>`
+      SELECT to_regclass('public.migrate_late') IS NOT NULL AS exists
+    `;
+    expect(rows[0]?.exists).toBe(true);
+  });
+
+  it('refuses to boot after the window and names every pending file', async () => {
+    const dir = await scratchMigrations({
+      '0996_first.sql': 'CREATE TABLE migrate_first (x integer);\n',
+      '0996_second.sql': 'CREATE TABLE migrate_second (x integer);\n',
+    });
+    scratchDirs.push(dir);
+
+    // The clock is injected so the refusal costs milliseconds: the production budget is 30 x 2 s.
+    // The scratch dir carries the real migrations too, so only the two names are asserted.
+    let refusal: Error | null = null;
+    try {
+      await assertSchemaCurrent(sql, dir, { attempts: 2, delayMs: 5 });
+    } catch (error) {
+      refusal = error as Error;
+    }
+    expect(refusal).not.toBeNull();
+    expect(refusal!.message).toMatch(/Database schema is behind by/);
+    expect(refusal!.message).toMatch(/0996_first\.sql/);
+    expect(refusal!.message).toMatch(/0996_second\.sql/);
+
+    // Once applied, the same call returns without waiting a full window.
+    await migrate(sql, dir);
+    await expect(
+      assertSchemaCurrent(sql, dir, { attempts: 1, delayMs: 1 }),
+    ).resolves.toBeUndefined();
+  });
+
   it('records an empty migration so assertSchemaCurrent converges', async () => {
     const dir = await scratchMigrations({ '0999_empty.sql': '' });
     scratchDirs.push(dir);
