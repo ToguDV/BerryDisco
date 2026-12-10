@@ -10,6 +10,7 @@
  * needs no `<Redirect>` here and there is still exactly one description of the route.
  */
 
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
@@ -33,6 +34,7 @@ import {
   type ServerInfoRepository,
 } from '../data/serverInfoRepository';
 import { serverDescriptionLine } from '../domain/serverDescription';
+import { useCapability } from './useCapability';
 import { useServerInfo } from './useServerInfo';
 
 export type SettingsScreenProps = {
@@ -46,6 +48,8 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
   const busy = useAuth((state) => state.busy);
   const signOut = useAuth((state) => state.signOut);
   const server = useServerInfo(origin, repository);
+  const stats = useCapability('stats.detail', repository);
+  const router = useRouter();
   // `ListTile(enabled:)` in the Flutter screen: a row with no account behind it does nothing.
   const canSignOut = !busy && account !== null;
   // Signing out is an access action, so it is a confirm, not a tap (DESIGN.md §2, §6.4). One
@@ -76,6 +80,26 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
             testID="settings-capabilities"
           />
         ) : null}
+
+        <SectionHeader title={t('settings.librarySection')} />
+        <ListRow
+          title={t('stats.title')}
+          leading={
+            <Icon
+              name="clock"
+              size={theme.size.icon.md}
+              color={stats.available ? toneColor.tertiary : toneColor.disabled}
+            />
+          }
+          onPress={stats.available ? () => router.push('/stats') : undefined}
+          testID="settings-stats"
+        />
+        <ListRow
+          title={t('downloads.title')}
+          leading={<Icon name="hard-drive" size={theme.size.icon.md} color={toneColor.tertiary} />}
+          onPress={() => router.push('/offline')}
+          testID="settings-downloads"
+        />
 
         <SectionHeader title={t('settings.accountSection')} />
         <ListRow

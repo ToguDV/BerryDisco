@@ -41,6 +41,14 @@ export const apiConfig = {
     chunkTimeoutMs: 60_000,
   },
   coverCacheMaxAgeMs: 7 * 24 * 60 * 60 * 1000,
+  downloads: {
+    /**
+     * What explicit downloads may occupy before the least recently used one is evicted
+     * (`ADR-0007`: eviction is part of M3, not a later optimisation). 2 GiB is roughly 60 FLAC
+     * albums or 400 MP3 ones, and small enough that a phone with a full disk still works.
+     */
+    budgetBytes: 2 * 1024 * 1024 * 1024,
+  },
 } as const;
 
 export function isHttps(origin: string): boolean {

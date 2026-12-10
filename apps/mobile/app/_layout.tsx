@@ -9,6 +9,9 @@ import { BottomNav } from '@/design/components/BottomNav';
 import type { IconRef } from '@/design/components';
 import { theme } from '@/design/theme';
 import { useDevAutoSignIn } from '@/features/auth/presentation/useDevAutoSignIn';
+// Side-effect import: the download engine registers itself as the player's offline source
+// resolver at module load, so a cold start resolves a downloaded queue before the first play.
+import '@/features/downloads/presentation/downloadsRuntime';
 import { configureBackgroundAudio } from '@/features/player/data/expoAudioEngine';
 import { MiniPlayer } from '@/features/player/presentation/MiniPlayer';
 import { useTelemetryLifecycle } from '@/features/telemetry/presentation/useTelemetryLifecycle';

@@ -1,0 +1,101 @@
+/**
+ * The three `stats.detail` rankings over the shared API client.
+ *
+ * The window is optional and the sort is the contract's own vocabulary (`playCount`,
+ * `lastPlayedAt`, `totalMsPlayed`), so the screen never invents an ordering: the server ranks.
+ * Rows are mapped loosely — a field a proxy drops becomes `''`/`0`, never `undefined` on screen.
+ */
+
+import type { ApiClient } from '@/api/client';
+import type { components } from '@/api/schema.g';
+import { api } from '@/core/services';
+
+import type { AlbumStat, ArtistStat, TrackStat } from '../domain/stats';
+
+type WireTrackStats = components['schemas']['TrackStatsList'];
+type WireAlbumStats = components['schemas']['AlbumStatsList'];
+type WireArtistStats = components['schemas']['ArtistStatsList'];
+
+/** How many rows a section asks for: one screenful, ranked, no cursor by contract. */
+export const statsLimit = 20;
+
+export type StatsSort = 'playCount' | 'lastPlayedAt' | 'totalMsPlayed';
+
+export type StatsWindow = { from?: string; to?: string; sort?: StatsSort };
+
+export type StatsRepository = {
+  tracks(window?: StatsWindow): Promise<TrackStat[]>;
+  albums(window?: StatsWindow): Promise<AlbumStat[]>;
+  artists(window?: StatsWindow): Promise<ArtistStat[]>;
+};
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function nullableText(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+export class ApiStatsRepository implements StatsRepository {
+  constructor(private readonly apiClient: ApiClient = api) {}
+
+  async tracks(window: StatsWindow = {}): Promise<TrackStat[]> {
+    const page = await this.apiClient.request<WireTrackStats>('/server/stats/tracks', {
+      query: queryOf(window),
+    });
+    return (page.items ?? []).map((row) => ({
+      trackId: text(row.trackId),
+      title: text(row.title),
+      albumId: text(row.albumId),
+      albumTitle: text(row.albumTitle),
+      albumArtistName: text(row.albumArtistName),
+      playCount: count(row.playCount),
+      lastPlayedAt: nullableText(row.lastPlayedAt),
+      totalMsPlayed: count(row.totalMsPlayed),
+      completedCount: count(row.completedCount),
+    }));
+  }
+
+  async albums(window: StatsWindow = {}): Promise<AlbumStat[]> {
+    const page = await this.apiClient.request<WireAlbumStats>('/server/stats/albums', {
+      query: queryOf(window),
+    });
+    return (page.items ?? []).map((row) => ({
+      albumId: text(row.albumId),
+      title: text(row.title),
+      albumArtistName: text(row.albumArtistName),
+      playCount: count(row.playCount),
+      lastPlayedAt: nullableText(row.lastPlayedAt),
+      totalMsPlayed: count(row.totalMsPlayed),
+      completedCount: count(row.completedCount),
+      playedTrackCount: count(row.playedTrackCount),
+    }));
+  }
+
+  async artists(window: StatsWindow = {}): Promise<ArtistStat[]> {
+    const page = await this.apiClient.request<WireArtistStats>('/server/stats/artists', {
+      query: queryOf(window),
+    });
+    return (page.items ?? []).map((row) => ({
+      artistId: text(row.artistId),
+      name: text(row.name),
+      playCount: count(row.playCount),
+      lastPlayedAt: nullableText(row.lastPlayedAt),
+      totalMsPlayed: count(row.totalMsPlayed),
+      completedCount: count(row.completedCount),
+      playedTrackCount: count(row.playedTrackCount),
+    }));
+  }
+}
+
+function queryOf(window: StatsWindow) {
+  return { from: window.from, to: window.to, sort: window.sort, limit: statsLimit };
+}
+
+/** The app's instance; the screen accepts a repository by prop for tests. */
+export const statsRepository: StatsRepository = new ApiStatsRepository(api);

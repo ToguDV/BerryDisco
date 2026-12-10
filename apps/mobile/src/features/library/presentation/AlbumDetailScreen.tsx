@@ -19,6 +19,8 @@ import { formatCount, formatDurationMs } from '../domain/format';
 import type { Album, Track } from '../domain/entities';
 import { orderAlbumTracks } from '../domain/ordering';
 import { trackQuery } from '../domain/queries';
+import { KeepOfflineAction } from '@/features/downloads/presentation/KeepOfflineAction';
+import type { DownloadsController } from '@/features/downloads/presentation/downloadsRuntime';
 import { libraryRepository, type LibraryRepository } from '../data/libraryApiRepository';
 import { libraryKeys } from './queryKeys';
 import { useEntityQuery } from './useEntityQuery';
@@ -32,6 +34,11 @@ const idOfTrack = (track: Track): string => track.id;
 export type AlbumDetailScreenProps = {
   albumId: string;
   repository?: LibraryRepository;
+  /**
+   * The download list. The route injects it; when it is absent (screen tests that only assert the
+   * album) no `Keep offline` control renders and no `expo-sqlite` is loaded.
+   */
+  downloads?: DownloadsController;
 };
 
 /**
@@ -43,6 +50,7 @@ export type AlbumDetailScreenProps = {
 export function AlbumDetailScreen({
   albumId,
   repository = libraryRepository,
+  downloads,
 }: AlbumDetailScreenProps) {
   const router = useRouter();
   const back = () => router.back();
@@ -74,6 +82,7 @@ export function AlbumDetailScreen({
               <AlbumHeader
                 album={album.data}
                 onPlay={ordered.length > 0 ? () => playFrom(ordered, 0, album.data?.title ?? '') : undefined}
+                {...(downloads ? { downloads: { controller: downloads, tracks: ordered } } : {})}
               />
               <SectionHeader title={t('library.sections.tracks')} />
             </>
@@ -96,7 +105,15 @@ export function AlbumDetailScreen({
   );
 }
 
-function AlbumHeader({ album, onPlay }: { album: Album; onPlay?: (() => void) | undefined }) {
+function AlbumHeader({
+  album,
+  onPlay,
+  downloads,
+}: {
+  album: Album;
+  onPlay?: (() => void) | undefined;
+  downloads?: { controller: DownloadsController; tracks: readonly Track[] };
+}) {
   const uri = useCover({ kind: 'album', id: album.id, hasCover: album.hasCover });
   const meta = [
     album.albumArtistName,
@@ -123,6 +140,13 @@ function AlbumHeader({ album, onPlay }: { album: Album; onPlay?: (() => void) | 
       </BerryText>
       {onPlay ? (
         <PlayButton label={t('library.playAlbum')} onPress={onPlay} style={styles.play} />
+      ) : null}
+      {downloads ? (
+        <KeepOfflineAction
+          albumId={album.id}
+          tracks={downloads.tracks}
+          controller={downloads.controller}
+        />
       ) : null}
     </View>
   );
