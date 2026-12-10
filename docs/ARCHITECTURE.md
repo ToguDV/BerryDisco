@@ -394,6 +394,10 @@ Non-obvious choices:
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
+  Recommendations read the same rows the same way: no precomputed table, no nightly batch, no
+  state outside Postgres. The three surfaces are bounded queries merged with explicit `reason`
+  labels (`recommendations.ts`), so the feature exists before audio analysis and does not change
+  shape when `track_features`/`track_embeddings` are populated.
 - **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
@@ -419,12 +423,20 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items` — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Playback | `POST /playback/events` |
+| Recommendations | `GET /recommendations/radio`, `GET /recommendations/forgotten`, `GET /recommendations/discovery` — deterministic rows derived from the index and play history, each with a `reason` (M4) |
 | Search | `GET /search` (M3, reserved in the contract) |
 
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
 (`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list
 endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, and
 **`X-Request-Id`** echoed in every response and in logs.
+
+Recommendations are the one read surface whose answer depends on history rather than only on the
+index, so they state their basis instead of hiding it: every row carries `similar_to`,
+`because_you_play` or `rediscover`, the ordering is deterministic, and an empty library or a
+library with no plays is a 200 with fewer (or zero) rows, never an error. The ranking is
+metadata-first until ADR-0012's audio features land, which is why the same endpoint can ship in
+M4 before the analysis pass exists.
 
 ---
 

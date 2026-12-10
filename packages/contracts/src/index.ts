@@ -18,6 +18,9 @@ export type ImportJob = Schema['ImportJob'];
 export type ServerInfo = Schema['ServerInfo'];
 export type ServerStats = Schema['ServerStats'];
 export type PlaybackEvent = Schema['PlaybackEvent'];
+export type RecommendationItem = Schema['RecommendationItem'];
+export type RecommendationReason = RecommendationItem['reason'];
+export type RecommendationList = Schema['RecommendationList'];
 export type Paginated<T> = { items: T[]; nextCursor: string | null; total?: number };
 export type ApiErrorBody = Schema['Error'];
 
@@ -31,6 +34,12 @@ export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
 /** `GET /imports?ids=` ceiling: one poll covers at most this many import jobs. */
 export const MAX_IMPORT_BATCH = 100;
+/**
+ * `GET /recommendations/*` size, mirroring the contract's `LimitRecommendations`. Twenty is the
+ * exit criterion's list length (ROADMAP M4); fifty is the ceiling a caller may ask for.
+ */
+export const DEFAULT_RECOMMENDATION_LIMIT = 20;
+export const MAX_RECOMMENDATION_LIMIT = 50;
 
 export const CAPABILITIES = [
   'auth.refresh-rotation',
@@ -47,6 +56,7 @@ export const CAPABILITIES = [
   'collections.smart',
   'tracks.filter.metadataConfidence',
   'playback.events',
+  'recommendations',
 ] as const;
 
 export type ErrorCode =
@@ -515,6 +525,23 @@ export const importIdsQuerySchema = z.object({
     ),
 });
 
+const recommendationLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_RECOMMENDATION_LIMIT)
+  .default(DEFAULT_RECOMMENDATION_LIMIT);
+
+/** `GET /recommendations/radio` — the seed is a track, album or artist id plus its kind. */
+export const recommendationRadioQuerySchema = z.object({
+  seedType: z.enum(['track', 'album', 'artist']),
+  seedId: uuid,
+  limit: recommendationLimitSchema,
+});
+
+/** `GET /recommendations/forgotten` and `/recommendations/discovery`. */
+export const recommendationQuerySchema = z.object({ limit: recommendationLimitSchema });
+
 export const collectionTrackQuerySchema = trackQuerySchema.omit({
   albumId: true,
   artistId: true,
@@ -544,6 +571,8 @@ export type PlaylistQuery = z.infer<typeof playlistQuerySchema>;
 export type PlaylistItemQuery = z.infer<typeof playlistItemQuerySchema>;
 export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
 export type ImportIdsQuery = z.infer<typeof importIdsQuerySchema>;
+export type RecommendationRadioQuery = z.infer<typeof recommendationRadioQuerySchema>;
+export type RecommendationQuery = z.infer<typeof recommendationQuerySchema>;
 
 export function formatZodIssues(error: z.ZodError): { path: string; message: string }[] {
   return error.issues.map((issue) => ({

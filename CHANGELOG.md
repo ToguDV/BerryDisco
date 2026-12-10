@@ -10,6 +10,23 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Recommendations exist, and every row explains itself.** M4's three surfaces are served from
+  the track index and play history with no new table, no model and no external service:
+  `GET /recommendations/radio?seedType=track|album|artist&seedId=…` returns 20 rows by default,
+  never the track seed (an album or artist seed is a similarity source, not a ban), ordering
+  metadata similarity (album, album artist, genre, year ±10) before the recency-weighted play
+  score and then untouched tracks; `GET /recommendations/forgotten` lists tracks played at least
+  once and silent for 30 days, most-played first; `GET /recommendations/discovery` lists
+  never-played tracks nearest the account's most-played genres and album artists. Each row carries
+  `reason` (`similar_to`, `because_you_play`, `rediscover`), the order is deterministic, and
+  `GET /server/info` now advertises the `recommendations` capability and
+  `features.recommendations: true`. Cold start degrades honestly: with no play history radio
+  fills from metadata and labels the fill `rediscover`, Discovery returns the newest never-played
+  tracks, and Forgotten favourites is empty; an empty library answers `200 {items: []}`.
+  Contract-first: the three paths and the `RecommendationList`/`RecommendationItem` schemas went
+  into `docs/api/openapi.yaml` before the Zod query schemas and the generated types (API.md §15,
+  ARCHITECTURE §6/§7). Audio-feature similarity (ADR-0012 signal 1) is not populated yet, so
+  `similar_to` means metadata resemblance, not "sounds like".
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
   remove a mis-tagged import was `curl`. This adds `POST /tracks/delete` — one request per

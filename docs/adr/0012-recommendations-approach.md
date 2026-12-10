@@ -73,3 +73,14 @@ explain itself is a black box the user will not trust with their library.
 M4 ships and quality is poor with content features alone (then consider opt-in federated
 collaborative signals across instances — a privacy-sensitive, separate ADR), or a second user
 profile is ever introduced, which would make collaborative filtering viable locally.
+
+## Implementation note (2026-12-10)
+
+The behavioural signal and the three surfaces shipped first, because they need no new table:
+`GET /recommendations/radio`, `/recommendations/forgotten` and `/recommendations/discovery` rank
+stored metadata (album, album artist, genre, release year ±10) and `play_events` in bounded SQL,
+and every row carries the `reason` this ADR requires (API.md §15). Content-based similarity is
+therefore currently metadata similarity; `track_features` and `track_embeddings` remain the
+unimplemented half (signal 1), and populating them changes the ranking inside `similar_to`
+without changing the response shape. The determinism and explainability requirements hold either
+way.
