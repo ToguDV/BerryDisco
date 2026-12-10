@@ -40,7 +40,8 @@
     "verify": "pnpm docs:check && pnpm contract:check && pnpm typecheck && pnpm lint && pnpm test && pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts && pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist",
     "test:db": "bash scripts/test-db.sh",
     "test:e2e": "pnpm test:e2e:desktop",
-    "test:e2e:desktop": "pnpm --filter @berrydisco/desktop package:dir && playwright test --config apps/desktop/e2e/playwright.config.ts",
+    "test:e2e:desktop": "pnpm --filter @berrydisco/desktop package:dir && playwright test --config apps/desktop/e2e/playwright.config.ts --project=journeys",
+    "test:e2e:visual": "playwright test --config apps/desktop/e2e/playwright.config.ts --project=visual",
     "build": "node scripts/build.mjs",
     "bench:browse": "tsx scripts/bench-browse.ts",
     "bench:upload": "tsx scripts/bench-upload.ts",
@@ -67,10 +68,12 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.36.0",
     "@playwright/test": "^1.65.2",
     "@types/node": "^24.5.2",
     "@vitest/coverage-v8": "3.2.4",
+    "axe-core": "^4.14.1",
     "esbuild": "^0.28.0",
     "eslint": "^9.36.0",
     "openapi-typescript": "^7.9.1",
