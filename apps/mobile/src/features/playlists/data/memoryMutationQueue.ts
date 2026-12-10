@@ -3,13 +3,16 @@ import type { MutationQueue, PlaylistMutation, QueuedMutation } from '../domain/
 /**
  * The offline queue in memory, for tests and for the host with no native SQLite driver.
  *
- * Same contract as `SqlitePlaylistMutationQueue`: one batch key, insertion order, discard only on
- * `acknowledge`. It is the implementation the replay rules are tested against (the pattern
- * `MemoryUploadQueue` established), because `expo-sqlite` needs a device.
+ * Same contract as `SqlitePlaylistMutationQueue`: one open batch key, insertion order, sealed before
+ * a send, discarded by `localId` only after the server acknowledged it. It is the implementation the
+ * replay rules are tested against (the pattern `MemoryUploadQueue` established), because
+ * `expo-sqlite` needs a device.
  */
 export class MemoryMutationQueue implements MutationQueue {
   private rows: QueuedMutation[] = [];
   private nextId = 1;
+  /** Keys that have been sent: a row may not join one, because the server stores its answer. */
+  private readonly sealed = new Set<string>();
 
   constructor(initial: readonly QueuedMutation[] = []) {
     this.rows = [...initial];
@@ -21,9 +24,10 @@ export class MemoryMutationQueue implements MutationQueue {
     options: { newKey: () => string; now: number },
   ): Promise<QueuedMutation> {
     const openKey = this.rows.at(-1)?.batchKey;
+    const batchKey = openKey !== undefined && !this.sealed.has(openKey) ? openKey : options.newKey();
     const row: QueuedMutation = {
       localId: this.nextId++,
-      batchKey: openKey ?? options.newKey(),
+      batchKey,
       operation,
       createdAt: options.now,
     };
@@ -35,8 +39,25 @@ export class MemoryMutationQueue implements MutationQueue {
     return this.rows.slice(0, Math.max(0, limit));
   }
 
-  async acknowledge(batchKey: string): Promise<void> {
-    this.rows = this.rows.filter((row) => row.batchKey !== batchKey);
+  async seal(
+    batchKey: string,
+    sent: readonly number[],
+    options: { newKey: () => string },
+  ): Promise<number> {
+    this.sealed.add(batchKey);
+    const sentIds = new Set(sent);
+    const tail = this.rows.filter((row) => row.batchKey === batchKey && !sentIds.has(row.localId));
+    if (tail.length === 0) return 0;
+    const freshKey = options.newKey();
+    this.rows = this.rows.map((row) =>
+      row.batchKey === batchKey && !sentIds.has(row.localId) ? { ...row, batchKey: freshKey } : row,
+    );
+    return tail.length;
+  }
+
+  async acknowledge(localIds: readonly number[]): Promise<void> {
+    const drop = new Set(localIds);
+    this.rows = this.rows.filter((row) => !drop.has(row.localId));
   }
 
   async count(): Promise<number> {

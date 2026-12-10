@@ -49,6 +49,8 @@ class FakeMutationServer {
   readonly applied: string[] = [];
   failNext = false;
   rejectWith: { status: number; code: string } | null = null;
+  /** Runs inside the request, before the answer: the seam for "an edit while one is in flight". */
+  duringFlight: (() => Promise<void>) | null = null;
   private readonly stored = new Map<string, unknown>();
   private readonly tokens = new TokenGate();
 
@@ -77,6 +79,11 @@ class FakeMutationServer {
         if (this.rejectWith) {
           // The contract's envelope: `{ error: { code } }` (API.md §3).
           return responseOf({ error: { code: this.rejectWith.code } }, this.rejectWith.status);
+        }
+        if (this.duringFlight) {
+          const hook = this.duringFlight;
+          this.duringFlight = null;
+          await hook();
         }
         const stored = this.stored.get(key);
         if (stored) return responseOf(stored, 200);
@@ -252,6 +259,66 @@ describe('MutationReplay', () => {
     expect(server.keys).toHaveLength(1);
   });
 
+  it('sends the 101st edit only on the next replay, under a key of its own', async () => {
+    const { server, queue, replay } = build();
+    for (let index = 0; index < 101; index += 1) {
+      await replay.enqueue({ type: 'remove_item', playlistId: 'p1', itemId: `i${index}` });
+    }
+    expect(await queue.count()).toBe(101);
+
+    const first = await replay.replay();
+
+    // The ceiling is 100 operations, so the tail is still queued — and still queued means the
+    // acknowledgement of the first 100 did not take it with them.
+    expect(first).toMatchObject({ kind: 'applied', appliedCount: 100 });
+    expect(await queue.count()).toBe(1);
+    expect(server.keys).toEqual(['POST /api/v1/playlists/mutations key-1']);
+    expect(server.applied).toHaveLength(100);
+
+    const second = await replay.replay();
+
+    expect(second).toMatchObject({ kind: 'applied', appliedCount: 1 });
+    expect(await queue.count()).toBe(0);
+    // A fresh key, not key-1: the server stores one answer per key, so reusing it would have
+    // answered the 101st edit with the response of the first 100 and applied nothing.
+    expect(server.keys).toEqual([
+      'POST /api/v1/playlists/mutations key-1',
+      'POST /api/v1/playlists/mutations key-2',
+    ]);
+    expect(server.bodies[1]).toEqual({
+      operations: [{ type: 'remove_item', playlistId: 'p1', itemId: 'i100' }],
+    });
+    expect(server.applied).toHaveLength(101);
+  });
+
+  it('an edit made while a replay is in flight stays pending instead of riding the sent key', async () => {
+    const { server, queue, replay } = build();
+    await replay.enqueue({ type: 'remove_item', playlistId: 'p1', itemId: 'i1' });
+    server.duringFlight = () => replay.enqueue({ type: 'add_items', playlistId: 'p1', trackIds: ['t9'] });
+
+    const first = await replay.replay();
+
+    // The batch was sealed before the request, so the body could not grow with the new edit and the
+    // edit's row landed under a new key.
+    expect(first).toMatchObject({ kind: 'applied', appliedCount: 1 });
+    expect(server.bodies[0]).toEqual({
+      operations: [{ type: 'remove_item', playlistId: 'p1', itemId: 'i1' }],
+    });
+    expect(await queue.count()).toBe(1);
+
+    const second = await replay.replay();
+
+    expect(second).toMatchObject({ kind: 'applied', appliedCount: 1 });
+    expect(await queue.count()).toBe(0);
+    expect(server.keys).toEqual([
+      'POST /api/v1/playlists/mutations key-1',
+      'POST /api/v1/playlists/mutations key-2',
+    ]);
+    expect(server.bodies[1]).toEqual({
+      operations: [{ type: 'add_items', playlistId: 'p1', trackIds: ['t9'] }],
+    });
+  });
+
   it('reports an empty queue without a request, and keeps a new key per batch', async () => {
     const { server, queue, replay } = build();
     expect(await replay.replay()).toEqual({ kind: 'empty' });
@@ -270,7 +337,7 @@ describe('MutationReplay', () => {
 });
 
 describe('MemoryMutationQueue', () => {
-  it('joins the open batch, keeps insertion order and discards by key', async () => {
+  it('joins the open batch, keeps insertion order and discards the acknowledged rows', async () => {
     const queue = new MemoryMutationQueue();
     let keys = 0;
     const options = { newKey: () => `key-${++keys}`, now: 5 };
@@ -280,11 +347,32 @@ describe('MemoryMutationQueue', () => {
     expect(first.batchKey).toBe('key-1');
     expect(second.batchKey).toBe('key-1');
 
-    await queue.acknowledge('key-1');
-    expect(await queue.count()).toBe(0);
+    await queue.acknowledge([first.localId]);
+    expect(await queue.count()).toBe(1);
+    expect((await queue.pending()).map((row) => row.localId)).toEqual([second.localId]);
 
+    await queue.acknowledge([second.localId]);
     const third = await queue.enqueue({ type: 'delete_playlist', playlistId: 'p3' }, options);
     expect(third.batchKey).toBe('key-2');
+  });
+
+  it('closes a sealed batch: later rows get a fresh key, and the tail moves with them', async () => {
+    const queue = new MemoryMutationQueue();
+    let keys = 0;
+    const options = { newKey: () => `key-${++keys}`, now: 5 };
+
+    const sent = await queue.enqueue({ type: 'delete_playlist', playlistId: 'p1' }, options);
+    const tail = await queue.enqueue({ type: 'delete_playlist', playlistId: 'p2' }, options);
+
+    // Only the first row is sent: the second is the tail past a ceiling (or an edit that arrived
+    // mid-flight) and must not be acknowledged with it.
+    const moved = await queue.seal('key-1', [sent.localId], { newKey: () => `key-${++keys}` });
+    expect(moved).toBe(1);
+
+    const after = await queue.enqueue({ type: 'delete_playlist', playlistId: 'p3' }, options);
+    expect(after.batchKey).toBe('key-2');
+    expect((await queue.pending()).map((row) => row.batchKey)).toEqual(['key-1', 'key-2', 'key-2']);
+    expect((await queue.pending())[1]?.localId).toBe(tail.localId);
   });
 });
 

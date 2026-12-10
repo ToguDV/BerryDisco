@@ -561,7 +561,7 @@ durable queues (uploads, playlist edits and the `download_tracks` table) in one 
 | `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
 | `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
 | `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `domain/playOrder.ts` (the seeded shuffle order, the repeat rule and what "previous" means after a shuffle), `domain/resume.ts` (which `GET /server/playback` row is worth offering), `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `data/resumeApiRepository.ts`, `presentation/playback.ts` (the one machine per process). |
-| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, the screens for manual and smart collections, and the offline queue: `domain/mutations.ts` (the operation set, the head batch, when a failure is queueable), `data/sqliteMutationQueue.ts` (the durable rows), `data/mutationReplay.ts` (one batch, one key, discard only on 200) and `presentation/mutationReplayRuntime.ts` (replay at launch and on foreground, plus the depth Settings shows). |
+| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, the screens for manual and smart collections, and the offline queue: `domain/mutations.ts` (the operation set, the head batch, when a failure is queueable), `data/sqliteMutationQueue.ts` (the durable rows), `data/mutationReplay.ts` (one head batch, one key sealed at send, discard only on 200) and `presentation/mutationReplayRuntime.ts` (replay at launch and on foreground, plus the depth Settings shows). |
 | `src/features/recommendations` | The three M4 surfaces (`GET /recommendations/{radio,forgotten,discovery}`), the reason's visible name, and the two screens: the "For you" chip's two labelled lists and radio from a seed. |
 | `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
 | `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
@@ -629,11 +629,13 @@ Therefore:
   `POST /playlists/mutations` (API §8.4) is the server half: one atomic, ordered batch per
   `Idempotency-Key`, so a duplicate delivery applies nothing twice.
 - The mobile client persists the queue in the app's one SQLite database — the same file as the
-  upload queue, schema version 2, `playlist_mutations` — and replays the head batch once at launch
+  upload queue, `playlist_mutations`, schema version 3 — and replays the head batch once at launch
   and on every return to the foreground, under the key it stored when the first edit was queued
-  (`apps/mobile/src/features/playlists/domain/mutations.ts`). Rows leave the queue only on a 200,
-  so a response lost in flight replays the same bytes and the server answers with its stored
-  result. Reorder, add, remove and delete of an existing playlist are queued; a create and a rename
+  (`apps/mobile/src/features/playlists/domain/mutations.ts`). The batch is sealed before the request
+  goes out, and only the rows the request carried leave on a 200, so a response lost in flight
+  replays the same bytes and the server answers with its stored result, while an edit made after the
+  send — or the tail past the batch ceiling of 100 — moves to a fresh key and is applied on its own
+  replay. Reorder, add, remove and delete of an existing playlist are queued; a create and a rename
   are not, because a create has no server id yet and a rename returns the playlist the screen
   renders. The queue's depth is visible in Settings → Diagnostics while it is not empty.
 - Playback telemetry is the one high-frequency write. Events are batched client-side (10 events

@@ -147,14 +147,17 @@ multi-library or folder watching.
 1. Every acceptance criterion in `PRODUCT_SPEC.md` §7 is demonstrated on the reference environment,
    except the explicitly deferred M3 items (search, shuffle, downloads).
 2. The 30-day dogfood in `PRODUCT_SPEC.md` §10.1 is completed and its numbers are recorded in the
-   release notes, including the failures.
+   release notes, including the failures. *Completed and reported satisfactory by the owner on
+   2026-12-10; the numbers live in the owner's log and are not restated here.*
 3. `docker compose up` on a clean VPS to first play is under 5 minutes median, measured three
    times by someone following only `DEPLOYMENT.md` §2. The software half is measured (2026-12-07:
    12.79 s median from `up -d` to the first 206, three runs, local images —
    [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.2); the clean-VPS, registry-pull and
    client-side halves are still unmeasured.
 4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
-   device with the screen off.
+   device with the screen off. *Open, and deferred by the owner (2026-12-10): no Android device is
+   available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
+   [`../qa/TESTING.md`](../qa/TESTING.md) §8.4.*
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
    `0.x` snapshot against a copy of the dogfood database.
 6. The playlist flow from AC-26/AC-27 is demonstrated on both clients against the production
@@ -181,7 +184,13 @@ web UI.
   `lastPlayedAt` derived from `play_events`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
-  bandwidth cap.
+  bandwidth cap. Shipped: shuffle/repeat and per-file retry (2 files in flight, 3 attempts per
+  network step per file, `uploadEngineDefaults` in `apps/mobile/src/features/upload/domain/`);
+  the server decides the 8 MiB chunk at session creation, so no client tuning exists to do.
+  **Deferred by the owner (2026-12-10): the bandwidth cap.** It needs a specified setting — a
+  rate, whether it is per client or per server, and what happens to a file already in flight —
+  before there is anything to implement; a hard-coded client throttle would be an unmeasurable
+  number. Recorded in `PRODUCT_SPEC.md` §6.1.
 - Organise library: dry-run diff, collision policy, apply as an explicit action. Implemented in
   v1: `GET /library/organise/plan`, `POST /library/organise/apply` and the `library.organise`
   worker job. The planner and the apply are tested on a reduced fixture (`TESTING.md` §2); the

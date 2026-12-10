@@ -144,6 +144,22 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **M3's upload polish is recorded as it shipped, and the bandwidth cap is deferred.**
+  `ROADMAP.md` M3 listed "parallel chunk tuning, per-file retry, and a bandwidth cap"; two of the
+  three exist (two files in flight, three attempts per network step, and a chunk size the server
+  decides at session creation, so no client tuning), and the cap needs a specified setting before
+  there is anything to implement. `ROADMAP.md` and `PRODUCT_SPEC.md` §6.1 now say which half
+  shipped, which half is deferred and why, so the deliverable line stops claiming work nobody
+  scheduled. The same section records the owner deferrals of 2026-12-10 that outlive this slice:
+  verification on a physical Android device (the 30-day dogfood was completed and reported
+  satisfactory; Android on hardware was not part of it) and macOS/Windows codesigning, which is
+  procurement, not engineering. Nothing is claimed as tested on a device or as signed.
+- **Desktop auto-update is cited as [ADR-0022](docs/adr/0022-desktop-auto-update.md) where it is
+  wired**, not ADR-0021, which is the transcode cache: `main/auto-update.ts`, `main/index.ts`, its
+  unit test, `SECURITY.md` E13, `CI_CD.md` §8.2 and `RUNBOOK.md` §15 all named the wrong number in
+  prose while linking at the right file. Genuine transcode-cache references to ADR-0021 are
+  untouched.
+
 - **The transcode cache is off by default, so v1 behaviour does not move.** With
   `TRANSCODE_ENABLED=false` (the default) AC-21's `unsupported_codec` rejection stands and
   `/server/info` advertises neither `transcode.cache` nor the extra extensions; turning it on
@@ -196,6 +212,30 @@ No version is tagged here: the tag decision is the owner's. The 30-day M2 dogfoo
 and was satisfactory (owner, 2026-12-10); Android on a physical device and macOS/Windows
 signing/notarisation remain **owner-deferred exceptions** (TESTING §12.1) and nothing in this
 section claims either is tested or signed.
+
+- **Two doc lines put the resume offer above the seek; it renders below it.** `DESIGN.md` §5.6 and
+  §11 now say below the seek, above the transport row, which is what `NowPlaying.tsx` draws: the
+  waveform stays where the MVP put it and the offer sits after the control it moves.
+
+### Fixed
+
+- **The offline playlist queue can no longer acknowledge an edit it did not send.**
+  `MutationReplay` used to load up to 100 rows and then delete *the whole batch key*, while both
+  queue implementations appended every new edit to the last key and `acknowledge(key)` deleted every
+  row carrying it. Two edits were silently lost: the 101st queued edit (the request carries 100, the
+  acknowledgement took all of them) and any edit made while a replay was in flight (it joined the
+  key being sent and went with it). Reusing the key for the tail would not have been a fix either —
+  `POST /playlists/mutations` answers a known key with its stored response and applies nothing. Now
+  `acknowledge` takes the `localId`s that were sent, and `seal` freezes the batch *before* the
+  request goes out: the rows it carries are sealed under their key, and anything the batch did not
+  carry — the tail past the ceiling of 100, an edit that arrived mid-flight, a row left behind by a
+  process kill — moves to a fresh key, so its own replay is applied instead of being answered from
+  a stored response. The sealed bit is durable (`playlist_mutations.sealed`, schema version 3), so
+  the rule survives a restart. Covered by `offlineQueue.test.ts`: 101 queued edits apply 100 and
+  then 1 under a new key, and an edit enqueued during an in-flight send stays pending. **Unproven
+  on a device**: the owner deferred physical Android testing on 2026-12-10, so the SQLite
+  statements and the migration to version 3 are the shipping set, exercised against the in-memory
+  queue only (`TESTING.md` §8.4).
 
 ## [0.1.1] - 2026-12-09
 
