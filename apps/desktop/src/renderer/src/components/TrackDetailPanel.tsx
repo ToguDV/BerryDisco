@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Trash2, X } from 'lucide-react';
-import type { Genre, Playlist, Track } from '@berrydisco/contracts';
+import { Radio, Trash2, X } from 'lucide-react';
+import type { Genre, Playlist, RecommendationList, Track } from '@berrydisco/contracts';
 import { get, newIdempotencyKey, request, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { formatBitrate, formatBytes, formatCount, formatDate, formatDuration, formatSampleRate } from '../lib/format';
 import { usePlayer } from '../store/player';
+import { hasRecommendations } from '../lib/recommendations';
+import { useSessionState } from '../lib/session';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
@@ -58,6 +60,22 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
   const [error, setError] = useState<string | null>(null);
   const [playlistId, setPlaylistId] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const session = useSessionState();
+  const playQueue = usePlayer((state) => state.playQueue);
+  const radio = useMutation({
+    mutationFn: () =>
+      get<RecommendationList>(
+        `/recommendations/radio${queryString({ seedType: 'track', seedId: track.id, limit: 50 })}`,
+      ),
+    onSuccess: (list) => {
+      if (list.items.length === 0) return;
+      playQueue(list.items.map((item) => item.track), 0, 'Radio', {
+        reasons: new Map(list.items.map((item) => [item.track.id, item.reason])),
+      });
+      onClose();
+    },
+    onError: (radioError) => setError(errorMessage(radioError instanceof Error ? radioError.message : null)),
+  });
 
   const genres = useQuery({
     queryKey: ['genres', 'all'],
@@ -210,6 +228,16 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
           <Button type="submit" variant="primary" loading={save.isPending}>
             Save changes
           </Button>
+          {hasRecommendations(session?.serverInfo ?? undefined) ? (
+            <Button
+              variant="secondary"
+              icon={<Radio className="icon" aria-hidden />}
+              loading={radio.isPending}
+              onClick={() => radio.mutate()}
+            >
+              Play radio
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             icon={<Trash2 className="icon" aria-hidden />}

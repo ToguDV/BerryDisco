@@ -70,7 +70,7 @@ place:
 
 ### Amendment (2026-12-10): the server side of the playlist queue exists; no client queue does
 
-`POST /playlists/mutations` (API §8.3) implements the replay contract this ADR anticipated:
+`POST /playlists/mutations` (API §8.4) implements the replay contract this ADR anticipated:
 a client sends its queued playlist edits as one ordered batch, the server applies them in a
 single transaction under one `Idempotency-Key` (claimed inside that transaction, so a
 concurrent duplicate delivery cannot apply twice either), and a duplicate delivery returns the stored

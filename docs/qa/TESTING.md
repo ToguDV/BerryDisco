@@ -20,15 +20,15 @@ missing log line, and it is triaged as such.
 The pyramid is shaped by this project's risk profile, not by symmetry:
 
 ```text
-  e2e        15 tests         desktop 9 spec files / 15 tests · mobile: the 17-screen design gate (§8), no device run
+  e2e        16 tests         desktop 10 spec files / 16 tests · mobile: the 22-screen design gate (§8), no device run
   contract    2 checks        contract:check + the route-table test (§5)
   integration 11 files        api routes, tag write-back, uploads/throughput/batch status, worker batching/shutdown, real Postgres 16
   security    15 files        every ID in §4, from token forgery to the cover decompression bomb
   unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-07 18:20: **46 files, 373 cases**, all green, 76 s wall
-clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented in 77 s.
+Counts are from `pnpm test` at 2026-12-10: **72 files, 595 cases**, all green, 106 s wall
+clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented.
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
 security suite, the desktop renderer and the mobile app all contribute files), so treat the
@@ -45,11 +45,11 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
   TypeScript types and both clients ([ADR-0014](../adr/0014-contract-source.md)), and the server is
   asserted to match it in both directions, so drift is a red build rather than a runtime surprise
   on a phone.
-- **E2E is thin but real**: the desktop app is launched as shipped, nine scenarios in fifteen
-  tests, and axe scans thirteen of the states they reach across the nine spec files (§10). The
+- **E2E is thin but real**: the desktop app is launched as shipped, ten scenarios in sixteen
+  tests, and axe scans fourteen of the states they reach across the ten spec files (§10). The
   scan is per stable state, not per test: the kept-file and selection cases in `delete.spec.ts`
   and the navigation and external-link cases in `hardening.spec.ts` reach no scan, so four of
-  the fifteen tests are unscanned, and the settings, albums, artists, genres and needs-review
+  the sixteen tests are unscanned, and the settings, albums, artists, genres and needs-review
   routes are unscanned too. The
   Android client has no device-level suite — there is no emulator on this host — so its end-to-end
   evidence is the design gate (§8): the shipping components, rendered through `react-native-web` at
@@ -77,19 +77,19 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 | Organise library | Vitest, unit + Postgres integration | `packages/fs/src/organise.test.ts` (18 cases: canonical tree, case folding, suffix chain including the ` (50)` / `blocked` boundary, order independence, self-move) and `apps/api/test/integration/organise.test.ts` (5 cases over a 300-track reduced fixture: dry-run, collisions, explicit confirm, apply, re-run) | Every PR, `pnpm test` | Yes | Dry-run moves nothing; apply resolves every case-insensitive collision, including one the index does not know about, and a second run is a no-op. The highest suffix a plan can carry is 50, the `OrganiseCollision.suffix` maximum; the next collision is `blocked`, never ` (51)`. The 20k-track wall clock is **not** measured here, and no client calls the action yet |
 | Metrics endpoint | Vitest, unit + Postgres integration | `apps/api/src/lib/metrics.test.ts` (rendering, escaping, buckets, determinism), `packages/config/src/config.test.ts` (flag/token rules) and `apps/api/test/integration/metrics.test.ts` (off: route absent, 404; on: 401 without token, documented families rendered, real stream requests and bytes move the Range/byte counters) | Every PR, `pnpm test` | Yes | Off by default, never anonymous, templated route labels only |
 | Contract doc lint and fuzzing | **not installed** | `redocly` (no `redocly.yaml`), `oasdiff`, `schemathesis`, `prism`, client-regeneration diff: none of these is a dependency or a CI job | — | No | Planned (§5) |
-| Desktop unit | Vitest | **Eighteen** files, 166 cases: `main/auto-update.test.ts` (15: the launch and 6 h checks, the `-rc.` gate, the unsigned-build dialog before install, a failed download disarming install-on-quit), `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `lib/dev-credentials.test.ts` (3), `main/upload-engine.test.ts` (26: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `main/logger.test.ts` (12: no credential shape survives, circular and non-enumerable errors, path reduced to its leaf), `main/api-paths.test.ts` (9: the generated route table equals the document, both the prefixed and the renderer's prefix-less spelling resolve, the helper refuses an unknown operation, no hand-written URL is left), `shared/codecs.test.ts` (14), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2), `lib/selection.test.ts` (4: the set behind `Ctrl/Cmd+A`, `Ctrl/Cmd+click` and `Delete`), `main/ipc.test.ts` (11: every request/response channel registered exactly once and exercised through the real preload module, an untrusted sender refused on all of them, an invalid payload answered `invalid_request` with the payload-channel set derived from the handlers, `apiRequest` refusing a path the document does not define and the three credential prefixes, and `uploadSkipped` emitted once per selection). `lib/capabilities.test.ts` (4: the `search`/`stats.detail`/`library.organise` gates), `lib/organise.test.ts` (3: the plan projection). No React Testing Library, no MSW, no store tests | Every PR, `pnpm test` | Yes (as far as it goes) | Component and store coverage stays at 0–28 % and is not gated; the twelve Playwright tests do not feed the coverage map |
-| Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` (`--project=journeys`) | 15 tests in 9 spec files in `apps/desktop/e2e/specs/` (login, upload, play, seek, offline, tag-edit, delete, hardening, search-stats-organise); axe scans thirteen stable states across those files (§10), and four tests reach no scan | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries; zero critical or serious axe violations on the thirteen scanned states |
+| Desktop unit | Vitest | **Twenty-one** files, 191 cases: `main/auto-update.test.ts` (18: the launch and 6 h checks, the `-rc.` gate, feed logging, the unsigned-build dialog before install, a failed download disarming install-on-quit), `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `lib/dev-credentials.test.ts` (3), `main/upload-engine.test.ts` (27: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `main/logger.test.ts` (12: no credential shape survives, circular and non-enumerable errors, path reduced to its leaf), `main/api-paths.test.ts` (9: the generated route table equals the document, both the prefixed and the renderer's prefix-less spelling resolve, the helper refuses an unknown operation, no hand-written URL is left), `shared/codecs.test.ts` (14), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2), `lib/selection.test.ts` (4: the set behind `Ctrl/Cmd+A`, `Ctrl/Cmd+click` and `Delete`), `main/ipc.test.ts` (11: every request/response channel registered exactly once and exercised through the real preload module, an untrusted sender refused on all of them, an invalid payload answered `invalid_request` with the payload-channel set derived from the handlers, `apiRequest` refusing a path the document does not define and the three credential prefixes, `uploadSkipped` emitted once per selection and the auto-update state bridge), `lib/capabilities.test.ts` (4: the `search`/`stats.detail`/`library.organise` gates), `lib/organise.test.ts` (3: the plan projection), `store/player.test.ts` (14: shuffle permutation and remapping, repeat off/all/one, the pending resume seek, recommendation reasons in the queue), `lib/resume.test.ts` (5: the cross-device candidate pick and the mid-track window) and `lib/recommendations.test.ts` (3: reason labels and the capability gates). No React Testing Library, no MSW. No unit test or journey exercises `ResumePrompt` end to end (fetch → toast → accept → pending seek); only the pure pick in `lib/resume.ts` and the player's pending-seek slot are covered | Every PR, `pnpm test` | Yes (as far as it goes) | Component coverage stays at 0–28 % and is not gated; the sixteen Playwright tests do not feed the coverage map |
+| Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` (`--project=journeys`) | 16 tests in 10 spec files in `apps/desktop/e2e/specs/` (login, upload, play, seek, offline, tag-edit, delete, hardening, search-stats-organise, playback-modes); axe scans fourteen stable states across those files (§10), and four tests reach no scan | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries; zero critical or serious axe violations on the fourteen scanned states. Measured 2026-12-10 after the integration merge: **16/16 green** on this host in 3.6 min, no visible window (ADR-0020) |
 | Desktop packaging | `electron-builder` per OS in the `desktop-package` CI matrix, then a `yaml` parse of the feed each run writes | Linux `AppImage`, Windows `nsis`, macOS `dmg` + `zip`, all `--publish never`; the job asserts the feed names a file that exists and carries the right version | `desktop-package` job, `workflow_dispatch` and `v*` tags only ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR | Three artefacts and three coherent feeds. Measured on Linux here: AppImage 132 821 858 B in 26.56 s with `latest-linux.yml` (372 B, sha512 matches); macOS `zip` 127 864 832 B with `latest-mac.yml` (345 B). The DMG and the NSIS installer are built only on their runners (`--mac dmg` stops at `spawn sips ENOENT` here; there is no wine), and no run of the job has been observed yet. The macOS and Windows artefacts are **unsigned** (`identity: null`, `notarize: false`): signing and notarisation are deferred by the owner (2026-12-10, a certificate-acquisition problem), so nothing here is evidence that a signed or notarised build works |
 | Desktop visual | Playwright `toHaveScreenshot`, the `visual` project, `pnpm test:e2e:visual` | Four committed baselines in `apps/desktop/e2e/specs/__screenshots__/visual.spec.ts/`, taken over a catalogue reset to three fixtures: `library` and `upload-drawer` at 1280 × 800 and 1440 × 900, animations disabled, `threshold: 0.2` (per-pixel colour distance) with `maxDiffPixelRatio: 0.002` — 0.2 % of pixels, not a 0.2 % colour distance | By hand, and only on the host that produced them | No | Stable, measured 2026-12-10 on Linux: two consecutive runs over the committed baselines diffed at 0 px. Deliberately **not** in `desktop-e2e`, nor in `pnpm test:e2e:desktop`: the renderer ships no font files, so text is drawn from the host's fontconfig substitution and a baseline from another image reports a false failure (§7.3) |
 | Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
 | Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 70 suites (`pnpm exec jest --listTests`), 945 cases on 2026-12-10: API client, errors/copy, player machine, play order (seeded shuffle, repeat, "previous" after a shuffle), resume-point selection, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the offline playlist queue (batch key, replay, duplicate delivery), recommendations (paths, reasons, screens), search (grouping, per-group cursors, capability gate, screen), stats (rankings, thirty-play threshold, screen) and offline downloads (engine, machine, eviction, offline album, SQLite store, screens), the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
 | Mobile design invariants | `src/design/no-raw-values.test.ts`, `appConfig.test.ts`, `manifestScript.test.ts` | No colour/type literal outside the generator; the Android cleartext/backup/permission/deep-link controls read from `app.config.js`; the merged-manifest script's own rules (§8.3) | Same job | Yes | Zero findings |
-| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 22 screenshots at 390 × 844 (the seventeen MVP screens plus search-unavailable, stats, the empty downloads manager, *For you* and *radio*) and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token |
+| Mobile design gate | `pnpm --dir apps/mobile test:e2e:design` | `expo export --platform web` + Playwright: 22 screenshots at 390 × 844 (the seventeen MVP screens plus search-unavailable, stats, the empty downloads manager, *For you* and *radio*) and 4 mockup reference frames | Same job | Yes | Every screen renders, no horizontal overflow at 390 dp, the background is the canvas token. Measured 2026-12-10 after the integration merge: **22/22 screens plus the reference frame spec** green in 32 s |
 | Mobile merged manifest | `expo prebuild` + `./gradlew :app:processReleaseManifest` + `pnpm --dir apps/mobile check:manifest` | `scripts/check-generated-manifest.mjs` reads AGP's **merged** `AndroidManifest.xml` and asserts the SECURITY §4.2 controls (§8.3) | `manifest` job, blocking, gated by `changes` ([CI_CD](../ops/CI_CD.md) §4) | Yes, when it runs | M1–M4, M7, M10, M12 pass on the file the platform receives |
 | Mobile native compile | `expo prebuild` + Gradle `assembleDebug` / `assembleRelease` | The generated Android project from `app.config.js` | `apk` and `apk-release` jobs, both advisory | No — `continue-on-error` | Compiles; APK uploaded |
 | Mobile device behaviour | **not run** | No emulator, no device and no `integration_test/` on this host: the foreground upload service, media notification, lock-screen session and the real `expo-sqlite` driver (§8.4) | — | No | A physical-phone pass (§8.4), deferred by the owner on 2026-12-10. The 30-day dogfood was completed and judged satisfactory, and it is not evidence for §8.4 |
 | Design tokens | `git diff --exit-code` after regeneration | `pnpm tokens` → `apps/mobile/src/design/tokens.g.ts` + `packages/design-tokens/dist` | Every PR, inside `pnpm verify` (step 8) | Yes | Byte-identical regeneration |
-| Accessibility | `@axe-core/playwright` inside the desktop journeys; **nothing on mobile** | `apps/desktop/e2e/support/axe.ts` runs `wcag2a` + `wcag2aa` + `wcag21aa` after thirteen stable states across the nine desktop spec files; `critical`/`serious` fail the test, `moderate`/`minor` are `axe:advisory` annotations | `desktop-e2e` job, every PR | Yes (desktop) | Zero critical or serious violations on 2026-12-10. The first run found one — `aria-prohibited-attr` on `.playing-mark` — fixed in `TrackTable.tsx` and `QueuePanel.tsx`. Mobile: no `meetsGuideline` call anywhere, so §10 remains manual there |
+| Accessibility | `@axe-core/playwright` inside the desktop journeys; **nothing on mobile** | `apps/desktop/e2e/support/axe.ts` runs `wcag2a` + `wcag2aa` + `wcag21aa` after fourteen stable states across the ten desktop spec files; `critical`/`serious` fail the test, `moderate`/`minor` are `axe:advisory` annotations | `desktop-e2e` job, every PR | Yes (desktop) | Zero critical or serious violations on 2026-12-10. The first run found one — `aria-prohibited-attr` on `.playing-mark` — fixed in `TrackTable.tsx` and `QueuePanel.tsx`. Mobile: no `meetsGuideline` call anywhere, so §10 remains manual there |
 | Performance | **measured, not a gate** | `scripts/load-test.ts` (`pnpm bench:load`): three devices, ten minutes, 20k-track catalogue, api/worker/postgres each capped at 1 CPU / 1 GB. `scripts/bench-browse.ts` and `scripts/bench-import.ts` stay as narrower developer tools. Results: [`LOAD_TEST.md`](LOAD_TEST.md) | By hand; `LOADTEST_FAIL_ON_MISS=1` makes it exit non-zero on a missed target | No | §6 |
 | Supply chain | **weekly, non-blocking** | `.github/workflows/audit.yml`: `pnpm audit --audit-level high` over the root workspace and, under its own install, `apps/mobile` (ADR-0018). Separate workflow so its Monday schedule does not fire the whole `ci.yml` pipeline. No Trivy step and no `audit-exceptions.json` (see CI_CD §7 for why the image scan stays manual) | Schedule (Mon 07:00 UTC) and `workflow_dispatch` | No — `continue-on-error` by design while the count is non-zero (measured 2026-12-10: 36 vulnerabilities — 8 moderate, 26 high, 2 critical — all in transitive dependencies, the step exits 1) | A dated triage record every week; becomes a gate only at zero findings or with an exceptions file (§9) |
 
@@ -541,8 +541,9 @@ so the channels it invokes are the channels the test observes. What it proves:
 ### 7.3 E2E (Playwright, packaged app)
 
 `electron-builder --dir` once per job, then Playwright launches the unpacked binary
-(`apps/desktop/release/linux-unpacked/berrydisco`), never a dev server. Nine scenarios, fifteen
-tests (the delete, hardening and search-stats-organise files carry three each):
+(`apps/desktop/release/linux-unpacked/berrydisco`), never a dev server. Ten spec files, sixteen
+tests (the delete, hardening and search-stats-organise files carry three each, and each of the
+other seven carries one):
 
 1. **Login** — wrong password shows the generic error; the correct one reaches the library.
 2. **Upload** — three files with one duplicate: two progress rows, one "already in library", no
@@ -567,6 +568,9 @@ tests (the delete, hardening and search-stats-organise files carry three each):
 9. **Search, stats and organise** (M3, capability-gated) — the seeded track is found through
    `GET /search`; a recorded play appears in the stats lists; and the organise dry-run moves
    nothing, with the apply waiting for the typed `ORGANISE` word before the file moves.
+10. **Playback modes** (M3) — shuffle toggles its pressed state; repeat cycles off → all → one
+    and a natural end under repeat-one restarts the same track in place instead of advancing
+    the queue.
 
 **M2 status (2026-12-05):** the flows were first exercised by hand against a real API/worker
 (including a revoked refresh token, a real MP3 upload, proxy playback, telemetry, playlist reorder
@@ -615,11 +619,11 @@ The following behaviour is current and deliberate:
   forces every query to run again, which is what surfaces the offline badge and the retry; the
   retry refetches the route queries, and the badge recovers on the next full render (the stats
   query holds a 60 s `staleTime`).
-- **Accessibility.** Nine stable states end with `expectAccessible(page, screen)` from
-  `apps/desktop/e2e/support/axe.ts` (§10), not all twelve tests: `login.spec.ts` scans twice
-  (connect, then library), and the other single-test files once, while `delete.spec.ts` scans only
-  the remove dialog of its three tests and `hardening.spec.ts` only the connect screen under the
-  shipped CSP. The scan runs `@axe-core/playwright` with `wcag2a`, `wcag2aa` and
+- **Accessibility.** Fourteen stable states end with `expectAccessible(page, screen)` from
+  `apps/desktop/e2e/support/axe.ts` (§10), not all sixteen tests: `login.spec.ts` scans twice
+  (connect, then library), `search-stats-organise.spec.ts` four times across its three journeys,
+  and the six other single-test files once each, while `delete.spec.ts` scans only the remove
+  dialog of its three tests and `hardening.spec.ts` only the connect screen under the shipped CSP. The scan runs `@axe-core/playwright` with `wcag2a`, `wcag2aa` and
   `wcag21aa`, zero critical or serious violations, moderate ones attached as `axe:advisory`
   annotations. Two implementation facts are load-bearing. axe runs with `setLegacyMode(true)`,
   because its default multi-frame path finishes on a new blank page and Playwright's Electron
@@ -802,12 +806,12 @@ variables into Metro: that is `.env` + `scripts/dev-stack.sh`, verified by hand.
   service, allowed backups and an exported provider, resolves the newest Gradle output by default,
   and refuses to fall back to the prebuild input (§8.3).
 
-**The design gate (`e2e/design.spec.ts`).** 20 tests, one per screen state, at 390 × 844 and 2×
+**The design gate (`e2e/design.spec.ts`).** 22 tests, one per screen state, at 390 × 844 and 2×
 density: connect, login, library tracks, library albums, album detail, now playing, upload sheet,
 playlists, playlist detail, smart rules, settings, a real search query grouped by entity, an empty
 library, loading skeletons, first-page error, empty upload sheet, an expired session landing on
-login, the search capability gate on a server without the capability, the three stats rankings and
-the empty offline manager. Each
+login, the search capability gate on a server without the capability, the three stats rankings,
+the empty offline manager, the two labelled recommendation lists and radio from a seed. Each
 writes `e2e/screens/NN-*.png` and asserts three things: the screen rendered, nothing scrolls
 horizontally at 390 dp, and the page background is `color.surface.canvas`. `reference.spec.ts`
 captures the four Android frames from `design/mockup.html` with the same browser and viewport
@@ -896,7 +900,7 @@ assert. "Blocking" means the PR cannot merge. There are **thirteen** jobs in
 | `verify` | The whole chain below: `pnpm verify`, then `pnpm coverage` (the same suite instrumented, enforcing `coverage.thresholds`), then `pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts`, then `pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist`, then `pnpm --filter @berrydisco/desktop build`, then `pnpm build` | Yes |
 | `contract-breaking` | PRs only: fetches the PR base branch, installs the pinned checksum-verified oasdiff 1.42.0 binary, and runs `scripts/check-contract-breaking.sh` (`oasdiff breaking` against `origin/<base>`, `--fail-on WARN`; §5). Not a `verify` step — `pnpm verify` must run in a clean clone with no fetch beyond the lockfile | No — reports on every PR, not yet a required check (CI_CD §6) |
 | `image` | `docker build -f deploy/Dockerfile -t berrydisco:ci .`, then `docker run --rm berrydisco:ci node --version`. A build smoke, nothing more: no registry push, no multi-arch, no SBOM, no scan | Yes |
-| `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the 12 §7.3 tests in 8 spec files against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
+| `desktop-e2e` | `xvfb-run -a pnpm test:e2e:desktop`: `electron-builder --dir` plus the 16 §7.3 tests in 10 spec files against a real API, worker and `postgres:16` service; Playwright report and `.e2e/logs` uploaded on failure. Not path-filtered | Yes |
 | `desktop-package` | On `workflow_dispatch` and `v*` tags only, after `verify`: the three-OS matrix `electron-builder --linux AppImage deb` / `--win nsis` / `--mac dmg zip`, all `--publish never`, then a `yaml` parse asserting each feed's version and that **every** file it lists exists (on Linux the `.deb` is listed second, behind the AppImage) ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR. Green on all three runners on the `v0.1.0` tag (2026-12-08), after the NSIS feed-name fix; the Linux `.deb` target was measured on the dev host on 2026-12-09 |
 | `mobile` | Gated by `changes`: per-app `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm exec jest --ci --runInBand`, `expo export --platform web`, Playwright (including the reference frames), screenshots uploaded as `berrydisco-design-screens`. No Gradle step | Yes, when it runs |
 | `manifest` | Blocking, after `mobile`: `expo prebuild --platform android --no-install`, then `./gradlew :app:processReleaseManifest`, then `pnpm run check:manifest` over the merged manifest (§8.3, SECURITY §4.2 M1–M4, M7, M10, M12) | Yes, when it runs |
@@ -951,11 +955,11 @@ Automated checks catch perhaps half of real issues; the manual script covers the
 required before a release.
 
 - **Desktop, automated and wired** (`apps/desktop/e2e/support/axe.ts`, §7.3). `@axe-core/playwright`
-  scans thirteen stable states after the journey that reaches each one, with `wcag2a`, `wcag2aa` and
-  `wcag21aa`: connect (twice — once from the login journey, once from the hardening journey so the
-  scan is proven to run under the shipped CSP), library, upload drawer (two imported rows and a
-  duplicate), player, player after a seek, offline library, track details, remove dialog, search
-  results, stats lists, organise plan and organise dialog. Zero
+  scans fourteen stable states after the journey that reaches each one, with `wcag2a`, `wcag2aa`
+  and `wcag21aa`: connect (twice — once from the login journey, once from the hardening journey
+  so the scan is proven to run under the shipped CSP), library, upload drawer (two imported rows
+  and a duplicate), player, playback-modes player, player after a seek, offline library, track
+  details, remove dialog, search results, stats lists, organise plan and organise dialog. Zero
   **critical or serious** violations fail the test; `moderate` and `minor` are pushed as
   `axe:advisory` annotations so the HTML report carries them for triage. Measured 2026-12-10: the
   first run found one serious violation, `aria-prohibited-attr` on `.playing-mark` (a generic span
@@ -963,7 +967,7 @@ required before a release.
   full suite has been green since. Not scanned yet: the settings, albums, artists, genres and
   needs-review routes, and the four tests that reach a state already scanned elsewhere
   (`delete.spec.ts`'s kept-file and selection cases, `hardening.spec.ts`'s navigation and external
-  link cases) — the thirteen states are what the fifteen tests reach.
+  link cases) — the fourteen states are what the sixteen tests reach.
 - **Desktop, reduced motion (manual):** `prefers-reduced-motion` is honoured in `styles.css`; the
   script below checks the override by hand because no journey sets it.
 - **Mobile, automated:** not wired. `meetsGuideline(androidTapTargetGuideline)`,
@@ -1013,7 +1017,7 @@ integration test for the happy path, an auth failure and a validation failure
 cases pass; the branch floors in §2 are enforced; the fixtures import end to end against a real
 Postgres; and the required checks in §9 are green. No client tests exist yet.
 
-**M2 — both clients.** Desktop: nine e2e scenarios (fifteen tests) green, axe clean on every
+**M2 — both clients.** Desktop: ten e2e scenarios (sixteen tests) green, axe clean on every
 scanned state, visual snapshots stable on the host that produced them, packaging smoke green (an
 unsigned artefact: signing is an owner exception, §12.1), IPC contract tests on every channel. Mobile: Jest suites per feature, the
 design gate rendering every screen at 390 × 844 beside the mockup frames, `tsc` clean, the
@@ -1060,8 +1064,8 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | 10 of the 27 §4 cases have no file yet (SEC-08 … SEC-11, SEC-19 … SEC-24); the other 17 are being written in `apps/api/test/security/**` | M1 "all 27 SEC-* cases pass" | Finish the two missing groups; §4 is already the specification, §3.1 explains how to run them |
 | No coverage provider, threshold or reporter | M1 "branch floors in §2 are enforced" | `@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts` |
 | No migration test (idempotent double-run, snapshot, advisory-lock race, `503` while pending) | M1 integration completeness | `packages/db/test/migrations.test.ts`, which does not exist (§3.3) |
-| Desktop: the eight renderer test files are pure functions; there is no React Testing Library, no jsdom and no store test, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the twelve Playwright tests are outside the coverage map) | M2 desktop half, and §1's "coverage is measured and gated" | `@testing-library/react` + jsdom, a store test for the delete dialog and the selection bar, and a per-glob floor in `vitest.config.ts` taken from the measurement |
-| Desktop: the axe scan covers the thirteen states the journeys reach — four of the fifteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
+| Desktop: the renderer tests are pure functions and one Zustand store suite; there is no React Testing Library and no jsdom, so no component renders in Vitest, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the sixteen Playwright tests are outside the coverage map) | M2 desktop half, and §1's "coverage is measured and gated" | `@testing-library/react` + jsdom, a store test for the delete dialog and the selection bar, and a per-glob floor in `vitest.config.ts` taken from the measurement |
+| Desktop: the axe scan covers the fourteen states the journeys reach — four of the sixteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
 | Desktop: the 1280/1440 snapshots are opt-in (`pnpm test:e2e:visual`) and host-bound — the renderer ships no font files, so text follows the host's fontconfig and a baseline from another image fails | M2 "visual snapshots stable" | Ship the display font as a file (`font-src 'self'` already allows it), then add `--project=visual` to `desktop-e2e` once two images agree |
 | Desktop: no packaging smoke script of its own (the e2e suite is the smoke, §7.4) and no cold-start measurement (§6); the installers are unsigned and only built on `workflow_dispatch`/tags | M2 "packaging smoke green" | A timing hook for cold start, and certificates for the two platforms (owner exception above) |
 | Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, play-order, resume, offline-queue, recommendations, search, stats and downloads suites exist and all run in `pnpm test` (§8.1). The M3 items added on 2026-12-10 (shuffle/repeat, the resume offer, the offline playlist queue, search, stats and offline downloads) are covered as far as Jest reaches and no further: a queued playlist edit has never replayed from a phone, a download has never completed on a device, and the queues' SQLite statements have never run on one. | M2 mobile half, M3 exit 2 | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |

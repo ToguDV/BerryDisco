@@ -10,21 +10,20 @@ are met (first `1.0.0`).
 
 ### Added
 
-- **The contract-gates, Android search/stats/downloads and desktop search/stats/organise slices
-  are integrated into one tree.** The merge resolutions keep both sides' behaviour: the
+- **The desktop playback/recommendation slice and the Android playback/offline/recommendation
+  slice are integrated into one tree.** The merge resolutions keep both sides' behaviour: the
   `contract:lint` step in the `verify` chain alongside the current suite counts, the Android
   player's download-aware stream resolver together with its cross-device resume lookup, both
   Settings rows (pending playlist edits and the capability-gated Stats/Downloads entries), the
-  merged `en.json` (twelve namespaces, 189 leaves), and the desktop's capability-gated Search,
-  Stats and Organise surfaces. The desktop branch's migration renumbering (0006 → 0007/0008) is
-  not taken: `schema_migrations` keys rows by filename, so the files keep their current names
-  (`0006_search_tuning.sql`, `0006_track_features.sql`, the latter with the retryable-failure
-  semantics the integrated worker already implements) and no applied database sees a pending
-  rename. Generated contract types are regenerated from the merged `openapi.yaml`. Measured
-  after the merge: `pnpm verify` green at 69 files / 570 cases, mobile Jest at 70 suites / 945
-  cases, desktop unit at 18 files / 166 cases. No physical-device or signing claim is made:
-  Android on a physical device and macOS/Windows signing/notarisation remain owner-deferred
-  (TESTING §12.1).
+  merged `en.json` (twelve namespaces, 189 leaves), the desktop's capability-gated Search, Stats,
+  Organise and Recommendations surfaces, and both players' shuffle/repeat, cross-device resume
+  and recommendation surfaces. The desktop branch's migration renumbering (0006 → 0007/0008) is
+  not taken: `schema_migrations` keys rows by filename, so the files keep the names an applied
+  database already knows (`0006_playback_position.sql`, `0006_search_tuning.sql`,
+  `0006_track_features.sql`, the last with the retryable-failure semantics the integrated worker
+  implements) and no instance re-runs a migration under a new name. Generated contract types are regenerated from
+  the merged `openapi.yaml`. No physical-device or signing claim is made: Android on a physical
+  device and macOS/Windows signing/notarisation remain owner-deferred (TESTING §12.1).
 
 - **The Android client ships M3 playback and M4 recommendations: shuffle and repeat, resume from
   another device, an offline playlist queue, and the three recommendation surfaces.**
@@ -89,6 +88,20 @@ are met (first `1.0.0`).
   end against the packaged app, including a file that moves only after the typed word. The desktop
   i18n table follow-up is not in this change: renderer copy still lives in components and pure
   `lib/` modules, as before.
+- **Desktop playback modes, cross-device resume and recommendation surfaces.** The player bar's
+  shuffle and repeat controls are live: shuffle is a permutation of queue slots with the current
+  track first (previous walks it backwards; adds, play-next, removals and reorders remap it),
+  repeat cycles off → all → one (repeat-one restarts at a natural end; manual next still
+  advances), and telemetry now reports `positionMs`. When the server advertises
+  `playback.resume`, another device's mid-track stop is offered once per session as a
+  persistent toast (never a modal) and resumes through a pending seek. The capability-gated Recommendations screen lists
+  forgotten favourites and the discovery mix with each row's server `reason` visible, the track
+  panel gains `Play radio` seeded by that track, and the queue keeps the reason while a radio
+  queue plays. Settings → Updates shows the auto-update phase main pushes over
+  `berry:auto-update:changed` (no signing change: macOS/Windows signing stays deferred by the
+  owner, 2026-12-10, and no physical-device or signed-build run is claimed). Semantics are covered
+  by `store/player.test.ts`, `lib/resume.test.ts` and `lib/recommendations.test.ts`; bandwidth
+  cap was not built — no server setting backs it.
 - **`GET /search` is implemented, ranked and typo-tolerant.** The operation was reserved in the
   v1 contract since M0; it now ships, and `/server/info` advertises the `search` capability with
   `features.search: true`. Results stay grouped by entity, each group capped by `limit` (1–50,
@@ -155,7 +168,8 @@ are met (first `1.0.0`).
   `TRANSCODE_CACHE_MAX_MB` (default 4096) with least-recently-used eviction by mtime; `library.gc`
   reaps derivatives whose digest no track owns. Tests cover the job, the cache hit (ffmpeg not
   invoked twice), LRU eviction and the HTTP behaviour end to end (ADR-0021, TESTING §3.7).
-- **M4 audio analysis: `track_features` backfilled by the worker.** Migration 0006 adds one
+- **M4 audio analysis: `track_features` backfilled by the worker.** Migration
+  `0006_track_features.sql` adds one
   row per analysed track (bpm, key/scale, energy, valence, loudness, danceability, a 512-dim
   embedding as `double precision[]` — the shipped Postgres images carry no pgvector). The new
   low-priority `features.analyze` queue (`apps/worker/src/features/`) decodes each track with
@@ -237,8 +251,9 @@ are met (first `1.0.0`).
   claimed, and the rollback procedure is documented but unexecuted in `docs/ops/RUNBOOK.md` §15
   until signing exists. The feed itself has been published since v0.1.1 (CI_CD §8.2).
 - **The desktop journeys now fail on an accessibility regression.** `@axe-core/playwright` scans
-  nine stable states (connect, library, the upload drawer, the player before and after a seek, the
-  offline library, track details, the remove dialog, and the connect screen again under the shipped
+  fourteen stable states (connect, library, the upload drawer, the player before and after a seek,
+  the playback-modes player, the offline library, track details, the remove dialog, search results,
+  the stats lists, the organise plan and dialog, and the connect screen again under the shipped
   CSP) with `wcag2a`, `wcag2aa` and `wcag21aa`; critical and serious violations fail the test and
   moderate ones are attached to the report as `axe:advisory` annotations
   (`apps/desktop/e2e/support/axe.ts`, TESTING §10). The first run found one serious violation —
@@ -276,7 +291,7 @@ are met (first `1.0.0`).
   pickers do not offer `.wma`, `.ape` or `.dsf` yet (their codec tables map neither id); `.m4a`
   (ALAC) is selectable today, and the mapping is named as client follow-up in ADR-0021.
 
-- **The desktop E2E suite runs without a window on the machine running it.** The twelve tests
+- **The desktop E2E suite runs without a window on the machine running it.** The sixteen tests
   still launch the packaged binary, but the launcher now passes
   `BERRYDISCO_E2E_WINDOW=hidden`, the main process skips `show()` for that run and disables
   background throttling so the media and slider tests keep decoding; `wmctrl -l` stays empty on a
@@ -287,8 +302,8 @@ are met (first `1.0.0`).
   (the confirm button disabled until `DELETE` is typed, then the row, `GET /tracks/{id}` and the
   file on disk all gone), `deleteFiles` switched off (the row leaves the index, the bytes stay,
   and a `pnpm cli rescan` indexes them again under a new id), and a `Ctrl+click` selection of two
-  rows pressed `Delete` (one batch, both ids 404, both files gone). The suite is now 12 tests in
-  8 spec files; `waitForImport` treats `partial` as terminal, which the contract already said it
+  rows pressed `Delete` (one batch, both ids 404, both files gone). The suite is now sixteen tests
+  in ten spec files; `waitForImport` treats `partial` as terminal, which the contract already said it
   was, and the fixtures the journey imports avoid the ones the upload scenario owns (TESTING
   §7.3).
 - **`design/DESIGN.md` §6.4 and §7.1 now say what the product does**: track removal deletes the
@@ -298,6 +313,16 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **M4 track-features review corrections.** The `featuresPendingCount` description in
+  `openapi.yaml` is now quoted (the unquoted comma split the flow mapping and dropped the
+  pending/failed formula from the contract and both generated artefacts) and the
+  `GET /server/stats` response example carries the three counters. Stats now count only
+  terminal failures (`failed` with `attempts >= 3`) as `featuresFailedCount`; a retryable
+  `failed` row counts as pending, matching the sweep. Analysis decoding uses the validated
+  `FFMPEG_PATH`/`config.ffmpegPath` instead of an undocumented `BERRYDISCO_FFMPEG` env var.
+  The backfill sweep pages until the backlog is enqueued (bounded at 10,000 jobs per run)
+  instead of 500 tracks per 6-hourly GC. ADR-0012 records the `double precision[]`
+  embedding decision in place of pgvector.
 - **A grouped `GET /search` page can be continued, which is what the contract always said.**
   The cursor fingerprint hashed the whole `types` set of the request, so a token issued by a
   default grouped request (`types` = all three groups, the only shape a first page has) was never
@@ -351,10 +376,10 @@ are met (first `1.0.0`).
   corrected rather than the behaviour: `404` for a seed that does not exist is the useful answer.
   The integration suite asserts the scoped claim per surface.
 - **The accessibility scope is stated as measured, not as intended.** TESTING §1, §2 and §7.3 said
-  every desktop journey ends in an axe scan; the committed suite makes nine `expectAccessible`
-  calls over eight spec files, and `delete.spec.ts` (one of three tests) and `hardening.spec.ts`
-  (one of three) leave four of the twelve tests unscanned. The three passages now say nine states
-  across eight files and name the four tests, which is what §10 and the §12.1 gap list already
+  every desktop journey ends in an axe scan; the committed suite makes fourteen `expectAccessible`
+  calls over ten spec files, and `delete.spec.ts` (one of three tests) and `hardening.spec.ts`
+  (one of three) leave four of the sixteen tests unscanned. The three passages now say fourteen
+  states across ten files and name the four tests, which is what §10 and the §12.1 gap list already
   said. The same pass deletes a verbatim duplicate `Mobile, automated` bullet in §10, separates
   the visual tolerance (`threshold: 0.2` is per-pixel colour distance, `maxDiffPixelRatio: 0.002`
   is the 0.2 % of pixels) and makes `pnpm test:e2e:visual` package the app first, as
@@ -367,10 +392,9 @@ are met (first `1.0.0`).
   ADR-0012 keeps the track-features implementation note and gains a second one for the three
   recommendation surfaces, because the analysis pass exists while no surface ranks on it yet;
   and the generated contract types are regenerated from the merged document rather than picked
-  from one side. Measured after the merge: `pnpm verify` reports 67 files / 563 cases (AGENTS.md
-  §7 said 559, and TESTING.md's desktop unit row said fifteen files / 144 cases), so both now say
-  563 cases and sixteen desktop files / 159 cases — the row names `main/auto-update.test.ts`, which
-  the auto-update slice added and no test row listed.
+  from one side. Measured after the merge: `pnpm test` reports 72 files / 595 cases, and the
+  desktop unit subset is twenty-one files / 191 cases, which is what AGENTS.md §7 and TESTING.md
+  §2 now say.
 - **The gate-chain and Redocly documentation now say what runs.** `AGENTS.md`, `README.md` and
   `CONTRIBUTING.md` list `contract:lint` as a step of `pnpm verify` (eight steps, matching
   `package.json`), ADR-0010 gains a 2026-12-10 amendment recording that layer 3 now includes
@@ -395,15 +419,24 @@ are met (first `1.0.0`).
   its `keepOffline` resolves (`downloadEngine.test.ts`).
 - **Desktop search/stats/organise gate and documentation drift.** The three new journeys in
   `search-stats-organise.spec.ts` now scan the search results, the stats lists and the organise
-  plan and dialog (§10 of `docs/qa/TESTING.md`), bringing the scanned states to thirteen across
-  the nine spec files (four of the fifteen tests still reach no scan: two in `delete.spec.ts`,
-  two in `hardening.spec.ts`); the auto-update ADR is
+  plan and dialog (§10 of `docs/qa/TESTING.md`); the auto-update ADR is
   renumbered from the duplicated 0021 to 0022 (transcode cache keeps 0021) and its cross-references
   updated; `track_features` migration references point at 0008; `DESIGN.md` §3.1 and `mockup.html`
   describe the implemented capability-gated Search/Stats/Organise shell instead of the M3 preview;
   and the `verify` table in `AGENTS.md` lists `contract:lint` as step 3. No physical-device or
   code-signing claim is made: Android on a physical device and macOS/Windows signing/notarisation
   remain owner-deferred exceptions (TESTING §12.1).
+- **The desktop playback/recommendations slice is merged with the Android one, and two renderer
+  states are corrected.** The desktop player's shuffle/repeat, the cross-device resume toast and
+  the `/for-you` and radio surfaces now sit beside the Android ones in a single tree, and both
+  clients appear in the screen inventory (`DESIGN.md` §3.1, §4, §5.6). Measured after the merge:
+  the journey suite is **sixteen tests in ten spec files**, axe scans **fourteen states** over
+  twelve of them (the kept-file and selection cases in `delete.spec.ts` and the navigation and
+  external-link cases in `hardening.spec.ts` reach no scan), and the desktop unit subset is
+  **twenty-one files / 191 cases**. `ResumePrompt` no longer loses its offer when another toast is
+  on screen when the track fetch resolves (the toast is now an effect dependency; the offer is
+  settled only once shown), and Settings → Updates reads `Unknown`, not `Current`, before main
+  reports a phase. No physical-device or signed-build run is claimed.
 
 ## [0.1.1] - 2026-12-09
 

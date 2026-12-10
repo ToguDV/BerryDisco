@@ -11,11 +11,12 @@ import {
 } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Diamond, ListPlus, MoreHorizontal, Trash2 } from 'lucide-react';
-import type { Track } from '@berrydisco/contracts';
+import type { RecommendationReason, Track } from '@berrydisco/contracts';
 import { usePlayer, currentTrack } from '../store/player';
 import { useUi } from '../store/ui';
 import { formatBitrate, formatDuration, formatSampleRate, plural } from '../lib/format';
 import { pruneSelection, sameSelection, selectAll, toggleSelection } from '../lib/selection';
+import { reasonLabel } from '../lib/recommendations';
 import { Artwork } from './Artwork';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
 import { Button, IconButton, SkeletonRows, cx } from './ui';
@@ -42,6 +43,8 @@ interface TrackTableProps {
   label: string;
   loading?: boolean;
   showAlbum?: boolean;
+  /** Why each track is listed (recommendations); absent on ordinary library lists. */
+  reasons?: ReadonlyMap<string, RecommendationReason>;
 }
 
 interface TrackRowProps {
@@ -55,6 +58,8 @@ interface TrackRowProps {
   selected: boolean;
   onToggleSelect: (id: string) => void;
   onRequestDelete: (track: Track) => void;
+  /** The server's reason this row is recommended; ordinary lists pass none. */
+  reason?: RecommendationReason;
   /** `virtualizer.measureElement`: the real row height, so the estimate above never decides. */
   measureRef?: (node: HTMLTableRowElement | null) => void;
   /** Read by `measureElement`; without it the row is measured into the wrong slot. */
@@ -80,6 +85,7 @@ const TrackRow = memo(
     selected,
     onToggleSelect,
     onRequestDelete,
+    reason,
     measureRef,
     dataIndex,
   }: TrackRowProps): ReactNode {
@@ -146,6 +152,7 @@ const TrackRow = memo(
               </button>
               <span className="track-artist">
                 {artists}
+                {reason ? <span className="dim"> · {reasonLabel(reason)}</span> : null}
                 {track.metadataConfidence === 'low' ? (
                   <Diamond className="icon-sm confidence-icon" aria-label="Needs review" />
                 ) : null}
@@ -192,6 +199,7 @@ const TrackRow = memo(
     previous.selected === next.selected &&
     previous.onToggleSelect === next.onToggleSelect &&
     previous.onRequestDelete === next.onRequestDelete &&
+    previous.reason === next.reason &&
     previous.measureRef === next.measureRef &&
     previous.dataIndex === next.dataIndex,
 );
@@ -217,6 +225,7 @@ export function TrackTable({
   label,
   loading = false,
   showAlbum = true,
+  reasons,
 }: TrackTableProps): ReactNode {
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
@@ -419,6 +428,7 @@ export function TrackTable({
                   selected={selection.has(track.id)}
                   onToggleSelect={onToggleSelect}
                   onRequestDelete={onRequestDelete}
+                  reason={reasons?.get(track.id)}
                   measureRef={virtualizer.measureElement}
                   dataIndex={item.index}
                 />
@@ -436,6 +446,7 @@ export function TrackTable({
                 selected={selection.has(track.id)}
                 onToggleSelect={onToggleSelect}
                 onRequestDelete={onRequestDelete}
+                reason={reasons?.get(track.id)}
               />
             ))}
         {paddingBottom > 0 ? (

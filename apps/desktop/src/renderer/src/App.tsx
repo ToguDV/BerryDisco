@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useFileDrop, UploadsProvider } from './hooks/useUploads';
 import { useUploadSkips } from './hooks/useUploadSkips';
-import { useSessionState } from './lib/session';
+import { useAutoUpdateSync, useSessionState } from './lib/session';
 import { usePlayer } from './store/player';
 import { useUi } from './store/ui';
 import { Sidebar } from './components/Sidebar';
@@ -12,6 +12,7 @@ import { PlayerBar } from './components/PlayerBar';
 import { QueuePanel } from './components/QueuePanel';
 import { UploadDrawer } from './components/UploadDrawer';
 import { TrackDetailPanel } from './components/TrackDetailPanel';
+import { ResumePrompt } from './components/ResumePrompt';
 import { EmptyState, ToastHost } from './components/ui';
 import { GateScreen } from './pages/GateScreen';
 import { TracksPage } from './pages/TracksPage';
@@ -27,6 +28,7 @@ import { NeedsReviewPage } from './pages/NeedsReviewPage';
 import { SearchPage } from './pages/SearchPage';
 import { StatsPage } from './pages/StatsPage';
 import { OrganisePage } from './pages/OrganisePage';
+import { ForYouPage } from './pages/ForYouPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function isTextTarget(target: EventTarget | null): boolean {
@@ -44,6 +46,7 @@ function Shell(): ReactNode {
   const drag = useFileDrop();
   // Files the picker refused: one line per selection, never a failed row each.
   useUploadSkips();
+  useAutoUpdateSync();
   const toggle = usePlayer((state) => state.toggle);
   const toggleUpload = useUi((state) => state.toggleUpload);
   const openQueue = useUi((state) => state.openQueue);
@@ -68,6 +71,7 @@ function Shell(): ReactNode {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/stats" element={<StatsPage />} />
         <Route path="/organise" element={<OrganisePage />} />
+        <Route path="/for-you" element={<ForYouPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route
           path="*"
@@ -123,6 +127,7 @@ function Shell(): ReactNode {
         </div>
       </div>
       <PlayerBar />
+      <ResumePrompt />
       <QueuePanel />
       <UploadDrawer />
       <TrackDetailPanel />

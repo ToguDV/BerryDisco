@@ -156,6 +156,7 @@ async function bootstrap(): Promise<void> {
     // The server's allow-list, cached for the session in the session state; the shared reference
     // set only covers the window before `/server/info` answered.
     allowedCodecs: () => sessionManager?.state().serverInfo?.limits.allowedCodecs ?? DEFAULT_ALLOWED_CODECS,
+    autoUpdateState: () => autoUpdate?.state() ?? { status: 'off', version: null },
   });
 
   if (sessionManager.signedIn) uploads.pump();
@@ -174,6 +175,11 @@ async function bootstrap(): Promise<void> {
     packaged: app.isPackaged && process.env.BERRYDISCO_AUTO_UPDATE !== 'off',
     unsignedBuild: true,
     log: logger,
+    onState: (state) => {
+      if (window && !window.isDestroyed()) {
+        window.webContents.send(ipcChannels.autoUpdateChanged, state);
+      }
+    },
     confirmUnsignedInstall: async (info) => {
       const options = {
         type: 'warning' as const,

@@ -311,7 +311,8 @@ export const importJobs = pgTable(
  * complete feature set; `failed` rows record the attempts so far and are terminal only
  * at `attempts >= 3` (below that they are retryable and count as pending in stats).
  * No row means pending, which is the backfill's resumable state. `embedding` is
- * `double precision[]` (512 dims) rather than pgvector — see migration 0006.
+ * `double precision[]` (512 dims) rather than pgvector — see migration
+ * `0006_track_features.sql`.
  */
 export const trackFeatures = pgTable(
   'track_features',

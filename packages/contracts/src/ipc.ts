@@ -32,6 +32,9 @@ export const ipcChannels = {
   telemetryEnqueue: 'berry:telemetry:enqueue',
   telemetryFlush: 'berry:telemetry:flush',
   settingsClearCache: 'berry:settings:clear-cache',
+  autoUpdateGet: 'berry:auto-update:get',
+  /** Carries an `AutoUpdateState`, pushed whenever the main-process check changes phase. */
+  autoUpdateChanged: 'berry:auto-update:changed',
 } as const;
 
 export type IpcChannel = (typeof ipcChannels)[keyof typeof ipcChannels];
@@ -343,6 +346,8 @@ export const telemetryEventInputSchema = z
     trackId: uuidSchema,
     startedAt: isoUtc,
     msPlayed: z.number().int().min(0).max(14_400_000),
+    /** Playhead offset for multi-device resume; mirrors the contract's additive field. */
+    positionMs: z.number().int().min(0).max(14_400_000).optional(),
     completed: z.boolean(),
   })
   .strict();
@@ -401,6 +406,25 @@ export interface SettingsBridge {
   clearCache(): Promise<void>;
 }
 
+/**
+ * Renderer-visible phase of the desktop auto-update check (main owns the policy, ADR-0022).
+ * `off` is the unpackaged/dev state and the `BERRYDISCO_AUTO_UPDATE=off` seam; no version is
+ * claimed while the check has not found one.
+ */
+export const autoUpdateStateSchema = z
+  .object({
+    status: z.enum(['off', 'idle', 'checking', 'available', 'downloaded', 'error']),
+    version: z.string().nullable(),
+  })
+  .strict();
+
+export type AutoUpdateState = z.infer<typeof autoUpdateStateSchema>;
+
+export interface AutoUpdateBridge {
+  get(): Promise<AutoUpdateState>;
+  onChange(listener: (state: AutoUpdateState) => void): () => void;
+}
+
 export interface DesktopApi {
   app: AppInfo;
   files: FilesBridge;
@@ -409,4 +433,5 @@ export interface DesktopApi {
   uploads: UploadsBridge;
   telemetry: TelemetryBridge;
   settings: SettingsBridge;
+  autoUpdate: AutoUpdateBridge;
 }

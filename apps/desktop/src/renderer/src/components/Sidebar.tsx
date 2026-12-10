@@ -8,6 +8,7 @@ import {
   ListMusic,
   Mic2,
   Plus,
+  Radio,
   Search,
   Settings,
   Tags,
@@ -19,6 +20,7 @@ import { get, queryString, type Page } from '../lib/api';
 import { canSearch, canViewStats } from '../lib/capabilities';
 import { formatCount, hostOf, plural } from '../lib/format';
 import { useSessionState } from '../lib/session';
+import { hasRecommendations } from '../lib/recommendations';
 import { useUploadActiveCount } from '../hooks/useUploads';
 import { useUi } from '../store/ui';
 import { PlaylistDialog } from './PlaylistDialog';
@@ -107,6 +109,7 @@ export function Sidebar(): ReactNode {
   });
 
   const needsReview = collections.data?.items.find((collection) => collection.slug === 'needs-review');
+  const recommendations = hasRecommendations(session?.serverInfo ?? undefined);
   const online = stats.isSuccess;
   const trackCount = stats.data?.trackCount ?? 0;
 
@@ -147,6 +150,9 @@ export function Sidebar(): ReactNode {
         />
         {canSearch(session?.serverInfo) ? (
           <NavItem to="/search" icon={<Search className="icon" />} label="Search" />
+        ) : null}
+        {recommendations ? (
+          <NavItem to="/for-you" icon={<Radio className="icon" />} label="Recommendations" />
         ) : null}
       </nav>
 
