@@ -171,6 +171,8 @@ paths:
                   - tracks.filter.metadataConfidence
                   - playback.events
                   - search
+                  - stats.detail
+                  - playback.resume
                 limits:
                   maxUploadBytes: 2147483648
                   allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -183,8 +185,8 @@ paths:
                   smartCollections: true
                   playbackEvents: true
                   search: true
-                  statsDetail: false
-                  multiDeviceResume: false
+                  statsDetail: true
+                  multiDeviceResume: true
                   externalEnrichment: false
                   recommendations: false
                   totp: false
@@ -200,8 +202,9 @@ paths:
       summary: Library counters
       description: >-
         Cheap aggregate counters derived from the index at read time. Detailed listening
-        statistics (per-genre, per-year, top tracks over a window) are M3 and are not part of
-        v1; this endpoint deliberately returns totals only.
+        statistics live on the sibling `stats.detail` endpoints (`/server/stats/tracks`,
+        `/server/stats/albums`, `/server/stats/artists`, `/server/stats/year-in-review`);
+        this endpoint deliberately returns totals only.
       tags: [Server]
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -232,6 +235,296 @@ paths:
                 generatedAt: "2026-12-05T10:15:00Z"
         "304":
           $ref: '#/components/responses/NotModified'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/tracks:
+    get:
+      operationId: getTrackStats
+      summary: Per-track listening aggregates over a window
+      description: >-
+        Aggregates derived from `play_events` at read time (no counter columns): one row per
+        played track with `playCount`, `lastPlayedAt`, `totalMsPlayed` and `completedCount`.
+        The optional window is `[from, to)` over the event start instants. Rows sort by the
+        chosen metric descending, ties broken by track id ascending; there is no cursor
+        because `limit` caps the ranking the client asked for.
+      tags: [Server]
+      parameters:
+        - $ref: '#/components/parameters/StatsFrom'
+        - $ref: '#/components/parameters/StatsTo'
+        - $ref: '#/components/parameters/StatsSort'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Per-track play aggregates.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackStatsList'
+              example:
+                items:
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    title: Track One
+                    albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    albumTitle: Album One
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: The Artist
+                    playCount: 12
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 3528000
+                    completedCount: 10
+                from: null
+                to: null
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/albums:
+    get:
+      operationId: getAlbumStats
+      summary: Per-album listening aggregates over a window
+      description: >-
+        Same derivation and window semantics as `/server/stats/tracks`, grouped by album.
+        `playedTrackCount` counts distinct tracks of the album with at least one event in
+        the window.
+      tags: [Server]
+      parameters:
+        - $ref: '#/components/parameters/StatsFrom'
+        - $ref: '#/components/parameters/StatsTo'
+        - $ref: '#/components/parameters/StatsSort'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Per-album play aggregates.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlbumStatsList'
+              example:
+                items:
+                  - albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    title: Album One
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: The Artist
+                    playCount: 34
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 10080000
+                    completedCount: 30
+                    playedTrackCount: 9
+                from: null
+                to: null
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/artists:
+    get:
+      operationId: getArtistStats
+      summary: Per-artist listening aggregates over a window
+      description: >-
+        Same derivation and window semantics as `/server/stats/tracks`, grouped by credited
+        artist (`track_artists`); a track with no credited artist falls back to its album
+        artist, which is the same identity `Track.artists` exposes. A play on a track with
+        two credited artists counts once for each of them.
+      tags: [Server]
+      parameters:
+        - $ref: '#/components/parameters/StatsFrom'
+        - $ref: '#/components/parameters/StatsTo'
+        - $ref: '#/components/parameters/StatsSort'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Per-artist play aggregates.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistStatsList'
+              example:
+                items:
+                  - artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    name: The Artist
+                    playCount: 34
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 10080000
+                    completedCount: 30
+                    playedTrackCount: 9
+                from: null
+                to: null
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/stats/year-in-review:
+    get:
+      operationId: getYearInReviewStats
+      summary: One calendar year's listening aggregate
+      description: >-
+        Totals for one UTC calendar year (the current year when `year` is omitted): play and
+        completion counts, distinct tracks/albums/artists, the twelve monthly buckets and the
+        ten most played tracks. The artist identity is the credited-artist rule of
+        `/server/stats/artists`.
+      tags: [Server]
+      parameters:
+        - name: year
+          in: query
+          required: false
+          description: Calendar year in UTC; defaults to the server's current year.
+          schema:
+            type: integer
+            minimum: 1000
+            maximum: 9999
+          example: 2026
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Year-in-review aggregate.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/YearInReviewStats'
+              example:
+                year: 2026
+                from: "2026-01-01T00:00:00Z"
+                to: "2027-01-01T00:00:00Z"
+                playCount: 18234
+                totalMsPlayed: 5400000000
+                completedCount: 16000
+                uniqueTrackCount: 2400
+                uniqueAlbumCount: 310
+                uniqueArtistCount: 180
+                firstPlayedAt: "2026-01-02T09:00:00Z"
+                lastPlayedAt: "2026-12-04T22:41:09Z"
+                byMonth:
+                  - {month: 1, playCount: 1500, totalMsPlayed: 450000000}
+                  - {month: 12, playCount: 1400, totalMsPlayed: 420000000}
+                topTracks:
+                  - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    title: Track One
+                    albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+                    albumTitle: Album One
+                    albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+                    albumArtistName: The Artist
+                    playCount: 120
+                    lastPlayedAt: "2026-12-04T22:41:09Z"
+                    totalMsPlayed: 35280000
+                    completedCount: 100
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /server/playback:
+    get:
+      operationId: getPlaybackResume
+      summary: Latest playback position per device and track
+      description: >-
+        Multi-device resume. Returns the latest play event for each `(deviceId, trackId)`
+        pair — filtered by `deviceId` and/or `trackId` when given — newest first. With only
+        `trackId`, a client on another device learns where playback stopped elsewhere; with
+        neither, it gets a bounded "continue listening" list of the most recent positions.
+        `positionMs` is the client-reported offset when the event carried one, otherwise
+        `msPlayed`. A `completed` row is a finished listen, not a resume offer; the client
+        decides whether to restart it.
+      tags: [Playback]
+      parameters:
+        - name: deviceId
+          in: query
+          required: false
+          description: Restrict to one client install.
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+        - name: trackId
+          in: query
+          required: false
+          description: Restrict to one track, across devices.
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Latest position per device/track pair.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackResumeList'
+              example:
+                items:
+                  - deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+                    trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                    positionMs: 183000
+                    msPlayed: 183000
+                    completed: false
+                    startedAt: "2026-12-05T09:58:12Z"
+                    receivedAt: "2026-12-05T09:58:13Z"
+                    source: android
+                generatedAt: "2026-12-05T10:15:00Z"
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "429":
@@ -2648,6 +2941,36 @@ components:
         maximum: 50
         default: 10
       example: 10
+    StatsFrom:
+      name: from
+      in: query
+      required: false
+      description: Window start (inclusive) over play-event start instants, ISO-8601 UTC.
+      schema:
+        type: string
+        format: date-time
+      example: "2026-01-01T00:00:00Z"
+    StatsTo:
+      name: to
+      in: query
+      required: false
+      description: >-
+        Window end (exclusive) over play-event start instants, ISO-8601 UTC. Must be after
+        `from` when both are given, otherwise the request is 400 `invalid_request`.
+      schema:
+        type: string
+        format: date-time
+      example: "2027-01-01T00:00:00Z"
+    StatsSort:
+      name: sort
+      in: query
+      required: false
+      description: Ranking metric, always descending with id-ascending tie-break.
+      schema:
+        type: string
+        enum: [playCount, lastPlayedAt, totalMsPlayed]
+        default: playCount
+      example: playCount
     CursorParam:
       name: cursor
       in: query
@@ -4372,8 +4695,8 @@ components:
         smartCollections: {type: boolean, description: Rule-based playlists and collections are available.}
         playbackEvents: {type: boolean, description: Playback telemetry ingestion.}
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
-        statsDetail: {type: boolean, description: Detailed listening statistics (M3).}
-        multiDeviceResume: {type: boolean, description: Cross-device playback resume (M3).}
+        statsDetail: {type: boolean, description: Detailed listening statistics endpoints are implemented.}
+        multiDeviceResume: {type: boolean, description: Cross-device playback resume endpoint is implemented.}
         externalEnrichment: {type: boolean, description: Opt-in MusicBrainz enrichment (M3).}
         recommendations: {type: boolean, description: Recommendation surface (M4).}
         totp: {type: boolean, description: TOTP second factor (post-v1).}
@@ -4385,8 +4708,8 @@ components:
         smartCollections: true
         playbackEvents: true
         search: false
-        statsDetail: false
-        multiDeviceResume: false
+        statsDetail: true
+        multiDeviceResume: true
         externalEnrichment: false
         recommendations: false
         totp: false
@@ -4407,10 +4730,10 @@ components:
             Stable capability strings. Clients feature-gate on these and must ignore strings
             they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`,
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
-            `media.cover`, `library.patch`, `library.delete`, `playlists.reorder`,
-            `collections.smart`, `tracks.filter.metadataConfidence` and `playback.events`. M3 adds
-            `search`, `stats.detail` and `enrichment.musicbrainz`; M4 adds `transcode.cache` and
-            `recommendations`.
+            `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
+            `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`,
+            `stats.detail` and `playback.resume`. M3 adds `search` and
+            `enrichment.musicbrainz`; M4 adds `transcode.cache` and `recommendations`.
           items: {type: string}
         limits:
           $ref: '#/components/schemas/ServerLimits'
@@ -4429,11 +4752,14 @@ components:
           - stream.etag
           - media.cover
           - library.patch
+          - library.patch.tag-writeback
           - library.delete
           - playlists.reorder
           - collections.smart
           - tracks.filter.metadataConfidence
           - playback.events
+          - stats.detail
+          - playback.resume
         limits:
           maxUploadBytes: 2147483648
           allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -4446,16 +4772,16 @@ components:
           smartCollections: true
           playbackEvents: true
           search: false
-          statsDetail: false
-          multiDeviceResume: false
+          statsDetail: true
+          multiDeviceResume: true
           externalEnrichment: false
           recommendations: false
           totp: false
     ServerStats:
       type: object
       description: >-
-        Aggregate counters computed at read time. Deliberately shallow: per-genre, per-year and
-        top-track breakdowns are M3 (`stats.detail`) and are not part of v1.
+        Aggregate counters computed at read time. Deliberately shallow: per-track, per-album,
+        per-artist and year-in-review breakdowns are the sibling `stats.detail` endpoints.
       required:
         - trackCount
         - albumCount
@@ -4498,6 +4824,298 @@ components:
         totalFileSizeBytes: 318767104000
         lastPlaybackAt: "2026-12-04T22:41:09Z"
         generatedAt: "2026-12-05T10:15:00Z"
+    TrackStat:
+      type: object
+      description: Per-track play aggregate derived from `play_events` over the requested window.
+      required: [trackId, title, albumId, albumTitle, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount]
+      properties:
+        trackId: {type: string, format: uuid}
+        title: {type: string}
+        albumId: {type: string, format: uuid}
+        albumTitle: {type: string}
+        albumArtistId: {type: string, format: uuid}
+        albumArtistName: {type: string}
+        playCount: {type: integer, minimum: 0, description: Events for this track in the window.}
+        lastPlayedAt: {type: string, format: date-time, description: Latest event start in the window.}
+        totalMsPlayed: {type: integer, minimum: 0, description: Sum of `msPlayed` in the window.}
+        completedCount: {type: integer, minimum: 0, description: Events completed in the window.}
+      example:
+        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        title: Track One
+        albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+        albumTitle: Album One
+        albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+        albumArtistName: The Artist
+        playCount: 12
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        totalMsPlayed: 3528000
+        completedCount: 10
+    TrackStatsList:
+      type: object
+      description: Ranked per-track aggregates plus the window they were computed over.
+      required: [items, from, to, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrackStat'
+        from:
+          type: [string, "null"]
+          format: date-time
+          description: Echo of the window start, or null for no lower bound.
+        to:
+          type: [string, "null"]
+          format: date-time
+          description: Echo of the window end (exclusive), or null for no upper bound.
+        generatedAt: {type: string, format: date-time, description: When the aggregates were computed.}
+      example:
+        items:
+          - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+            title: Track One
+            albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+            albumTitle: Album One
+            albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            albumArtistName: The Artist
+            playCount: 12
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 3528000
+            completedCount: 10
+        from: null
+        to: null
+        generatedAt: "2026-12-05T10:15:00Z"
+    AlbumStat:
+      type: object
+      description: Per-album play aggregate derived from `play_events` over the requested window.
+      required: [albumId, title, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount]
+      properties:
+        albumId: {type: string, format: uuid}
+        title: {type: string}
+        albumArtistId: {type: string, format: uuid}
+        albumArtistName: {type: string}
+        playCount: {type: integer, minimum: 0}
+        lastPlayedAt: {type: string, format: date-time}
+        totalMsPlayed: {type: integer, minimum: 0}
+        completedCount: {type: integer, minimum: 0}
+        playedTrackCount: {type: integer, minimum: 0, description: Distinct tracks of the album played in the window.}
+      example:
+        albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+        title: Album One
+        albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+        albumArtistName: The Artist
+        playCount: 34
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        totalMsPlayed: 10080000
+        completedCount: 30
+        playedTrackCount: 9
+    AlbumStatsList:
+      type: object
+      description: Ranked per-album aggregates plus the window they were computed over.
+      required: [items, from, to, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlbumStat'
+        from:
+          type: [string, "null"]
+          format: date-time
+        to:
+          type: [string, "null"]
+          format: date-time
+        generatedAt: {type: string, format: date-time, description: When the aggregates were computed.}
+      example:
+        items:
+          - albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+            title: Album One
+            albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            albumArtistName: The Artist
+            playCount: 34
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 10080000
+            completedCount: 30
+            playedTrackCount: 9
+        from: null
+        to: null
+        generatedAt: "2026-12-05T10:15:00Z"
+    ArtistStat:
+      type: object
+      description: >-
+        Per-artist play aggregate. The artist identity is the credited performer
+        (`track_artists`), falling back to the album artist when a track has no credit.
+      required: [artistId, name, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount]
+      properties:
+        artistId: {type: string, format: uuid}
+        name: {type: string}
+        playCount: {type: integer, minimum: 0}
+        lastPlayedAt: {type: string, format: date-time}
+        totalMsPlayed: {type: integer, minimum: 0}
+        completedCount: {type: integer, minimum: 0}
+        playedTrackCount: {type: integer, minimum: 0}
+      example:
+        artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+        name: The Artist
+        playCount: 34
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        totalMsPlayed: 10080000
+        completedCount: 30
+        playedTrackCount: 9
+    ArtistStatsList:
+      type: object
+      description: Ranked per-artist aggregates plus the window they were computed over.
+      required: [items, from, to, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtistStat'
+        from:
+          type: [string, "null"]
+          format: date-time
+        to:
+          type: [string, "null"]
+          format: date-time
+        generatedAt: {type: string, format: date-time, description: When the aggregates were computed.}
+      example:
+        items:
+          - artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            name: The Artist
+            playCount: 34
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 10080000
+            completedCount: 30
+            playedTrackCount: 9
+        from: null
+        to: null
+        generatedAt: "2026-12-05T10:15:00Z"
+    YearMonthStat:
+      type: object
+      description: One UTC calendar month bucket of a year-in-review aggregate.
+      required: [month, playCount, totalMsPlayed]
+      properties:
+        month: {type: integer, minimum: 1, maximum: 12}
+        playCount: {type: integer, minimum: 0}
+        totalMsPlayed: {type: integer, minimum: 0}
+      example: {month: 1, playCount: 1500, totalMsPlayed: 450000000}
+    YearInReviewStats:
+      type: object
+      description: One UTC calendar year's listening aggregate, derived from `play_events`.
+      required: [year, from, to, playCount, totalMsPlayed, completedCount, uniqueTrackCount, uniqueAlbumCount, uniqueArtistCount, firstPlayedAt, lastPlayedAt, byMonth, topTracks, generatedAt]
+      properties:
+        year: {type: integer, minimum: 1000, maximum: 9999}
+        from: {type: string, format: date-time, description: "Window start, inclusive: 1 January, 00:00 UTC."}
+        to: {type: string, format: date-time, description: "Window end, exclusive: next 1 January, 00:00 UTC."}
+        playCount: {type: integer, minimum: 0}
+        totalMsPlayed: {type: integer, minimum: 0}
+        completedCount: {type: integer, minimum: 0}
+        uniqueTrackCount: {type: integer, minimum: 0}
+        uniqueAlbumCount: {type: integer, minimum: 0}
+        uniqueArtistCount: {type: integer, minimum: 0, description: Distinct credited artists, with the album-artist fallback.}
+        firstPlayedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Earliest event in the year, or null when nothing was played.
+        lastPlayedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Latest event in the year, or null when nothing was played.
+        byMonth:
+          type: array
+          minItems: 12
+          maxItems: 12
+          description: Twelve buckets, months 1-12 in order; empty months are zero.
+          items:
+            $ref: '#/components/schemas/YearMonthStat'
+        topTracks:
+          type: array
+          maxItems: 10
+          description: Most played tracks of the year (at most ten).
+          items:
+            $ref: '#/components/schemas/TrackStat'
+        generatedAt: {type: string, format: date-time, description: When the aggregate was computed.}
+      example:
+        year: 2026
+        from: "2026-01-01T00:00:00Z"
+        to: "2027-01-01T00:00:00Z"
+        playCount: 18234
+        totalMsPlayed: 5400000000
+        completedCount: 16000
+        uniqueTrackCount: 2400
+        uniqueAlbumCount: 310
+        uniqueArtistCount: 180
+        firstPlayedAt: "2026-01-02T09:00:00Z"
+        lastPlayedAt: "2026-12-04T22:41:09Z"
+        byMonth:
+          - {month: 1, playCount: 1500, totalMsPlayed: 450000000}
+          - {month: 2, playCount: 0, totalMsPlayed: 0}
+          - {month: 3, playCount: 0, totalMsPlayed: 0}
+          - {month: 4, playCount: 0, totalMsPlayed: 0}
+          - {month: 5, playCount: 0, totalMsPlayed: 0}
+          - {month: 6, playCount: 0, totalMsPlayed: 0}
+          - {month: 7, playCount: 0, totalMsPlayed: 0}
+          - {month: 8, playCount: 0, totalMsPlayed: 0}
+          - {month: 9, playCount: 0, totalMsPlayed: 0}
+          - {month: 10, playCount: 0, totalMsPlayed: 0}
+          - {month: 11, playCount: 0, totalMsPlayed: 0}
+          - {month: 12, playCount: 1400, totalMsPlayed: 420000000}
+        topTracks:
+          - trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+            title: Track One
+            albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
+            albumTitle: Album One
+            albumArtistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
+            albumArtistName: The Artist
+            playCount: 120
+            lastPlayedAt: "2026-12-04T22:41:09Z"
+            totalMsPlayed: 35280000
+            completedCount: 100
+        generatedAt: "2026-12-05T10:15:00Z"
+    PlaybackResume:
+      type: object
+      description: >-
+        The latest play event for one `(deviceId, trackId)` pair. `positionMs` is the
+        client-reported playback offset when the event carried one, otherwise `msPlayed`.
+      required: [deviceId, trackId, positionMs, msPlayed, completed, startedAt, receivedAt, source]
+      properties:
+        deviceId: {type: string, format: uuid}
+        trackId: {type: string, format: uuid}
+        positionMs: {type: integer, minimum: 0, description: Last known playback offset in milliseconds.}
+        msPlayed: {type: integer, minimum: 0}
+        completed: {type: boolean, description: Whether that listen reached the end of the track.}
+        startedAt: {type: string, format: date-time, description: Client-reported listen start.}
+        receivedAt: {type: string, format: date-time, description: Server receive time of that event.}
+        source:
+          type: string
+          enum: [desktop, android, cli, unknown]
+      example:
+        deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        positionMs: 183000
+        msPlayed: 183000
+        completed: false
+        startedAt: "2026-12-05T09:58:12Z"
+        receivedAt: "2026-12-05T09:58:13Z"
+        source: android
+    PlaybackResumeList:
+      type: object
+      description: Latest playback positions, newest first.
+      required: [items, generatedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaybackResume'
+        generatedAt: {type: string, format: date-time, description: When the positions were read.}
+      example:
+        items:
+          - deviceId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05
+            trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+            positionMs: 183000
+            msPlayed: 183000
+            completed: false
+            startedAt: "2026-12-05T09:58:12Z"
+            receivedAt: "2026-12-05T09:58:13Z"
+            source: android
+        generatedAt: "2026-12-05T10:15:00Z"
     PlaybackEvent:
       type: object
       additionalProperties: false
@@ -4512,6 +5130,14 @@ components:
         trackId: {type: string, format: uuid, description: Track that was played.}
         startedAt: {type: string, format: date-time, description: Client wall-clock start instant in UTC.}
         msPlayed: {type: integer, minimum: 0, maximum: 14400000, description: Milliseconds actually played.}
+        positionMs:
+          type: integer
+          minimum: 0
+          maximum: 14400000
+          description: >-
+            Playback offset in milliseconds when this listen was reported. Optional and
+            additive: events without it report `msPlayed` as the position to
+            `GET /server/playback`.
         completed: {type: boolean, description: True when the track reached its end.}
         source:
           type: string
