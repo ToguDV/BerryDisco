@@ -573,7 +573,7 @@ scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
 `apps/api/test/security/cover-bomb.test.ts` (end to end through the API, with the RSS bound) and the
 16 MP boundary in `apps/worker/test/metadata-cover.test.ts`.
 
-`ffmpeg` (M4 transcodes, cover fallback), no exceptions:
+`ffmpeg` (M4 transcodes and analysis decodes, cover fallback), no exceptions:
 - `spawn(ffmpegBin, argv, { shell: false, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
   killSignal: 'SIGKILL', env: { PATH }, cwd: tmpDir })`. Never `exec`, never a template string.
 - Input is always the absolute path from `resolveLibraryPath()`. Starting with `/` means it cannot

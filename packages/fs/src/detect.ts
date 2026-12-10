@@ -105,6 +105,38 @@ export function mimeForContainer(container: string): string {
 }
 
 /**
+ * ffmpeg input demuxer for the analysis decode, from our own detection (SECURITY §6.5), so a
+ * crafted container can never make ffmpeg choose another demuxer. The container is what the
+ * demuxer probes; `.aac` has no container we detect (`unknown`), so its codec names it.
+ * `null` means "detection writes no such pair" — the caller refuses to spawn rather than let
+ * ffmpeg sniff.
+ */
+export function analysisInputFormat(container: string, codec: string): string | null {
+  switch (container) {
+    case 'flac':
+      return 'flac';
+    case 'mp3':
+      return 'mp3';
+    case 'mp4':
+      return 'mov';
+    case 'ogg':
+      return 'ogg';
+    case 'wav':
+      return 'wav';
+    case 'aiff':
+      return 'aiff';
+    case 'wma':
+      return 'asf';
+    case 'ape':
+      return 'ape';
+    case 'dsf':
+      return 'dsf';
+    default:
+      return container === 'unknown' && codec === 'aac' ? 'aac' : null;
+  }
+}
+
+/**
  * SECURITY §6.4: content first, extension second, both must agree. The header
  * check catches a renamed archive or a container the extension lies about;
  * music-metadata later verifies the codec itself.

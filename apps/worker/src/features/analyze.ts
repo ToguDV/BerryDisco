@@ -38,7 +38,8 @@ export type Analyzer = (samples: Float32Array) => Promise<SignalFeatures>;
 export interface AnalyzeDeps {
   /** Defaults to essentia with signal-fallback compensation inside `analyzeSamples`. */
   analyze?: Analyzer;
-  decode?: (filePath: string) => Promise<Float32Array>;
+  /** Defaults to `decodeToPcm`; the container and codec are the track's own detection. */
+  decode?: (filePath: string, container: string, codec: string) => Promise<Float32Array>;
 }
 
 export type AnalyzeOutcome =
@@ -81,7 +82,13 @@ export async function analyzeTrack(
   deps: AnalyzeDeps = {},
 ): Promise<AnalyzeOutcome> {
   const decode =
-    deps.decode ?? ((filePath: string) => decodeToPcm(filePath, ctx.config.ffmpegPath ?? 'ffmpeg'));
+    deps.decode ??
+    ((filePath: string, container: string, codec: string) =>
+      decodeToPcm(filePath, {
+        binary: ctx.config.ffmpegPath || 'ffmpeg',
+        container,
+        codec,
+      }));
   const prior = await existingRow(ctx.sql, trackId);
   if (prior?.status === 'done') return { outcome: 'skipped-done' };
   if (prior?.status === 'failed' && prior.attempts >= FEATURES_MAX_ATTEMPTS) {
@@ -89,15 +96,15 @@ export async function analyzeTrack(
   }
   const attempts = (prior && prior.status === 'failed' ? prior.attempts : 0) + 1;
 
-  const trackRows = await ctx.sql<{ file_path: string }[]>`
-    SELECT file_path FROM tracks WHERE id = ${trackId} LIMIT 1
+  const trackRows = await ctx.sql<{ file_path: string; container: string; codec: string }[]>`
+    SELECT file_path, container, codec FROM tracks WHERE id = ${trackId} LIMIT 1
   `;
   const track = trackRows[0];
   if (!track) return { outcome: 'missing-track' };
 
   try {
     const absolutePath = await resolveLibraryPath(ctx.libraryRoot, track.file_path);
-    const samples = await decode(absolutePath);
+    const samples = await decode(absolutePath, track.container, track.codec);
     if (samples.length === 0) throw new Error('decoded signal is empty');
     const features = await analyzeSamples(samples, deps);
     const embedding = buildEmbedding(samples, ANALYSIS_SAMPLE_RATE);
