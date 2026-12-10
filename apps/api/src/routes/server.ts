@@ -114,8 +114,9 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         playbackEvents: true,
         search: true,
         statsDetail: true,
-        multiDeviceResume: true,        externalEnrichment: false,
-        recommendations: false,
+        multiDeviceResume: true,
+        externalEnrichment: false,
+        recommendations: true,
         totp: false,
       },
     };
