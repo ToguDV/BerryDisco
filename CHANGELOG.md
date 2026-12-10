@@ -64,6 +64,17 @@ are met (first `1.0.0`).
   ADR-0007's M3 queue; no client sends a batch yet, and replay from a physical Android device
   is deferred by the owner (2026-12-10) and not claimed as tested. Proven by
   `apps/api/test/integration/playlist-mutations.test.ts` (7 cases).
+- **The transcode cache is implemented: ALAC, APE, WMA and DSD play when `TRANSCODE_ENABLED` is
+  on.** A new pg-boss queue, `media.derivative`, is drained by the worker at one job in flight; it
+  spawns `ffmpeg` (bundled in the image, `MEDIA_THREADS` threads) and writes
+  `derived/transcode/{sha256}/aac-160.m4a`, the content-addressed path ADR-0005 reserved. The API
+  serves that file from `GET /tracks/{id}/stream` (and `HEAD`) with the existing Range/ETag/416
+  machinery, adds `X-Berry-Audio-Source` and `X-Berry-Transcode-Profile`, and enqueues the job with
+  a pg-boss singleton key when a play finds no derivative, so the play itself never waits for an
+  encoder. `GET /tracks/{id}/download` keeps returning the original. The cache is capped by
+  `TRANSCODE_CACHE_MAX_MB` (default 4096) with least-recently-used eviction by mtime; `library.gc`
+  reaps derivatives whose digest no track owns. Tests cover the job, the cache hit (ffmpeg not
+  invoked twice), LRU eviction and the HTTP behaviour end to end (ADR-0021, TESTING §3.7).
 
 - **Both clients can delete tracks, and the delete now deletes the audio file.** The route has
   existed since M1 (`DELETE /tracks/{trackId}`) and no client ever called it, so the only way to
@@ -78,6 +89,18 @@ are met (first `1.0.0`).
   both clients, and stops when the playhead itself is deleted.
 
 ### Changed
+
+- **The transcode cache is off by default, so v1 behaviour does not move.** With
+  `TRANSCODE_ENABLED=false` (the default) AC-21's import rejection stands for ALAC, APE, WMA and
+  DSD, and `/server/info` advertises neither `transcode.cache` nor the extra extensions. Turning it
+  on adds `wma`, `ape` and `dsf` to `limits.allowedCodecs` and `features.transcodeCache`, and the
+  rejection message now names the switch instead of saying transcoding "arrives in M4". The
+  runtime image installs `ffmpeg`; `.env.example`, `DEPLOYMENT.md` §5/§7, `ARCHITECTURE.md`
+  §5.2/§5.4/§6/§10, `API.md` §7.3/§8/§9/§13 and `openapi.yaml` describe the switch. Derivative
+  playback on a physical Android device is **not** verified: the owner deferred physical-device
+  testing on 2026-12-10, and the evidence here is HTTP plus desktop-side byte checks. The client
+  pickers do not offer `.wma`, `.ape` or `.dsf` yet (their codec tables map neither id); `.m4a`
+  (ALAC) is selectable today, and the mapping is named as client follow-up in ADR-0021.
 
 - **The desktop E2E suite runs without a window on the machine running it.** The twelve tests
   still launch the packaged binary, but the launcher now passes

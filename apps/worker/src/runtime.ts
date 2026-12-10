@@ -9,6 +9,7 @@ import { runGc } from './gc.js';
 import { importUpload, scanLibrary, type WorkerContext } from './import.js';
 import { organiseLibrary } from './organise.js';
 import { reapTagWrites, TAG_WRITE_REAP_INTERVAL_MS, writeTrackTags } from './tag-write.js';
+import { runDerivativeJob } from './transcode.js';
 
 export interface ImportJobData {
   importId: string;
@@ -105,6 +106,27 @@ export async function registerQueues(
       await requeueStaleTagWrites(boss, ctx);
     }
   });
+
+  // Transcode is opt-in (ADR-0021). Registering the consumer only when the operator enabled the
+  // cache means a disabled worker does not poll a queue nothing enqueues, and a job left over from
+  // an enabled run stays queued instead of being silently completed as a no-op. `batchSize: 1`:
+  // ffmpeg is the only CPU-heavy consumer in this process, and one encode at a time is what a Pi
+  // can hold next to an import.
+  if (ctx.config.TRANSCODE_ENABLED) {
+    await boss.work<{ trackId: string; profile?: string }>(
+      QUEUES.mediaDerivative,
+      { batchSize: 1 },
+      async (jobs) => {
+        for (const job of jobs) {
+          const outcome = await runDerivativeJob(ctx, job.data);
+          logger.info(
+            { jobId: job.id, trackId: job.data.trackId, retryCount: job.retryCount, ...outcome },
+            'media.derivative',
+          );
+        }
+      },
+    );
+  }
 
   return {
     imports,

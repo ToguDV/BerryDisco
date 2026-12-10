@@ -216,10 +216,15 @@ endpoint exists for scripts (`POST /imports`), documented as such.
   revalidate cheaply.
 - `Content-Disposition: inline`; a separate `/download` endpoint sets `attachment`.
 
-Codecs the clients cannot decode natively (ALAC, APE, WMA, DSD) are served through a
-**transcode cache** in M4: worker produces `derived/transcode/{sha256}/{target}.{ext}`, api
-302-redirects or serves it. There is no live streaming transcode in the MVP; the roadmap states
-plainly which formats are unsupported until then. ([ADR-0005](adr/0005-audio-storage-and-streaming.md))
+Codecs the clients cannot decode natively (ALAC, APE, WMA, DSD) go through a **transcode cache**
+(M4, [ADR-0021](adr/0021-transcode-cache.md)): the worker's `media.derivative` job produces
+`derived/transcode/{sha256}/{profile}.{ext}` and `GET /tracks/{id}/stream` serves that file with the
+same Range/ETag machinery when it exists. There is no live streaming transcode: a missing
+derivative is answered with the original bytes, so the play never waits for an encoder, and the
+request enqueues the job for the next play. The cache is opt-in (`TRANSCODE_ENABLED=false` by
+default, which keeps AC-21's import rejection) and bounded by `TRANSCODE_CACHE_MAX_MB`, evicted
+least-recently-used by mtime. `GET /tracks/{id}/download` always returns the original file.
+([ADR-0005](adr/0005-audio-storage-and-streaming.md))
 
 ### 5.3 Classification
 
@@ -246,6 +251,7 @@ in parallel, the others deliberately do not:
 | `import.scan` | 1 | 1 | walks one tree; two scans would race over the same paths |
 | `tags.write` | 1 | 1 | rewrites one file per job; parallelism only adds write contention |
 | `library.gc` | 1 | 1 | one sweep, plus re-enqueue of lost `tags.write` jobs |
+| `media.derivative` | 1 | 1 | ffmpeg is the only CPU-heavy consumer; one encode at a time. Created and worked only when `TRANSCODE_ENABLED` is on |
 
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
@@ -391,6 +397,10 @@ Non-obvious choices:
   derivatives live in `derived/cover/{sha256[0:2]}/{sha256}.jpg` ([ADR-0005](adr/0005-audio-storage-and-streaming.md));
   the hash is the join key between the library index and the disposable cache. Re-importing the
   same album therefore reuses the artwork instead of duplicating it.
+- **Transcodes are content-addressed cache entries too**, not rows: `derived/transcode/{sha256}/{profile}.{ext}`
+  is keyed by the original digest, so the same bytes never encode twice and deleting the database
+  loses no audio ([ADR-0021](adr/0021-transcode-cache.md)). `library.gc` reaps a derivative whose
+  digest no track owns any more and enforces the size cap; nothing in Postgres tracks the cache.
 - **`search_doc` is a generated `tsvector`** over title/artist/album with `unaccent` +
   `pg_trgm` for typo tolerance. No external search engine. (Revisit at >100k tracks.)
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
@@ -558,7 +568,7 @@ capabilities in `/server/info`.
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
 | **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. |
-| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, and `media.derivative` when the transcode cache is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
@@ -597,7 +607,7 @@ capabilities in `/server/info`.
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
-| [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted |
+| [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted (amended by 0021) |
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
 | [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
@@ -613,5 +623,6 @@ capabilities in `/server/info`.
 | [0019](adr/0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted |
 | [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
 | [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
+| [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

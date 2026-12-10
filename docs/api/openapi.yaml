@@ -1084,7 +1084,13 @@ paths:
         an unsatisfiable range returns 416 with `Content-Range: bytes */<size>`. The weak ETag
         lets a client revalidate without re-downloading, and `Cache-Control` is deliberately
         `private, max-age=0, must-revalidate` so a seek never serves a stale file after a
-        re-import.
+        re-import. When the server advertises `transcode.cache` and a derivative of this track
+        exists, the same response carries the derivative instead: `X-Berry-Audio-Source:
+        derivative`, the profile name in `X-Berry-Transcode-Profile`, the derivative's container
+        `Content-Type` and its own weak ETag. Without a derivative the bytes are the original and
+        `X-Berry-Audio-Source` says `original`; the server enqueues the transcode job, so a later
+        play can use it. `GET /tracks/{trackId}/download` is unaffected: it always serves the
+        original file.
       tags: [Media]
       parameters:
         - $ref: '#/components/parameters/TrackId'
@@ -1108,12 +1114,16 @@ paths:
               $ref: '#/components/headers/CacheControlMedia'
             Content-Disposition:
               $ref: '#/components/headers/ContentDispositionInline'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
           content:
             audio/*:
               schema:
                 type: string
                 format: binary
-                description: Raw audio bytes of the stored original.
+                description: Raw audio bytes of the served file (original or derivative).
             application/octet-stream:
               schema:
                 type: string
@@ -1135,6 +1145,10 @@ paths:
               $ref: '#/components/headers/ETag'
             Cache-Control:
               $ref: '#/components/headers/CacheControlMedia'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
           content:
             audio/*:
               schema:
@@ -1160,9 +1174,10 @@ paths:
       operationId: headTrackStream
       summary: Headers for the stream (HEAD)
       description: >-
-        Same resolution and headers as `GET /tracks/{trackId}/stream` without a body. Clients
+        Same resolution and headers as `GET /tracks/{trackId}/stream` without a body, including
+        `X-Berry-Audio-Source` and `X-Berry-Transcode-Profile` when a derivative answers. Clients
         use it to probe `Content-Length`, `Accept-Ranges`, the container `Content-Type` and the
-        ETag before deciding whether to seek or to request a transcode in a later milestone.
+        ETag before deciding whether to seek.
       tags: [Media]
       parameters:
         - $ref: '#/components/parameters/TrackId'
@@ -1184,6 +1199,10 @@ paths:
               $ref: '#/components/headers/ETag'
             Cache-Control:
               $ref: '#/components/headers/CacheControlMedia'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
         "206":
           description: Same headers as a partial GET; no body.
           headers:
@@ -1197,6 +1216,10 @@ paths:
               $ref: '#/components/headers/ContentLength'
             ETag:
               $ref: '#/components/headers/ETag'
+            X-Berry-Audio-Source:
+              $ref: '#/components/headers/XBerryAudioSource'
+            X-Berry-Transcode-Profile:
+              $ref: '#/components/headers/XBerryTranscodeProfile'
         "304":
           $ref: '#/components/responses/NotModifiedMedia'
         "401":
@@ -3560,11 +3583,28 @@ components:
       example: 1048576
     ContentTypeAudio:
       description: >-
-        Container-derived media type of the stored original (for example `audio/flac`,
-        `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/wav`). Clients should not assume it.
+        Container-derived media type of the served file (for example `audio/flac`,
+        `audio/mpeg`, `audio/ogg`, `audio/mp4`, `audio/wav`). A derivative (transcode cache)
+        answers with its own container, normally `audio/mp4`. Clients should not assume it.
       schema:
         type: string
       example: audio/flac
+    XBerryAudioSource:
+      description: >-
+        Which byte source answered a media request. `original` is the file stored in the
+        library; `derivative` is a transcode cache entry, advertised as `transcode.cache`.
+      schema:
+        type: string
+        enum: [original, derivative]
+      example: derivative
+    XBerryTranscodeProfile:
+      description: >-
+        Profile of the derivative being served. Present only when `X-Berry-Audio-Source` is
+        `derivative`; the same name appears in the cache path
+        `derived/transcode/{sha256}/{profile}.{ext}`. Unknown profiles are ignored.
+      schema:
+        type: string
+      example: aac-160
     CacheControlMedia:
       description: Forces revalidation so a re-imported file is never served stale.
       schema:
@@ -5120,7 +5160,10 @@ components:
         maxUploadBytes: {type: integer, minimum: 1, description: Largest accepted upload in bytes.}
         allowedCodecs:
           type: array
-          description: Acceptable container/codec extensions, lowercase.
+          description: >-
+            Acceptable container/codec extensions, lowercase. A server with
+            `features.transcodeCache: true` also lists `wma`, `ape` and `dsf`, which it accepts
+            at import and streams through the transcode cache.
           items: {type: string}
         maxTrackDurationSec: {type: integer, minimum: 1, description: Longest accepted audio duration in seconds.}
       example:
@@ -5151,7 +5194,7 @@ components:
         uploadResume: {type: boolean, description: Chunked resumable uploads are available.}
         dedupeBySha256: {type: boolean, description: Duplicate detection by content digest.}
         rangeStreaming: {type: boolean, description: HTTP Range and 206 responses are supported.}
-        transcodeCache: {type: boolean, description: Transcode cache exists (M4).}
+        transcodeCache: {type: boolean, description: Transcode cache exists and is enabled (M4); ALAC/APE/WMA/DSD are accepted at import and streamed as a derivative. When false, those codecs are rejected at import with `unsupported_codec`.}
         smartCollections: {type: boolean, description: Rule-based playlists and collections are available.}
         playbackEvents: {type: boolean, description: Playback telemetry ingestion.}
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
