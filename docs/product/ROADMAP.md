@@ -161,6 +161,14 @@ multi-library or folder watching.
    image: create, add 10 tracks, reorder, define rules, restart the stack, order and membership
    unchanged.
 
+**Owner record (2026-12-10).** The 30-day dogfood in criterion 2 finished and the owner judged it
+satisfactory; its numbers are not recorded in this repository, so criterion 2 is answered by the
+owner's statement and nothing here quotes a figure. Criterion 4 has **never** been demonstrated:
+no physical Android device has run the app, and the owner has deferred that pass. It is recorded as
+an open exception in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) §6.1 and [`../qa/TESTING.md`](../qa/TESTING.md)
+§8.4, which stays unproved; macOS and Windows code signing are deferred on the same date for the
+same reason (no certificate), so no release artefact is signed or notarised.
+
 **Not in M2:** offline downloads, auto-update, search, stats, transcoding, sharing,
 web UI.
 
