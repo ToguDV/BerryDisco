@@ -23,19 +23,6 @@ writes are online-only. What does *not* exist yet:
 The rows above are the authoritative status until a later ADR replaces them; do not read the
 decision table further down as a description of current behaviour.
 
-### Amendment (2026-12-10): mobile offline downloads ship
-
-The download half of the table above is now implemented on Android, inside the same decision:
-`src/features/downloads` holds a `download_tracks` SQLite table with the fixed
-`queued|downloading|ready|failed` vocabulary, a serial engine that records a failure as a row, a
-least-recently-used eviction policy with the currently playing track pinned, and a resolver that
-prefers a `ready` local file over the stream. An album rebuilt from local rows is marked
-`staleSince` and never gains a track the server did not return. Deleting a download deletes the
-local file only. The behaviour on a physical device is **not** claimed: no Android device or
-emulator has run it (owner deferral, 2026-12-10), and `TESTING.md` §8.2 names exactly which parts
-are proven in Jest and which are not. The decision above is unchanged; this line records that its
-download row is no longer a specification.
-
 ### Amendment (2026-12-06): the Android stack is React Native
 
 [ADR-0018](0018-react-native-client.md) replaced the Flutter client, so the Android paragraph of
@@ -54,6 +41,19 @@ durable client state is the `upload_tasks` queue and, from 2026-12-10, the `play
 queue in the same database. The negative consequence in this ADR that counts three caching layers
 ("TanStack Query + Drift + Riverpod") lapses with the two that went: one remains.
 
+### Amendment (2026-12-10): mobile offline downloads ship
+
+The download half of the table above is now implemented on Android, inside the same decision:
+`src/features/downloads` holds a `download_tracks` SQLite table with the fixed
+`queued|downloading|ready|failed` vocabulary, a serial engine that records a failure as a row, a
+least-recently-used eviction policy with the currently playing track pinned, and a resolver that
+prefers a `ready` local file over the stream. An album rebuilt from local rows is marked
+`staleSince` and never gains a track the server did not return. Deleting a download deletes the
+local file only. The behaviour on a physical device is **not** claimed: no Android device or
+emulator has run it (owner deferral, 2026-12-10), and `TESTING.md` §8.2 names exactly which parts
+are proven in Jest and which are not. The decision above is unchanged; this line records that its
+download row is no longer a specification.
+
 ### Amendment (2026-12-10): the playlist queue and multi-device resume ship
 
 Two rows of the table above are no longer accurate and are corrected here rather than edited in
@@ -68,7 +68,7 @@ place:
   button; every telemetry record now carries `positionMs`, the additive field the contract reserved
   for exactly this.
 
-### Amendment (2026-12-10): the server side of the playlist queue exists; no client queue does
+### Amendment (2026-12-10): the server side of the playlist queue exists
 
 `POST /playlists/mutations` (API §8.4) implements the replay contract this ADR anticipated:
 a client sends its queued playlist edits as one ordered batch, the server applies them in a
@@ -86,6 +86,13 @@ duplicate-delivery rules are proven by Jest against an in-memory queue implement
 contract (`apps/mobile/src/features/playlists/presentation/offlineQueue.test.ts`). Replay from a
 physical Android device is deferred by the owner (2026-12-10) and is not claimed as tested
 anywhere, and neither are the queue's SQLite statements.
+
+One more row of the 2026-12-05 table is dated: **the IPC contract test is written.**
+`apps/desktop/src/main/ipc.test.ts` (eleven cases) exercises every request/response and event
+channel through the real preload module, refuses an untrusted sender on all of them and derives
+the payload-channel set from the handlers, so a channel added on one side only is caught by a test
+as well as by `pnpm typecheck`. The desktop also has twenty-one unit-test files, not the one that
+row names.
 
 ## Context
 

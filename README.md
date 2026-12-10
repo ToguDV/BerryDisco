@@ -11,15 +11,15 @@ BerryDisco is a monorepo containing a Docker-deployable backend and two native c
 | Platform | Tech | Status |
 | --- | --- | --- |
 | Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | M1 implemented |
-| Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows implemented |
-| Android (`apps/mobile`) | React Native · Expo · expo-router · TanStack Query | M2: auth, library, upload, player, playlists |
+| Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows plus the M3/M4 desktop surfaces |
+| Android (`apps/mobile`) | React Native · Expo · expo-router · TanStack Query | M2 core flows plus the M3 surfaces and M4 recommendations |
 
 Single-user product. Auth exists to protect the library over the network, not to model tenancy.
 
 ## Documentation first
 
 This repository is intentionally **documentation-first**: the documents below are the contract,
-and the M1 backend plus the M2 desktop client implement them. When the docs and the code disagree, one of them is a bug —
+and the backend plus both clients implement them. When the docs and the code disagree, one of them is a bug —
 fix it in the same pull request.
 
 | Read this | If you want to know |
@@ -83,13 +83,13 @@ MP4/M4A. A container without a writer reports `tagWriteStatus: unsupported` rath
 success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
-player, playlists, smart rules, metadata review). The Android client implements the same flows on
-Expo (connect, login, library, upload with resume, player, playlists, smart rules, settings). The
-search/stats/downloads surfaces are not implemented on either client yet: the server answers
-`GET /search` (M3), the Android client still shows a labelled placeholder for it and the desktop
-client has no search surface at all, while stats detail
-and offline downloads have no endpoint. The API contract in
-[`docs/api/openapi.yaml`](docs/api/openapi.yaml) is frozen for v1.
+player, playlists, smart rules, metadata review) plus the surfaces it ships from M3/M4: search,
+stats, organise library, shuffle and repeat, cross-device resume, recommendations and auto-update.
+The Android client implements the M2 flows on Expo (connect, login, library, upload with resume,
+player, playlists, smart rules, settings) plus search, stats, offline downloads, shuffle and
+repeat, cross-device resume, the offline playlist-edit queue and the recommendation screens. The
+API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within `/api/v1`
+([`docs/api/API.md`](docs/api/API.md) §12).
 Neither client has been exercised on a physical phone or over the internet yet: what
 is and is not verifiable on a development host is [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4.
 

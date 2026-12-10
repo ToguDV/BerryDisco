@@ -2226,7 +2226,7 @@ export interface components {
          * @description Discovery payload returned by `GET /server/info`. Feature-gate on `capabilities`, not on `version`: capabilities are additive and a client newer than the server must degrade gracefully. `capabilities` is an open list so new strings can appear at any time.
          * @example {
          *       "name": "BerryDisco",
-         *       "version": "1.0.0",
+         *       "version": "0.1.1",
          *       "apiVersion": "v1",
          *       "capabilities": [
          *         "auth.refresh-rotation",
@@ -2290,7 +2290,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. M3 adds `enrichment.musicbrainz`; M4 adds `transcode.cache`. Current servers also advertise `recommendations` (the `/recommendations/*` surfaces). A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is not advertised by any server: metadata enrichment is deferred and no client may wait for it. A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -2869,7 +2869,7 @@ export interface components {
          * @description Liveness payload. It says nothing about dependencies; use readiness for that.
          * @example {
          *       "status": "ok",
-         *       "version": "1.0.0",
+         *       "version": "0.1.1",
          *       "uptimeSec": 86412,
          *       "time": "2026-12-05T10:15:00Z"
          *     }
@@ -2891,7 +2891,7 @@ export interface components {
          * @description Dependency checks behind `GET /health/ready`. A `degraded` status is reported with 503.
          * @example {
          *       "status": "ready",
-         *       "version": "1.0.0",
+         *       "version": "0.1.1",
          *       "time": "2026-12-05T10:15:00Z",
          *       "checks": {
          *         "database": {
@@ -3651,7 +3651,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": "ok",
-                     *       "version": "1.0.0",
+                     *       "version": "0.1.1",
                      *       "uptimeSec": 86412,
                      *       "time": "2026-12-05T10:15:00Z"
                      *     }
@@ -3682,7 +3682,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": "ready",
-                     *       "version": "1.0.0",
+                     *       "version": "0.1.1",
                      *       "time": "2026-12-05T10:15:00Z",
                      *       "checks": {
                      *         "database": {
@@ -3728,7 +3728,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "name": "BerryDisco",
-                     *       "version": "1.0.0",
+                     *       "version": "0.1.1",
                      *       "apiVersion": "v1",
                      *       "capabilities": [
                      *         "auth.refresh-rotation",

@@ -96,7 +96,7 @@ paths:
                 $ref: '#/components/schemas/HealthStatus'
               example:
                 status: ok
-                version: 1.0.0
+                version: 0.1.1
                 uptimeSec: 86412
                 time: "2026-12-05T10:15:00Z"
         "429":
@@ -126,7 +126,7 @@ paths:
                 $ref: '#/components/schemas/ReadinessStatus'
               example:
                 status: ready
-                version: 1.0.0
+                version: 0.1.1
                 time: "2026-12-05T10:15:00Z"
                 checks:
                   database: {status: up, latencyMs: 4}
@@ -162,7 +162,7 @@ paths:
                 $ref: '#/components/schemas/ServerInfo'
               example:
                 name: BerryDisco
-                version: 1.0.0
+                version: 0.1.1
                 apiVersion: v1
                 capabilities:
                   - auth.refresh-rotation
@@ -5426,10 +5426,11 @@ components:
             `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`,
             `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
             `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`,
-            `stats.detail`, `playback.resume` and `library.organise`. M3 adds
-            `enrichment.musicbrainz`; M4 adds `transcode.cache`. Current servers also
-            advertise `recommendations` (the `/recommendations/*` surfaces). A server
-            implementing the offline playlist queue also advertises `playlists.mutations.replay`.
+            `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and
+            `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is not
+            advertised by any server: metadata enrichment is deferred and no client may wait for
+            it. A server implementing the offline playlist queue also advertises
+            `playlists.mutations.replay`.
           items: {type: string}
         limits:
           $ref: '#/components/schemas/ServerLimits'
@@ -5437,7 +5438,7 @@ components:
           $ref: '#/components/schemas/ServerFeatures'
       example:
         name: BerryDisco
-        version: 1.0.0
+        version: 0.1.1
         apiVersion: v1
         capabilities:
           - auth.refresh-rotation
@@ -5979,7 +5980,7 @@ components:
         time: {type: string, format: date-time, description: Server clock at response time.}
       example:
         status: ok
-        version: 1.0.0
+        version: 0.1.1
         uptimeSec: 86412
         time: "2026-12-05T10:15:00Z"
     ReadinessStatus:
@@ -6014,7 +6015,7 @@ components:
                 writable: {type: boolean, description: Whether the data directory accepted a probe write.}
       example:
         status: ready
-        version: 1.0.0
+        version: 0.1.1
         time: "2026-12-05T10:15:00Z"
         checks:
           database: {status: up, latencyMs: 4}

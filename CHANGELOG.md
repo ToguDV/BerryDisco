@@ -8,6 +8,11 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+No version is tagged here: the tag decision is the owner's. The 30-day M2 dogfood is complete
+and was satisfactory (owner, 2026-12-10); Android on a physical device and macOS/Windows
+signing/notarisation remain **owner-deferred exceptions** (TESTING §12.1) and nothing in this
+section claims either is tested or signed.
+
 ### Added
 
 - **Search, stats, resume, offline queue, organise and metrics (M3) are implemented on the
@@ -166,11 +171,11 @@ are met (first `1.0.0`).
   `TRANSCODE_ENABLED=false` (the default) AC-21's `unsupported_codec` rejection stands and
   `/server/info` advertises neither `transcode.cache` nor the extra extensions; turning it on
   adds `wma`, `ape`, `dsf` to `limits.allowedCodecs`, and the rejection message names the
-  switch. The runtime image installs ffmpeg; `.env.example` and DEPLOYMENT §5/§7 document it.
+  switch. The runtime image installs ffmpeg; `.env.example` and DEPLOYMENT §3 document it.
 - **The desktop E2E suite runs hidden by default** (`BERRYDISCO_E2E_WINDOW=hidden`; main skips
   `show()` and disables background throttling; `=visible` restores a window; CI keeps
   `xvfb-run -a`, ADR-0020).
-- **`DESIGN.md` §6.4/§7.1 now describe file-deleting removal** behind a typed confirmation
+- **`DESIGN.md` §6.4 and §7 now describe file-deleting removal** behind a typed confirmation
   instead of index-only removal deferred to M3; PRODUCT_SPEC gains AC-30.
 - **Migration filenames from the merged branches keep the names an applied database already
   knows** (`0006_playback_position.sql`, `0006_search_tuning.sql`,
@@ -295,17 +300,9 @@ are met (first `1.0.0`).
   scan) in TESTING §1/§2/§7.3/§10/§12.1, and `ByteRange` is no longer exported from
   `ranges.ts` (only `parseRange` is imported anywhere).
 
-No version is tagged here: the tag decision is the owner's. The 30-day M2 dogfood is complete
-and was satisfactory (owner, 2026-12-10); Android on a physical device and macOS/Windows
-signing/notarisation remain **owner-deferred exceptions** (TESTING §12.1) and nothing in this
-section claims either is tested or signed.
-
 - **Two doc lines put the resume offer above the seek; it renders below it.** `DESIGN.md` §5.6 and
   §11 now say below the seek, above the transport row, which is what `NowPlaying.tsx` draws: the
   waveform stays where the MVP put it and the offer sits after the control it moves.
-
-### Fixed
-
 - **The offline playlist queue can no longer acknowledge an edit it did not send.**
   `MutationReplay` used to load up to 100 rows and then delete *the whole batch key*, while both
   queue implementations appended every new edit to the last key and `acknowledge(key)` deleted every

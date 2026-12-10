@@ -461,11 +461,12 @@ and roll the batch back.
 
 Call `GET /server/info` after login and cache it for the session. Gate behaviour on
 `capabilities`, never on `version` or `apiVersion`. The MVP advertises `playlists.reorder` and
-`collections.smart`; `library.organise`, `stats.detail`, `playback.resume` and `recommendations`
-are served by current servers, and a server implementing the offline queue also advertises
-`playlists.mutations.replay` (§8.4); M3 adds `search` and `enrichment.musicbrainz`; M4 adds
-`transcode.cache`. The transcode cache and the recommendation surfaces are advertised
-independently: either can be on while the other is off.
+`collections.smart`; `search`, `library.organise`, `stats.detail`, `playback.resume` and
+`recommendations` are served by current servers, and a server implementing the offline queue also
+advertises `playlists.mutations.replay` (§8.4); `transcode.cache` is M4 and opt-in.
+`enrichment.musicbrainz` is **not advertised by any server**: metadata enrichment stays deferred
+and no client may wait for it (`PRODUCT_SPEC.md` §6.1). The transcode cache and the recommendation
+surfaces are advertised independently: either can be on while the other is off.
 
 | Capability | Meaning |
 | --- | --- |
@@ -617,14 +618,16 @@ completes or `DELETE`s its session.
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| No device list | M3 | Only `logout` with `allDevices` manages sessions; there is no per-device revoke endpoint yet. |
-| Lyrics | M4 | No `lyrics` column, no endpoint and no `features.lyrics` key in v1. |
+| No device list | M3, **not shipped** | Only `logout` with `allDevices` manages sessions; there is no per-device revoke endpoint. |
+| Lyrics | M4, **not shipped** | No `lyrics` column, no endpoint and no `features.lyrics` key in v1. |
 | Recommendation audio features | M4 | The three `/recommendations/*` surfaces rank from stored metadata and play history and state a `reason` on every row (§15). The `track_features` side is populated by the worker, but no surface ranks on it yet, so `similar_to` does not mean "sounds like". |
 | Transcode cache | M4, opt-in | `features.transcodeCache` gates it (ADR-0021). Off by default: those codecs are rejected at import. On: the worker produces `derived/transcode/{sha256}/{profile}.{ext}` and `/stream` serves it; `/download` stays original. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
 | Prometheus `/metrics` | ops, off by default | Not part of this JSON contract: Prometheus text on the same port, `METRICS_ENABLED=true` plus `METRICS_TOKEN` (401 without it), route absent while off. Metric names: [`OBSERVABILITY.md`](../ops/OBSERVABILITY.md) §6. |
 | Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
+
+A milestone name in this table records where an item was scheduled, not that a milestone delivered it: no device list and no lyrics shipped with M3/M4, and no open plan currently carries them. Recording a destination for either is an owner decision, as `PRODUCT_SPEC.md` §6.1 requires.
 ## 14. Client integration checklist
 
 Both clients must implement all of this before shipping.
