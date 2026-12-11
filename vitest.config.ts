@@ -67,29 +67,33 @@ export default defineConfig({
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
       // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
-      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
-      // `berrydisco_cov_gates` database so the shared test database could not skew the run),
-      // on the settled HEAD tree, superseding the earlier figures quoted here (126 files /
-      // 15 316 lines), which no longer match the tree: the `include` glob now matches 158
-      // files / 18 833 lines. Two consecutive runs measured 56.48 lines on a freshly created
-      // database and 56.36 on the reused one (branches 74.27 and 74.19; functions 80.49 on
-      // both), so each global floor sits just under the lower run rather than at a single
-      // run's peak: a floor the gate itself cannot pass twice is not a floor, it is noise.
+      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, the isolated
+      // `berrydisco_lane_gates` database), on the current tree: the `include` glob matches
+      // 158 files / 19 051 lines (the earlier 18 833-line figure predates this tree). Two
+      // consecutive runs measured lines 59.73% on both, branches 75.71% on both
+      // (2905/3837 then 2906/3838) and functions 80.38% on both, so each global floor sits
+      // just under the lower run rather than at a single run's peak: a floor the gate itself
+      // cannot pass twice is not a floor, it is noise. Before the renderer component suites
+      // (main's config, the two `.tsx` suites removed) the same tree measured global lines
+      // 57.07% (10874/19051), branches 75.57% and functions 80.84% (688/851): the suites
+      // raised lines and branches but *lowered* functions to 80.38% (713/887), because they
+      // pull 36 more functions into the v8 map while covering only 25 of them. That drop is
+      // the recorded exception to the rule below; the functions floor stays at 80.
       // If a change raises coverage, raise the number in the same commit; if it lowers it, the
       // change needs a test or the reduction is argued for in the PR. Never lower a number here
       // to land a change (AGENTS.md §8).
       thresholds: {
-        // Measured global over the 158 files matched by `include` (18 833 lines):
-        //   lines 56.36-56.48%  branches 74.19-74.27%  functions 80.49%  statements = lines
+        // Measured global over the 158 files matched by `include` (19 051 lines):
+        //   lines 59.73%  branches 75.71%  functions 80.38%  statements = lines
         // The low global is honest, not a harness fault: `apps/desktop` is most of those
-        // files (76 of 158) at 33.74% lines after the renderer component tests (28.27% before
+        // files (76 of 158) at 33.74% lines after the renderer component tests (28.36% before
         // them), because its renderer and Electron main process
         // are exercised by the Playwright journeys (§7.3), which run outside this coverage
         // map — see docs/qa/TESTING.md §2.
-        lines: 56,
-        branches: 74,
+        lines: 59,
+        branches: 75,
         functions: 80,
-        statements: 56,
+        statements: 59,
         // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
         // `lib/ranges.ts` (extracted from `routes/stream.ts` on 2026-12-10, with
         // `apps/api/src/lib/ranges.test.ts`) meets ADR-0010's requested 100% on every
@@ -98,13 +102,13 @@ export default defineConfig({
         // 100%, and its floor stays at the measurement rather than the aspiration; the
         // `domain/**` glob floor below is the aggregate of `rules.ts` with
         // `domain/recommendations.ts` (100% on every axis).
-        // The precise split of the global (2026-12-10, reused-database run, lines /
-        // branches / functions): apps/api 83.39 / 76.47 / 91.83; apps/worker 81.35 / 68.41 /
-        // 96.40; apps/desktop 33.74 / 74.52 / 67.45 (after the renderer component tests; see
-        // the `apps/desktop/**` floor below for the two-run measurement); packages/auth
+        // The precise split of the global (2026-12-10, the two runs above, lines /
+        // branches / functions): apps/api 83.71 / 77.74 / 91.86; apps/worker 82.59 / 71.63 /
+        // 96.58; apps/desktop 33.74 / 74.50 / 67.45 (after the renderer component tests; see
+        // the `apps/desktop/**` floor below for the observed branch spread); packages/auth
         // 93.44 / 68.18 / 100;
-        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 68.75 / 90;
-        // packages/db 83.58 / 84.62 / 39.39; packages/fs 94.96 / 84.51 / 93.02.
+        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 69.39 / 90;
+        // packages/db 86.83 / 91.67 / 42.42; packages/fs 95.31 / 84.86 / 93.33.
         // Statements equal lines for every group.
         'apps/api/src/domain/**': {
           lines: 82, // measured 82.31% aggregate (rules.ts 77.88% of 104 lines; recommendations.ts 100% of 26)
@@ -125,12 +129,17 @@ export default defineConfig({
           statements: 86, // measured 86.47%
         },
         // Renderer component tests (`DeleteTracksDialog.test.tsx`, `TrackTable.test.tsx`,
-        // jsdom via a per-file docblock) landed 2026-12-10. Two consecutive desktop coverage
-        // runs (`vitest run --coverage apps/desktop/src`) measured lines 33.74%
-        // (3173/9405, identical on both), branches 74.60% then 74.52% (931 then 930/1248)
-        // and functions 67.45% (259/384, identical on both); statements = lines. The same
-        // command before those suites measured 28.36% lines (2667/9405), 73.87% branches
-        // and 67.24% functions. Floors sit just under the lower run, as for the globals.
+        // jsdom via a per-file docblock) landed 2026-12-10. Coverage runs on this host
+        // measured lines 33.74% (3173/9405, identical on every run), branches in the
+        // observed spread 74.40–74.52% (927/1246 to 930/1248 across four runs; 929/1247 =
+        // 74.50% on the two runs recorded at the top of this block) and functions 67.45%
+        // (259/384, identical on every run); statements = lines. The same command before
+        // those suites measured 28.36% lines (2667/9405), 73.87% branches
+        // and 67.24% functions. Floors sit just under the lower observed run (branches
+        // 74 is 0.40 pp under the 74.40% low), as for the globals. The line floor's slack
+        // is 69 covered lines (33% of 9405 = 3104 against 3173 measured), so it reds on a
+        // regression of about 70 desktop lines — one deleted renderer suite — not on any
+        // smaller loss.
         'apps/desktop/**': {
           lines: 33,
           branches: 74,

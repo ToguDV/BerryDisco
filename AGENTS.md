@@ -82,7 +82,7 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 7. Update the documents from §3 in the same commit.
 ```
 
-Branch names: `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`.
+Branch names: `feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`, `test/…`.
 Commits: Conventional Commits (`feat(api): resumable upload sessions`). One concern per commit.
 `main` is PR-only: classic branch protection with `enforce_admins: true` refuses a direct push from
 the owner too, so every change lands through a pull request (`docs/ops/CI_CD.md` §6).

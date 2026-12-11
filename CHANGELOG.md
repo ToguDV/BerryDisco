@@ -23,10 +23,17 @@ section claims either is tested or signed.
   file deletion is explicit and gated on typing `DELETE`, unchecking it renames the action, and
   cancel closes without calling the mutation; `TrackTable.test.tsx` (3 cases) proves the
   selection bar counts (singular and plural), clears, and opens that dialog through `Remove…`.
-  Two consecutive coverage runs measured `apps/desktop` at 33.74% lines (3173/9405), 74.52–74.60%
-  branches (930–931/1248) and 67.45% functions (259/384), against 28.36/73.87/67.24 before;
-  `vitest.config.ts` now gates `apps/desktop/**` at 33/74/67/33, so `pnpm coverage` goes red on
-  a renderer regression. The desktop unit count in `TESTING.md` §2 is now twenty-three files /
+  Two consecutive coverage runs measured `apps/desktop` at 33.74% lines (3173/9405), 74.40–74.52%
+  branches (927/1246 to 930/1248 across several runs; the branch denominator jitters) and 67.45%
+  functions (259/384), against 28.36/73.87/67.24 before; `vitest.config.ts` now gates
+  `apps/desktop/**` at 33/74/67/33 (the 74 branch floor sits 0.40 pp under the lowest observed
+  run), so `pnpm coverage` goes red on a regression of about 70 desktop lines (one deleted
+  renderer suite). The same change raised the global measurement over 158 files / 19 051 lines
+  from 57.07% lines / 75.57% branches / 80.84% functions before the suites to 59.73% / 75.71% /
+  80.38% after them, so the global floors in `vitest.config.ts` are raised in the same change
+  to 59/75/80/59; functions fell because the suites pull 36 more functions into the v8 map
+  while covering 25 of them, and the functions floor stays at 80 with that recorded. The desktop
+  unit count in `TESTING.md` §2 is now twenty-three files /
   204 cases. No production renderer code changed.
 
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
