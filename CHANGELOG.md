@@ -27,7 +27,10 @@ section claims either is tested or signed.
   not reachable; on Android the section shares the thirty-play floor with the rankings and
   otherwise says `Not enough plays yet`, on desktop it is absent for a year with no plays; its
   failure independent of the ranking sections). No contract change: both surfaces were already
-  in `openapi.yaml` and the API integration tests already covered them.
+  in `openapi.yaml` and the API integration tests already covered them. The desktop artist
+  radio path is covered end to end (an artist-seed Playwright journey asserting the queued
+  track, the artist context and the queue reasons, hidden window) and in Vitest
+  (`ArtistPage` and `useRadio` rendered under jsdom; scoped coverage 87.01 % and 100 % lines).
 
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent

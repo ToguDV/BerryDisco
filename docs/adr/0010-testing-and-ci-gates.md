@@ -42,6 +42,12 @@
 > `apps/desktop/e2e/specs/__screenshots__/visual.spec.ts/` (`pnpm test:e2e:visual`, host-bound;
 > TESTING §2 and §12.1).
 
+> **Amendment (2026-12-11):** **the desktop suite carries an artist-radio journey and its first
+> rendered-component Vitest suites.** The suite is **eighteen** journeys in ten spec files, and
+> axe scans **sixteen** states (§7.3, §10); `ArtistPage` and `useRadio` render under
+> `@testing-library/react` + jsdom in Vitest (scoped coverage: 87.01 % and 100 % lines,
+> TESTING §2). Nothing else in the Decision changes.
+
 ## Context
 
 Solo maintainer, two client platforms, one server with security-relevant code (auth, uploads,
