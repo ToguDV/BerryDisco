@@ -218,6 +218,52 @@ describe('features.analyze', () => {
     expect(sent).not.toContain(trackId);
   });
 
+  it('re-analyses a done row summarised under a different window, via sweep and consumer', async () => {
+    const trackId = await seedTrack('Rewindow Track');
+    let calls = 0;
+    const counting = {
+      analyze: async (samples: Float32Array) => {
+        calls += 1;
+        return fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
+      },
+    };
+    const first = await analyzeTrack(ctx, trackId, 0, 3, counting);
+    expect(first.outcome).toBe('done');
+    expect(calls).toBe(1);
+
+    // Same configured window (60 s): the sweep stays away and the consumer no-ops.
+    const sameSender = recordingSender();
+    await enqueueMissingFeatures(sameSender.sender, ctx);
+    expect(sameSender.sent).not.toContain(trackId);
+    expect((await analyzeTrack(ctx, trackId, 0, 3, counting)).outcome).toBe('skipped-done');
+    expect(calls).toBe(1);
+
+    // A different configured window: the sweep re-enqueues the mismatched done row and the
+    // consumer recomputes it instead of skipping on `done` (ADR-0012 amendment, F3).
+    const rewindowedCtx: WorkerContext = {
+      ...ctx,
+      config: { ...ctx.config, analysisWindowSeconds: 30, ANALYSIS_WINDOW_SECONDS: 30 },
+    };
+    const rewindowed = recordingSender();
+    const sweep = await enqueueMissingFeatures(rewindowed.sender, rewindowedCtx);
+    expect(rewindowed.sent).toContain(trackId);
+    expect(sweep.enqueued).toBe(1);
+
+    const second = await analyzeTrack(rewindowedCtx, trackId, 0, 3, counting);
+    expect(second.outcome).toBe('done');
+    expect(calls).toBe(2);
+    const versions = await sql<{ analyzer_version: string }[]>`
+      SELECT analyzer_version FROM track_features WHERE track_id = ${trackId}
+    `;
+    expect(versions[0]?.analyzer_version).toContain('+window30s');
+    expect(versions[0]?.analyzer_version).not.toContain('+window60s');
+
+    // And once re-analysed at 30 s, a 30 s sweep no longer re-enqueues it.
+    const after = recordingSender();
+    await enqueueMissingFeatures(after.sender, rewindowedCtx);
+    expect(after.sent).not.toContain(trackId);
+  });
+
   it('enqueues pending tracks at low priority and stops at exhausted attempts', async () => {
     const pendingId = await seedTrack('Pending Track');
     const doomedId = await seedTrack('Doomed Track');

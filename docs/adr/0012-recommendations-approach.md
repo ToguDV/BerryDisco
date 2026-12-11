@@ -80,7 +80,8 @@ ships the content-signal half of the decision above, with one storage departure 
 
 **Negative / accepted costs**
 - Whole-library analysis on a Pi 5 is slow: estimate ~1–3 s per track single-threaded, i.e.
-  hours for 10k tracks. Mitigated by a low-priority queue, parallelism config, and a "features
+  hours for 10k tracks (superseded by the 2026-12-10 amendment below: measured 10–12 s per
+  180 s track uncapped, 28.9 s through the capped pipeline). Mitigated by a low-priority queue, parallelism config, and a "features
   pending" indicator rather than a blocking spinner.
 - WASM model adds ~30–80 MB to the worker image and a new failure surface. Pinned, checksummed.
 - Recommendation quality is unproven until M4's evaluation harness exists.
@@ -144,11 +145,16 @@ essentia + embedding, the functions `analyzeTrack` composes): whole-decode (wind
 whole file, on either host.
 
 **Candidate rejected: a 22 050 Hz analysis rate.** Halving the rate on the same 180 s probe
-(essentia only, this host) took 5.04 s against 11.45 s at 44.1 kHz — but essentia.js's
-wrappers assume 44.1 kHz, so the downsampled signal read 74.9 BPM where the same signal at
-44.1 kHz read 112.0 BPM, and its Danceability DFA taus mis-scale at the lower rate
-(`apps/worker/src/features/signal.ts`). Stored numbers at 22 050 would not mean what the
-44.1 kHz rows mean, and nothing in the wrappers lets the caller pass a sample rate. Rejected.
+(essentia only, this host) took 5.04 s against 11.45 s at 44.1 kHz — but the downsampled signal
+read 74.9 BPM where the same signal at 44.1 kHz read 112.0 BPM. RhythmExtractor2013's wrapper
+passes no sample rate, so its BPM would be computed on 22 050 samples as if they were 44.1 kHz;
+the other three algorithms do take a `sampleRate` (`node_modules/essentia.js/dist/core_api.d.ts:141, 562, 1083`:
+LoudnessEBUR128, Danceability, KeyExtractor) but the call sites deliberately pass no positional
+arguments, so a rate would have to be threaded through three places — KeyExtractor's list is
+fifteen slots long — with no coverage for the WASM abort path (`apps/worker/src/features/essentia.ts`).
+Stored numbers at 22 050 would not mean what the 44.1 kHz rows mean. Rejected. Re-runnable
+probe: `pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050`
+(resamples in the decoder's ffmpeg invocation; compare `--sample-rate 44100`).
 
 **Chosen: the loudest window, behind `ANALYSIS_WINDOW_SECONDS` (default 60, range 10–300).**
 The decoder still returns at most the first 300 s; `selectAnalysisWindow` then picks the
@@ -165,10 +171,15 @@ pre-amendment behaviour.
 loudness and energy read higher than whole-track values on tracks with quiet passages, and
 the embedding's 16 time segments tile the window. Rows analysed under the window carry a
 `+window<N>s` suffix in `analyzer_version` (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window60s`);
-rows without the suffix are whole-decode rows and are **not comparable** with windowed ones,
-and `done` rows are still never recomputed, so a library analysed across this change is mixed
-until its `track_features` rows are cleared and re-analysed. All windowed rows share one
-definition, so cosine similarity and the feature envelope compare like with like among them.
+rows without the suffix are whole-decode rows and are **not comparable** with windowed ones.
+Comparability holds only within one suffix: a `+window30s` row and a `+window120s` row are as
+incomparable as a whole-decode row, so cosine similarity and the feature envelope compare like
+with like only among rows sharing the same `+window<N>s` suffix. The sweep
+(`enqueueMissingFeatures`) re-enqueues `done` rows whose `analyzer_version` does not end in the
+currently configured suffix, and the consumer recomputes them (a matching-suffix `done` row is
+still skipped), so upgrading with an analysed library, or later changing
+`ANALYSIS_WINDOW_SECONDS`, re-analyses the library on the next sweep and the mixed state
+repairs itself — no manual clearing of `track_features` is needed.
 
 **Quiet intros.** The loudest-window search is the mitigation: an intro quieter than the
 music after it is skipped, up to the 300 s decode cap. The accepted cost is the remainder —

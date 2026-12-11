@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { AppConfig } from '@berrydisco/config';
+import { DEFAULT_ANALYSIS_WINDOW_SECONDS, type AppConfig } from '@berrydisco/config';
 import { createSql, migrate, type Sql } from '@berrydisco/db';
 import { ensureAdminUser } from '@berrydisco/auth';
 
@@ -49,7 +49,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     TRANSCODE_CACHE_MAX_MB: 4096,
     MEDIA_THREADS: 1,
     FFMPEG_PATH: '',
-    ANALYSIS_WINDOW_SECONDS: 60,
+    ANALYSIS_WINDOW_SECONDS: DEFAULT_ANALYSIS_WINDOW_SECONDS,
     WORKER_CONCURRENCY: 2,
     JOB_RETENTION_HOURS: 72,
     MIGRATIONS_DIR,
@@ -63,7 +63,7 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     maxUploadBytes: 8 * 1024 * 1024,
     maxTrackDurationSec: 14_400,
     ffmpegPath: 'ffmpeg',
-    analysisWindowSeconds: 60,
+    analysisWindowSeconds: DEFAULT_ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: 4096 * 1024 * 1024,
     isProduction: false,
     ...overrides,

@@ -8,18 +8,26 @@
  *
  *   pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 12   # pre-window behaviour
  *   pnpm exec tsx scripts/bench-analysis.ts --window 60  --count 12   # the amendment default
+ *   pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050
+ *     # re-runs the rejected 22 050 Hz probe (ADR-0012 amendment): essentia's wrappers assume
+ *     # 44.1 kHz, so the per-track `bpm=` line is the evidence, not just the timing.
  *
- * Env/flags: `--window <seconds>` (default `ANALYSIS_WINDOW_SECONDS` or 60), `--count <n>`
- * (default 12, `BENCH_ANALYSIS_COUNT`), `--source <mp3>` (default: generate under
+ * Env/flags: `--window <seconds>` (default `ANALYSIS_WINDOW_SECONDS` or the config default),
+ * `--count <n>` (default 12, `BENCH_ANALYSIS_COUNT`), `--source <mp3>` (default: generate under
  * `BENCH_ANALYSIS_DIR` or the OS temp dir), `--ffmpeg <path>` (default `FFMPEG_PATH` or
- * `ffmpeg`). `--window 300` on a 180 s track is the whole-decode behaviour the bench in
- * TESTING.md §6.1 measured through the capped pipeline; this bench is host-uncapped unless
- * the caller pins or caps the process (e.g. `taskset -c 0`), and the header line says which.
+ * `ffmpeg`), `--sample-rate <n>` (decode rate in Hz, default 44100; resampled in the
+ * decoder's ffmpeg invocation — the rejected-candidate probe above). `--window 300` on a
+ * 180 s track is the whole-decode behaviour the bench in TESTING.md §6.1 measured through the
+ * capped pipeline; this bench is host-uncapped unless the caller pins or caps the process
+ * (e.g. `taskset -c 0`). CPU affinity cannot be read back portably in Node, so the header
+ * prints the operator-declared `BENCH_ANALYSIS_AFFINITY` label (or `unknown …`) — a label,
+ * not evidence of the schedule the process actually ran under.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_ANALYSIS_WINDOW_SECONDS } from '../packages/config/src/index.js';
 import { decodeToPcm } from '../apps/worker/src/features/decode.js';
 import { essentiaFeatures } from '../apps/worker/src/features/essentia.js';
 import {
@@ -34,8 +42,9 @@ function flag(name: string): string | undefined {
 }
 
 const WINDOW_SECONDS = Number(
-  flag('--window') ?? process.env.ANALYSIS_WINDOW_SECONDS ?? 60,
+  flag('--window') ?? process.env.ANALYSIS_WINDOW_SECONDS ?? DEFAULT_ANALYSIS_WINDOW_SECONDS,
 );
+const SAMPLE_RATE = Number(flag('--sample-rate') ?? ANALYSIS_SAMPLE_RATE);
 const COUNT = Number(flag('--count') ?? process.env.BENCH_ANALYSIS_COUNT ?? 12);
 const DURATION_SECONDS = 180;
 const ffmpeg = flag('--ffmpeg') ?? process.env.FFMPEG_PATH ?? 'ffmpeg';
@@ -67,6 +76,9 @@ async function main(): Promise<void> {
     throw new Error('--window must be an integer in 1..300');
   }
   if (!Number.isInteger(COUNT) || COUNT < 1) throw new Error('--count must be a positive integer');
+  if (!Number.isInteger(SAMPLE_RATE) || SAMPLE_RATE < 1) {
+    throw new Error('--sample-rate must be a positive integer (Hz)');
+  }
   const dir = process.env.BENCH_ANALYSIS_DIR ?? mkdtempSync(join(tmpdir(), 'berrydisco-bench-analysis-'));
   mkdirSync(dir, { recursive: true });
   const source = sourceFile(dir);
@@ -78,23 +90,28 @@ async function main(): Promise<void> {
   }
   log(
     `bench-analysis: ${COUNT} x ${DURATION_SECONDS} s tracks, window=${WINDOW_SECONDS} s, ` +
-      `sampleRate=${ANALYSIS_SAMPLE_RATE}, affinity=${process.env.BENCH_ANALYSIS_AFFINITY ?? 'unpinned'}`,
+      `sampleRate=${SAMPLE_RATE}, affinity=${process.env.BENCH_ANALYSIS_AFFINITY ?? 'unknown (declare with BENCH_ANALYSIS_AFFINITY)'}`,
   );
   let totalMs = 0;
   let decodeMs = 0;
   for (const [index, file] of files.entries()) {
     const started = Date.now();
     const decodeStarted = Date.now();
-    const decoded = await decodeToPcm(file, { binary: ffmpeg, container: 'mp3', codec: 'mp3' });
+    const decoded = await decodeToPcm(file, {
+      binary: ffmpeg,
+      container: 'mp3',
+      codec: 'mp3',
+      sampleRate: SAMPLE_RATE,
+    });
     decodeMs += Date.now() - decodeStarted;
-    const window = selectAnalysisWindow(decoded, ANALYSIS_SAMPLE_RATE, WINDOW_SECONDS);
+    const window = selectAnalysisWindow(decoded, SAMPLE_RATE, WINDOW_SECONDS);
     const features = await essentiaFeatures(window);
-    const embedding = buildEmbedding(window, ANALYSIS_SAMPLE_RATE);
+    const embedding = buildEmbedding(window, SAMPLE_RATE);
     const elapsed = Date.now() - started;
     totalMs += elapsed;
     log(
       `track ${index + 1}/${COUNT}: ${((elapsed) / 1000).toFixed(2)} s ` +
-        `(decoded ${(decoded.length / ANALYSIS_SAMPLE_RATE).toFixed(1)} s, windowed ${(window.length / ANALYSIS_SAMPLE_RATE).toFixed(1)} s, ` +
+        `(decoded ${(decoded.length / SAMPLE_RATE).toFixed(1)} s, windowed ${(window.length / SAMPLE_RATE).toFixed(1)} s, ` +
         `source=${features.source}, bpm=${features.bpm.toFixed(1)}, embeddingDim=${embedding.length})`,
     );
   }

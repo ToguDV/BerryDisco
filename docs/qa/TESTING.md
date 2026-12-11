@@ -570,13 +570,21 @@ not music, so the feature values are meaningless; the cost is per-sample and car
 | 30 s (available, not the default) | 34.3 s total, 2.86 s/track average | 21.00 tracks/min host-uncapped |
 
 Commands: `BENCH_ANALYSIS_DIR=<dir> BENCH_ANALYSIS_AFFINITY=taskset-c0 taskset -c 0 pnpm exec tsx scripts/bench-analysis.ts --window <300\|60\|30> --count 12`.
+The `affinity=` header field is operator-declared (`BENCH_ANALYSIS_AFFINITY`): Node cannot read
+scheduler affinity back, so the script prints the declared label — or `unknown (declare with
+BENCH_ANALYSIS_AFFINITY)` when none was declared — never a measured schedule. Declaration must
+match the `taskset` wrapper actually used.
 
 **Criterion 1 is still not claimed met.** No 20 000-track capped sweep was re-run. The criterion
 needs 13.19 tracks/min under the 1 CPU cap; extrapolating the capped/host ratio above
 (28.9 s capped vs ≈11.6 s host whole-decode) onto the 4.46 s steady-state window-60 track gives
 ≈11 s/track capped ≈ 5.4 tracks/min ≈ 39 % in 24 h — a labelled extrapolation, not a
-measurement. The 22 050 Hz candidate was rejected in the amendment (essentia's wrappers assume
-44.1 kHz; the probe read 74.9 BPM against 112.0 BPM at 44.1 kHz).
+measurement. The 22 050 Hz candidate was rejected in the amendment (RhythmExtractor2013's wrapper
+passes no sample rate, so its BPM is computed on 22 050 samples as if they were 44.1 kHz; the
+probe read 74.9 BPM against 112.0 BPM at 44.1 kHz). Re-runnable probe (resamples in the
+decoder's ffmpeg invocation; the per-track `bpm=` line carries the evidence):
+`pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050` against
+the same command with `--sample-rate 44100`.
 
 ## 7. Desktop testing
 

@@ -293,6 +293,9 @@ importers:
       '@berrydisco/auth':
         specifier: workspace:*
         version: link:../auth
+      '@berrydisco/config':
+        specifier: workspace:*
+        version: link:../config
       '@berrydisco/contracts':
         specifier: workspace:*
         version: link:../contracts

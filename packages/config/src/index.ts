@@ -5,6 +5,13 @@ const bool = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
 
+/**
+ * Default analysis window in seconds (ADR-0012 amendment): the single source of the default.
+ * Consumed by the env schema below, `makeTestConfig`, and the analysis bench; the literal in
+ * `.env.example` is the operator-facing copy of this value.
+ */
+export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 60;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
@@ -43,7 +50,7 @@ const envSchema = z.object({
   // 300 reproduces the pre-window whole-decode behaviour; the 60 s default is what the
   // measured essentia cost buys (TESTING.md §6.1). Minimum 10 s: below that the rhythm/key
   // estimators have too little signal to summarise.
-  ANALYSIS_WINDOW_SECONDS: z.coerce.number().int().min(10).max(300).default(60),
+  ANALYSIS_WINDOW_SECONDS: z.coerce.number().int().min(10).max(300).default(DEFAULT_ANALYSIS_WINDOW_SECONDS),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),

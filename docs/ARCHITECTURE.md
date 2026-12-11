@@ -448,12 +448,23 @@ Non-obvious choices:
   API exposes.
 
 - **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
-  decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s), runs essentia.js (WASM) for
-  BPM/key/loudness/danceability, and stores RMS energy, a BerryDisco valence heuristic (core
-  essentia has no valence algorithm and its ML mood models are not bundled), and a 512-dim
-  mel-band embedding computed in the worker. `source` records per row whether the numbers are
+  decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s — the decode cap, unchanged), then
+  `selectAnalysisWindow` (`apps/worker/src/features/signal.ts`) selects the loudest
+  `ANALYSIS_WINDOW_SECONDS` of the decoded signal (default 60 s, range 10–300; candidate starts
+  every 1 s plus the end-aligned start, earliest wins ties; 300 = the whole decode). Essentia.js
+  (WASM) and the fallback estimators run over that window only, and **all seven stored columns
+  (`bpm`, `key`, `scale`, `energy`, `valence`, `loudness`, `danceability`) plus the 512-dim
+  mel-band embedding describe the window**, not the whole track: energy and loudness read higher
+  than whole-track values on tracks with quiet passages, and the embedding's 16 time segments tile
+  the window (ADR-0012 amendment, 2026-12-10). `analyzer_version` carries a `+window<N>s` suffix
+  recording the configured window (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window60s`); rows
+  without the suffix are pre-window whole-decode rows, and rows under different suffixes are not
+  comparable with each other — cosine similarity and the feature envelope are meaningful only
+  among rows sharing the same suffix. Valence is a BerryDisco heuristic over the window (core
+  essentia has no valence algorithm and its ML mood models are not bundled), and the embedding is
+  computed in the worker over the window. `source` records per row whether the numbers are
   `essentia` or the deterministic `signal-fallback` estimators used when the WASM analyser
-  cannot run; fallback rows are never presented as essentia output. A `done` row always
+  cannot run, over the same selected window; fallback rows are never presented as essentia output. A `done` row always
   carries the complete set (enforced by CHECK constraints); a `failed` row records the
   attempts so far and is `source = 'none'` (no analysis produced it). A `failed` row is
   terminal only at `attempts >= 3`: below that the sweep re-enqueues the track and
@@ -461,7 +472,10 @@ Non-obvious choices:
   `trackCount - featuresAnalyzedCount - featuresFailedCount` and the three counters always
   sum to `trackCount`. No row means pending, which is the resumable state of the
   low-priority `features.analyze` backfill — a restart re-sends exactly the tracks without a
-  `done` row and recomputes none of them. The sweep pages in batches of 500 until the
+  `done` row, plus `done` rows whose `analyzer_version` does not end in the currently configured
+  `+window<N>s` suffix, and recomputes none of the matching-suffix rows: changing
+  `ANALYSIS_WINDOW_SECONDS` therefore re-analyses the library on the next sweep, and a library
+  analysed before the window existed is repaired the same way. The sweep pages in batches of 500 until the
   backlog is enqueued or 10,000 jobs are sent in one run (`FEATURES_SWEEP_MAX_ENQUEUED` in
   `apps/worker/src/features/analyze.ts`), so a 10k-track library drains in one sweep rather
   than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`

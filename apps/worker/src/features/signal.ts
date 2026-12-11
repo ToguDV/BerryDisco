@@ -24,9 +24,10 @@ export const ANALYSIS_SAMPLE_RATE = 44_100;
  * the decoded signal, searched in 1 s steps over the decode cap. Measured 2026-12-10: essentia
  * over a whole 180 s track costs 11.45 s on this host (3.44 s for a 60 s window) — the 1–3 s
  * budget in ADR-0012 does not hold at 44.1 kHz over a whole file (TESTING.md §6.1). 300 (the
- * decode cap) reproduces the pre-window behaviour.
+ * decode cap) reproduces the pre-window behaviour. The single source of the default value is
+ * `DEFAULT_ANALYSIS_WINDOW_SECONDS` in `@berrydisco/config`, applied where the operator value
+ * is parsed; this module only consumes the configured number.
  */
-export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 60;
 /** Bump when the formulas below change so stale rows are recognisable. */
 export const SIGNAL_ANALYZER_VERSION = 'berrydisco-signal-1';
 export const ESSENTIA_ANALYZER_VERSION = 'essentia.js-0.1.3+berrydisco-signal-1';
@@ -258,8 +259,10 @@ function estimateTempo(envelope: Float32Array, framesPerSecond: number): { bpm: 
  *
  * Why loudest, not first: a track with a long quiet intro would otherwise be summarised by
  * its intro — near-silence energy/loudness and whatever tempo the intro implies. The loudest
- * window costs one prefix-sum pass over the decoded samples (the decode itself is unchanged
- * and stays capped at `ANALYSIS_MAX_SECONDS`), and it defines every stored field alike:
+ * window costs one rolling-sum pass over the decoded samples (O(1) extra memory: one
+ * accumulator pair advanced by `step`, no prefix array beside the decoded buffer; the decode
+ * itself is unchanged and stays capped at `ANALYSIS_MAX_SECONDS`), and it defines every stored
+ * field alike:
  * energy and loudness describe the window, not the whole track, so they read higher than
  * whole-track values on tracks with quiet passages. The search only reaches as far as the
  * decode cap, so an intro longer than the cap minus the window still wins over the music
@@ -275,25 +278,35 @@ export function selectAnalysisWindow(
 ): Float32Array {
   const windowSamples = Math.round(windowSeconds * sampleRate);
   if (windowSamples <= 0 || windowSamples >= samples.length) return samples;
-  // Prefix sums of squares: each candidate window's energy is then O(1) instead of O(window).
-  const prefix = new Float64Array(samples.length + 1);
-  for (let i = 0; i < samples.length; i += 1) {
-    const value = samples[i]!;
-    prefix[i + 1] = prefix[i]! + value * value;
-  }
   const step = Math.max(1, sampleRate);
   const lastStart = samples.length - windowSamples;
+  // Rolling window energy: seed with the first window, then advance by `step` (add the
+  // incoming `step` samples, subtract the outgoing ones). O(1) memory — a prefix-sum array
+  // would hold a Float64 per decoded sample (~106 MB at the 300 s cap) beside the signal.
+  let energy = 0;
+  for (let i = 0; i < windowSamples; i += 1) {
+    const value = samples[i]!;
+    energy += value * value;
+  }
   let bestStart = 0;
-  let bestEnergy = -1;
-  for (let start = 0; start <= lastStart; start += step) {
-    const energy = prefix[start + windowSamples]! - prefix[start]!;
+  let bestEnergy = energy;
+  let currentStart = 0;
+  const advance = (to: number): void => {
+    const delta = to - currentStart;
+    if (delta <= 0) return;
+    for (let i = 0; i < delta; i += 1) {
+      const outgoing = samples[currentStart + i]!;
+      const incoming = samples[currentStart + windowSamples + i]!;
+      energy += incoming * incoming - outgoing * outgoing;
+    }
+    currentStart = to;
     if (energy > bestEnergy) {
       bestEnergy = energy;
-      bestStart = start;
+      bestStart = to;
     }
-  }
-  const tailEnergy = prefix[samples.length]! - prefix[lastStart]!;
-  if (tailEnergy > bestEnergy) bestStart = lastStart;
+  };
+  for (let start = step; start <= lastStart; start += step) advance(start);
+  advance(lastStart);
   return samples.slice(bestStart, bestStart + windowSamples);
 }
 

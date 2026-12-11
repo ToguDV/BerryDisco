@@ -1,9 +1,9 @@
 /**
  * Audio decoding for analysis: the library file → mono Float32 at `ANALYSIS_SAMPLE_RATE` via
  * the system ffmpeg (already the M4 transcode dependency, `docs/ops/DEPLOYMENT.md`). Only the
- * first `ANALYSIS_MAX_SECONDS` are decoded: features are a whole-track summary the budget in
- * ADR-0012 (1–3 s/track) cannot pay for on hour-long files, and the cap bounds the Float32
- * buffer a pathological file can make the worker allocate.
+ * first `ANALYSIS_MAX_SECONDS` are decoded: features are computed over the loudest
+ * `ANALYSIS_WINDOW_SECONDS` of the decoded signal (ADR-0012 amendment), and the cap bounds
+ * the Float32 buffer a pathological file can make the worker allocate.
  *
  * The spawn follows the same contract as `media.derivative` and `transcode.ts` (SECURITY §6.5
  * says "no exceptions"): no shell, a minimal environment (the worker's own env carries
@@ -73,6 +73,12 @@ export interface DecodeOptions {
   maxPcmBytes?: number;
   /** Alias test seam for {@link DecodeOptions.maxPcmBytes}. */
   maxBytes?: number;
+  /**
+   * Output sample rate in Hz; production always uses {@link ANALYSIS_SAMPLE_RATE} (44 100).
+   * Exists so `scripts/bench-analysis.ts --sample-rate` can re-run the rejected 22 050 Hz
+   * probe (ADR-0012 amendment) through the same spawn instead of an ad-hoc ffmpeg call.
+   */
+  sampleRate?: number;
 }
 
 /**
@@ -94,13 +100,18 @@ function resolveDemuxer(filePath: string, container?: string, codec?: string): s
  * The source starts with `/` from `resolveLibraryPath()`, so it cannot be read as an option.
  * A pair detection never writes refuses to spawn instead of letting ffmpeg sniff the file.
  */
-export function decodeArgs(filePath: string, container: string, codec: string): string[] {
+export function decodeArgs(
+  filePath: string,
+  container: string,
+  codec: string,
+  sampleRate: number = ANALYSIS_SAMPLE_RATE,
+): string[] {
   const demuxer = analysisInputFormat(container, codec);
   if (!demuxer) throw new Error(`no_analysis_demuxer:${container}:${codec}`);
-  return buildArgs(filePath, demuxer);
+  return buildArgs(filePath, demuxer, sampleRate);
 }
 
-function buildArgs(filePath: string, demuxer: string): string[] {
+function buildArgs(filePath: string, demuxer: string, sampleRate: number = ANALYSIS_SAMPLE_RATE): string[] {
   return [
     '-nostdin',
     '-hide_banner',
@@ -116,7 +127,7 @@ function buildArgs(filePath: string, demuxer: string): string[] {
     '-ac',
     '1',
     '-ar',
-    String(ANALYSIS_SAMPLE_RATE),
+    String(sampleRate),
     '-t',
     String(ANALYSIS_MAX_SECONDS),
     '-threads',
@@ -157,7 +168,7 @@ export async function decodeToPcm(
       `no_analysis_demuxer:${basename(filePath)}:${options.container ?? ''}:${options.codec ?? ''}`,
     );
   }
-  const args = buildArgs(filePath, demuxer);
+  const args = buildArgs(filePath, demuxer, options.sampleRate ?? ANALYSIS_SAMPLE_RATE);
   return new Promise<Float32Array>((resolve, reject) => {
     const child = spawn(binary, args, {
       shell: false,

@@ -42,13 +42,17 @@ section claims either is tested or signed.
   and `ROADMAP.md`'s M3 exit criterion 1 annotation is updated to match.
 
 - **Windowed audio analysis behind `ANALYSIS_WINDOW_SECONDS` (default 60), and the ADR-0012
-  budget corrected with the measured cost.** `essentia.js` over a whole 180 s track costs
-  11.58 s on the measuring host (28.9 s through the 1 CPU-capped pipeline, 2.1 tracks/min),
+  budget corrected with the measured cost.** Decode + essentia + embedding over a whole 180 s
+  track costs 11.58 s on the measuring host (decode ≈0.8 s of it; 28.9 s through the 1 CPU-capped
+  pipeline, 2.1 tracks/min),
   not the 1–3 s ADR-0012 budgeted. The analyser now summarises the loudest window of the
   decoded signal (`selectAnalysisWindow`, 1 s candidate steps, decode cap unchanged at
   300 s): on a 12-track host bench (`pnpm bench:analysis`) window 60 runs at 13.10 tracks/min
   against 5.18 whole-decode. Stored rows carry a `+window<N>s` suffix in `analyzer_version`;
-  pre-window rows are whole-decode semantics and are not comparable with windowed ones.
+  pre-window rows are whole-decode semantics and are not comparable with windowed ones;
+  rows are comparable only within the same `+window<N>s` suffix, and changing
+  `ANALYSIS_WINDOW_SECONDS` re-analyses the library on the next sweep (mismatched `done`
+  rows are re-enqueued and recomputed).
   ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h) is **not** claimed met: the capped 20k
   sweep was not re-run (TESTING.md §6.1).
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
