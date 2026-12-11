@@ -66,29 +66,28 @@ export default defineConfig({
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
-      // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
-      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
-      // `berrydisco_cov_gates` database so the shared test database could not skew the run),
-      // on the settled HEAD tree, superseding the earlier figures quoted here (126 files /
-      // 15 316 lines), which no longer match the tree: the `include` glob now matches 158
-      // files / 18 833 lines. Two consecutive runs measured 56.48 lines on a freshly created
-      // database and 56.36 on the reused one (branches 74.27 and 74.19; functions 80.49 on
-      // both), so each global floor sits just under the lower run rather than at a single
-      // run's peak: a floor the gate itself cannot pass twice is not a floor, it is noise.
-      // If a change raises coverage, raise the number in the same commit; if it lowers it, the
-      // change needs a test or the reduction is argued for in the PR. Never lower a number here
-      // to land a change (AGENTS.md §8).
+      // Floors, not aspirations. Every number below is the value measured on 2026-12-11 with
+      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, the
+      // `berrydisco_lane_feat` test database from TEST_DATABASE_URL), superseding the
+      // 2026-12-10 figures (158 files / 18 833 lines), which no longer match the tree: the
+      // `include` glob now matches 160 files / 19 205 lines, including the desktop renderer's
+      // `year-in-review.ts` and `hooks/useRadio.ts`. Two runs measured 58.22 lines, 75.48–75.50
+      // branches and 81.14 functions, so each global floor sits just under the measurement:
+      // a floor the gate itself cannot pass is not a floor, it is noise. If a change raises
+      // coverage, raise the number in the same commit; if it lowers it, the change needs a
+      // test or the reduction is argued for in the PR. Never lower a number here to land a
+      // change (AGENTS.md §8).
       thresholds: {
-        // Measured global over the 158 files matched by `include` (18 833 lines):
-        //   lines 56.36-56.48%  branches 74.19-74.27%  functions 80.49%  statements = lines
+        // Measured global over the 160 files matched by `include` (19 205 lines):
+        //   lines 58.22%  branches 75.48-75.50%  functions 81.14%  statements = lines
         // The low global is honest, not a harness fault: `apps/desktop` is most of those
-        // files (76 of 158) at 28.27% lines, because its renderer and Electron main process
+        // files (78 of 160) at 31.12% lines, because its renderer and Electron main process
         // are exercised by the Playwright journeys (§7.3), which run outside this coverage
         // map — see docs/qa/TESTING.md §2.
-        lines: 56,
-        branches: 74,
-        functions: 80,
-        statements: 56,
+        lines: 58,
+        branches: 75,
+        functions: 81,
+        statements: 58,
         // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
         // `lib/ranges.ts` (extracted from `routes/stream.ts` on 2026-12-10, with
         // `apps/api/src/lib/ranges.test.ts`) meets ADR-0010's requested 100% on every
@@ -97,11 +96,11 @@ export default defineConfig({
         // 100%, and its floor stays at the measurement rather than the aspiration; the
         // `domain/**` glob floor below is the aggregate of `rules.ts` with
         // `domain/recommendations.ts` (100% on every axis).
-        // The precise split of the global (2026-12-10, reused-database run, lines /
-        // branches / functions): apps/api 83.39 / 76.47 / 91.83; apps/worker 81.35 / 68.41 /
-        // 96.40; apps/desktop 28.27 / 73.75 / 67.24; packages/auth 93.44 / 68.18 / 100;
-        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 68.75 / 90;
-        // packages/db 83.58 / 84.62 / 39.39; packages/fs 94.96 / 84.51 / 93.02.
+        // The precise split of the global (2026-12-11, lines / branches / functions):
+        // apps/api 83.71 / 77.76 / 91.86; apps/worker 82.59 / 71.63 / 96.58;
+        // apps/desktop 31.12 / 73.85 / 68.82; packages/auth 93.44 / 68.18 / 100;
+        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 69.39 / 90;
+        // packages/db 86.83 / 91.67 / 42.42; packages/fs 95.31 / 84.86 / 93.33.
         // Statements equal lines for every group.
         'apps/api/src/domain/**': {
           lines: 82, // measured 82.31% aggregate (rules.ts 77.88% of 104 lines; recommendations.ts 100% of 26)

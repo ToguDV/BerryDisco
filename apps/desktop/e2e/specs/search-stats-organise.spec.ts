@@ -76,6 +76,14 @@ test('stats: a recorded play appears in Top tracks', async () => {
     // The same play lands in the current year's aggregate.
     await expect(page.getByRole('heading', { name: 'Year in review' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'By month' })).toBeVisible();
+    // The recorded play's month row is titled by month name, not a bare month number
+    // (unit-tested in lib/year-in-review.test.ts; asserted here end to end).
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const currentMonth = monthNames[new Date().getMonth()]!;
+    const byMonthSection = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'By month' }),
+    });
+    await expect(byMonthSection.getByText(currentMonth, { exact: true })).toBeVisible();
     await expect(page.getByText(state.seeded!.trackTitle, { exact: true }).first()).toBeVisible();
     await expectAccessible(page, 'stats lists');
   } finally {

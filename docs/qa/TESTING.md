@@ -69,7 +69,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 158 files / 18 833 lines: global lines 56.36–56.48 %, branches 74.19–74.27 %, functions 80.49 %, statements = lines, floors 56/74/80/56. Per-glob floors: `apps/api/src/domain/**` 82/71/100/82 (measured aggregate 82.31/71.21/100/82.31 over `rules.ts` plus `recommendations.ts`), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 83.39 % (86.42 % excluding `cli.ts`, 161 lines at 0 %), `domain/rules.ts` branches 64.81 % |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-11, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 160 files / 19 205 lines: global lines 58.22 %, branches 75.48–75.50 %, functions 81.14 %, statements = lines, floors 58/75/81/58. Per-glob floors: `apps/api/src/domain/**` 82/71/100/82 (measured aggregate 82.31/71.21/100/82.31 over `rules.ts` plus `recommendations.ts`), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 83.71 % (86.75 % excluding `cli.ts`, 161 lines at 0 %), `domain/rules.ts` branches 64.81 % |
 | Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (19 files, 129 cases: auth, library, playlists, playlist mutations, playlists lock, playback, tags, track deletion, upload edges, upload throughput, batch import status, organise, metrics, search, **search_doc writers**, stats/resume, recommendations, transcode, contract) and `apps/worker/test/integration/**` (3 files, 19 cases: batch runner and the artist link, `import.upload` over real pg-boss, the worker process (SIGTERM), `features.analyze`, the `tags.write` reaper). 22 files, 148 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases, before `tracks-delete.test.ts`): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
@@ -113,7 +113,7 @@ coverage: {
   provider: 'v8', enabled: false,          // `pnpm coverage` turns it on
   reporter: ['text', 'json-summary', 'lcov'],
   thresholds: {
-    lines: 56, branches: 74, functions: 80, statements: 56,
+    lines: 58, branches: 75, functions: 81, statements: 58,
     'apps/api/src/domain/**': { lines: 82, branches: 71, functions: 100, statements: 82 },
     'apps/api/src/lib/ranges.ts': { lines: 100, branches: 100, functions: 100, statements: 100 },
     'apps/api/src/routes/stream.ts': { lines: 86, branches: 87, functions: 100, statements: 86 },
@@ -128,9 +128,9 @@ per-file schema, no transaction rollback and no migration step in a global hook.
 **Coverage is v8** (`@vitest/coverage-v8` 3.2.4), off unless asked for: a plain `pnpm test`
 instruments nothing and writes no `coverage/`. `pnpm coverage` (`vitest run --coverage`) writes
 `coverage/` (text, json-summary, lcov; gitignored) and enforces the thresholds above. The floors
-are the measurement, rounded down: on 2026-12-10 the suite covered 158 files / 18 833 lines at
-56.36–56.48 % lines and 74.19–74.27 % branches across two runs (the higher figure on a freshly
-created test database, the lower on a reused one), 80.49 % functions. `apps/api/src/server.ts`
+are the measurement, rounded down: on 2026-12-11 the suite covered 160 files / 19 205 lines at
+58.22 % lines and 75.48–75.50 % branches (two runs), 81.14 % functions (the `include` glob now also measures
+`year-in-review.ts` and `hooks/useRadio.ts` in the desktop renderer). `apps/api/src/server.ts`
 is the only source exclusion (50 lines of `listen()`/signal boot, exercised indirectly through
 `createHarness()`); `apps/mobile` is a separate Jest workspace and is not in this map. The
 `lib/ranges.ts` per-glob floor is ADR-0010's requested 100 %, met in full since the parser was
@@ -683,7 +683,7 @@ The following behaviour is current and deliberate:
   forces every query to run again, which is what surfaces the offline badge and the retry; the
   retry refetches the route queries, and the badge recovers on the next full render (the stats
   query holds a 60 s `staleTime`).
-- **Accessibility.** Fifteen stable states end with `expectAccessible(page, screen)` from
+- **Accessibility.** Sixteen stable states end with `expectAccessible(page, screen)` from
   `apps/desktop/e2e/support/axe.ts` (§10), not all eighteen tests: `login.spec.ts` scans twice
   (connect, then library), `search-stats-organise.spec.ts` six times across its five journeys,
   and the six other single-test files once each, while `delete.spec.ts` scans only the remove

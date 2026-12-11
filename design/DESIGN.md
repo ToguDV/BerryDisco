@@ -306,8 +306,8 @@ one but renders the *labelled* placeholder, never a dead link.
 | 2 | Login | Authenticate against the known server | Sign in | Both | MVP | L: button busy, fields locked · Err: `invalid_credentials` inline under fields |
 | 3 | Tracks | Default home; find and play anything | Play track | Both | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table |
 | 4 | Albums | Visual browse | Open album | Both | MVP | E: "No albums yet" · L: 8 skeleton cards · Err: inline banner |
-| 5 | Album detail | Play or queue a whole album; inspect metadata | Play album | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
-| 6 | Artist detail | See an artist's albums and tracks | Play artist | Both | MVP | E: "No albums under this artist" · L: skeleton header |
+| 5 | Album detail | Play or queue a whole album, or start radio from it; inspect metadata | Play album or Play radio | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
+| 6 | Artist detail | See an artist's albums and tracks; start radio from the artist | Play artist or Play radio | Both | MVP | E: "No albums under this artist" · L: skeleton header |
 | 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | Both | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
 | 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line; a rejected reorder restores the previous order with one line (AC-28) |
 | 9 | Upload | Acquire music: dropzone, per-file queue | Add files | Both | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
