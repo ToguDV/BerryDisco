@@ -367,6 +367,18 @@ section claims either is tested or signed.
 
 ### Changed
 
+- **The gap register ends every row in one unambiguous state, and the owner-only items have one
+  register.** `docs/qa/TESTING.md` §12.1 rows are now each Closed (dated, with evidence and the
+  reproducing command), Owner-only (cross-linked to the single register in
+  `docs/product/PRODUCT_SPEC.md` §6.1, which gained the first-paint timing, Pi 5 measurement and
+  real-history recommendation rows and marks its owner rows **Owner-only**), or Open (exact
+  missing step named: three unscanned axe journeys, bundled-font visual snapshots, the two
+  schemathesis contract defects plus its nightly job, the full 20k analysis sweep and feature-
+  quality evaluation). Mixed rows were split rather than averaged. `ROADMAP.md` exit criteria
+  the work moved (M1-8, M2-3, M3-1–5, M4-1–3) now carry the command behind each measured number;
+  no target was restated to fit a measurement. The security count in TESTING §2/§4 is corrected
+  to 118 cases (`npx vitest run apps/api/test/security`, re-run green 2026-12-11). Docs only;
+  `pnpm docs:check` is the gate.
 - **`GET /search` tracks-group scoring is bounded per branch, and misspelling ranking can change
   at the cap.** Each candidate branch now keeps its best 500 rows (exact by `ts_rank`; title
   and album trigrams by `<->` distance through the GiST indexes of migration
@@ -420,7 +432,11 @@ section claims either is tested or signed.
   unchanged): search **p95 791.9 ms over 161 requests** (worst query kind 818.0 ms), 0 empty
   results, 0 top-3 misses, 0 errors, 0 × `429` — **still NOT MET, 4.0× the 200 ms target**. No
   search query change landed in this tree (the `feat/search-latency` branch remains unmerged), so
-  the difference from 990.9 ms is run-to-run variance, not a fix.
+  the difference from 990.9 ms is run-to-run variance, not a fix. **Superseded in this tree:**
+  the per-branch caps above did land here, and the capped-stack rerun after them (run7,
+  2026-12-10) measured search p95 63.7 ms over 229 requests — met. See the search-latency entry
+  under Added and `docs/qa/LOAD_TEST.md` §7.5; the 791.9 ms figure describes the tree without
+  the fix.
 
 - **M3's upload polish is recorded as it shipped, and the bandwidth cap is deferred.**
   `ROADMAP.md` M3 listed "parallel chunk tuning, per-file retry, and a bandwidth cap"; two of the

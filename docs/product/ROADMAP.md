@@ -112,6 +112,7 @@ schema applied to a real database.
    **Measured 2026-12-07**: p95 27.9 ms at 8 rps with api/worker/postgres each capped at 1 CPU /
    1 GB ([`LOAD_TEST.md`](../qa/LOAD_TEST.md)). The catalogue is 20 real imports plus 19 980
    SQL-inflated rows; the 10 rps ceiling is the account's read window, not a choice.
+  Command: `pnpm bench:load --run`, browse phase (method and caveats in LOAD_TEST §4).
 9. Both clients compile from the generated TypeScript types of the committed OpenAPI document in CI.
 10. A playlist is created via the API, 10 tracks are added, the order is replaced by a
     permutation, and a smart playlist whose rules match 3 fixture tracks returns exactly those 3;
@@ -153,7 +154,9 @@ multi-library or folder watching.
    times by someone following only `DEPLOYMENT.md` §2. The software half is measured (2026-12-07:
    12.79 s median from `up -d` to the first 206, three runs, local images —
    [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.2); the clean-VPS, registry-pull and
-   client-side halves are still unmeasured.
+   client-side halves are still unmeasured. *Method behind the 12.79 s: the scripted
+   `docker compose up -d` sequence in §12.2 (three `down -v` runs to the first 206) — there
+   is no one-line command for this number.*
 4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
    device with the screen off. *Open, and deferred by the owner (2026-12-10): no Android device is
    available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
@@ -226,19 +229,34 @@ web UI.
    [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.7, including its caveats (small fixture files,
    paced enqueues, and phases run sequentially — the 250 ms number was taken without the browse
    burst running, its single browse client alone at 250 ms pace, not concurrent with the 8 rps
-   burst).*
+   burst).* Commands: `pnpm exec tsx scripts/load-test.ts --run --browse-under-import`
+  (search 63.7 ms, run7) and `pnpm exec tsx scripts/load-test.ts --run --browse-under-import-only`
+  (browse 23.5 ms run6; 25.0 ms in the combined run7).
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.
+   *Evidence: `apps/api/test/integration/playlist-mutations.test.ts` (ordered application,
+   duplicate delivery under one key, sequential and concurrent) and the mobile
+   `offlineQueue.test.ts` suite — both re-run green 2026-12-11. Commands:
+   `npx vitest run apps/api/test/integration/playlist-mutations.test.ts`;
+   `pnpm --dir apps/mobile exec jest offlineQueue --runInBand`. A replay from a physical
+   device remains owner-only ([PRODUCT_SPEC](PRODUCT_SPEC.md) §6.1).*
 3. Stats screens match a hand-written SQL ground truth for 10 tracks, including a track played
-   twice in one session.
+   twice in one session. *Evidence: `apps/api/test/integration/stats-resume.test.ts`
+   («per-track stats match the hand-written SQL ground truth»), re-run green 2026-12-11.
+   Command: `npx vitest run apps/api/test/integration/stats-resume.test.ts`.*
 4. A downloaded album plays with the server stopped; the UI marks metadata as stale and does not
-   invent tracks the server never had.
+   invent tracks the server never had. *Evidence at Jest level: the `downloadMachine`,
+   `downloadEngine`, `eviction`, `offlineAlbum` and `sqliteDownloadStore` suites under
+   `apps/mobile/src/features/downloads/` (server-stopped playback over in-memory ports,
+   TESTING §8.2). Command: `pnpm --dir apps/mobile test`. The device half (real
+   `expo-sqlite` driver, document-directory writes) is owner-only ([PRODUCT_SPEC](PRODUCT_SPEC.md) §6.1).*
 5. Organise library on the 20k fixture produces a dry-run diff, then applies with zero name
    collisions on a case-insensitive volume, while browsing and playing stay responsive (no
    head-of-line blocking between worker and API). *Measured 2026-12-10 on 20 000 real files:
   20 000 moves planned in 341 ms, 0 collisions, 0 blocked, applied in 42.8 s; browse p95 247 ms and
-  64 KB Range p95 254 ms during the apply ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). Met on
+  64 KB Range p95 254 ms during the apply ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1;
+   commands `pnpm seed:real`, then `pnpm bench:organise`). Met on
    throughput and responsiveness; **the case-insensitive volume is not proven here** — the host's
   ext4 is case-sensitive, so that half rests on `packages/fs/src/organise.test.ts`.*
 
@@ -296,13 +314,20 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    the capped pipeline** over 40 real 180 s files (143.8 s first→last `analyzed_at`, 40/40
    `done`), ≈23 400 tracks in 24 h against 19 000 needed — coverage in 24 h is **met at
    fixture scale** (one generated sine fixture; the full 20 000-track capped sweep, ≈20 h,
-   was not run, and content-dependent cost on music is unmeasured).*
+   was not run, and content-dependent cost on music is unmeasured).* Commands:
+   `pnpm bench:analysis --window <N> --count 6` for the per-window rates; the
+   capped-pipeline sweep is the TESTING §6.1 method (`pnpm seed:real` +
+   `deploy/loadtest` overlay, sweep triggered by a worker restart).
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
    the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
    items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`
-   ([`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §4.5). Met.*
+   ([`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §4.5). Met. Command:
+   `pnpm bench:load --run`, recommend phase.*
 3. An ALAC file that was rejected at import in M1 now plays after the transcode job completes, and
    the second play is served from cache without invoking ffmpeg (assert on worker log).
+   *Evidence: `apps/api/test/integration/transcode.test.ts` — first play spawns ffmpeg
+   exactly once (`ffmpegRuns()` 1), second play leaves the count unchanged; re-run green
+   2026-12-11. Command: `npx vitest run apps/api/test/integration/transcode.test.ts`.*
 4. Recommendations are evaluated offline against held-out play history: at least 30% of the top 20
    for a given week were actually played in the following week, recorded honestly even if it fails.
    *Measured 2026-12-10 (`pnpm bench:recommendations`,
