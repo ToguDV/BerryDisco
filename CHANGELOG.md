@@ -126,7 +126,8 @@ section claims either is tested or signed.
     the top 3 for 50 hand-written queries) is asserted in
     `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture.
     The load test now has a `/search` phase, and its 2026-12-10 run measured p95 990.9 ms against
-    the 200 ms target: the p95 half of the M3 exit criterion is **missed** (TESTING §12.1).
+    the 200 ms target (re-measured 2026-12-11 at p95 791.9 ms, still missed): the p95 half of the
+    M3 exit criterion is **missed** (TESTING §12.1).
   - *Stats and multi-device resume.* Capabilities `stats.detail` and `playback.resume`
     (`features.statsDetail` / `features.multiDeviceResume: true`). `GET /server/stats/tracks`,
     `/albums` and `/artists` rank aggregates derived from `play_events` at read time over an
@@ -266,7 +267,13 @@ section claims either is tested or signed.
   queries — **5.0× over the 200 ms target**, Postgres at 102 % of its core, caused by a trigram
   candidate branch that matches 19 980 of 20 000 rows plus a per-candidate artist `LATERAL`. The
   numbers are recorded in `LOAD_TEST.md` §4.5/§7.5 and the criterion is marked missed in
-  `ROADMAP.md`; fixing it needs a query redesign, not a document edit.
+  `ROADMAP.md`; fixing it needs a query redesign, not a document edit. **Re-measured 2026-12-11**
+  on the capped stack (`LOADTEST_DURATION_MS=120000 LOADTEST_OUT=/tmp/berrydisco-load/run.json
+  pnpm exec tsx scripts/load-test.ts --run` — devices phase bounded to 120 s, 120 s search phase
+  unchanged): search **p95 791.9 ms over 161 requests** (worst query kind 818.0 ms), 0 empty
+  results, 0 top-3 misses, 0 errors, 0 × `429` — **still NOT MET, 4.0× the 200 ms target**. No
+  search query change landed in this tree (the `feat/search-latency` branch remains unmerged), so
+  the difference from 990.9 ms is run-to-run variance, not a fix.
 
 - **M3's upload polish is recorded as it shipped, and the bandwidth cap is deferred.**
   `ROADMAP.md` M3 listed "parallel chunk tuning, per-file retry, and a bandwidth cap"; two of the

@@ -1,13 +1,14 @@
 # Reference-host load test
 
-> Status: **Measured** (2026-12-07, re-run 2026-12-10) · Records runs of `scripts/load-test.ts`
+> Status: **Measured** (2026-12-07, re-run 2026-12-10, search re-measured 2026-12-11) · Records runs of `scripts/load-test.ts`
 > against a capped stack, not a promise about production. Re-run it; do not cite it as a trend.
 
 Scope: three devices of one account, ten minutes, against `api`, `worker` and `postgres` each
 capped at **1 CPU / 1 GB**. It answers [ROADMAP](../product/ROADMAP.md) M1 exit criterion 8
 (browse p95 < 150 ms at 20k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
 criterion 2 (radio p95 < 300 ms), plus the M2 compose-to-first-play criterion, and it reports where
-the stack bends first. **Search misses its target by 5× on this fixture** — §4.5 and §7.5.
+the stack bends first. **Search misses its target by 4.0× on this fixture** — §4.5 and §7.5
+(990.9 ms on 2026-12-10; **791.9 ms** on the 2026-12-11 re-run of the unchanged query).
 
 Neighbours: [PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 owns the target definitions,
 [API](../api/API.md) §11 owns the rate limits, [ARCHITECTURE](../ARCHITECTURE.md) §10 owns the
@@ -19,7 +20,7 @@ cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot veri
 | --- | --- | --- | --- |
 | Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
 | Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback (2026-12-07); **5.2 ms** on the re-run | **Met on loopback only**; no LAN hop was involved, so this is a floor |
-| `GET /search` p95 < 200 ms @ 20k tracks | M3 exit 1 | **p95 990.9 ms** over 139 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — 0 empty results, 0 top-3 misses (2026-12-10) | **Missed**: 5.0× over the target. Postgres saturates its 1 CPU cap; §4.5 and §7.5 give the plan and the cause |
+| `GET /search` p95 < 200 ms @ 20k tracks | M3 exit 1 | **p95 791.9 ms** over 161 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — 0 empty results, 0 top-3 misses, 0 errors, 0 × `429` (2026-12-11; worst query kind 818 ms). The 2026-12-10 run measured 990.9 ms over 139 requests; no search query change landed between the two runs (§7.5) | **NOT MET**: 4.0× over the target (791.9/200). Postgres saturates its 1 CPU cap (101.6 % p95 over the run); §4.5 and §7.5 give the plan and the cause |
 | Radio p95 < 300 ms, 20 items each with a `reason`, seed excluded | M4 exit 2 | **p95 37.8 ms** over 100 requests at 4 rps; 100/100 returned 20 items, 100/100 labelled every row, 0 seed hits, 0 errors, 0 × `429` (2026-12-10) | **Met** |
 | `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 15 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
 | Import throughput > 40 tracks/min (Pi 5) | PRODUCT_SPEC §10.1 | 7/7 uploads settled during the load, **median 2 032 ms per file** end to end (≈29.5 files/min, serial from one device), 20 files in ≈40 s during seeding (2026-12-10) | **Not comparable**: this host is not a Pi 5 and ran the two containers with `WORKER_CONCURRENCY=2` |
@@ -28,9 +29,11 @@ cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot veri
 One documented target was missed: `GET /search`. Nothing below restates the target to make it fit
 — the number stands and §7.5 names the cause and the options.
 
-The browse, TTFB and compose numbers are `run4` (2026-12-07); the search and radio numbers are
-`run5` (2026-12-10), the first run that had those two phases. Three earlier runs are described in
-§9 because they are how two harness bugs were found, not because their numbers mean anything.
+The browse, TTFB and compose numbers are `run4` (2026-12-07); the radio number is `run5`
+(2026-12-10); the search number above is the 2026-12-11 re-run (§7.5), which bounded the devices
+phase to 120 s (`LOADTEST_DURATION_MS=120000`) and left the 120 s search phase unchanged, so only
+its search rows supersede `run5`. Three earlier runs are described in §9 because they are how two
+harness bugs were found, not because their numbers mean anything.
 
 ## 2. What was measured, exactly
 
@@ -306,8 +309,48 @@ environment the command needs.
 
 ### 7.5 Search misses its target at 20k tracks
 
-**Measured 2026-12-10: p95 990.9 ms against the 200 ms in M3 exit criterion 1.** Nothing in this
+**Measured 2026-12-10: p95 990.9 ms against the 200 ms in M3 exit criterion 1. Re-measured
+2026-12-11 on the capped stack: p95 791.9 ms — NOT MET (4.0× the target).** Nothing in this
 document has been reworded to make that fit; the number is a finding, not a harness defect.
+
+The 2026-12-11 re-run used the §8 procedure verbatim (fresh `berrydisco:0.1.0` image, throwaway
+`deploy/loadtest/.env`, capped overlay, seed confirmed at 20 000 tracks, stack torn down with
+`down -v` and the env file deleted), with one bound stated here as required: the devices phase was
+shortened to 120 s via `LOADTEST_DURATION_MS=120000`, so the full run's other phases are not
+comparable with §4. The search phase itself is unchanged — 120 s at 1.9 rps, five rotating queries.
+Exact command:
+
+```bash
+LOADTEST_DURATION_MS=120000 LOADTEST_OUT=/tmp/berrydisco-load/run.json \
+  pnpm exec tsx scripts/load-test.ts --run
+```
+
+Result (`run.json`, `search` and endpoint rollups):
+
+| Kind | Query | n | p95 ms | Empty | Top-3 misses |
+| --- | --- | --- | --- | --- | --- |
+| title | `Bench Track 12345` | 33 | 818.0 | 0 | 0 |
+| misspelling | `Bench Trak 12345` | 32 | 810.8 | 0 | 0 |
+| album | `Bench Album 42` | 32 | 803.6 | 0 | 0 |
+| two words | `bench track 999` | 32 | 787.5 | 0 | 0 |
+| artist | `Bench Artist` | 32 | 786.8 | 0 | 0 |
+
+Overall: **n = 161, p50 740.6 ms, p95 791.9 ms, p99 826.9 ms, max 861.6 ms, 0 errors, 0 × `429`,
+0 empty results, 0 top-3 misses**; worst query kind (title) 818.0 ms. Postgres again saturated its
+cap during the run (101.6 % CPU p95, 102.2 % max over the sampler's 35 samples). The generator's
+own verdict for the search criterion is `pass: false`.
+
+**What changed in the query: nothing in this tree.** The candidate fix on branch
+`feat/search-latency` (cap each trigram branch at its best rows through new GiST indexes, migration
+`0008`, and score album/artist similarity once per album/artist instead of per candidate) was not
+merged — it is still changes-required after two fix rounds: its exact-match branch still ranks the
+whole `search_doc @@ tsquery` set (the review's EXPLAIN puts 61.0 ms of the tracks group on that
+unbounded scan+sort at 20 000 rows), and its title/album/artist caps cut their margin with no
+tiebreak in the ordering, which API.md §6 contradicts by promising ties break on id. Its local
+uncapped measurement (390.8 ms → 49.3 ms) is therefore not a capped-stack p95 and is not claimed
+here. The 990.9 ms → 791.9 ms difference between the two capped runs is run-to-run variance on an
+unchanged query, not an improvement attributable to any code change; the criterion stays missed
+either way.
 
 Where it goes, from `EXPLAIN (ANALYZE, BUFFERS)` of the tracks group for `Bench Track 12345` on
 the seeded catalogue (963.6 ms total):
@@ -341,7 +384,8 @@ Three ways out, none of them a document edit, and each with a different cost:
    score, which can still reorder ties).
 
 Whatever is chosen needs the ranking assertions in `apps/api/test/integration/search.test.ts` to
-hold, and a re-run of this phase to prove the number. Until then the criterion is **not met**.
+hold, and a re-run of this phase to prove the number. Until then the criterion is **not met** —
+confirmed again by the 2026-12-11 re-run above (p95 791.9 ms, worst kind 818.0 ms, against 200 ms).
 
 ### 7.6 The image's worker could not start (fixed 2026-12-10)
 
