@@ -67,28 +67,26 @@ export default defineConfig({
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
       // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
-      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
-      // `berrydisco_cov_gates` database so the shared test database could not skew the run),
-      // on the settled HEAD tree, superseding the earlier figures quoted here (126 files /
-      // 15 316 lines), which no longer match the tree: the `include` glob now matches 158
-      // files / 18 833 lines. Two consecutive runs measured 56.48 lines on a freshly created
-      // database and 56.36 on the reused one (branches 74.27 and 74.19; functions 80.49 on
-      // both), so each global floor sits just under the lower run rather than at a single
+      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, the
+      // `berrydisco_lane_gates` database), on the current HEAD tree including
+      // `packages/db/src/schema-snapshot.ts`: the `include` glob now matches 159
+      // files / 19 141 lines, measuring 57.34 lines, 75.58 branches and 81.21 functions,
+      // so each global floor sits just under that run (57/75/81) rather than at a single
       // run's peak: a floor the gate itself cannot pass twice is not a floor, it is noise.
       // If a change raises coverage, raise the number in the same commit; if it lowers it, the
       // change needs a test or the reduction is argued for in the PR. Never lower a number here
       // to land a change (AGENTS.md §8).
       thresholds: {
-        // Measured global over the 158 files matched by `include` (18 833 lines):
-        //   lines 56.36-56.48%  branches 74.19-74.27%  functions 80.49%  statements = lines
+        // Measured global over the 159 files matched by `include` (19 141 lines):
+        //   lines 57.34%  branches 75.58%  functions 81.21%  statements = lines
         // The low global is honest, not a harness fault: `apps/desktop` is most of those
-        // files (76 of 158) at 28.27% lines, because its renderer and Electron main process
+        // files (76 of 159) at 28.27% lines, because its renderer and Electron main process
         // are exercised by the Playwright journeys (§7.3), which run outside this coverage
         // map — see docs/qa/TESTING.md §2.
-        lines: 56,
-        branches: 74,
-        functions: 80,
-        statements: 56,
+        lines: 57,
+        branches: 75,
+        functions: 81,
+        statements: 57,
         // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
         // `lib/ranges.ts` (extracted from `routes/stream.ts` on 2026-12-10, with
         // `apps/api/src/lib/ranges.test.ts`) meets ADR-0010's requested 100% on every
@@ -101,7 +99,7 @@ export default defineConfig({
         // branches / functions): apps/api 83.39 / 76.47 / 91.83; apps/worker 81.35 / 68.41 /
         // 96.40; apps/desktop 28.27 / 73.75 / 67.24; packages/auth 93.44 / 68.18 / 100;
         // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 68.75 / 90;
-        // packages/db 83.58 / 84.62 / 39.39; packages/fs 94.96 / 84.51 / 93.02.
+        // packages/db 90.64 / 87.14 / 56.41; packages/fs 95.30 / 84.86 / 93.33.
         // Statements equal lines for every group.
         'apps/api/src/domain/**': {
           lines: 82, // measured 82.31% aggregate (rules.ts 77.88% of 104 lines; recommendations.ts 100% of 26)

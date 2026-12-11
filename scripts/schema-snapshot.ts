@@ -1,15 +1,16 @@
 /**
  * Regenerates `packages/db/src/schema-snapshot.json` from the migrated schema
  * (docs/qa/TESTING.md §3.3). Run after adding or changing a migration, with a test
- * database URL set; the snapshot is built in the dedicated
- * `berrydisco_schema_snapshot_test` database derived from it, reset and migrated
+ * database URL set; the snapshot is built in the dedicated per-process
+ * `berrydisco_schema_snapshot_test_<pid>` database derived from it, reset and migrated
  * from scratch, so objects other suites left in the named database never leak in:
  *
  *   TEST_DATABASE_URL=postgres://berrydisco:test@localhost:55432/berrydisco_test \
  *     pnpm schema:snapshot
  *
  * `packages/db/src/schema-snapshot.test.ts` fails until this file is regenerated
- * and committed with the migration.
+ * and committed with the migration. Index/default text is deparsed, so stable per
+ * Postgres major (pinned `postgres:16-alpine`), not across majors.
  */
 import { writeFile } from 'node:fs/promises';
 import {

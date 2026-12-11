@@ -20,8 +20,9 @@ section claims either is tested or signed.
   nullability and defaults, indexes and primary-key/unique constraints — from the live migrated
   database through `information_schema`/`pg_catalog` (not `pg_dump`, which would pin the Postgres
   version) and compares it against the committed `packages/db/src/schema-snapshot.json` inside
-  `pnpm test`, failing with a line diff when a migration changed the schema without regenerating
-  the file. `pnpm schema:snapshot` rewrites the file; the generator measured 20 tables, 170
+  `pnpm test`, failing with a structural diff when a migration changed a table, column, index or
+  primary-key/unique constraint without regenerating the file (views, sequences, triggers, foreign
+  keys, check constraints and enum/domain definitions are outside the snapshot). `pnpm schema:snapshot` rewrites the file; the generator measured 20 tables, 170
   columns and 61 indexes on 2026-12-11.
 
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a

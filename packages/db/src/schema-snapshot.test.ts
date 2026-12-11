@@ -1,11 +1,14 @@
 /**
  * Snapshot equality (docs/qa/TESTING.md §3.3): the migrated schema, read from
  * `information_schema`/`pg_catalog`, must match the committed `schema-snapshot.json`.
- * A migration that changes the schema without regenerating the file fails here
- * with a line diff; `pnpm schema:snapshot` rewrites the file.
+ * A migration that changes a table, column, index or primary-key/unique constraint
+ * without regenerating the file fails here with a structural diff naming the
+ * table/column/index and the field; `pnpm schema:snapshot` rewrites the file.
+ * Views, sequences, triggers, foreign keys, check constraints and enum/domain
+ * definitions are outside this snapshot (see TESTING.md §3.3).
  *
- * The suite owns a dedicated database (`berrydisco_schema_snapshot_test`, reset to
- * a schemaless `public` and migrated in `beforeAll`) for the same reason as
+ * The suite owns a dedicated per-process database (`berrydisco_schema_snapshot_test_<pid>`,
+ * reset to a schemaless `public` and migrated in `beforeAll`) for the same reason as
  * `migrate.test.ts`: the shared test database carries other suites' objects.
  */
 import { readFile } from 'node:fs/promises';
@@ -15,6 +18,7 @@ import {
   buildSchemaSnapshot,
   openMigratedSchemaSnapshotDatabase,
   serializeSchemaSnapshot,
+  type SchemaSnapshot,
 } from './schema-snapshot.js';
 
 const TEST_DATABASE_URL =
@@ -24,37 +28,70 @@ const TEST_DATABASE_URL =
 
 const SNAPSHOT_URL = new URL('./schema-snapshot.json', import.meta.url);
 
-let sql: Sql;
+let sql: Sql | undefined;
 
-/**
- * A multiset line diff: `-` lines present in the committed file but not the live
- * snapshot, `+` lines present only live. Pretty-printed JSON means a changed
- * column shows as exactly its own lines (plus a closing-comma line), not as every
- * line after it shifted by one.
- */
-function diffLines(expected: string, actual: string): string {
-  const remaining = new Map<string, number>();
-  for (const line of expected.split('\n')) {
-    remaining.set(line, (remaining.get(line) ?? 0) + 1);
-  }
-  const added: string[] = [];
-  for (const line of actual.split('\n')) {
-    const count = remaining.get(line) ?? 0;
-    if (count > 0) remaining.set(line, count - 1);
-    else added.push(line);
-  }
-  const removed: string[] = [];
-  for (const [line, count] of remaining) {
-    for (let index = 0; index < count; index += 1) removed.push(line);
-  }
+type Named = { name: string };
 
-  const lines = [
-    ...removed.slice(0, 40).map((line) => `-${line}`),
-    ...added.slice(0, 40).map((line) => `+${line}`),
-  ];
-  const hidden = removed.length + added.length - lines.length;
-  if (hidden > 0) lines.push(`… and ${hidden} more differing lines`);
-  return lines.join('\n');
+function byName<T extends Named>(entries: T[]): Map<string, T> {
+  return new Map(entries.map((entry) => [entry.name, entry]));
+}
+
+function diffNamed<T extends Named>(
+  label: string,
+  committed: T[],
+  live: T[],
+  lines: string[],
+): void {
+  const liveByName = byName(live);
+  const committedByName = byName(committed);
+  for (const entry of committed) {
+    const liveEntry = liveByName.get(entry.name);
+    if (!liveEntry) {
+      lines.push(`- ${label} ${entry.name} removed`);
+    } else if (JSON.stringify(entry) !== JSON.stringify(liveEntry)) {
+      const fields = new Set([...Object.keys(entry), ...Object.keys(liveEntry)]);
+      for (const field of fields) {
+        const before = (entry as Record<string, unknown>)[field];
+        const after = (liveEntry as Record<string, unknown>)[field];
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+          lines.push(
+            `~ ${label} ${entry.name}.${field}: committed=${JSON.stringify(before)} live=${JSON.stringify(after)}`,
+          );
+        }
+      }
+    }
+  }
+  for (const entry of live) {
+    if (!committedByName.has(entry.name)) lines.push(`+ ${label} ${entry.name} added`);
+  }
+}
+
+/** Structural diff keyed by table/column/index/constraint name, with field context. */
+function diffSnapshots(committed: SchemaSnapshot, live: SchemaSnapshot): string {
+  const lines: string[] = [];
+  const liveTables = new Map(live.tables.map((t) => [`${t.schema}.${t.name}`, t]));
+  const committedTables = new Map(committed.tables.map((t) => [`${t.schema}.${t.name}`, t]));
+  for (const table of committed.tables) {
+    const liveTable = liveTables.get(`${table.schema}.${table.name}`);
+    if (!liveTable) {
+      lines.push(`- table ${table.schema}.${table.name} removed`);
+      continue;
+    }
+    diffNamed(`column ${table.schema}.${table.name}`, table.columns, liveTable.columns, lines);
+    diffNamed(`index ${table.schema}.${table.name}`, table.indexes, liveTable.indexes, lines);
+    diffNamed(
+      `constraint ${table.schema}.${table.name}`,
+      table.constraints,
+      liveTable.constraints,
+      lines,
+    );
+  }
+  for (const table of live.tables) {
+    if (!committedTables.has(`${table.schema}.${table.name}`)) {
+      lines.push(`+ table ${table.schema}.${table.name} added`);
+    }
+  }
+  return lines.slice(0, 80).join('\n');
 }
 
 beforeAll(async () => {
@@ -62,27 +99,29 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await sql.end({ timeout: 5 });
+  if (sql) await sql.end({ timeout: 5 });
 });
 
 describe('schema snapshot', () => {
   it('matches the committed schema-snapshot.json', async () => {
-    const committed = await readFile(SNAPSHOT_URL, 'utf8');
-    const live = serializeSchemaSnapshot(await buildSchemaSnapshot(sql));
-    if (live !== committed) {
+    const committedText = await readFile(SNAPSHOT_URL, 'utf8');
+    const live = await buildSchemaSnapshot(sql as Sql);
+    const liveText = serializeSchemaSnapshot(live);
+    if (liveText !== committedText) {
+      const committed = JSON.parse(committedText) as SchemaSnapshot;
       throw new Error(
         'Schema snapshot is stale: the migrated schema differs from ' +
           'packages/db/src/schema-snapshot.json.\n' +
           'Regenerate it with `pnpm schema:snapshot` (TEST_DATABASE_URL set) and commit the file with the migration.\n' +
-          diffLines(committed, live),
+          diffSnapshots(committed, live),
       );
     }
-    expect(live).toBe(committed);
+    expect(liveText).toBe(committedText);
   });
 
   it('is stable across two builds of the same database', async () => {
-    const first = serializeSchemaSnapshot(await buildSchemaSnapshot(sql));
-    const second = serializeSchemaSnapshot(await buildSchemaSnapshot(sql));
+    const first = serializeSchemaSnapshot(await buildSchemaSnapshot(sql as Sql));
+    const second = serializeSchemaSnapshot(await buildSchemaSnapshot(sql as Sql));
     expect(second).toBe(first);
   });
 });

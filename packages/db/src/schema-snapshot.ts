@@ -10,9 +10,13 @@
  * rewrites that file after a migration.
  *
  * This is deliberately not `pg_dump`: a dump pins the Postgres version (headers,
- * version-specific deparsing, ownership) rather than the schema. Only the catalog
- * columns selected below are read, so the file is stable across runs on the same
- * schema. Function bodies, triggers, foreign keys and check constraints are out
+ * version-specific deparsing, ownership) rather than the schema. One narrowing
+ * caveat: index definitions, defaults and generated-column expressions are
+ * deparsed text (`pg_get_indexdef`/`pg_get_expr` via `pg_indexes.indexdef` and
+ * `pg_attrdef`), so they are stable per Postgres major version, not across
+ * majors — CI and deploy pin `postgres:16-alpine`. Everything else is read from
+ * structured catalog columns selected below. Function bodies, triggers, views,
+ * sequences, foreign keys, check constraints and enum/domain definitions are out
  * of scope here; they remain covered (where they are covered) by their own tests.
  */
 import { createSql, type Sql } from './client.js';
@@ -26,9 +30,16 @@ export const SCHEMA_SNAPSHOT_GENERATED_BY =
 export interface ColumnSnapshot {
   name: string;
   position: number;
+  /** `format_type(atttypid, atttypmod)`: covers precision/scale, arrays and domains. */
   type: string;
   nullable: boolean;
   default: string | null;
+  /** `ALWAYS` / `BY DEFAULT` for identity columns, otherwise null. */
+  identity: 'ALWAYS' | 'BY DEFAULT' | null;
+  /** Deparsed generation expression for generated columns, otherwise null. */
+  generationExpression: string | null;
+  /** Non-type-default collation name, otherwise null. */
+  collation: string | null;
 }
 
 export interface IndexSnapshot {
@@ -56,8 +67,11 @@ export interface SchemaSnapshot {
   tables: TableSnapshot[];
 }
 
-/** Dedicated database the snapshot is built from, so no other suite's objects leak in. */
-export const SCHEMA_SNAPSHOT_DATABASE = 'berrydisco_schema_snapshot_test';
+/** Dedicated database the snapshot is built from, so no other suite's objects leak
+ * in. Suffixed with the process id: two runs against the same server (per-branch
+ * lanes on one 55432 server) must not reset and migrate the same database
+ * concurrently. Single-writer per process is still assumed. */
+export const SCHEMA_SNAPSHOT_DATABASE = `berrydisco_schema_snapshot_test_${process.pid}`;
 
 export function schemaSnapshotDatabaseUrl(baseUrl: string): string {
   const url = new URL(baseUrl);
@@ -108,13 +122,12 @@ interface ColumnRow {
   table_name: string;
   column_name: string;
   ordinal_position: number;
+  formatted_type: string;
+  is_nullable: boolean;
   column_default: string | null;
-  is_nullable: 'YES' | 'NO';
-  data_type: string;
-  udt_name: string;
-  character_maximum_length: number | null;
-  numeric_precision: number | null;
-  numeric_scale: number | null;
+  identity: '' | 'a' | 'd';
+  generated_expression: string | null;
+  collation: string | null;
 }
 
 interface IndexRow {
@@ -133,39 +146,11 @@ interface ConstraintRow {
   column_name: string;
 }
 
-const ARRAY_ELEMENT_TYPES: Record<string, string> = {
-  _bool: 'boolean',
-  _int2: 'smallint',
-  _int4: 'integer',
-  _int8: 'bigint',
-  _float4: 'real',
-  _float8: 'double precision',
-  _text: 'text',
-  _uuid: 'uuid',
-  _jsonb: 'jsonb',
-  _timestamptz: 'timestamp with time zone',
-};
-
-/** Renders a readable type from the selected `information_schema.columns` values. */
-function columnType(column: ColumnRow): string {
-  if (column.data_type === 'ARRAY') {
-    return `${ARRAY_ELEMENT_TYPES[column.udt_name] ?? column.udt_name.replace(/^_/, '')}[]`;
-  }
-  if (column.data_type === 'USER-DEFINED') return column.udt_name;
-  if (
-    (column.data_type === 'character varying' || column.data_type === 'character') &&
-    column.character_maximum_length !== null
-  ) {
-    return `${column.data_type}(${column.character_maximum_length})`;
-  }
-  if (
-    (column.data_type === 'numeric' || column.data_type === 'decimal') &&
-    column.numeric_precision !== null &&
-    column.numeric_scale !== null
-  ) {
-    return `${column.data_type}(${column.numeric_precision},${column.numeric_scale})`;
-  }
-  return column.data_type;
+/** Renders identity from `pg_attribute.attidentity` (`a` = ALWAYS, `d` = BY DEFAULT). */
+function columnIdentity(column: ColumnRow): 'ALWAYS' | 'BY DEFAULT' | null {
+  if (column.identity === 'a') return 'ALWAYS';
+  if (column.identity === 'd') return 'BY DEFAULT';
+  return null;
 }
 
 /** Builds the snapshot from the live database behind `sql`. */
@@ -180,21 +165,29 @@ export async function buildSchemaSnapshot(sql: Sql): Promise<SchemaSnapshot> {
   `;
   const columnRows = await sql<ColumnRow[]>`
     SELECT
-      table_schema,
-      table_name,
-      column_name,
-      ordinal_position,
-      column_default,
-      is_nullable,
-      data_type,
-      udt_name,
-      character_maximum_length,
-      numeric_precision,
-      numeric_scale
-    FROM information_schema.columns
-    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
-      AND table_schema NOT LIKE 'pg_toast%'
-    ORDER BY table_schema, table_name, ordinal_position
+      namespace.nspname AS table_schema,
+      klass.relname AS table_name,
+      attr.attname AS column_name,
+      attr.attnum AS ordinal_position,
+      pg_catalog.format_type(attr.atttypid, attr.atttypmod) AS formatted_type,
+      NOT attr.attnotnull AS is_nullable,
+      CASE WHEN attr.attgenerated = '' THEN pg_catalog.pg_get_expr(def.adbin, def.adrelid) END AS column_default,
+      attr.attidentity AS identity,
+      CASE WHEN attr.attgenerated <> '' THEN pg_catalog.pg_get_expr(def.adbin, def.adrelid) END AS generated_expression,
+      CASE WHEN attr.attcollation <> 0 AND attr.attcollation <> typ.typcollation
+        THEN coll.collname END AS collation
+    FROM pg_catalog.pg_attribute AS attr
+    JOIN pg_catalog.pg_class AS klass ON klass.oid = attr.attrelid
+    JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = klass.relnamespace
+    JOIN pg_catalog.pg_type AS typ ON typ.oid = attr.atttypid
+    LEFT JOIN pg_catalog.pg_attrdef AS def ON def.adrelid = attr.attrelid AND def.adnum = attr.attnum
+    LEFT JOIN pg_catalog.pg_collation AS coll ON coll.oid = attr.attcollation
+    WHERE klass.relkind IN ('r', 'p')
+      AND attr.attnum > 0
+      AND NOT attr.attisdropped
+      AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND namespace.nspname NOT LIKE 'pg_toast%'
+    ORDER BY namespace.nspname, klass.relname, attr.attnum
   `;
   const indexRows = await sql<IndexRow[]>`
     SELECT
@@ -250,9 +243,12 @@ export async function buildSchemaSnapshot(sql: Sql): Promise<SchemaSnapshot> {
     byKey.get(`${column.table_schema}.${column.table_name}`)?.columns.push({
       name: column.column_name,
       position: column.ordinal_position,
-      type: columnType(column),
-      nullable: column.is_nullable === 'YES',
+      type: column.formatted_type,
+      nullable: column.is_nullable,
       default: column.column_default,
+      identity: columnIdentity(column),
+      generationExpression: column.generated_expression,
+      collation: column.collation,
     });
   }
   for (const index of indexRows) {

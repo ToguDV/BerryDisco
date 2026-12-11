@@ -10,63 +10,90 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "album_artist_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "title",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "title_key",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "year",
           "position": 5,
           "type": "integer",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "cover_sha256",
           "position": 6,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 7,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "updated_at",
           "position": 8,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "search_doc",
           "position": 9,
           "type": "tsvector",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -120,42 +147,60 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "name",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "name_key",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "sort_name",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 5,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "search_doc",
           "position": 6,
           "type": "tsvector",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -199,63 +244,90 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "slug",
           "position": 2,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "name",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "description",
           "position": 4,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "is_smart",
           "position": 5,
           "type": "boolean",
           "nullable": false,
-          "default": "true"
+          "default": "true",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "is_built_in",
           "position": 6,
           "type": "boolean",
           "nullable": false,
-          "default": "true"
+          "default": "true",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "rules",
           "position": 7,
           "type": "jsonb",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 8,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "updated_at",
           "position": 9,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -301,14 +373,20 @@
           "position": 1,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "genre_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -342,28 +420,40 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "slug",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "name",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 4,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -397,56 +487,80 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "method",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "path",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "request_hash",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "status_code",
           "position": 5,
           "type": "integer",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "response",
           "position": 6,
           "type": "jsonb",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 7,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "expires_at",
           "position": 8,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -480,84 +594,120 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "upload_id",
           "position": 2,
           "type": "uuid",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "status",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "progress",
           "position": 4,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "track_id",
           "position": 5,
           "type": "uuid",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "warnings",
           "position": 6,
           "type": "jsonb",
           "nullable": false,
-          "default": "'[]'::jsonb"
+          "default": "'[]'::jsonb",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "error_code",
           "position": 7,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "error_message",
           "position": 8,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "attempts",
           "position": 9,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 10,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "started_at",
           "position": 11,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "finished_at",
           "position": 12,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -596,35 +746,50 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "ip",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "email_hash",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "email",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "attempted_at",
           "position": 5,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -663,70 +828,100 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "event_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "device_id",
           "position": 3,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "track_id",
           "position": 4,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "started_at",
           "position": 5,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "ms_played",
           "position": 6,
           "type": "integer",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "completed",
           "position": 7,
           "type": "boolean",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "source",
           "position": 8,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "received_at",
           "position": 9,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "position_ms",
           "position": 10,
           "type": "integer",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -775,35 +970,50 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "playlist_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "track_id",
           "position": 3,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "position",
           "position": 4,
           "type": "integer",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "added_at",
           "position": 5,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -842,49 +1052,70 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "name",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "description",
           "position": 3,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "is_smart",
           "position": 4,
           "type": "boolean",
           "nullable": false,
-          "default": "false"
+          "default": "false",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "rules",
           "position": 5,
           "type": "jsonb",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 6,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "updated_at",
           "position": 7,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -918,84 +1149,120 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "family_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "user_id",
           "position": 3,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "token_hash",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "device_id",
           "position": 5,
           "type": "uuid",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "device_name",
           "position": 6,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "platform",
           "position": 7,
           "type": "text",
           "nullable": false,
-          "default": "'unknown'::text"
+          "default": "'unknown'::text",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "user_agent",
           "position": 8,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 9,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "expires_at",
           "position": 10,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "revoked_at",
           "position": 11,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "rotated_from",
           "position": 12,
           "type": "uuid",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1039,14 +1306,20 @@
           "position": 1,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "applied_at",
           "position": 2,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1075,21 +1348,30 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "artist_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "position",
           "position": 3,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1124,21 +1406,30 @@
           "position": 1,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "track_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "superseded_at",
           "position": 3,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1172,119 +1463,170 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "status",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "bpm",
           "position": 3,
           "type": "double precision",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "key",
           "position": 4,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "scale",
           "position": 5,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "energy",
           "position": 6,
           "type": "double precision",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "valence",
           "position": 7,
           "type": "double precision",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "loudness",
           "position": 8,
           "type": "double precision",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "danceability",
           "position": 9,
           "type": "double precision",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "embedding",
           "position": 10,
           "type": "double precision[]",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "source",
           "position": 11,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "analyzer_version",
           "position": 12,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "error",
           "position": 13,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "attempts",
           "position": 14,
           "type": "integer",
           "nullable": false,
-          "default": "1"
+          "default": "1",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "analyzed_at",
           "position": 15,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 16,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "updated_at",
           "position": 17,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1318,196 +1660,280 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "album_id",
           "position": 2,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "genre_id",
           "position": 3,
           "type": "uuid",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "title",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "title_key",
           "position": 5,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "track_no",
           "position": 6,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "disc_no",
           "position": 7,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "duration_ms",
           "position": 8,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "year",
           "position": 9,
           "type": "integer",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "codec",
           "position": 10,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "container",
           "position": 11,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "bitrate_kbps",
           "position": 12,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "bitrate_mode",
           "position": 13,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "sample_rate_hz",
           "position": 14,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "channels",
           "position": 15,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "metadata_confidence",
           "position": 16,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "file_path",
           "position": 17,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "sha256",
           "position": 18,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "file_size",
           "position": 19,
           "type": "bigint",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "search_doc",
           "position": 20,
           "type": "tsvector",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "added_at",
           "position": 21,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "updated_at",
           "position": 22,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "tag_write_status",
           "position": 23,
           "type": "text",
           "nullable": false,
-          "default": "'none'::text"
+          "default": "'none'::text",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "tag_write_error",
           "position": 24,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "tag_write_revision",
           "position": 25,
           "type": "integer",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "tag_write_sha256",
           "position": 26,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "tag_write_at",
           "position": 27,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "tag_write_claimed_at",
           "position": 28,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1576,28 +2002,40 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "idx",
           "position": 2,
           "type": "integer",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "size",
           "position": 3,
           "type": "integer",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "sha256",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1627,119 +2065,170 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "status",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "original_filename",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "declared_size",
           "position": 4,
           "type": "bigint",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "bytes_received",
           "position": 5,
           "type": "bigint",
           "nullable": false,
-          "default": "0"
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "content_type",
           "position": 6,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "sha256_declared",
           "position": 7,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "sha256_actual",
           "position": 8,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "chunk_size",
           "position": 9,
           "type": "integer",
           "nullable": false,
-          "default": "8388608"
+          "default": "8388608",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "chunk_count",
           "position": 10,
           "type": "integer",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "album_hint",
           "position": 11,
           "type": "jsonb",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 12,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "updated_at",
           "position": 13,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "expires_at",
           "position": 14,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "completed_at",
           "position": 15,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "duplicate_track_id",
           "position": 16,
           "type": "uuid",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "error_code",
           "position": 17,
           "type": "text",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
@@ -1778,49 +2267,70 @@
           "position": 1,
           "type": "uuid",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "email",
           "position": 2,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "display_name",
           "position": 3,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "password_hash",
           "position": 4,
           "type": "text",
           "nullable": false,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "password_changed_at",
           "position": 5,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "created_at",
           "position": 6,
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": "now()"
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         },
         {
           "name": "last_login_at",
           "position": 7,
           "type": "timestamp with time zone",
           "nullable": true,
-          "default": null
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
         }
       ],
       "indexes": [
