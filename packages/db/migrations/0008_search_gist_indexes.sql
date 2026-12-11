@@ -2,8 +2,10 @@
 --
 -- The GIN trigram indexes (`tracks_title_trgm_idx` from 0001, `albums_title_trgm_idx` and
 -- `artists_name_trgm_idx` from 0006) answer the `%` threshold filter but return rows in no
--- useful order, so a capped title branch (`ORDER BY title_key <-> term LIMIT 500`) still had
--- to fetch every row passing the threshold before it could keep the closest 500. The GiST
+-- useful order, so a capped title branch still had to fetch every row passing the threshold
+-- before it could keep the closest 500. The search fetches a 2 000-row margin
+-- (`ORDER BY title_key <-> term LIMIT 2000`, four times the 500-row branch cap in
+-- `search.ts`) and retains the best 500 inside it. The GiST
 -- opclass (`gist_trgm_ops`) supports distance-ordered index scans: the executor walks the
 -- index in ascending `<->` distance and stops at the limit.
 --
@@ -11,7 +13,7 @@
 -- `bench track 12345`: the pre-change title branch was a GIN bitmap scan returning 19 980
 -- rows (bitmap index ~10 ms plus bitmap heap ~57 ms; the branch itself has no sort — the
 -- sort belongs to the union aggregate downstream). With this index the same branch is an
--- ordered GiST scan that stops at 500 rows in ~9 ms (docs/qa/LOAD_TEST.md §7.5).
+-- ordered GiST scan that stops at its 2 000-row margin in ~9 ms (docs/qa/LOAD_TEST.md §7.5).
 -- The GiST index applies `%` as its own index condition and rechecks internally, so the
 -- GIN indexes are no longer on the hot path; they stay only as the cheaper alternative for
 -- a highly selective term, at the cost of a second trigram index per searchable column on

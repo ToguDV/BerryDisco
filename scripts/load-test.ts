@@ -1595,6 +1595,51 @@ interface BrowseUnderImportProbe {
 }
 
 /**
+ * Verdict for the browse-under-import phase (M3 exit criterion 1, second half).
+ *
+ * A fast browse loop alone never passes: the workload itself must be proven.
+ * Every requested file must have been attempted and settled successfully
+ * (`succeeded === filesRequested`, `failed === 0` — terminal failures and the
+ * `timeout` rows the phase pushes for still-pending imports both count in
+ * `failed`), and the import window must be non-zero. Only then does the
+ * latency half apply (`browseP95Ms < 250`, nothing refused, no errors),
+ * mirroring the search and radio verdicts' `errors === 0` guard. An
+ * incomplete attempt (the phase never got through every file) is
+ * inconclusive (`null`), as it is for the other phases when no request ran.
+ * Exported so `scripts/load-test.test.ts` pins a worker-less run to a miss.
+ */
+export function browseUnderImportPass(
+  bui: Pick<
+    BrowseUnderImportProbe,
+    | 'filesRequested'
+    | 'filesAttempted'
+    | 'succeeded'
+    | 'failed'
+    | 'importWindowMs'
+    | 'browseOk'
+    | 'browseP95Ms'
+    | 'browseRateLimited'
+    | 'browseErrors'
+  >,
+): boolean | null {
+  if (
+    !(bui.browseOk > 0 &&
+      bui.filesAttempted === bui.filesRequested &&
+      bui.succeeded + bui.failed === bui.filesAttempted)
+  ) {
+    return null;
+  }
+  return (
+    bui.succeeded === bui.filesRequested &&
+    bui.failed === 0 &&
+    bui.importWindowMs > 0 &&
+    bui.browseP95Ms < 250 &&
+    bui.browseRateLimited === 0 &&
+    bui.browseErrors === 0
+  );
+}
+
+/**
  * Phase F (opt-in): `LOADTEST_BUI_FILES` real files (default 200) are queued through
  * `POST /uploads` -> chunk `PUT` -> `complete` (`poll: false`, so the worker, not this script's
  * serial polling, is the bottleneck) while a browse client issues one browse read every
@@ -2296,7 +2341,7 @@ async function run(): Promise<RunReport> {
         probe.browseRateLimited > 0
           ? `browse reads were refused by the shared auth-read window (${probe.browseRateLimited} x 429) during the import window`
           : probe.browseP95Ms >= 250
-            ? `browse p95 ${probe.browseP95Ms} ms met or exceeded the 250 ms target while imports were pending (peak pending ${probe.peakPending})`
+            ? `browse p95 ${probe.browseP95Ms} ms exceeded the 250 ms target while imports were pending (peak pending ${probe.peakPending})`
             : `no browse-visible head-of-line blocking: browse p95 ${probe.browseP95Ms} ms at ${probe.browsePaceMs} ms pace, peak pending ${probe.peakPending}, ${probe.browseErrors} errors, ${probe.browseRateLimited} x 429`,
       peakPending: probe.peakPending,
       windowPeakImportJobsQueued: windowMaxOf(
@@ -2470,7 +2515,7 @@ async function run(): Promise<RunReport> {
   if (browseUnderImportProbe) {
     const bui = browseUnderImportProbe;
     verdicts.push({
-      target: 'Browse p95 < 250 ms while 200 files are importing (M3 exit criterion 1, second half)',
+      target: `Browse p95 < 250 ms while ${bui.filesRequested} files are importing (M3 exit criterion 1, second half)`,
       source: 'docs/product/ROADMAP.md M3 exit criterion 1',
       measured:
         `browse p95 ${bui.browseP95Ms} ms (p50 ${bui.browseP50Ms} ms, max ${bui.browseMaxMs} ms) over ` +
@@ -2479,12 +2524,7 @@ async function run(): Promise<RunReport> {
         `files imported (${bui.throughputPerMin}/min, median settle ${bui.medianSettleMs} ms, peak ` +
         `pending ${bui.peakPending}); ${bui.browseRateLimited} x 429, ${bui.browseErrors} errors. ` +
         `${bui.headOfLine?.conclusion ?? ''}`,
-      pass:
-        bui.browseOk > 0 &&
-        bui.filesAttempted === bui.filesRequested &&
-        bui.succeeded + bui.failed === bui.filesAttempted
-          ? bui.browseP95Ms < 250 && bui.browseRateLimited === 0 && bui.browseErrors === 0
-          : null,
+      pass: browseUnderImportPass(bui),
     });
   }
 
@@ -2573,24 +2613,32 @@ function modeFromArgv(argv: string[]): Mode {
   );
 }
 
-if (!EMAIL || !PASSWORD) {
-  throw new Error('LOADTEST_EMAIL/LOADTEST_PASSWORD (or ADMIN_EMAIL/ADMIN_PASSWORD) must be set');
-}
+// Direct-run guard: `scripts/load-test.test.ts` imports the pure verdict
+// helpers above, so the entry point (credentials, mode, the run itself) only
+// fires when this file is the process entry, never on import.
+const IS_DIRECT_RUN =
+  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-const mode = modeFromArgv(process.argv.slice(2));
-const result = mode === 'seed' ? await seed() : await run();
-const json = `${JSON.stringify(result, null, 2)}\n`;
-if (OUT_JSON) {
-  await mkdir(dirname(OUT_JSON), { recursive: true });
-  await writeFile(OUT_JSON, json);
-  log(`report written to ${OUT_JSON}`);
-}
-process.stdout.write(json);
+if (IS_DIRECT_RUN) {
+  if (!EMAIL || !PASSWORD) {
+    throw new Error('LOADTEST_EMAIL/LOADTEST_PASSWORD (or ADMIN_EMAIL/ADMIN_PASSWORD) must be set');
+  }
 
-if (FAIL_ON_MISS) {
-  const misses = (result as RunReport).verdicts.filter((verdict) => verdict.pass === false);
-  if (misses.length > 0) {
-    for (const miss of misses) log(`MISS: ${miss.target} -> ${miss.measured}`);
-    process.exitCode = 1;
+  const mode = modeFromArgv(process.argv.slice(2));
+  const result = mode === 'seed' ? await seed() : await run();
+  const json = `${JSON.stringify(result, null, 2)}\n`;
+  if (OUT_JSON) {
+    await mkdir(dirname(OUT_JSON), { recursive: true });
+    await writeFile(OUT_JSON, json);
+    log(`report written to ${OUT_JSON}`);
+  }
+  process.stdout.write(json);
+
+  if (FAIL_ON_MISS) {
+    const misses = (result as RunReport).verdicts.filter((verdict) => verdict.pass === false);
+    if (misses.length > 0) {
+      for (const miss of misses) log(`MISS: ${miss.target} -> ${miss.measured}`);
+      process.exitCode = 1;
+    }
   }
 }
