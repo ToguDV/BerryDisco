@@ -25,6 +25,13 @@
  *
  * Phases are measured separately (`devices`, `burst`, `probe`) so a 429 from the probe cannot
  * leak into a browse p95.
+ *
+ * `--browse-under-import` (off by default, so existing runs do not change) adds the M3 exit
+ * criterion 1 half that no earlier phase measured: `LOADTEST_BUI_FILES` (default 200) real files
+ * are queued through `POST /uploads` -> chunk `PUT` -> `complete` at a paced enqueue rate while a
+ * browse client keeps the 250 ms `LOADTEST_BROWSE_PACE_MS` cadence, and browse latency is recorded
+ * over the import window (first enqueue to last terminal import). `--browse-under-import-only`
+ * runs that phase alone against an already-seeded catalogue.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -76,6 +83,23 @@ const STREAM_CHUNK_MS = numberEnv('LOADTEST_STREAM_CHUNK_MS', 4_000);
 const MEM_LIMIT_BYTES = numberEnv('LOADTEST_MEM_LIMIT_BYTES', 1024 * 1024 * 1024);
 const TIMEOUT_MS = numberEnv('LOADTEST_REQUEST_TIMEOUT_MS', 30_000);
 const FAIL_ON_MISS = process.env.LOADTEST_FAIL_ON_MISS === '1';
+// Browse-while-importing (ROADMAP M3 exit criterion 1, second half). Enqueues are paced
+// (`LOADTEST_BUI_ENQUEUE_PER_SECOND`) and the pending count is capped
+// (`LOADTEST_BUI_QUEUE_TARGET`) so the shared 600/min `auth-read` window (API.md Section 11)
+// cannot refuse browse reads and flatter or contaminate the p95: at the defaults the worst case
+// is 4 browse reads/s (250 ms pace) + 2 files/s x 2 windowed calls (`POST /uploads`, `complete`)
+// = 480/min, inside the window. Chunk `PUT`s and the batch import poll are scoped transfers and
+// do not spend the window (apps/api/src/app.ts `isScopedTransfer`).
+const BROWSE_UNDER_IMPORT =
+  process.argv.includes('--browse-under-import') ||
+  process.argv.includes('--browse-under-import-only') ||
+  process.env.LOADTEST_BROWSE_UNDER_IMPORT === '1';
+const BROWSE_UNDER_IMPORT_ONLY = process.argv.includes('--browse-under-import-only');
+const BUI_FILES = Math.round(numberEnv('LOADTEST_BUI_FILES', 200));
+const BUI_QUEUE_TARGET = Math.max(1, Math.round(numberEnv('LOADTEST_BUI_QUEUE_TARGET', 8)));
+const BUI_ENQUEUE_PER_SECOND = numberEnv('LOADTEST_BUI_ENQUEUE_PER_SECOND', 2);
+const BUI_POLL_INTERVAL_MS = Math.round(numberEnv('LOADTEST_BUI_POLL_INTERVAL_MS', 500));
+const BUI_TIMEOUT_MS = Math.round(numberEnv('LOADTEST_BUI_TIMEOUT_MS', 900_000));
 
 function numberEnv(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -133,7 +157,7 @@ function round1(value: number): number {
 // Metrics, per phase
 // ---------------------------------------------------------------------------------------------
 
-type Phase = 'devices' | 'burst' | 'search' | 'recommend' | 'probe';
+type Phase = 'devices' | 'burst' | 'search' | 'recommend' | 'probe' | 'browse-under-import';
 
 interface EndpointStats {
   requests: number;
@@ -209,10 +233,14 @@ class Metrics {
   }
 
   summary(): Record<Phase, Record<string, unknown>> {
-    const out = { devices: {}, burst: {}, search: {}, recommend: {}, probe: {} } as Record<
-      Phase,
-      Record<string, unknown>
-    >;
+    const out = {
+      devices: {},
+      burst: {},
+      search: {},
+      recommend: {},
+      probe: {},
+      'browse-under-import': {},
+    } as Record<Phase, Record<string, unknown>>;
     for (const [phase, table] of this.byPhase.entries()) {
       for (const [key, stats] of [...table.entries()].sort(([a], [b]) => a.localeCompare(b))) {
         const errors = stats.clientErrors + stats.serverErrors + stats.networkErrors;
@@ -1519,6 +1547,243 @@ async function recommendationPhase(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Browse under import (M3 exit criterion 1, second half)
+// ---------------------------------------------------------------------------------------------
+
+interface HeadOfLineEvidence {
+  conclusion: string;
+  peakPending: number;
+  peakImportJobsQueued: number;
+  peakImportJobsRunning: number;
+  peakPgBossCreated: number;
+  peakPgBossActive: number;
+  apiCpuMaxPct: number | null;
+  workerCpuMaxPct: number | null;
+  postgresCpuMaxPct: number | null;
+  browseRateLimited: number;
+  browseErrors: number;
+}
+
+interface BrowseUnderImportProbe {
+  filesRequested: number;
+  filesAttempted: number;
+  enqueued: number;
+  succeeded: number;
+  failed: number;
+  importWindowMs: number;
+  enqueueWindowMs: number;
+  throughputPerMin: number;
+  medianSettleMs: number;
+  perFileSettleMs: number[];
+  peakPending: number;
+  queueTarget: number;
+  enqueuePerSecond: number;
+  browsePaceMs: number;
+  browseRequests: number;
+  browseOk: number;
+  browseErrors: number;
+  browseRateLimited: number;
+  browseP50Ms: number;
+  browseP95Ms: number;
+  browseP99Ms: number;
+  browseMaxMs: number;
+  browseAllP95Ms: number;
+  outcomes: { name: string; importId: string | null; status: string; settleMs: number | null }[];
+  headOfLine: HeadOfLineEvidence | null;
+}
+
+/**
+ * Phase F (opt-in): `LOADTEST_BUI_FILES` real files (default 200) are queued through
+ * `POST /uploads` -> chunk `PUT` -> `complete` (`poll: false`, so the worker, not this script's
+ * serial polling, is the bottleneck) while a browse client issues one browse read every
+ * `LOADTEST_BROWSE_PACE_MS` (default 250 ms). Enqueues are paced and the pending count capped
+ * (see the `BUI_*` constants) so the shared `auth-read` window does not refuse browse reads.
+ * The import window runs from the first enqueue to the last terminal import observed through
+ * the batch poll (`GET /imports?ids=`, up to 100 ids per request); browse requests issued
+ * before the first enqueue or after the last terminal import are excluded from the probe.
+ * `browseP95Ms` is over `200` browse responses only; refused and failed reads are counted
+ * separately, never folded into the percentile.
+ */
+async function browseUnderImportPhase(
+  browseClient: Client,
+  uploadClient: Client,
+  seedFile: SeedFile,
+  fixtures: { name: string; bytes: Buffer }[],
+): Promise<BrowseUnderImportProbe> {
+  if (fixtures.length === 0) throw new Error('browse-under-import: no upload fixtures loaded');
+  const startedAt = Date.now();
+  const deadline = startedAt + BUI_TIMEOUT_MS;
+  const artistId = seedFile.artistIds[0] ?? '';
+  const paths = [
+    '/tracks?limit=50',
+    '/tracks?limit=50&sort=-addedAt',
+    '/albums?limit=50',
+    '/artists?limit=50',
+    '/tracks?limit=50&sort=album',
+    `/tracks?limit=50&artistId=${artistId}`,
+  ];
+  const albumId = seedFile.albumIds[0] ?? '';
+
+  let importWindowStart: number | null = null;
+  let stopBrowse = false;
+  let browseRequests = 0;
+  let browseOk = 0;
+  let browseErrors = 0;
+  let browseRateLimited = 0;
+  const okDurations: number[] = [];
+  const allDurations: number[] = [];
+  const browseLoop = (async () => {
+    let step = 0;
+    while (!stopBrowse && Date.now() < deadline) {
+      const issuedAt = Date.now();
+      const path = step % 8 === 7 && albumId ? `/albums/${albumId}` : paths[step % paths.length]!;
+      const response = await browseClient.call(`GET ${path.split('?')[0] ?? path}`, path);
+      if (importWindowStart !== null && issuedAt >= importWindowStart) {
+        browseRequests += 1;
+        allDurations.push(response.totalMs);
+        if (response.status === 200) {
+          browseOk += 1;
+          okDurations.push(response.totalMs);
+        } else if (response.status === 429) browseRateLimited += 1;
+        else browseErrors += 1;
+      }
+      step += 1;
+      await sleep(startedAt + step * BROWSE_PACE_MS - Date.now());
+    }
+  })();
+
+  interface Pending {
+    importId: string;
+    name: string;
+    enqueuedAt: number;
+  }
+  const pending: Pending[] = [];
+  const outcomes: BrowseUnderImportProbe['outcomes'] = [];
+  const settleMsList: number[] = [];
+  let attempted = 0;
+  let enqueued = 0;
+  let succeeded = 0;
+  let failed = 0;
+  let peakPending = 0;
+  let firstEnqueuedAt: number | null = null;
+  let lastEnqueuedAt: number | null = null;
+  let lastTerminalAt: number | null = null;
+  let nextEnqueueAt = Date.now();
+
+  const enqueueOne = async (): Promise<void> => {
+    attempted += 1;
+    const fixture = fixtures[(attempted - 1) % fixtures.length]!;
+    const extension = fixture.name.slice(fixture.name.lastIndexOf('.'));
+    const name =
+      fixture.name.replace(/\.[^.]+$/, '') +
+      `-bui-${RUN_NONCE}-${String(attempted).padStart(4, '0')}${extension}`;
+    const outcome = await uploadFile(
+      uploadClient,
+      name,
+      withTrailer(fixture.bytes, `BU${RUN_NONCE}${String(attempted).padStart(4, '0')}`),
+      { poll: false },
+    );
+    if (outcome.importId === null) {
+      failed += 1;
+      outcomes.push({ name, importId: null, status: outcome.status, settleMs: null });
+      return;
+    }
+    const enqueuedAt = Date.now();
+    enqueued += 1;
+    if (firstEnqueuedAt === null) {
+      firstEnqueuedAt = enqueuedAt;
+      importWindowStart = enqueuedAt;
+    }
+    lastEnqueuedAt = enqueuedAt;
+    pending.push({ importId: outcome.importId, name, enqueuedAt });
+    peakPending = Math.max(peakPending, pending.length);
+  };
+
+  const pollPending = async (): Promise<void> => {
+    if (pending.length === 0) return;
+    const chunks: string[][] = [];
+    for (let i = 0; i < pending.length; i += 100) {
+      chunks.push(pending.slice(i, i + 100).map((row) => row.importId));
+    }
+    for (const chunk of chunks) {
+      const response = await uploadClient.call('GET /imports/{id}', `/imports?ids=${chunk.join(',')}`);
+      if (response.status !== 200) continue;
+      const items =
+        ((response.json as { items?: { importId: string; status: string }[] } | null)?.items ?? []);
+      const byId = new Map(items.map((item) => [item.importId, item.status]));
+      const observedAt = Date.now();
+      for (let i = pending.length - 1; i >= 0; i -= 1) {
+        const row = pending[i]!;
+        const status = byId.get(row.importId);
+        if (status === 'succeeded' || status === 'partial' || status === 'failed') {
+          pending.splice(i, 1);
+          const settleMs = observedAt - row.enqueuedAt;
+          settleMsList.push(settleMs);
+          if (status === 'failed') failed += 1;
+          else succeeded += 1;
+          lastTerminalAt = observedAt;
+          outcomes.push({ name: row.name, importId: row.importId, status, settleMs });
+        }
+      }
+    }
+  };
+
+  try {
+    while ((attempted < BUI_FILES || pending.length > 0) && Date.now() < deadline) {
+      while (attempted < BUI_FILES && pending.length < BUI_QUEUE_TARGET && Date.now() < deadline) {
+        await sleep(nextEnqueueAt - Date.now());
+        await enqueueOne();
+        nextEnqueueAt = Date.now() + Math.round(1000 / BUI_ENQUEUE_PER_SECOND);
+      }
+      await pollPending();
+      if (pending.length > 0) await sleep(BUI_POLL_INTERVAL_MS);
+    }
+  } finally {
+    stopBrowse = true;
+    await browseLoop.catch((error: unknown) => {
+      uploadClient.metrics.note('browse-under-import-error', String(error));
+    });
+  }
+  if (pending.length > 0) {
+    for (const row of pending) {
+      failed += 1;
+      outcomes.push({ name: row.name, importId: row.importId, status: 'timeout', settleMs: null });
+    }
+  }
+
+  const importWindowMs =
+    firstEnqueuedAt !== null && lastTerminalAt !== null ? lastTerminalAt - firstEnqueuedAt : 0;
+  return {
+    filesRequested: BUI_FILES,
+    filesAttempted: attempted,
+    enqueued,
+    succeeded,
+    failed,
+    importWindowMs,
+    enqueueWindowMs:
+      firstEnqueuedAt !== null && lastEnqueuedAt !== null ? lastEnqueuedAt - firstEnqueuedAt : 0,
+    throughputPerMin: importWindowMs > 0 ? round1(succeeded / (importWindowMs / 60_000)) : 0,
+    medianSettleMs: Math.round(percentile(settleMsList, 50)),
+    perFileSettleMs: settleMsList,
+    peakPending,
+    queueTarget: BUI_QUEUE_TARGET,
+    enqueuePerSecond: BUI_ENQUEUE_PER_SECOND,
+    browsePaceMs: BROWSE_PACE_MS,
+    browseRequests,
+    browseOk,
+    browseErrors,
+    browseRateLimited,
+    browseP50Ms: round1(percentile(okDurations, 50)),
+    browseP95Ms: round1(percentile(okDurations, 95)),
+    browseP99Ms: round1(percentile(okDurations, 99)),
+    browseMaxMs: round1(percentile(okDurations, 100)),
+    browseAllP95Ms: round1(percentile(allDurations, 95)),
+    outcomes,
+    headOfLine: null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Server-side sampling
 // ---------------------------------------------------------------------------------------------
 
@@ -1754,6 +2019,7 @@ interface RunReport {
   phases: Record<string, unknown>;
   catalogue: { seededTracks: number; tracksAtEnd: number; realImportsDuringRun: number };
   endpoints: Record<Phase, Record<string, unknown>>;
+  browseUnderImport: BrowseUnderImportProbe | null;
   search: SearchProbe;
   recommendations: RadioProbe;
   stream: StreamStats & {
@@ -1848,58 +2114,139 @@ async function run(): Promise<RunReport> {
   })();
 
   metrics.phase = 'devices';
-  const devices = await Promise.allSettled([
-    deviceDesktop(desktop, seedFile, until, stream, counters.desktop),
-    devicePhone(phone, seedFile, until, counters.phone),
-    devicePhoneTwo(phoneTwo, seedFile, until, counters.phoneTwo, uploads, fixtures),
-  ]);
-  const labels = ['desktop', 'phone', 'phoneTwo'];
-  const deviceErrors = devices
-    .map((result, index) =>
-      result.status === 'rejected' ? `${labels[index]}: ${String(result.reason)}` : null,
-    )
-    .filter((value): value is string => value !== null);
-  for (const error of deviceErrors) metrics.note('device-error', error);
-  const devicePhaseMs = Date.now() - (until - DURATION_MS);
+  let deviceErrors: string[] = [];
+  let devicePhaseMs = 0;
+  let burstMs = 0;
+  let searchMs = 0;
+  let recommendMs = 0;
+  let probeMs = 0;
+  let browseUnderImportMs = 0;
+  let browseUnderImportProbe: BrowseUnderImportProbe | null = null;
+  let searchProbe: SearchProbe = {
+    requests: 0,
+    emptyResults: 0,
+    topThreeMisses: 0,
+    errors: 0,
+    rateLimited: 0,
+    rps: SEARCH_RPS,
+    seconds: SEARCH_SECONDS,
+    byKind: [],
+  };
+  let radioProbe: RadioProbe = {
+    requests: 0,
+    errors: 0,
+    rateLimited: 0,
+    fullLists: 0,
+    labelledLists: 0,
+    seedHits: 0,
+    minItems: 0,
+    p50Ms: 0,
+    p95Ms: 0,
+    p99Ms: 0,
+    maxMs: 0,
+    rps: RADIO_RPS,
+    limit: RADIO_LIMIT,
+  };
 
-  metrics.phase = 'burst';
-  log(
-    `browse burst: ${BURST_RPS} rps for ${BURST_SECONDS} s (${BURST_WARMUP_SECONDS} s warmup discarded) — ` +
-      `the ceiling of the documented 600 authenticated reads/min per account`,
-  );
-  const burstStartedAt = Date.now();
-  await browseBurst([desktop, phone, phoneTwo], seedFile, BURST_RPS, BURST_SECONDS, BURST_WARMUP_SECONDS);
-  const burstMs = Date.now() - burstStartedAt;
+  if (BROWSE_UNDER_IMPORT_ONLY) {
+    metrics.phase = 'browse-under-import';
+    log(
+      `browse-under-import only: ${BUI_FILES} files queued at ${BUI_ENQUEUE_PER_SECOND}/s ` +
+        `(pending target ${BUI_QUEUE_TARGET}) while browsing every ${BROWSE_PACE_MS} ms`,
+    );
+    const buiStartedAt = Date.now();
+    browseUnderImportProbe = await browseUnderImportPhase(phone, phoneTwo, seedFile, fixtures);
+    browseUnderImportMs = Date.now() - buiStartedAt;
+  } else {
+    const devices = await Promise.allSettled([
+      deviceDesktop(desktop, seedFile, until, stream, counters.desktop),
+      devicePhone(phone, seedFile, until, counters.phone),
+      devicePhoneTwo(phoneTwo, seedFile, until, counters.phoneTwo, uploads, fixtures),
+    ]);
+    const labels = ['desktop', 'phone', 'phoneTwo'];
+    deviceErrors = devices
+      .map((result, index) =>
+        result.status === 'rejected' ? `${labels[index]}: ${String(result.reason)}` : null,
+      )
+      .filter((value): value is string => value !== null);
+    for (const error of deviceErrors) metrics.note('device-error', error);
+    devicePhaseMs = Date.now() - (until - DURATION_MS);
 
-  // Order matters: `GET /search` has its own 120/min bucket, so it cannot inherit the burst's
-  // `auth-read` window; running it for two minutes also lets that window expire, which is what
-  // lets the radio phase (which shares `auth-read`) start clean. The probe stays last because it
-  // spends the window on purpose.
-  metrics.phase = 'search';
-  log(
-    `search: ${SEARCH_RPS} rps for ${SEARCH_SECONDS} s — the contract allows 120/min ` +
-      `(API.md §11), padded just under so the fixed window cannot 429`,
-  );
-  const searchStartedAt = Date.now();
-  const searchProbe = await searchPhase(desktop, SEARCH_RPS, SEARCH_SECONDS);
-  const searchMs = Date.now() - searchStartedAt;
+    metrics.phase = 'burst';
+    log(
+      `browse burst: ${BURST_RPS} rps for ${BURST_SECONDS} s (${BURST_WARMUP_SECONDS} s warmup discarded) — ` +
+        `the ceiling of the documented 600 authenticated reads/min per account`,
+    );
+    const burstStartedAt = Date.now();
+    await browseBurst([desktop, phone, phoneTwo], seedFile, BURST_RPS, BURST_SECONDS, BURST_WARMUP_SECONDS);
+    burstMs = Date.now() - burstStartedAt;
 
-  metrics.phase = 'recommend';
-  log(`recommendations: ${RADIO_REQUESTS} radio requests at ${RADIO_RPS} rps, limit ${RADIO_LIMIT}`);
-  const recommendStartedAt = Date.now();
-  const radioProbe = await recommendationPhase(desktop, seedFile, RADIO_REQUESTS, RADIO_RPS);
-  const recommendMs = Date.now() - recommendStartedAt;
+    // Order matters: `GET /search` has its own 120/min bucket, so it cannot inherit the burst's
+    // `auth-read` window; running it for two minutes also lets that window expire, which is what
+    // lets the radio phase (which shares `auth-read`) start clean. The probe stays last because it
+    // spends the window on purpose.
+    metrics.phase = 'search';
+    log(
+      `search: ${SEARCH_RPS} rps for ${SEARCH_SECONDS} s — the contract allows 120/min ` +
+        `(API.md §11), padded just under so the fixed window cannot 429`,
+    );
+    const searchStartedAt = Date.now();
+    searchProbe = await searchPhase(desktop, SEARCH_RPS, SEARCH_SECONDS);
+    searchMs = Date.now() - searchStartedAt;
 
-  metrics.phase = 'probe';
-  log(`rate-limit probe: ${PROBE_RPS} rps for ${PROBE_SECONDS} s (expected to cross the documented window)`);
-  const probeStartedAt = Date.now();
-  await rateLimitProbe(desktop, PROBE_RPS, PROBE_SECONDS);
-  const probeMs = Date.now() - probeStartedAt;
+    metrics.phase = 'recommend';
+    log(`recommendations: ${RADIO_REQUESTS} radio requests at ${RADIO_RPS} rps, limit ${RADIO_LIMIT}`);
+    const recommendStartedAt = Date.now();
+    radioProbe = await recommendationPhase(desktop, seedFile, RADIO_REQUESTS, RADIO_RPS);
+    recommendMs = Date.now() - recommendStartedAt;
+
+    if (BROWSE_UNDER_IMPORT) {
+      metrics.phase = 'browse-under-import';
+      log(
+        `browse-under-import: ${BUI_FILES} files queued at ${BUI_ENQUEUE_PER_SECOND}/s ` +
+          `(pending target ${BUI_QUEUE_TARGET}) while browsing every ${BROWSE_PACE_MS} ms`,
+      );
+      const buiStartedAt = Date.now();
+      browseUnderImportProbe = await browseUnderImportPhase(phone, phoneTwo, seedFile, fixtures);
+      browseUnderImportMs = Date.now() - buiStartedAt;
+    }
+
+    metrics.phase = 'probe';
+    log(`rate-limit probe: ${PROBE_RPS} rps for ${PROBE_SECONDS} s (expected to cross the documented window)`);
+    const probeStartedAt = Date.now();
+    await rateLimitProbe(desktop, PROBE_RPS, PROBE_SECONDS);
+    probeMs = Date.now() - probeStartedAt;
+  }
   sampling = false;
   await sampler;
   server.samplingWindowMs = Date.now() - (until - DURATION_MS);
 
   server.restarts = await collectRestarts(DOCKER_PROJECT);
+  if (browseUnderImportProbe) {
+    const cpuMaxFor = (fragment: string): number | null => {
+      const sample = Object.values(server.docker).find((row) => row.name.includes(fragment));
+      return sample ? sample.cpuMaxPct : null;
+    };
+    const probe = browseUnderImportProbe;
+    probe.headOfLine = {
+      conclusion:
+        probe.browseRateLimited > 0
+          ? `browse reads were refused by the shared auth-read window (${probe.browseRateLimited} x 429) during the import window`
+          : probe.browseP95Ms >= 250
+            ? `browse p95 ${probe.browseP95Ms} ms met or exceeded the 250 ms target while imports were pending (peak pending ${probe.peakPending})`
+            : `no browse-visible head-of-line blocking: browse p95 ${probe.browseP95Ms} ms at ${probe.browsePaceMs} ms pace, peak pending ${probe.peakPending}, ${probe.browseErrors} errors, ${probe.browseRateLimited} x 429`,
+      peakPending: probe.peakPending,
+      peakImportJobsQueued: server.importJobs.peakQueued,
+      peakImportJobsRunning: server.importJobs.peakRunning,
+      peakPgBossCreated: server.queue.peakCreated,
+      peakPgBossActive: server.queue.peakActive,
+      apiCpuMaxPct: cpuMaxFor('-api-'),
+      workerCpuMaxPct: cpuMaxFor('-worker-'),
+      postgresCpuMaxPct: cpuMaxFor('-postgres-'),
+      browseRateLimited: probe.browseRateLimited,
+      browseErrors: probe.browseErrors,
+    };
+  }
   let catalogueTracks = seedFile.totalTracks;
   if (sqlSampler) {
     const rows = await sqlSampler<{ count: number }[]>`
@@ -2029,6 +2376,27 @@ async function run(): Promise<RunReport> {
     },
   ];
 
+  if (browseUnderImportProbe) {
+    const bui = browseUnderImportProbe;
+    verdicts.push({
+      target: 'Browse p95 < 250 ms while 200 files are importing (M3 exit criterion 1, second half)',
+      source: 'docs/product/ROADMAP.md M3 exit criterion 1',
+      measured:
+        `browse p95 ${bui.browseP95Ms} ms (p50 ${bui.browseP50Ms} ms, max ${bui.browseMaxMs} ms) over ` +
+        `${bui.browseOk} ok of ${bui.browseRequests} browse requests at ${bui.browsePaceMs} ms pace ` +
+        `during an import window of ${bui.importWindowMs} ms; ${bui.succeeded}/${bui.filesRequested} ` +
+        `files imported (${bui.throughputPerMin}/min, median settle ${bui.medianSettleMs} ms, peak ` +
+        `pending ${bui.peakPending}); ${bui.browseRateLimited} x 429, ${bui.browseErrors} errors. ` +
+        `${bui.headOfLine?.conclusion ?? ''}`,
+      pass:
+        bui.browseOk > 0 &&
+        bui.filesAttempted === bui.filesRequested &&
+        bui.succeeded + bui.failed === bui.filesAttempted
+          ? bui.browseP95Ms < 250 && bui.browseRateLimited === 0 && bui.browseErrors === 0
+          : null,
+    });
+  }
+
   return {
     mode: 'run',
     startedAt: startedAt.toISOString(),
@@ -2050,6 +2418,13 @@ async function run(): Promise<RunReport> {
       telemetryEveryMs: TELEMETRY_EVERY_MS,
       memLimitBytes: MEM_LIMIT_BYTES,
       dockerProject: DOCKER_PROJECT,
+      browseUnderImport: BROWSE_UNDER_IMPORT ? 1 : 0,
+      browseUnderImportOnly: BROWSE_UNDER_IMPORT_ONLY ? 1 : 0,
+      buiFiles: BUI_FILES,
+      buiQueueTarget: BUI_QUEUE_TARGET,
+      buiEnqueuePerSecond: BUI_ENQUEUE_PER_SECOND,
+      buiPollIntervalMs: BUI_POLL_INTERVAL_MS,
+      buiTimeoutMs: BUI_TIMEOUT_MS,
       seed: Number(process.env.LOADTEST_SEED ?? 20261207),
       node: process.version,
     },
@@ -2059,6 +2434,7 @@ async function run(): Promise<RunReport> {
       burstMs,
       searchMs,
       recommendMs,
+      browseUnderImportMs,
       probeMs,
       deviceErrors,
       firstStreamMs:
@@ -2070,6 +2446,7 @@ async function run(): Promise<RunReport> {
       realImportsDuringRun: importSucceeded,
     },
     endpoints: endpointSummary,
+    browseUnderImport: browseUnderImportProbe,
     search: searchProbe,
     recommendations: radioProbe,
     stream: streamSummary,
@@ -2100,7 +2477,9 @@ async function run(): Promise<RunReport> {
 function modeFromArgv(argv: string[]): Mode {
   if (argv.includes('--seed')) return 'seed';
   if (argv.includes('--run')) return 'run';
-  throw new Error('usage: tsx scripts/load-test.ts --seed | --run (see docs/qa/LOAD_TEST.md)');
+  throw new Error(
+    'usage: tsx scripts/load-test.ts --seed | --run [--browse-under-import | --browse-under-import-only] (see docs/qa/LOAD_TEST.md)',
+  );
 }
 
 if (!EMAIL || !PASSWORD) {
