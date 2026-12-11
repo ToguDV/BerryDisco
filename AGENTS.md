@@ -163,6 +163,12 @@ it runs as `pnpm contract:lint`, step 3 of the `verify` chain above.
 
 ## 8. Do not
 
+- **Do not map a window on the display.** `pnpm test:e2e:visual`, `launchApp({ window: 'visible' })`
+  and a packaged binary started without `BERRYDISCO_E2E_WINDOW=hidden` all open one. The seam in
+  [ADR-0020](docs/adr/0020-e2e-without-visible-windows.md) is the only supported mode; `visible` is
+  an escape hatch for a human debugging on their own display, never for an agent or an unattended
+  run. An agent that needs a screenshot or a visual baseline records it **blocked**, with the reason
+  that a compositing window is forbidden here, instead of opening one.
 - Do not scaffold application code while a milestone is explicitly documentation-only (M0).
 - Do not add a feature to the MVP by editing only the roadmap; the product spec, the API
   contract, and the design screen inventory must agree.
