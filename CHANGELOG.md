@@ -15,6 +15,19 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Search latency closed on the capped stack (M3 exit criterion 1, first half).** `GET /search`
+  now bounds tracks-group candidate generation per branch (exact branch ranked by `ts_rank` inside
+  a lowest-id margin, trigram branches capped by `<->` distance through migration
+  `0008_search_gist_indexes.sql`, margins tie-completed by id, final order `score DESC, id ASC`),
+  so scoring runs over at most the capped candidate set instead of every `search_doc @@ tsq` /
+  `%` match. Re-measured 2026-12-10 on the capped stack (LOAD_TEST §8 steps 1–6, then
+  `pnpm exec tsx scripts/load-test.ts --run --browse-under-import`): **search p95 63.7 ms over
+  229 requests (worst query kind 68.6 ms), 0 empty results, 0 top-3 misses**, against the 200 ms
+  target; the pre-fix run5 measurement was 990.9 ms. The same combined run re-measured browse
+  while 200 files imported at p95 25.0 ms over 801 requests (200/200 imported). Full numbers,
+  the disclosed recall decision (rows outside every branch cap cannot appear) and the ranking
+  assertions are in `docs/qa/LOAD_TEST.md` §7.5/§7.7.
+
 - **A browse-under-import phase for the load generator, and the M3 exit criterion 1 half it
   closes.** `scripts/load-test.ts` gains an opt-in phase (`--browse-under-import`,
   `--browse-under-import-only`, or `LOADTEST_BROWSE_UNDER_IMPORT=1`; off by default, so existing

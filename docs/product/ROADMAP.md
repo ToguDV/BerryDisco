@@ -180,9 +180,9 @@ web UI.
 **Deliverables**
 
 - `GET /search` with `tsvector` + `unaccent` + `pg_trgm`, ranked, cursor-paginated, typo-tolerant.
-  Ranked and typo-tolerant, with one cursor per group; measured 2026-12-10 at p95 990.9 ms over
-  20k tracks against the 200 ms exit criterion (missed, §Exit criteria 1 and
-  [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5).
+  Ranked and typo-tolerant, with one cursor per group; measured 2026-12-10 at p95 63.7 ms over
+  229 requests at 20k tracks against the 200 ms exit criterion (met, §Exit criteria 1 and
+  [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5; the earlier run5 measurement was 990.9 ms).
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
   `lastPlayedAt` derived from `play_events`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
@@ -211,13 +211,17 @@ web UI.
 1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
    p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing. *Correctness:
    met on the 60-track suite, and a 2026-12-10 load run added top-3 over the 20k fixture for five
-   benchmark queries — 0 misses. Latency: **not met.** Measured 2026-12-10 at p95 990.9 ms over 139
-   requests, 5.0× the target, with Postgres at 102 % of its 1 CPU cap; the cause and the three
-   candidate fixes are in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5. The "while 200 files are
+   benchmark queries — 0 misses. Latency: **met.** Measured 2026-12-10 (run7, after the per-branch
+   candidate caps of LOAD_TEST §7.5) at p95 63.7 ms over 229 requests at 1.9 rps — worst query kind
+   (artist) 68.6 ms, 0 empty results, 0 top-3 misses, 0 errors, 0 × 429 — against the 200 ms target
+   on the capped stack; the earlier run5 measurement was p95 990.9 ms over 139 requests with
+   Postgres at 102 % of its 1 CPU cap, and §7.5 keeps that cause and the fix. The "while 200 files are
    importing" half is **met on the load fixture**: measured 2026-12-10 at browse p95 23.5 ms over
    798 browse requests at 250 ms pace while 200 files imported in 199.7 s (60.1/min), 0 errors,
-   0 × 429, no browse-visible head-of-line blocking — [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md)
-   §7.7, including its caveats (small fixture files, paced enqueues).*
+   0 × 429, no browse-visible head-of-line blocking (run6), and re-measured on the combined run7 at
+   p95 25.0 ms over 801 browse requests while 200 files imported in 200.3 s (59.9/min) —
+   [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.7, including its caveats (small fixture files,
+   paced enqueues).*
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.
