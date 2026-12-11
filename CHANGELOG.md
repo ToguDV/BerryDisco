@@ -367,6 +367,19 @@ section claims either is tested or signed.
 
 ### Changed
 
+- **The register is re-counted and its mixed rows split after the salvage merges.** TESTING
+  §12.1 rows that mixed states now name who can do each step: the visual-snapshot row splits
+  an Owner-only visible-window run on a host without Bricolage Grotesque (new register row in
+  PRODUCT_SPEC §6.1) from the engineering step that follows it, the §6 perf row splits the
+  Owner-only Pi 5 run from hosted-`perf` observation (index row O12), and the axe row's
+  advisory half is recorded as standing policy with no advisory produced by the 2026-12-10
+  runs. Counts the merges made stale are re-measured on 2026-12-11 and corrected everywhere
+  they appear: `npx vitest list` / `pnpm test` **92 files / 783 cases, all green** (was
+  89/777 in §1 and 83/692 in §3.1) and mobile Jest **75 suites / 986 cases**
+  (`pnpm exec jest --ci --runInBand` in `apps/mobile`, 986 passed; was 72/974 in §8/§12.1).
+  ROADMAP M2 exit 4 is reworded from "open, and deferred" to the single Owner-only state its
+  PRODUCT_SPEC §6.1 register row already carried. No target was restated; `pnpm docs:check`
+  is the gate.
 - **The gap register ends every row in one unambiguous state, and the owner-only items have one
   register.** `docs/qa/TESTING.md` §12.1 rows are now each Closed (dated, with evidence and the
   reproducing command), Owner-only (cross-linked to the single register in

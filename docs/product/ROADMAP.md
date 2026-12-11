@@ -158,7 +158,7 @@ multi-library or folder watching.
    `docker compose up -d` sequence in §12.2 (three `down -v` runs to the first 206) — there
    is no one-line command for this number.*
 4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
-   device with the screen off. *Open, and deferred by the owner (2026-12-10): no Android device is
+   device with the screen off. ***Owner-only** — deferred by the owner (2026-12-10): no Android device is
    available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
    [`../qa/TESTING.md`](../qa/TESTING.md) §8.4.*
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
@@ -171,7 +171,7 @@ multi-library or folder watching.
 satisfactory; its numbers are not recorded in this repository, so criterion 2 is answered by the
 owner's statement and nothing here quotes a figure. Criterion 4 has **never** been demonstrated:
 no physical Android device has run the app, and the owner has deferred that pass. It is recorded as
-an open exception in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) §6.1 and [`../qa/TESTING.md`](../qa/TESTING.md)
+an owner-only exception in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) §6.1 and [`../qa/TESTING.md`](../qa/TESTING.md)
 §8.4, which stays unproved; macOS and Windows code signing are deferred on the same date for the
 same reason (no certificate), so no release artefact is signed or notarised.
 
