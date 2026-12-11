@@ -140,9 +140,9 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 9 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
 Not covered by `verify`, and therefore run by hand when you touch that area: `pnpm --dir
-apps/mobile typecheck`, `pnpm --dir apps/mobile test`, `pnpm --dir apps/mobile test:e2e:design` and
-`pnpm --dir apps/mobile check:manifest` (after `expo prebuild`) in `apps/mobile`
-([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the desktop journeys
+apps/mobile typecheck`, `pnpm --dir apps/mobile test` and `pnpm --dir apps/mobile test:e2e:design` in
+`apps/mobile` ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `check:manifest` runs in CI's
+`manifest` job only, because it needs Gradle and no local Android build is allowed (§8); `pnpm test:e2e:desktop` for the desktop journeys
 (§7.3 there); `pnpm smoke:desktop` for the desktop packaging smoke and cold-start measurement
 (§7.4 there — needs a display or `xvfb-run -a`, window forced hidden, deliberately outside
 `verify`); and `pnpm test:db`, which starts the local Postgres container. Two more gates exist
@@ -168,12 +168,20 @@ it runs as `pnpm contract:lint`, step 3 of the `verify` chain above.
 
 ## 8. Do not
 
-- **Do not start an emulator, and do not build Android natively here.** No `qemu-system`, no AVD,
-  no `adb` shell loop, no `expo prebuild` followed by `gradlew`. The native build alone ran a
-  2.8 GB Gradle daemon plus 28 `clang++` processes and filled this host's swap on 2026-12-10. No
-  device has run the app ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4), so the result cannot be
-  verified either way: the Android gates are owner-run, and an agent that needs one records it
-  blocked.
+- **Do not start an emulator, and do not build Android natively here.** The owner's rule is
+  explicit: **no emulators on this workstation**, ever. No `qemu-system`, no AVD, no `adb` device
+  loop, no `expo run:android`, no `expo prebuild` followed by `gradlew`. The native build alone ran
+  a 2.8 GB Gradle daemon plus 28 `clang++` processes and filled this host's swap on 2026-12-10. The
+  two local entry points now refuse through `apps/mobile/scripts/no-local-emulator.mjs` instead of
+  starting anything: `pnpm --dir apps/mobile android` and `pnpm --dir apps/mobile prebuild:android`
+  print the reason and exit 1, and no test, script or workflow in this tree starts an emulator
+  locally. Nothing is lost by the ban: the local gates for the client are
+  `pnpm --dir apps/mobile test`, `… typecheck` and `… test:e2e:design` (Jest, `tsc`, and
+  `expo export --platform web` through Playwright at 390 × 844), and they are the shipped set
+  ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8). **GitHub runners are unaffected**: `ci.yml`'s
+  `manifest` and `mobile` jobs still prebuild and run Gradle there, which is where an emulator or a
+  native build is allowed to live. Locally, an agent that needs that output records the gate
+  blocked instead of building it.
 - **Do not map a window on the display.** `pnpm test:e2e:visual`, `launchApp({ window: 'visible' })`
   and a packaged binary started without `BERRYDISCO_E2E_WINDOW=hidden` all open one. The seam in
   [ADR-0020](docs/adr/0020-e2e-without-visible-windows.md) is the only supported mode; `visible` is

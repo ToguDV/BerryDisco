@@ -7,14 +7,14 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "android": "expo run:android",
+    "android": "node scripts/no-local-emulator.mjs",
     "web": "expo start --web",
     "web:build": "expo export --platform web --output-dir dist-web",
     "web:serve": "node scripts/serve-web.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest",
     "test:e2e:design": "expo export --platform web --output-dir dist-web && playwright test --config e2e/playwright.config.ts",
-    "prebuild:android": "expo prebuild --platform android --no-install",
+    "prebuild:android": "node scripts/no-local-emulator.mjs",
     "test:e2e:reference": "playwright test --config e2e/playwright.config.ts reference.spec.ts",
     "check:manifest": "node scripts/check-generated-manifest.mjs",
     "signing:release": "node scripts/apply-release-signing.mjs"
