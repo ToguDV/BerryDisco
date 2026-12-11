@@ -1553,13 +1553,15 @@ async function recommendationPhase(
 interface HeadOfLineEvidence {
   conclusion: string;
   peakPending: number;
-  peakImportJobsQueued: number;
-  peakImportJobsRunning: number;
-  peakPgBossCreated: number;
-  peakPgBossActive: number;
-  apiCpuMaxPct: number | null;
-  workerCpuMaxPct: number | null;
-  postgresCpuMaxPct: number | null;
+  /** Maxima over sampler samples taken inside the browse-under-import window only. */
+  windowPeakImportJobsQueued: number;
+  windowPeakImportJobsRunning: number;
+  windowPeakPgBossCreated: number;
+  windowPeakPgBossActive: number;
+  windowApiCpuMaxPct: number | null;
+  windowWorkerCpuMaxPct: number | null;
+  windowPostgresCpuMaxPct: number | null;
+  windowSamples: number;
   browseRateLimited: number;
   browseErrors: number;
 }
@@ -1816,8 +1818,16 @@ interface ServerSamples {
     peakActive: number;
     peakRetry: number;
     peakFailed: number;
+    createdHistory: number[];
+    activeHistory: number[];
   };
-  importJobs: { samples: number; peakQueued: number; peakRunning: number };
+  importJobs: {
+    samples: number;
+    peakQueued: number;
+    peakRunning: number;
+    queuedHistory: number[];
+    runningHistory: number[];
+  };
   restarts: Record<string, { restartCount: number; oomKilled: boolean; running: boolean }>;
   /** Wall time the sampler covered: the device phase, the burst and the probe. */
   samplingWindowMs: number;
@@ -1957,6 +1967,8 @@ async function sampleQueue(
     `;
     const byState = new Map(rows.map((row) => [row.state, Number(row.count)]));
     peak.samples += 1;
+    peak.createdHistory.push(byState.get('created') ?? 0);
+    peak.activeHistory.push(byState.get('active') ?? 0);
     peak.peakCreated = Math.max(peak.peakCreated, byState.get('created') ?? 0);
     peak.peakActive = Math.max(peak.peakActive, byState.get('active') ?? 0);
     peak.peakRetry = Math.max(peak.peakRetry, byState.get('retry') ?? 0);
@@ -1972,6 +1984,8 @@ async function sampleQueue(
       FROM import_jobs
     `;
     jobs.samples += 1;
+    jobs.queuedHistory.push(Number(rows[0]?.queued ?? 0));
+    jobs.runningHistory.push(Number(rows[0]?.running ?? 0));
     jobs.peakQueued = Math.max(jobs.peakQueued, Number(rows[0]?.queued ?? 0));
     jobs.peakRunning = Math.max(jobs.peakRunning, Number(rows[0]?.running ?? 0));
   } catch {
@@ -2062,8 +2076,22 @@ async function run(): Promise<RunReport> {
       peakIdleInTransaction: 0,
       peakByApplication: {},
     },
-    queue: { samples: 0, peakCreated: 0, peakActive: 0, peakRetry: 0, peakFailed: 0 },
-    importJobs: { samples: 0, peakQueued: 0, peakRunning: 0 },
+    queue: {
+      samples: 0,
+      peakCreated: 0,
+      peakActive: 0,
+      peakRetry: 0,
+      peakFailed: 0,
+      createdHistory: [],
+      activeHistory: [],
+    },
+    importJobs: {
+      samples: 0,
+      peakQueued: 0,
+      peakRunning: 0,
+      queuedHistory: [],
+      runningHistory: [],
+    },
     restarts: {},
     samplingWindowMs: 0,
   };
@@ -2148,6 +2176,27 @@ async function run(): Promise<RunReport> {
     limit: RADIO_LIMIT,
   };
 
+  // Window-scoped sampler snapshot for the browse-under-import evidence (F4): the
+  // sampler's run-wide peaks would attribute earlier phases (devices, search, radio)
+  // to the import window in a combined `--run --browse-under-import` run, so the
+  // sample counts are recorded at the phase boundary and the window maxima are
+  // computed over the histories between the two snapshots. The end snapshot is taken
+  // immediately after the phase, before the probe runs.
+  interface SamplerSnapshot {
+    dockerCounts: Record<string, number>;
+    queueSamples: number;
+    importJobsSamples: number;
+  }
+  const samplerSnapshot = (): SamplerSnapshot => ({
+    dockerCounts: Object.fromEntries(
+      Object.entries(server.docker).map(([name, sample]) => [name, sample.cpuSamples.length]),
+    ),
+    queueSamples: server.queue.samples,
+    importJobsSamples: server.importJobs.samples,
+  });
+  let buiWindowStart: SamplerSnapshot | null = null;
+  let buiWindowEnd: SamplerSnapshot | null = null;
+
   if (BROWSE_UNDER_IMPORT_ONLY) {
     metrics.phase = 'browse-under-import';
     log(
@@ -2155,7 +2204,9 @@ async function run(): Promise<RunReport> {
         `(pending target ${BUI_QUEUE_TARGET}) while browsing every ${BROWSE_PACE_MS} ms`,
     );
     const buiStartedAt = Date.now();
+    buiWindowStart = samplerSnapshot();
     browseUnderImportProbe = await browseUnderImportPhase(phone, phoneTwo, seedFile, fixtures);
+    buiWindowEnd = samplerSnapshot();
     browseUnderImportMs = Date.now() - buiStartedAt;
   } else {
     const devices = await Promise.allSettled([
@@ -2207,7 +2258,9 @@ async function run(): Promise<RunReport> {
           `(pending target ${BUI_QUEUE_TARGET}) while browsing every ${BROWSE_PACE_MS} ms`,
       );
       const buiStartedAt = Date.now();
+      buiWindowStart = samplerSnapshot();
       browseUnderImportProbe = await browseUnderImportPhase(phone, phoneTwo, seedFile, fixtures);
+      buiWindowEnd = samplerSnapshot();
       browseUnderImportMs = Date.now() - buiStartedAt;
     }
 
@@ -2223,9 +2276,19 @@ async function run(): Promise<RunReport> {
 
   server.restarts = await collectRestarts(DOCKER_PROJECT);
   if (browseUnderImportProbe) {
-    const cpuMaxFor = (fragment: string): number | null => {
+    const windowSlice = (values: number[], start?: number, end?: number): number[] =>
+      values.slice(start ?? 0, end);
+    const windowMaxOf = (values: number[]): number =>
+      values.length > 0 ? Math.max(...values) : 0;
+    const cpuWindowMaxFor = (fragment: string): number | null => {
       const sample = Object.values(server.docker).find((row) => row.name.includes(fragment));
-      return sample ? sample.cpuMaxPct : null;
+      if (!sample) return null;
+      const slice = windowSlice(
+        sample.cpuSamples,
+        buiWindowStart?.dockerCounts[sample.name] ?? 0,
+        buiWindowEnd?.dockerCounts[sample.name],
+      );
+      return slice.length > 0 ? round1(Math.max(...slice)) : null;
     };
     const probe = browseUnderImportProbe;
     probe.headOfLine = {
@@ -2236,13 +2299,41 @@ async function run(): Promise<RunReport> {
             ? `browse p95 ${probe.browseP95Ms} ms met or exceeded the 250 ms target while imports were pending (peak pending ${probe.peakPending})`
             : `no browse-visible head-of-line blocking: browse p95 ${probe.browseP95Ms} ms at ${probe.browsePaceMs} ms pace, peak pending ${probe.peakPending}, ${probe.browseErrors} errors, ${probe.browseRateLimited} x 429`,
       peakPending: probe.peakPending,
-      peakImportJobsQueued: server.importJobs.peakQueued,
-      peakImportJobsRunning: server.importJobs.peakRunning,
-      peakPgBossCreated: server.queue.peakCreated,
-      peakPgBossActive: server.queue.peakActive,
-      apiCpuMaxPct: cpuMaxFor('-api-'),
-      workerCpuMaxPct: cpuMaxFor('-worker-'),
-      postgresCpuMaxPct: cpuMaxFor('-postgres-'),
+      windowPeakImportJobsQueued: windowMaxOf(
+        windowSlice(
+          server.importJobs.queuedHistory,
+          buiWindowStart?.importJobsSamples ?? 0,
+          buiWindowEnd?.importJobsSamples,
+        ),
+      ),
+      windowPeakImportJobsRunning: windowMaxOf(
+        windowSlice(
+          server.importJobs.runningHistory,
+          buiWindowStart?.importJobsSamples ?? 0,
+          buiWindowEnd?.importJobsSamples,
+        ),
+      ),
+      windowPeakPgBossCreated: windowMaxOf(
+        windowSlice(
+          server.queue.createdHistory,
+          buiWindowStart?.queueSamples ?? 0,
+          buiWindowEnd?.queueSamples,
+        ),
+      ),
+      windowPeakPgBossActive: windowMaxOf(
+        windowSlice(
+          server.queue.activeHistory,
+          buiWindowStart?.queueSamples ?? 0,
+          buiWindowEnd?.queueSamples,
+        ),
+      ),
+      windowApiCpuMaxPct: cpuWindowMaxFor('-api-'),
+      windowWorkerCpuMaxPct: cpuWindowMaxFor('-worker-'),
+      windowPostgresCpuMaxPct: cpuWindowMaxFor('-postgres-'),
+      windowSamples: Math.max(
+        0,
+        (buiWindowEnd?.importJobsSamples ?? 0) - (buiWindowStart?.importJobsSamples ?? 0),
+      ),
       browseRateLimited: probe.browseRateLimited,
       browseErrors: probe.browseErrors,
     };

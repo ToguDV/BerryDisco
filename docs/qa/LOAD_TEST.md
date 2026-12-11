@@ -33,7 +33,12 @@ One documented target was missed: `GET /search`. Nothing below restates the targ
 — the number stands and §7.5 names the cause and the options.
 
 The browse, TTFB and compose numbers are `run4` (2026-12-07); the search and radio numbers are
-`run5` (2026-12-10), the first run that had those two phases. Three earlier runs are described in
+`run5` (2026-12-10), the first run that had those two phases. The browse-under-import numbers in
+§7.7 are `run6` (2026-12-10), the first run of the opt-in `--browse-under-import-only` phase: a
+5-file smoke run of the same phase preceded it on the same stack
+(`LOADTEST_BUI_FILES=5 pnpm bench:load --run --browse-under-import-only`, every other knob at its
+default), which is why run6's catalogue held 20 205 tracks at the end (20 000 seeded + 5 smoke +
+200 measured). Three earlier runs are described in
 §9 because they are how two harness bugs were found, not because their numbers mean anything.
 
 ## 2. What was measured, exactly
@@ -51,7 +56,7 @@ Every request records status, rate-limit headers and wall time per **endpoint an
 `429` from the deliberate probe cannot leak into a browse p95. Percentiles are nearest-rank over
 the recorded durations; `p95` is the value at `floor(0.95 × n)`.
 
-Five phases run back to back:
+The phases run back to back in execution order; five run by default and the fifth is opt-in:
 
 1. **devices** — 600 s, the three clients above. This is the "normal-but-slightly-aggressive
    household" load.
@@ -66,9 +71,7 @@ Five phases run back to back:
    album seeds with `limit=20`. Every response is checked for the criterion's three properties
    beside latency: twenty items, a `reason` on every row, and the seed track absent. M4 exit
    criterion 2.
-5. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
-   instead of assuming where it is.
-6. **browse-under-import** (opt-in only: `--browse-under-import`, or
+5. **browse-under-import** (opt-in only: `--browse-under-import`, or
    `LOADTEST_BROWSE_UNDER_IMPORT=1`; `--browse-under-import-only` runs it alone) — 200 real files
    (default `LOADTEST_BUI_FILES`) queued through `POST /uploads` → chunk `PUT` → `complete` with
    no per-file polling by the uploader, while a browse client issues one browse read every
@@ -77,9 +80,17 @@ Five phases run back to back:
    combined rate — 4 browse reads/s plus 2 files/s × the two windowed upload calls — stays
    inside the 600/min `auth-read` window and a `429` cannot contaminate the p95. The import
    window runs from the first enqueue to the last terminal import observed through the batch
-   poll (`GET /imports?ids=`). M3 exit criterion 1, second half — §7.7.
+   poll (`GET /imports?ids=`). M3 exit criterion 1, second half — §7.7. Its `headOfLine`
+   evidence in the JSON report is window-scoped: the sampler's sample counts are snapshotted at
+   the phase boundary and the `window*` maxima cover only samples taken inside the window, so a
+   combined `--run --browse-under-import` run does not attribute the devices/search/radio phases
+   to the import window.
+6. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
+   instead of assuming where it is. It runs last — after browse-under-import when that phase is
+   enabled, matching `scripts/load-test.ts` — because it deliberately spends the shared
+   `auth-read` window.
 
-While all five run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
+While the phases run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
 and the pg-boss/`import_jobs` depths; after the probe, `docker inspect` for `RestartCount` and
 `OOMKilled`.
 
@@ -454,7 +465,7 @@ commit runs an image whose worker cannot start.
 
 ### 7.7 Browse while 200 files are importing (measured 2026-12-10)
 
-**Measured 2026-12-10: browse p95 23.5 ms against the 250 ms in M3 exit criterion 1's second
+**Measured 2026-12-10 (`run6`): browse p95 23.5 ms against the 250 ms in M3 exit criterion 1's second
 half — met on this fixture.** The phase ran alone (`--run --browse-under-import-only`) against
 the §8 capped stack (api, worker and postgres each verified at `NanoCpus=1000000000`,
 `Memory=1073741824` by `docker inspect`), `WORKER_CONCURRENCY=2`, seeded to 20 000 tracks by the
@@ -473,15 +484,21 @@ window itself imported 200 files.
 | Worst browse endpoint | `GET /tracks` p95 **24.1 ms** over 467 requests |
 | Peak pending (script tracker and `import_jobs`/`pgboss.job` sampler) | **8** — the `LOADTEST_BUI_QUEUE_TARGET` cap, reached and held |
 | Container peaks over the window (17 samples) | api CPU max 4.0 %, RSS max 7.9 % of cap; worker CPU max 5.5 %, RSS max 7.6 %; postgres CPU max 10.5 %, RSS max 12.1 % |
-| Postgres / restarts | peak 12 connections, 1 active, 0 lock waits; `RestartCount` 0/0/0, `OOMKilled` false |
+| Postgres / restarts | peak 12 connections, 1 active (`pg_stat_activity`), 0 lock waits; `RestartCount` 0/0/0, `OOMKilled` false |
+| Queue sampler peaks (17 samples, ~10 s apart) | `import_jobs` queued and pg-boss `created` peaked at 8; `running`/`active` peaked at 0 in run6 (see the sampling caveat below) |
 
 **Head-of-line blocking: none visible to the browse client.** Browse stayed at p95 23.5 ms (10.6×
 inside the target) with the import queue pinned at its cap of 8 the whole window, and neither
 container approached its CPU cap — the worker peaked at 5.5 % of its one core. Two honest limits
-on that sentence: the sampler (one `docker stats`/`pg_stat_activity` sample every 10 s) never
-caught an `active`/`running` row, because each small import settles in about 2 s and the queue
-depth, not the running count, is what it recorded; and the imported files are the committed
-fixtures (`02-mp3-track.mp3` 8 686 B, `04-untagged.mp3` 8 586 B, `05-second-track.flac` 24 853 B,
+on that sentence: the sampler (one `docker stats`/`pg_stat_activity` sample every 10 s) caught no
+`import_jobs` row in `running` and no pg-boss job `active` in run6's 17 samples — its
+`headOfLine` peaks for both were 0 (run6 ran the phase alone, so run-wide and window peaks
+coincided; the fields are now window-scoped `windowPeakImportJobsRunning`/`windowPeakPgBossActive`,
+§2) — because each small import settles in about 2 s against a 10 s cadence, so a 0 there is a
+sampling artefact, not evidence the two worker slots were idle: the queue pinned at 8 and the
+7 136 ms median settle (queue wait included) are the evidence they were not. The table's '1 active'
+is a different counter, `pg_stat_activity`, which also never waited on a lock (0). And the
+imported files are the committed fixtures (`02-mp3-track.mp3` 8 686 B, `04-untagged.mp3` 8 586 B, `05-second-track.flac` 24 853 B,
 rotated with a trailer for a unique digest), so per-file worker cost here is far below a
 full-length track's. What is not measured: a client that enqueues 200 files in an unpaced burst
 spends 400 `auth-read` calls in seconds — the pacing above is what keeps this measurement inside

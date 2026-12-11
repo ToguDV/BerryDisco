@@ -283,6 +283,19 @@ section claims either is tested or signed.
 
 ### Fixed
 
+- **The browse-under-import phase's `headOfLine` evidence is now scoped to its own window.**
+  It mixed the phase-local pending peak with the sampler's run-wide maxima, so in a combined
+  `--run --browse-under-import` run the devices/search/radio phases' CPU and queue peaks were
+  reported as the import window's. The sampler's sample counts are now snapshotted at the phase
+  boundary (and again immediately after it, before the probe), the queue/import samplers keep
+  per-sample histories, and the fields are renamed `windowPeak*`/`window*CpuMaxPct` with a
+  `windowSamples` count. The measured run6 numbers are unchanged: it ran the phase alone, where
+  run-wide and window peaks coincide. The review also closed the documentation contradictions it
+  left behind (`TESTING.md` §12.1 still called the half unmeasured; `LOAD_TEST.md` §2 counted
+  five phases over a list of six and ordered the probe before browse-under-import; §7.7 now
+  distinguishes the `pg_stat_activity` '1 active' from the sampler's 0 `running`/`active` peaks
+  and names run6 and its 5-file smoke run in §1's provenance).
+
 - **The runtime image's worker could not start.** `dist/worker.js` keeps `essentia.js` external,
   and the image linked it under `apps/worker/node_modules`, which Node does not search from
   `/app/dist`; the process exited with `ERR_MODULE_NOT_FOUND` on boot, so every upload stayed
