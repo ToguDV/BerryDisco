@@ -18,6 +18,10 @@
  * structured catalog columns selected below. Function bodies, triggers, views,
  * sequences, foreign keys, check constraints and enum/domain definitions are out
  * of scope here; they remain covered (where they are covered) by their own tests.
+ *
+ * The snapshot includes `public.schema_migrations`, whose DDL lives in
+ * `migrate.ts`, not in a migration file — a change there also needs
+ * `pnpm schema:snapshot`.
  */
 import { createSql, type Sql } from './client.js';
 import { migrate } from './migrate.js';
@@ -115,6 +119,32 @@ export async function openMigratedSchemaSnapshotDatabase(baseUrl: string): Promi
   await sql.unsafe('CREATE SCHEMA public');
   await migrate(sql);
   return sql;
+}
+
+function quoteIdent(name: string): string {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`unsafe identifier: ${name}`);
+  return `"${name}"`;
+}
+
+/**
+ * Drops the dedicated snapshot database created by
+ * `openMigratedSchemaSnapshotDatabase`. Callers must close their pool on it
+ * first. Without this every test/script run leaves a ~9 MB database behind
+ * on the server (same `DROP DATABASE ... WITH (FORCE)` pattern as
+ * `apps/desktop/e2e/support/stack.ts`).
+ */
+export async function dropSchemaSnapshotDatabase(baseUrl: string): Promise<void> {
+  const admin = createSql(adminDatabaseUrl(baseUrl), {
+    max: 1,
+    applicationName: 'berrydisco-schema-snapshot',
+  });
+  try {
+    await admin.unsafe(
+      `DROP DATABASE IF EXISTS ${quoteIdent(SCHEMA_SNAPSHOT_DATABASE)} WITH (FORCE)`,
+    );
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
 }
 
 interface ColumnRow {

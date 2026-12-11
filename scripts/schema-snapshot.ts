@@ -9,15 +9,18 @@
  *     pnpm schema:snapshot
  *
  * `packages/db/src/schema-snapshot.test.ts` fails until this file is regenerated
- * and committed with the migration. Index/default text is deparsed, so stable per
+ * and committed with the migration. The per-process database is dropped in the
+ * `finally` (see `dropSchemaSnapshotDatabase`), so runs leave nothing behind. Index/default text is deparsed, so stable per
  * Postgres major (pinned `postgres:16-alpine`), not across majors.
  */
 import { writeFile } from 'node:fs/promises';
 import {
   buildSchemaSnapshot,
+  dropSchemaSnapshotDatabase,
   openMigratedSchemaSnapshotDatabase,
   serializeSchemaSnapshot,
-} from '../packages/db/src/schema-snapshot.js';
+  type Sql,
+} from '@berrydisco/db';
 
 const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!url) {
@@ -28,8 +31,9 @@ if (!url) {
 }
 
 const output = new URL('../packages/db/src/schema-snapshot.json', import.meta.url);
-const sql = await openMigratedSchemaSnapshotDatabase(url);
+let sql: Sql | undefined;
 try {
+  sql = await openMigratedSchemaSnapshotDatabase(url);
   const snapshot = await buildSchemaSnapshot(sql);
   await writeFile(output, serializeSchemaSnapshot(snapshot));
   const columns = snapshot.tables.reduce((total, table) => total + table.columns.length, 0);
@@ -39,5 +43,6 @@ try {
       `${columns} columns, ${indexes} indexes.`,
   );
 } finally {
-  await sql.end({ timeout: 5 });
+  if (sql) await sql.end({ timeout: 5 });
+  await dropSchemaSnapshotDatabase(url);
 }

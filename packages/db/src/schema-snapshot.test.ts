@@ -8,14 +8,17 @@
  * definitions are outside this snapshot (see TESTING.md §3.3).
  *
  * The suite owns a dedicated per-process database (`berrydisco_schema_snapshot_test_<pid>`,
- * reset to a schemaless `public` and migrated in `beforeAll`) for the same reason as
- * `migrate.test.ts`: the shared test database carries other suites' objects.
+ * reset to a schemaless `public` and migrated in `beforeAll`, dropped in `afterAll`) for the same reason as
+ * `migrate.test.ts`: the shared test database carries other suites' objects. The snapshot
+ * includes `schema_migrations` (created by `migrate.ts`), so a change there also needs
+ * `pnpm schema:snapshot`.
  */
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from './client.js';
 import {
   buildSchemaSnapshot,
+  dropSchemaSnapshotDatabase,
   openMigratedSchemaSnapshotDatabase,
   serializeSchemaSnapshot,
   type SchemaSnapshot,
@@ -91,7 +94,11 @@ function diffSnapshots(committed: SchemaSnapshot, live: SchemaSnapshot): string 
       lines.push(`+ table ${table.schema}.${table.name} added`);
     }
   }
-  return lines.slice(0, 80).join('\n');
+  if (lines.length <= 80) return lines.join('\n');
+  return [
+    ...lines.slice(0, 80),
+    `… and ${lines.length - 80} more differences`,
+  ].join('\n');
 }
 
 beforeAll(async () => {
@@ -100,6 +107,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (sql) await sql.end({ timeout: 5 });
+  await dropSchemaSnapshotDatabase(TEST_DATABASE_URL);
 });
 
 describe('schema snapshot', () => {

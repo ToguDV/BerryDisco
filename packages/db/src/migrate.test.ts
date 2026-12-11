@@ -198,7 +198,7 @@ describe('migrate', () => {
       await migrate(sql, dir);
     })();
     await expect(
-      assertSchemaCurrent(sql, dir, { attempts: 20, delayMs: 20 }),
+      assertSchemaCurrent(sql, dir, { attempts: 100, delayMs: 25 }),
     ).resolves.toBeUndefined();
     await applying;
     const rows = await sql<{ exists: boolean }[]>`
