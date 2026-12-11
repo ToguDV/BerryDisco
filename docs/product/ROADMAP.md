@@ -214,7 +214,11 @@ web UI.
    benchmark queries — 0 misses. Latency: **not met.** Measured 2026-12-10 at p95 990.9 ms over 139
    requests, 5.0× the target, with Postgres at 102 % of its 1 CPU cap; the cause and the three
    candidate fixes are in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5. The "while 200 files are
-   importing" half is still unmeasured.*
+   importing" half is still unmeasured. *Update 2026-12-10: the `feat/search-latency` branch was
+   not merged (still changes-required after two fix rounds — the exact-match branch still ranks
+   the whole `search_doc @@ tsquery` set, and the trigram margin cut has no tiebreak in its
+   ordering), so no code change has landed and no capped-stack re-measurement exists; the
+   990.9 ms figure above stands and this criterion stays missed (TESTING §12.1).*
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.
@@ -263,7 +267,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through
    the pipeline under the 1 CPU cap (28.9 s per 180 s track, worker saturated): ≈2 900 tracks in
    24 h = **14.5 %** of 20 000, against 95 % → roughly 161 h for the library
-   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).*
+   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Update 2026-12-10: the `feat/analysis-budget`
+   branch was not merged (still changes-required after two fix rounds — its ADR text contradicts
+   itself on whether window 30 meets 3 s/track at 44.1 kHz, and its terminal-failure upsert could
+   flip a `done` row to `failed` while keeping its features), so no analysis window or lower rate
+   has landed and no new measurement exists; the 2.1 tracks/min figure above stands.*
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
    the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
    items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`
@@ -272,6 +280,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    the second play is served from cache without invoking ffmpeg (assert on worker log).
 4. Recommendations are evaluated offline against held-out play history: at least 30% of the top 20
    for a given week were actually played in the following week, recorded honestly even if it fails.
+   *Update 2026-12-10: still open and unmeasured. The `feat/recommendation-eval` branch was not
+   merged (still changes-required after two fix rounds — among its findings, its TESTING.md counts
+   were written down rather than measured: 133/153 cases where its own tree counted 135/155;
+   `npx vitest list` counts 129 API integration + 20 worker cases = 149 in this tree), and no held-out percentage is recorded in
+   this tree (TESTING §12.1).*
 
 **Not in M4:** collaborative filtering across users (impossible with one user), a hosted
 recommendation service, any model that cannot run on a Pi 5 within a nightly budget.

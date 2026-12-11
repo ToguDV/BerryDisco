@@ -298,7 +298,7 @@ and renderer entries and the `apps/desktop/package.json` version, launches the b
 (ADR-0020) for a 5 s hold, and — with `--cold-start=N` — measures spawn→first-harness-IPC times. It needs
 a display (`xvfb-run -a` headless) and is **not** a `verify` step or a CI job: packaging plus a
 display do not belong in the per-PR gate, and the matrix above remains the installer/feed
-evidence on dispatch and tags. Its 2026-12-11 cold-start median (475 ms to first harness IPC, five runs) is recorded
+evidence on dispatch and tags. Its 2026-12-10 cold-start median (475 ms to first harness IPC, five runs) is recorded
 as a this-host measurement in TESTING §7.4, not as a gate.
 
 ### 8.1 The update feed
