@@ -11,11 +11,18 @@
  *     one GHSA can cover two packages, e.g. GHSA-82fw-gwwq-j7x9 names
  *     both `vitest` and `@vitest/mocker`);
  *   - an exception's package or severity no longer matches the advisory;
+ *   - an exception's vulnerable/patched version range no longer matches
+ *     the advisory (a reissued advisory widening its range under the
+ *     same id + package is not silently accepted at the old range);
  *   - an exception is stale: the finding it names is no longer reported
  *     (delete the entry in the same commit that fixes the finding);
  *   - an exception's reviewDate has passed;
  *   - the exceptions file is malformed (missing field, duplicate entry,
  *     unknown severity/workspace, or an unparseable review date).
+ *
+ * Advisories without a `github_advisory_id` fall back to `npm:<id>`
+ * (the npm advisory id) as their key, and exceptions for them use that
+ * same `npm:<id>` form as `id`.
  *
  * Usage: node scripts/check-audit-exceptions.mjs [--file <path>]
  * Prints one row per exception/finding, then a per-workspace count.
@@ -28,7 +35,17 @@ import { fileURLToPath } from 'node:url';
 
 export const WORKSPACES = ['root', 'apps/mobile'];
 const SEVERITIES = new Set(['info', 'low', 'moderate', 'high', 'critical']);
-const REQUIRED_FIELDS = ['id', 'package', 'severity', 'workspace', 'reason', 'owner', 'reviewDate'];
+const REQUIRED_FIELDS = [
+  'id',
+  'package',
+  'severity',
+  'workspace',
+  'reason',
+  'owner',
+  'reviewDate',
+  'vulnerableVersions',
+  'patchedVersions',
+];
 
 /** @param {string} value */
 function isIsoDate(value) {
@@ -59,8 +76,13 @@ export function validateExceptions(doc) {
         errors.push(`${where}: missing or empty "${field}"`);
       }
     }
-    if (typeof entry.id === 'string' && entry.id.trim() !== '' && !/^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(entry.id)) {
-      errors.push(`${where}: id "${entry.id}" is not a GHSA id`);
+    if (
+      typeof entry.id === 'string' &&
+      entry.id.trim() !== '' &&
+      !/^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(entry.id) &&
+      !/^npm:\d+$/.test(entry.id)
+    ) {
+      errors.push(`${where}: id "${entry.id}" is not a GHSA id or npm:<id> fallback`);
     }
     if (typeof entry.severity === 'string' && entry.severity !== '' && !SEVERITIES.has(entry.severity)) {
       errors.push(`${where}: unknown severity "${entry.severity}"`);
@@ -85,7 +107,7 @@ export function validateExceptions(doc) {
  * Normalise one `pnpm audit --json` report into advisory rows.
  * @param {string} workspace
  * @param {unknown} report parsed JSON from pnpm audit
- * @returns {{workspace: string, id: string, npmAdvisoryId: number, package: string, severity: string, title: string}[]}
+ * @returns {{workspace: string, id: string, npmAdvisoryId: number, package: string, severity: string, title: string, vulnerableVersions: string, patchedVersions: string}[]}
  */
 export function parseAuditReport(workspace, report) {
   const advisories = report && typeof report === 'object' ? report.advisories : undefined;
@@ -94,11 +116,15 @@ export function parseAuditReport(workspace, report) {
   }
   return Object.values(advisories).map((advisory) => ({
     workspace,
-    id: advisory.github_advisory_id,
+    // npm advisories with no GHSA: fall back to `npm:<id>` so the finding
+    // stays exception-able instead of failing every week unmatchably.
+    id: advisory.github_advisory_id ?? (advisory.id != null ? `npm:${advisory.id}` : undefined),
     npmAdvisoryId: advisory.id,
     package: advisory.module_name,
     severity: advisory.severity,
     title: advisory.title ?? '',
+    vulnerableVersions: advisory.vulnerable_versions ?? '',
+    patchedVersions: advisory.patched_versions ?? '',
   }));
 }
 
@@ -138,6 +164,12 @@ export function evaluate(doc, auditsByWorkspace, today) {
         errors.push(`severity mismatch for ${key}: exception says "${entry.severity}", advisory says "${finding.severity}"`);
         status = 'MISMATCH';
       }
+      if (entry.vulnerableVersions !== finding.vulnerableVersions || entry.patchedVersions !== finding.patchedVersions) {
+        errors.push(
+          `version-range mismatch for ${key}: exception says vulnerable "${entry.vulnerableVersions}" patched "${entry.patchedVersions}", advisory says vulnerable "${finding.vulnerableVersions}" patched "${finding.patchedVersions}"`,
+        );
+        status = 'MISMATCH';
+      }
       rows.push({ ...finding, owner: entry.owner, reviewDate: entry.reviewDate, status });
     }
   }
@@ -159,6 +191,8 @@ export function evaluate(doc, auditsByWorkspace, today) {
           package: entry.package,
           severity: entry.severity,
           title: '',
+          vulnerableVersions: entry.vulnerableVersions ?? '',
+          patchedVersions: entry.patchedVersions ?? '',
           owner: entry.owner,
           reviewDate: entry.reviewDate,
           status: 'STALE',

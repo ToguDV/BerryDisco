@@ -15,6 +15,8 @@ function entry(overrides = {}) {
     reason: 'test exception',
     owner: 'maintainer',
     reviewDate: '2027-03-11',
+    vulnerableVersions: '<7.0.0',
+    patchedVersions: '>=7.0.0',
     ...overrides,
   };
 }
@@ -27,6 +29,8 @@ function finding(overrides = {}) {
     package: 'tar',
     severity: 'high',
     title: 'test advisory',
+    vulnerableVersions: '<7.0.0',
+    patchedVersions: '>=7.0.0',
     ...overrides,
   };
 }
@@ -68,6 +72,35 @@ test('a severity mismatch fails', () => {
   assert.ok(errors.some((e) => /severity mismatch/.test(e)));
 });
 
+test('a version-range mismatch (reissued advisory) fails', () => {
+  const { errors } = evaluate(
+    { exceptions: [entry({ vulnerableVersions: '<6.0.0', patchedVersions: '>=6.0.0' })] },
+    { root: [finding()] },
+    TODAY,
+  );
+  assert.ok(errors.some((e) => /version-range mismatch/.test(e)));
+});
+
+test('an advisory without a GHSA id falls back to npm:<id>', () => {
+  const rows = parseAuditReport('root', {
+    advisories: {
+      42: {
+        id: 42,
+        module_name: 'tar',
+        severity: 'high',
+        title: 'npm-only advisory',
+        vulnerable_versions: '<7.0.0',
+        patched_versions: '>=7.0.0',
+      },
+    },
+  });
+  assert.equal(rows[0].id, 'npm:42');
+  const npmEntry = entry({ id: 'npm:42', npmAdvisoryId: 42 });
+  const npmFinding = finding({ id: 'npm:42', npmAdvisoryId: 42 });
+  const { errors } = evaluate({ exceptions: [npmEntry] }, { root: [npmFinding] }, TODAY);
+  assert.deepEqual(errors, []);
+});
+
 test('the same GHSA in two workspaces needs two entries', () => {
   const mobileFinding = finding({ workspace: 'apps/mobile' });
   const { errors } = evaluate(
@@ -91,6 +124,10 @@ test('the same GHSA naming two packages needs two entries', () => {
 test('malformed documents fail validation', () => {
   assert.ok(validateExceptions({}).length > 0);
   assert.ok(validateExceptions({ exceptions: [entry({ id: 'nope' })] }).some((e) => /GHSA/.test(e)));
+  assert.deepEqual(validateExceptions({ exceptions: [entry({ id: 'npm:42' })] }), []);
+  assert.ok(
+    validateExceptions({ exceptions: [entry({ patchedVersions: '' })] }).some((e) => /patchedVersions/.test(e)),
+  );
   assert.ok(
     validateExceptions({ exceptions: [entry({ reviewDate: '2027-02-30' })] }).some((e) => /reviewDate/.test(e)),
   );
@@ -108,6 +145,8 @@ test('parseAuditReport reads a pnpm audit --json report', () => {
         module_name: 'tar',
         severity: 'high',
         title: 'test advisory',
+        vulnerable_versions: '<7.0.0',
+        patched_versions: '>=7.0.0',
       },
     },
   });

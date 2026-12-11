@@ -11,14 +11,18 @@ name: audit
 # findings are not gone (measured 2026-12-11: 32 in the root workspace —
 # 8 moderate, 22 high, 2 critical — and 9 in apps/mobile), but every one of
 # them is accepted in audit-exceptions.json with a reason, an owner and a
-# review date. scripts/check-audit-exceptions.mjs runs `pnpm audit --json`
+# review date staggered by package across Jan-Mar 2027. scripts/check-audit-exceptions.mjs runs `pnpm audit --json`
 # for both workspaces (apps/mobile is a separate pnpm install with its own
 # lockfile, ADR-0018) and fails when a finding is not listed, when an
-# entry's package/severity/npm id no longer matches the advisory, when an
-# entry is stale, or when its reviewDate has passed. There is deliberately
-# no `continue-on-error`: a red weekly run now means "triage me", not
-# "ignore me". The checker's own matching logic is unit-tested first
-# (`pnpm audit:test`, node:test over synthetic audit reports).
+# entry's package/severity/npm id or vulnerable/patched range no longer
+# matches the advisory, when an entry is stale, or when its reviewDate
+# has passed. Advisories with no GHSA id fall back to `npm:<id>`. There is
+# deliberately no `continue-on-error`: a red weekly run now means "triage
+# me", not "ignore me". This blocks the weekly run only — the job has no
+# `pull_request` trigger and is not a required status check, so it is not
+# a merge gate. The checker's own matching logic is unit-tested first
+# (`pnpm audit:test`, node:test over synthetic audit reports; it also runs
+# in `pnpm verify` on every PR).
 #
 # To close an exception: upgrade the dependency (or its parent), delete
 # the entry in the same commit, and this job goes green again.
