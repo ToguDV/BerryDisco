@@ -188,6 +188,17 @@ test('delete: keeping the file leaves the index without it, and a rescan re-inde
     expect(restored.id).not.toBe(target.id);
     expect(await trackStatus(state, token, target.id)).toBe(404);
     expect(await trackStatus(state, token, restored.id)).toBe(200);
+
+    // The re-indexed untagged file is low-confidence, so it is the row Needs review lists:
+    // scan that route with its table populated, not the "Nothing to review" empty state.
+    await page
+      .getByRole('navigation', { name: 'Browse' })
+      .getByRole('link', { name: 'Needs review' })
+      .click();
+    await expect(page.getByRole('heading', { name: 'Needs review' })).toBeVisible();
+    const reviewTable = page.getByRole('table', { name: 'Needs review' });
+    await expect(reviewTable.locator(`tbody tr[data-track-id="${restored.id}"]`)).toBeVisible();
+    await expectAccessible(page, 'needs review list');
   } finally {
     await launched.close();
   }

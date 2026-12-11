@@ -97,6 +97,8 @@ test('tag edit: the album rename reaches the file in place and never moves it', 
     await expect(page.getByRole('heading', { name: 'Albums' })).toBeVisible();
     const albumCard = page.getByRole('link').filter({ hasText: originalTitle });
     await expect(albumCard).toHaveCount(1);
+    // The albums list itself, with the seeded album's card on it — not the empty state.
+    await expectAccessible(page, 'albums list');
     await albumCard.click();
 
     await expect(page.getByRole('heading', { name: originalTitle })).toBeVisible();
