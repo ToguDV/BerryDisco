@@ -256,10 +256,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   replaced by the measured cost, and analysis now summarises the loudest 60 s window
   (`ANALYSIS_WINDOW_SECONDS`, default 60) — 13.10 tracks/min host-uncapped on a 12-track bench
   against 5.18 whole-decode, measured in TESTING.md §6.1. **The 1–3 s/track budget was never
-  met at 44.1 kHz and the new default does not meet it either: window 60 is 4.58 s/track average
-  (4.46 s steady-state, ≈11 s/track extrapolated under the 1 CPU cap); window 30 meets 3 s on
-  that host (2.86 s/track) and is not the default because feature quality is unmeasured for both
-  30 s and 60 s — the default rests on tracks/min and coverage, not on the budget.** The capped
+  met for whole-file analysis and the new default does not meet it either: window 60 is 4.58 s/track average
+  (4.46 s steady-state, ≈11 s/track extrapolated under the 1 CPU cap); window 30 meets the top
+  of the budget (3 s) on that host host-uncapped only (2.86 s/track, at the same 44.1 kHz
+  decode — the analysed length, not the sample rate, is what changes) and is not the
+  default because feature quality is unmeasured for both 30 s and 60 s — the default rests on tracks/min and coverage, not on the budget.** The capped
   20k sweep was not re-run, so exit criterion 1 below is not claimed met.*
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
   or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces

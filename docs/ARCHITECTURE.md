@@ -466,7 +466,9 @@ Non-obvious choices:
   `essentia` or the deterministic `signal-fallback` estimators used when the WASM analyser
   cannot run, over the same selected window; fallback rows are never presented as essentia output. A `done` row always
   carries the complete set (enforced by CHECK constraints); a `failed` row records the
-  attempts so far and is `source = 'none'` (no analysis produced it). A `failed` row is
+  attempts so far and is `source = 'none'` with `analyzer_version = 'none'` and every
+  feature/embedding column null (no analysis produced it — a terminally failed re-analysis
+  clears the previous window's numbers rather than keeping them under `failed`). A `failed` row is
   terminal only at `attempts >= 3`: below that the sweep re-enqueues the track and
   `GET /server/stats` counts it as pending, not failed, so `featuresPendingCount` is
   `trackCount - featuresAnalyzedCount - featuresFailedCount` and the three counters always

@@ -55,9 +55,23 @@ section claims either is tested or signed.
   rows are re-enqueued and recomputed).
   ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h) is **not** claimed met: the capped 20k
   sweep was not re-run (TESTING.md §6.1). The shipped default (window 60, 4.58 s/track on that
-  host) likewise does not meet the original 1–3 s/track budget, which was never met at 44.1 kHz;
-  window 30 (2.86 s/track) would meet 3 s host-uncapped and is not the default, feature quality
+  host) likewise does not meet the original 1–3 s/track budget, which was never met for
+  whole-file analysis (every windowed figure below is at the same 44.1 kHz decode; only the
+  analysed length changes, so the budget claim is not a sample-rate claim);
+  window 30 (2.86 s/track) would meet the top of the budget (3 s) on that host host-uncapped
+  only and is not the default, feature quality
   being unmeasured for both (ADR-0012 amendment).
+- **A terminally failed re-analysis no longer keeps the previous window's features.** When
+  `features.analyze` exhausts its attempts on a track whose `done` row was summarised under a
+  different `ANALYSIS_WINDOW_SECONDS`, the `failed` upsert now clears `bpm`, `key`, `scale`,
+  `energy`, `valence`, `loudness`, `danceability` and `embedding` and writes
+  `source = 'none'` / `analyzer_version = 'none'`, instead of leaving the old essentia (or
+  fallback) numbers and source on a `failed` row. Asserted in
+  `apps/worker/test/integration/features.test.ts` («clears the previous features and source
+  when a re-analysis exhausts»). The ADR-0012 amendment's budget claim is corrected in
+  scope — it is a claim about whole-file analysis, not about the sample rate; window 30
+  at the same 44.1 kHz decode meets 3 s host-uncapped only) — no measured number changes,
+  and no 20k capped sweep is claimed.
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

@@ -144,13 +144,19 @@ essentia + embedding, the functions `analyzeTrack` composes): whole-decode (wind
 twelve times; essentia's rhythm/key work is content-dependent, so content-dependent cost
 on music is not measured here and the rates below are that sine's, not a property of music.
 **Outcome against the original budget, stated plainly: the 1–3 s/track budget was never met
-at 44.1 kHz, and it is not met by the new default either.** Window 60 (below) measures
-4.58 s/track average (4.46 s steady-state) on this host — 4.5 s/track, about 50 % over the
-top of the budget — and ≈11 s/track extrapolated under the 1 CPU cap. Window 30 measures
-2.86 s/track host-uncapped and so meets 3 s on this host (extrapolated ≈7.1 s/track capped,
-still short of exit criterion 1's 13.19 tracks/min under the cap). The budget does not hold
-at 44.1 kHz over a whole file, on either host, and windowing to the default does not restore
-it; the amendment replaces the budget with the measured cost, it does not claim compliance.
+for whole-file analysis, and it is not met by the new default either.** The sample rate is
+not the variable that decides this: every figure below is at the same 44.1 kHz decode, and
+only the analysed length changes. Window 60 (below) measures 4.58 s/track average (4.46 s
+steady-state) on this host — 4.5 s/track, about 50 % over the top of the budget — and
+≈11 s/track extrapolated under the 1 CPU cap. Window 30, at the same 44.1 kHz rate, measures
+2.86 s/track host-uncapped and so meets the top of the budget (3 s) on this host only
+(extrapolated ≈7.1 s/track capped, still short of exit criterion 1's 13.19 tracks/min under
+the cap, and not the default). So the budget does not hold for a whole file at 44.1 kHz,
+on either host, and windowing to the 60 s default does not restore it; the amendment
+replaces the budget with the measured cost, it does not claim compliance. (An earlier
+wording of this paragraph made the claim about the sample rate itself, which contradicted
+the window-30 figure below, measured at that same rate; the correction is to the scope of
+the claim, not to any measured number.)
 
 **Candidate rejected: a 22 050 Hz analysis rate.** Halving the rate on the same 180 s probe
 (essentia only, this host) took 5.04 s against 11.45 s at 44.1 kHz — but the downsampled signal
@@ -197,7 +203,11 @@ with like only among rows sharing the same `+window<N>s` suffix. The sweep
 currently configured suffix, and the consumer recomputes them (a matching-suffix `done` row is
 still skipped), so upgrading with an analysed library, or later changing
 `ANALYSIS_WINDOW_SECONDS`, re-analyses the library on the next sweep and the mixed state
-repairs itself — no manual clearing of `track_features` is needed.
+repairs itself — no manual clearing of `track_features` is needed. If that re-analysis
+exhausts its attempts, the terminal `failed` upsert clears the previous window's feature
+columns, embedding, `source` and `analyzer_version` (`source = 'none'`,
+`analyzer_version = 'none'`): a failed row never keeps a prior window's essentia (or
+fallback) numbers under a `failed` status.
 
 **Quiet intros.** The loudest-window search is the mitigation: an intro quieter than the
 music after it is skipped, up to the 300 s decode cap. The accepted cost is the remainder —

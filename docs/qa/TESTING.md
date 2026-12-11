@@ -582,8 +582,12 @@ match the `taskset` wrapper actually used.
 
 **Criterion 1 is still not claimed met — and neither is the original 1–3 s/track budget.**
 Window 60 measures 4.58 s/track average (4.46 s steady-state) host-uncapped, ≈4.5 s/track:
-about 50 % over the top of the 1–3 s budget, which was never met at 44.1 kHz and is not met
-by the new default. Window 30 (2.86 s/track) meets 3 s on this host but is not the default:
+about 50 % over the top of the 1–3 s budget, which was never met for whole-file analysis
+and is not met by the new default. The sample rate is not the variable that decides this:
+every figure in the table above is at the same 44.1 kHz decode, and only the analysed
+length changes — so a claim scoped to the sample rate would contradict the window-30
+figure below, measured at that same rate. Window 30 (2.86 s/track) meets the top of the
+budget (3 s) on this host host-uncapped only, and is not the default:
 feature quality is unmeasured for both 30 s and 60 s, so that absence is not evidence for
 60 s; the default is justified only on tracks/min and coverage (ADR-0012 amendment).
 No 20 000-track capped sweep was re-run. The criterion
