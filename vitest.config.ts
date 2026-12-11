@@ -69,45 +69,46 @@ export default defineConfig({
       // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
       // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
       // `berrydisco_cov_gates` database so the shared test database could not skew the run),
-      // on the settled HEAD tree, superseding the earlier figures quoted here (126 files /
-      // 15 316 lines), which no longer match the tree: the `include` glob now matches 158
-      // files / 18 833 lines. Two consecutive runs measured 56.48 lines on a freshly created
-      // database and 56.36 on the reused one (branches 74.27 and 74.19; functions 80.49 on
-      // both), so each global floor sits just under the lower run rather than at a single
-      // run's peak: a floor the gate itself cannot pass twice is not a floor, it is noise.
-      // If a change raises coverage, raise the number in the same commit; if it lowers it, the
-      // change needs a test or the reduction is argued for in the PR. Never lower a number here
-      // to land a change (AGENTS.md §8).
+      // on the tree with `domain/rules.ts` at 100% (see below). The `include`
+      // glob matches 158 files / 19 049 lines. Two consecutive runs measured 57.19 lines on
+      // both (branches 76.19 and 76.21; functions 80.84 on both), so each global floor sits
+      // just under the lower run rather than at a single run's peak: a floor the gate itself
+      // cannot pass twice is not a floor, it is noise. If a change raises coverage, raise
+      // the number in the same commit; if it lowers it, the change needs a test or the
+      // reduction is argued for in the PR. Never lower a number here to land a change
+      // (AGENTS.md §8).
       thresholds: {
-        // Measured global over the 158 files matched by `include` (18 833 lines):
-        //   lines 56.36-56.48%  branches 74.19-74.27%  functions 80.49%  statements = lines
+        // Measured global over the 158 files matched by `include` (19 049 lines):
+        //   lines 57.19%  branches 76.19-76.21%  functions 80.84%  statements = lines
         // The low global is honest, not a harness fault: `apps/desktop` is most of those
-        // files (76 of 158) at 28.27% lines, because its renderer and Electron main process
+        // files (76 of 158) at 28.36% lines, because its renderer and Electron main process
         // are exercised by the Playwright journeys (§7.3), which run outside this coverage
         // map — see docs/qa/TESTING.md §2.
-        lines: 56,
-        branches: 74,
+        lines: 57,
+        branches: 76,
         functions: 80,
-        statements: 56,
+        statements: 57,
         // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
         // `lib/ranges.ts` (extracted from `routes/stream.ts` on 2026-12-10, with
         // `apps/api/src/lib/ranges.test.ts`) meets ADR-0010's requested 100% on every
-        // axis, so it is gated at exactly that. `domain/` branches remain the open
-        // deviation: `domain/rules.ts` measures 64.81% branches against the requested
-        // 100%, and its floor stays at the measurement rather than the aspiration; the
-        // `domain/**` glob floor below is the aggregate of `rules.ts` with
-        // `domain/recommendations.ts` (100% on every axis).
-        // The precise split of the global (2026-12-10, reused-database run, lines /
-        // branches / functions): apps/api 83.39 / 76.47 / 91.83; apps/worker 81.35 / 68.41 /
-        // 96.40; apps/desktop 28.27 / 73.75 / 67.24; packages/auth 93.44 / 68.18 / 100;
-        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 68.75 / 90;
-        // packages/db 83.58 / 84.62 / 39.39; packages/fs 94.96 / 84.51 / 93.02.
+        // axis, so it is gated at exactly that. `domain/rules.ts` now meets it too:
+        // `apps/api/src/domain/rules.test.ts` exercises every field, operator,
+        // artist branch and compiler fallback through `rulesCondition`, and the
+        // one case that could never execute — an `artist` case in `expression()`,
+        // unreachable because `singleCondition` routes artist first — was removed
+        // (`expression` now takes the field excluding `artist`). Both files in the
+        // glob measure 100% on every axis, so the glob is gated at exactly that.
+        // The precise split of the global (2026-12-10, second run, lines /
+        // branches / functions): apps/api 84.20 / 79.63 / 91.86; apps/worker 82.59 / 71.63 /
+        // 96.58; apps/desktop 28.36 / 73.87 / 67.24; packages/auth 93.44 / 68.18 / 100;
+        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 69.39 / 90;
+        // packages/db 86.83 / 91.67 / 42.42; packages/fs 95.31 / 84.86 / 93.33.
         // Statements equal lines for every group.
         'apps/api/src/domain/**': {
-          lines: 82, // measured 82.31% aggregate (rules.ts 77.88% of 104 lines; recommendations.ts 100% of 26)
-          branches: 71, // measured 71.21% aggregate (rules.ts 64.81% of 54 branches — the ADR-0010 deviation, see TESTING.md §2)
+          lines: 100, // measured 100% aggregate (rules.ts 100% of 102 lines / 69 branches; recommendations.ts 100% of 26 lines / 12 branches)
+          branches: 100, // measured 100% aggregate (81/81 branches) — the ADR-0010 floor, met
           functions: 100, // measured 100% — every function is reached
-          statements: 82, // measured 82.31%
+          statements: 100, // measured 100%
         },
         'apps/api/src/lib/ranges.ts': {
           lines: 100, // measured 100% (24 lines)

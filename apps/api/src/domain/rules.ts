@@ -8,8 +8,11 @@ function textValue(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase('en-US').trim();
 }
 
-function expression(sql: Sql, rule: SmartRule): Fragment {
-  switch (rule.field) {
+// `artist` is excluded here, not just handled elsewhere: `singleCondition`
+// routes it to `artistCondition` before calling this, so a case for it would
+// be unreachable (the map ADR-0010 branch gate reads has no way to say so).
+function expression(sql: Sql, field: Exclude<SmartRule['field'], 'artist'>): Fragment {
+  switch (field) {
     case 'year':
       return sql`t.year`;
     case 'addedAt':
@@ -30,10 +33,8 @@ function expression(sql: Sql, rule: SmartRule): Fragment {
       return sql`lower(t.codec)`;
     case 'metadataConfidence':
       return sql`lower(t.metadata_confidence)`;
-    case 'artist':
-      return sql`pa.name_key`;
     default: {
-      const exhaustive: never = rule.field;
+      const exhaustive: never = field;
       return sql`${exhaustive}`;
     }
   }
@@ -70,7 +71,7 @@ function artistCondition(sql: Sql, rule: SmartRule): Fragment {
 function singleCondition(sql: Sql, rule: SmartRule): Fragment {
   if (rule.field === 'artist') return artistCondition(sql, rule);
 
-  const expr = expression(sql, rule);
+  const expr = expression(sql, rule.field);
   const isText =
     rule.field === 'genre' ||
     rule.field === 'album' ||
