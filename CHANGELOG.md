@@ -41,37 +41,36 @@ section claims either is tested or signed.
   the enqueues are paced; both caveats and the full numbers are in `docs/qa/LOAD_TEST.md` §7.7,
   and `ROADMAP.md`'s M3 exit criterion 1 annotation is updated to match.
 
-- **Windowed audio analysis behind `ANALYSIS_WINDOW_SECONDS` (default 60), and the ADR-0012
+- **Windowed audio analysis behind `ANALYSIS_WINDOW_SECONDS` (default 20), and the ADR-0012
   budget corrected with the measured cost.** Decode + essentia + embedding over a whole 180 s
-  track costs 11.58 s on the measuring host (decode ≈0.8 s of it; 28.9 s through the 1 CPU-capped
-  pipeline, 2.1 tracks/min),
-  not the 1–3 s ADR-0012 budgeted. The analyser now summarises the loudest window of the
-  decoded signal (`selectAnalysisWindow`, 1 s candidate steps, decode cap unchanged at
-  300 s): on a 12-track host bench (`pnpm bench:analysis`) window 60 runs at 13.10 tracks/min
-  against 5.18 whole-decode. Stored rows carry a `+window<N>s` suffix in `analyzer_version`;
-  pre-window rows are whole-decode semantics and are not comparable with windowed ones;
-  rows are comparable only within the same `+window<N>s` suffix, and changing
-  `ANALYSIS_WINDOW_SECONDS` re-analyses the library on the next sweep (mismatched `done`
-  rows are re-enqueued and recomputed).
-  ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h) is **not** claimed met: the capped 20k
-  sweep was not re-run (TESTING.md §6.1). The shipped default (window 60, 4.58 s/track on that
-  host) likewise does not meet the original 1–3 s/track budget, which was never met for
-  whole-file analysis (every windowed figure below is at the same 44.1 kHz decode; only the
-  analysed length changes, so the budget claim is not a sample-rate claim);
-  window 30 (2.86 s/track) would meet the top of the budget (3 s) on that host host-uncapped
-  only and is not the default, feature quality
-  being unmeasured for both (ADR-0012 amendment).
+  track costs 10.28 s/track steady-state on the measuring host (28.9 s through the 1 CPU-capped
+  pipeline in the earlier measurement, 2.1 tracks/min; 24.99 s/track in the capped bench),
+  not the 1–3 s ADR-0012 budgeted — that budget was never met for whole-file analysis at
+  44.1 kHz and the amendment replaces it with measured per-window costs rather than claiming
+  compliance. The analyser now summarises the loudest window of the decoded signal
+  (`selectAnalysisWindow`, 1 s candidate steps, decode cap unchanged at 300 s). On the
+  6-track fixture bench (`pnpm bench:analysis`) the capped rates are: window 300
+  2.40 tracks/min, window 60 6.56, window 30 12.00, window 20 (default) 16.26. Stored rows
+  carry a `+window<N>s` suffix in `analyzer_version`; pre-window rows are whole-decode
+  semantics and are not comparable with windowed ones; rows are comparable only within the
+  same `+window<N>s` suffix, and changing `ANALYSIS_WINDOW_SECONDS` re-analyses the library
+  on the next sweep (mismatched `done` rows are re-enqueued and recomputed). The 22 050 Hz
+  candidate was rejected: the probe read 74.9 BPM against 112.0 BPM at 44.1 kHz.
+  ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h, needing 13.19 tracks/min under the cap)
+  was re-run on the capped stack at fixture scale: 40/40 real 180 s files analysed through
+  the pipeline at 16.27 tracks/min steady-state (≈23 400 in 24 h), so the criterion is met on
+  this fixture — the full 20 000-track capped sweep was not run and content-dependent cost
+  on music is unmeasured (TESTING.md §6.1, ADR-0012 amendment). Feature quality is
+  unmeasured for every window length; the 20 s default rests on the criterion's rate.
 - **A terminally failed re-analysis no longer keeps the previous window's features.** When
   `features.analyze` exhausts its attempts on a track whose `done` row was summarised under a
   different `ANALYSIS_WINDOW_SECONDS`, the `failed` upsert now clears `bpm`, `key`, `scale`,
   `energy`, `valence`, `loudness`, `danceability` and `embedding` and writes
   `source = 'none'` / `analyzer_version = 'none'`, instead of leaving the old essentia (or
   fallback) numbers and source on a `failed` row. Asserted in
+  `apps/worker/src/features/features.test.ts` (unit, recording fake `sql`) and
   `apps/worker/test/integration/features.test.ts` («clears the previous features and source
-  when a re-analysis exhausts»). The ADR-0012 amendment's budget claim is corrected in
-  scope — it is a claim about whole-file analysis, not about the sample rate; window 30
-  at the same 44.1 kHz decode meets 3 s host-uncapped only) — no measured number changes,
-  and no 20k capped sweep is claimed.
+  when a re-analysis exhausts», real database).
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

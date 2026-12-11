@@ -499,7 +499,7 @@ documented target each script answers.
 | Browse p95 < 250 ms while 200 files importing | ROADMAP M3 exit 1 (second half) | `pnpm bench:load --run --browse-under-import-only` (200 paced uploads, browse at 250 ms pace) on the capped stack; the phase is opt-in, runs sequentially after the burst/search/radio phases rather than concurrently with the 8 rps burst, with its single browse client alone at 250 ms pace | **23.5 ms p95** over 798 requests, 200/200 imported in 199.7 s, 0 × 429 (2026-12-10, `LOAD_TEST.md` §7.7) |
 | Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
 | Organise 20k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
-| Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **missed**: 2.1 tracks/min → ≈14.5 % in 24 h (2026-12-10, §6.1); loudest-60 s window bench 13.10 tracks/min host-uncapped, criterion not re-measured at 20k capped (§6.1) |
+| Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **met at fixture scale 2026-12-10**: loudest-20 s window (default `ANALYSIS_WINDOW_SECONDS=20`) measured 16.27 tracks/min through the capped pipeline over 40 real 180 s files (143.8 s first→last, §6.1) — ≈23 400 in 24 h against 19 000 needed; the pre-window whole-decode rate was 2.1 tracks/min (28.9 s/track) |
 
 The wall on a 1 CPU / 1 GB container is not CPU or memory (api peaked at 16.4 % of one core and
 7.0 % of the cap): it is the account-wide read window, which every device of the single user
@@ -554,52 +554,70 @@ algorithm, because `features.analyze` runs `batchSize: 1` — a 4 vCPU VPS buys 
 that point two engineering candidates were named — an analysis window or a lower analysis
 sample rate (22 050 Hz) — both changing what the row means and both needing ADR-0012 amended
 first. ADR-0012 has since been amended (2026-12-10): the shipped window is the **loudest**
-60 s (not the first 60 s), and 22 050 Hz was rejected; see the next section. A longer fixture
+20 s by default (not the first 60 s), and 22 050 Hz was rejected; see below. A longer fixture
 would be slower still, so these numbers are optimistic for a real library.
 
-**After the amendment (2026-12-10): loudest-window analysis, host bench.** ADR-0012 is amended
-(measured budget, window definition, comparability) and the window is implemented behind
-`ANALYSIS_WINDOW_SECONDS` (default 60, range 10–300; 300 = whole-decode). `pnpm bench:analysis`
-(`scripts/bench-analysis.ts`) runs the functions `analyzeTrack` composes — decode →
-`selectAnalysisWindow` → `essentiaFeatures` → `buildEmbedding` — over 12 hard-linked copies of
-the same generated 180 s MP3, one core pinned (`taskset -c 0`), no CPU quota. One 180 s
-220 Hz sine, twelve runs; content-dependent cost is not measured here — essentia's
-`RhythmExtractor2013`/`KeyExtractor` work is content-dependent, so the rate below is that
-sine's, not established for music. A pure tone is not music, so the feature values are
-meaningless.
+**After the amendment (2026-12-10): loudest-window analysis, measured bench and capped sweep.**
+ADR-0012 is amended (measured budget qualified per window at the unchanged 44.1 kHz rate,
+window definition, comparability) and the window is implemented behind
+`ANALYSIS_WINDOW_SECONDS` (default 20, range 10–300; 300 = whole-decode).
+`pnpm bench:analysis` (`scripts/bench-analysis.ts`) runs the functions `analyzeTrack` composes —
+decode → `selectAnalysisWindow` → `essentiaFeatures` → `buildEmbedding` — over 6 hard-linked
+copies of the same generated 180 s 220 Hz sine MP3. One sine, six runs per window;
+content-dependent cost is not measured here — essentia's `RhythmExtractor2013`/`KeyExtractor`
+work is content-dependent, so the rates below are that sine's, not established for music.
+A pure tone is not music, so the feature values are meaningless. Steady-state excludes track 1,
+which carries the WASM load. The capped runs are the same bench inside
+`docker run --cpus=1 --memory=1g` on the `berrydisco:0.1.0` image (ffmpeg 5.1.9, node v22.24.0);
+decode of the whole 180 s contributed ≈0.58 s/track of every capped figure.
 
-| Window | Command result (12 tracks) | Rate |
+| Window | Host, one core pinned (`taskset -c 0`) | Under the 1 CPU / 1 GB cap |
 | --- | --- | --- |
-| 300 s (pre-amendment behaviour) | 139.0 s total, 11.58 s/track average; decode 9.3 s of it | **5.18 tracks/min** host-uncapped |
-| 60 s (new default) | 54.9 s total, 4.58 s/track average (4.46 s steady-state excluding track 1, which carries the WASM load); decode 9.1 s | **13.10 tracks/min** host-uncapped (2.53×) |
-| 30 s (available, not the default) | 34.3 s total, 2.86 s/track average | 21.00 tracks/min host-uncapped |
+| 300 s (pre-amendment behaviour) | 10.28 s/track steady-state (63.2 s for 6) | 24.99 s/track steady-state (150.6 s for 6) = **2.40 tracks/min** |
+| 60 s | 4.14 s/track steady-state (25.6 s for 6) | 9.14 s/track steady-state (55.3 s for 6) = **6.56 tracks/min** |
+| 30 s | 2.55 s/track steady-state (15.9 s for 6) | 5.00 s/track steady-state (30.6 s for 6) = **12.00 tracks/min** |
+| 20 s (new default) | 2.02 s/track steady-state (12.6 s for 6) | 3.69 s/track steady-state (22.6 s for 6) = **16.26 tracks/min** |
 
-Commands: `BENCH_ANALYSIS_DIR=<dir> BENCH_ANALYSIS_AFFINITY=taskset-c0 taskset -c 0 pnpm exec tsx scripts/bench-analysis.ts --window <300\|60\|30> --count 12`.
-The `affinity=` header field is operator-declared (`BENCH_ANALYSIS_AFFINITY`): Node cannot read
-scheduler affinity back, so the script prints the declared label — or `unknown (declare with
-BENCH_ANALYSIS_AFFINITY)` when none was declared — never a measured schedule. Declaration must
-match the `taskset` wrapper actually used.
+Commands: `BENCH_ANALYSIS_DIR=<dir> BENCH_ANALYSIS_AFFINITY=taskset-c0 taskset -c 0 pnpm exec tsx scripts/bench-analysis.ts --window <300|60|30|20> --count 6`
+for the host column, and the same script via
+`docker run --rm --cpus=1 --memory=1g --entrypoint sh -v "$PWD:/work" -v <benchdir>:/bench -w /work berrydisco:0.1.0 -c 'BENCH_ANALYSIS_DIR=/bench BENCH_ANALYSIS_AFFINITY=docker-cpus1 ./node_modules/.bin/tsx scripts/bench-analysis.ts --window <N> --count 6'`
+for the capped column. The `affinity=` header field is operator-declared
+(`BENCH_ANALYSIS_AFFINITY`): Node cannot read scheduler affinity back, so the script prints the
+declared label — or `unknown (declare with BENCH_ANALYSIS_AFFINITY)` when none was declared —
+never a measured schedule; the result line repeats that label instead of claiming "host-uncapped".
 
-**Criterion 1 is still not claimed met — and neither is the original 1–3 s/track budget.**
-Window 60 measures 4.58 s/track average (4.46 s steady-state) host-uncapped, ≈4.5 s/track:
-about 50 % over the top of the 1–3 s budget, which was never met for whole-file analysis
-and is not met by the new default. The sample rate is not the variable that decides this:
-every figure in the table above is at the same 44.1 kHz decode, and only the analysed
-length changes — so a claim scoped to the sample rate would contradict the window-30
-figure below, measured at that same rate. Window 30 (2.86 s/track) meets the top of the
-budget (3 s) on this host host-uncapped only, and is not the default:
-feature quality is unmeasured for both 30 s and 60 s, so that absence is not evidence for
-60 s; the default is justified only on tracks/min and coverage (ADR-0012 amendment).
-No 20 000-track capped sweep was re-run. The criterion
-needs 13.19 tracks/min under the 1 CPU cap; extrapolating the capped/host ratio above
-(28.9 s capped vs ≈11.6 s host whole-decode) onto the 4.46 s steady-state window-60 track gives
-≈11 s/track capped ≈ 5.4 tracks/min ≈ 39 % in 24 h — a labelled extrapolation, not a
-measurement. The 22 050 Hz candidate was rejected in the amendment (RhythmExtractor2013's wrapper
-passes no sample rate, so its BPM is computed on 22 050 samples as if they were 44.1 kHz; the
-probe read 74.9 BPM against 112.0 BPM at 44.1 kHz). Re-runnable probe (resamples in the
-decoder's ffmpeg invocation; the per-track `bpm=` line carries the evidence):
+**Criterion 1 re-run on the capped stack (2026-12-10): met at fixture scale; the original
+budget remains unmet and is superseded.** The criterion needs 13.19 tracks/min under the cap
+(19 000 tracks in 24 h). Window 20 is the longest measured window above that rate under the
+cap (window 30: 12.00, window 60: 6.56 tracks/min capped). The sweep was then re-run through
+the real pipeline on the capped stack (§8 steps 1–3 with a freshly built image, api/worker/
+postgres each verified `NanoCpus=1000000000` / 1 GB; `SEED_COUNT=40` with
+`SEED_DATABASE_URL`/`SEED_DOCKER_VOLUME` set, `pnpm exec tsx scripts/seed-real-library.ts`, the
+`deploy/loadtest` overlay, sweep triggered by restarting the worker as above): 40/40 rows
+`done` (`source = 'essentia'`, `analyzer_version` ending `+window20s`), first→last
+`analyzed_at` span 143.8 s over 39 intervals = **16.27 tracks/min steady-state (3.69 s/track)**,
+restart→40th row ≤166 s by 15 s polling (boot and enqueue included). At 16.27 tracks/min a
+24 h run covers ≈23 400 tracks, above the 19 000 the criterion asks — the same sampling shape
+as the original 21-row measurement (21 rows in 607 s), now from the other side. The full
+20 000-track capped sweep was not run (≈20 h at this rate), and the rate is one sine fixture's,
+so the claim is exactly as wide as that evidence: **met on this fixture, content-dependence
+unstated by any measurement in this repository.** No feature-quality evaluation exists for
+any window length, so the 20 s default rests on the criterion's rate, not on summarisation
+quality (ADR-0012 amendment). The original 1–3 s/track budget was never met for whole-file
+analysis (10.28 s/track host, 24.99 s/track capped whole-decode above) and is not met by the
+20 s default under the cap either (3.69 s/track); ADR-0012 replaces it with these measured
+per-window costs. The sample rate is not the variable that decides this: every figure above
+is at the same 44.1 kHz decode and only the analysed length changes. The 22 050 Hz candidate
+was rejected in the amendment (RhythmExtractor2013's wrapper passes no sample rate, so its
+BPM is computed on 22 050 samples as if they were 44.1 kHz; re-measured 2026-12-10 the probe
+read 74.9 BPM in 6.50 s against 112.0 BPM in 11.76 s at 44.1 kHz). Re-runnable probe
+(resamples in the decoder's ffmpeg invocation; the per-track `bpm=` line carries the evidence):
 `pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050` against
-the same command with `--sample-rate 44100`.
+the same command with `--sample-rate 44100`. A terminally failed re-analysis now clears the
+previous window's features/embedding and writes `source = 'none'`,
+`analyzer_version = 'none'` (asserted in `apps/worker/src/features/features.test.ts` and
+`apps/worker/test/integration/features.test.ts`), so a `failed` row never keeps stale
+window features.
 
 ## 7. Desktop testing
 
@@ -1184,7 +1202,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | `schemathesis`/`prism` not installed (the `redocly`/`oasdiff` half of this row closed 2026-12-10: `pnpm contract:lint` runs in `verify`, and the `contract-breaking` job runs oasdiff on PRs, exercised locally with a deliberate breaking change, §5; the job had not yet run on a hosted runner at the time of writing) | M3 "the `oasdiff` gate has been exercised" | A nightly seeded-stack job to host schemathesis (seeded fixture DB, auth, stateful sequences) plus its Python toolchain (§5, §9.1) |
 | `pnpm audit` wired weekly but non-blocking (the "no nightly or release workflow" half of the original row is stale: the tag-only `release` job exists, CI_CD §8; `audit.yml` runs Mondays, `continue-on-error` while findings are non-zero — 36 at 2026-12-10, §2) | M2/M3 §9 rows | Zero findings or an `audit-exceptions.json`, then drop `continue-on-error` |
 | §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and no cold-start measurement. The real-file tools now exist (`scripts/seed-real-library.ts`, `scripts/bench-organise.ts`) and §6.1 records organise and analysis at 20 000 real files; the Pi 5 import number and the desktop cold start are still absent | M3 perf | Measure import on a Pi 5 and the desktop cold start (§6 rows); the organise and analysis numbers are recorded |
-| Audio features: **missed** on the 1 CPU cap — 2.1 tracks/min (28.9 s per 180 s track), so a 24 h run covers ≈14.5 % of 20 000, not 95 % (§6.1, ROADMAP M4 exit 1) | M4 exit 1 | Amend ADR-0012's 1–3 s/track budget with the measured cost, then choose an analysis window or a 22 050 Hz analysis rate and re-run the sweep |
+| ~~Audio features: missed on the 1 CPU cap~~ closed 2026-12-10: ADR-0012 amended with the measured cost qualified per window at 44.1 kHz (whole-decode 10.28 s/track host / 24.99 s/track capped; the 1–3 s/track budget was never met whole-file and is superseded, not claimed met), the loudest-window analyser shipped behind `ANALYSIS_WINDOW_SECONDS` (default 20 s — the longest window measured above exit criterion 1's 13.19 tracks/min under the cap; 22 050 Hz rejected, BPM 74.9 vs 112.0 on the probe), a terminally failed re-analysis asserted to clear previous features/source/version (`apps/worker/src/features/features.test.ts`, `apps/worker/test/integration/features.test.ts`), and the capped sweep re-run at fixture scale through the real pipeline (deploy/loadtest overlay: 40/40 `done` essentia `+window20s`, 143.8 s first→last `analyzed_at` = 16.27 tracks/min ≈ 23 400 in 24 h, §6.1) | M4 exit 1 | Nothing further at fixture scale; the full 20 000-track capped sweep (≈20 h) and a feature-quality evaluation for the 20 s default remain unrun, and essentia's content-dependent cost on music is unmeasured — the criterion is met on the sine fixture, not established for music |
 | Search correctness is asserted (top 3 for 50 hand-written queries) over a 60-track synthetic catalogue, not the 20k fixture, and `pnpm bench:load` has no `/search` phase, so the `p95 < 200 ms` half of the M3 exit criterion is unmeasured | M3 exit 1 (ROADMAP) | ~~Add a search phase~~ closed 2026-12-10: the phase exists and the 20k run measured **p95 990.9 ms**, so the criterion is **missed, not unmeasured** — 0 empty results and 0 top-3 misses over five benchmark queries, so the gap is latency. ~~Fix the query (three candidates in [LOAD_TEST §7.5](LOAD_TEST.md)) and re-run~~ done: the query fix landed (per-branch margin caps with deterministic retention — exact branch ranked by `ts_rank` inside a lowest-id margin, trigram margins tie-completed by id, scores ordered `score DESC, id ASC` per API.md §6 — asserted in `apps/api/test/integration/search.test.ts`), and the capped-stack rerun closed 2026-12-10 (run7, LOAD_TEST §8 steps 1–6 then `pnpm exec tsx scripts/load-test.ts --run --browse-under-import`): **search p95 63.7 ms over 229 requests, worst query kind 68.6 ms, 0 empty results, 0 top-3 misses** — so the search half of M3 exit 1 is **met** on this fixture (run5's 990.9 ms stands in LOAD_TEST §7.5 as the pre-fix measurement). ~~The "browse p95 under 250 ms while 200 files import" half is still unmeasured~~ closed 2026-12-10: the opt-in `--browse-under-import-only` phase measured browse p95 23.5 ms over 798 requests while 200 files imported ([LOAD_TEST §7.7](LOAD_TEST.md)) |
 | No client consumes `GET /server/stats/year-in-review`, and radio starts only from a track although the contract accepts `album` and `artist` seeds (`seedType`): `apps/desktop/src/renderer/src/components/TrackDetailPanel.tsx` and `apps/mobile/src/features/library/presentation/TrackDetailScreen.tsx` are the only entry points | M3 stats surface and the M4 radio surface (ADR-0012 names any track/artist/album) | A year-in-review surface (or a recorded deferral) and album/artist radio entry points; both are additive under the contract |
 | ~~`search_doc` writers unasserted~~ closed 2026-12-10: `apps/api/test/integration/search-doc.test.ts` uploads `08-accented.mp3` (`Jóga / Björk / Homogenic`) through the real pipeline and asserts the stored lexemes are `joga`/`bjork`/`homogenic` with no accented survivor, then `PATCH`es the row and asserts the vector was recomputed for title, album and credited artist. The `0006_search_tuning.sql` backfill on rows written before the writer change is still verified by that migration's SQL alone | M1 "every route has an integration test" for `GET /search` | Nothing code-side; the backfill half is a one-time migration and would need a frozen pre-0006 fixture to test, which the repo does not keep |

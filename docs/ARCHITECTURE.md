@@ -450,14 +450,14 @@ Non-obvious choices:
 - **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
   decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s — the decode cap, unchanged), then
   `selectAnalysisWindow` (`apps/worker/src/features/signal.ts`) selects the loudest
-  `ANALYSIS_WINDOW_SECONDS` of the decoded signal (default 60 s, range 10–300; candidate starts
+  `ANALYSIS_WINDOW_SECONDS` of the decoded signal (default 20 s, range 10–300; candidate starts
   every 1 s plus the end-aligned start, earliest wins ties; 300 = the whole decode). Essentia.js
   (WASM) and the fallback estimators run over that window only, and **all seven stored columns
   (`bpm`, `key`, `scale`, `energy`, `valence`, `loudness`, `danceability`) plus the 512-dim
   mel-band embedding describe the window**, not the whole track: energy and loudness read higher
   than whole-track values on tracks with quiet passages, and the embedding's 16 time segments tile
   the window (ADR-0012 amendment, 2026-12-10). `analyzer_version` carries a `+window<N>s` suffix
-  recording the configured window (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window60s`); rows
+  recording the configured window (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window20s`); rows
   without the suffix are pre-window whole-decode rows, and rows under different suffixes are not
   comparable with each other — cosine similarity and the feature envelope are meaningful only
   among rows sharing the same suffix. Valence is a BerryDisco heuristic over the window (core

@@ -253,15 +253,16 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   pipeline under the 1 CPU cap** — 2.1 tracks/min, not 20–60. The 1–3 s budget is not what
   `essentia.js` costs at 44.1 kHz on a whole file ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).
   *Amended 2026-12-10 ([ADR-0012](../adr/0012-recommendations-approach.md)): the budget above is
-  replaced by the measured cost, and analysis now summarises the loudest 60 s window
-  (`ANALYSIS_WINDOW_SECONDS`, default 60) — 13.10 tracks/min host-uncapped on a 12-track bench
-  against 5.18 whole-decode, measured in TESTING.md §6.1. **The 1–3 s/track budget was never
-  met for whole-file analysis and the new default does not meet it either: window 60 is 4.58 s/track average
-  (4.46 s steady-state, ≈11 s/track extrapolated under the 1 CPU cap); window 30 meets the top
-  of the budget (3 s) on that host host-uncapped only (2.86 s/track, at the same 44.1 kHz
-  decode — the analysed length, not the sample rate, is what changes) and is not the
-  default because feature quality is unmeasured for both 30 s and 60 s — the default rests on tracks/min and coverage, not on the budget.** The capped
-  20k sweep was not re-run, so exit criterion 1 below is not claimed met.*
+  replaced by the measured cost qualified per window at the unchanged 44.1 kHz decode
+  (whole-decode 10.28 s/track host / 24.99 s/track capped steady-state on a 180 s fixture;
+  **the 1–3 s/track budget was never met for whole-file analysis and is superseded, not
+  claimed met**), and analysis now summarises the loudest window
+  (`ANALYSIS_WINDOW_SECONDS`, default 20 — the longest window measured above exit criterion
+  1's 13.19 tracks/min under the cap: 16.26 tracks/min capped bench, 16.27 tracks/min through
+  the capped pipeline; window 30 measured 12.00 and window 60 6.56 tracks/min capped). The
+  22 050 Hz candidate was rejected (probe BPM 74.9 vs 112.0 at 44.1 kHz). Feature quality is
+  unmeasured for every window length, so the default rests on the criterion's rate, not on
+  summarisation quality (TESTING.md §6.1).*
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
   or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces
   the `media.derivative` queue and its consumer together — M1 ships neither.
@@ -282,11 +283,12 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through
    the pipeline under the 1 CPU cap (28.9 s per 180 s track, worker saturated): ≈2 900 tracks in
    24 h = **14.5 %** of 20 000, against 95 % → roughly 161 h for the library
-   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Window amendment 2026-12-10: loudest-60 s
-   analysis measured at 13.10 tracks/min host-uncapped (12 × 180 s, `pnpm bench:analysis`);
-   the capped 20k sweep was not re-run, so coverage in 24 h under the cap remains **not met
-   as measured** — an extrapolation from the capped/host ratio gives ≈39 %, which is not a
-   measurement and is not claimed here as one.*
+   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Window amendment and capped re-run
+   2026-12-10: loudest-window analysis (default 20 s) measured at **16.27 tracks/min through
+   the capped pipeline** over 40 real 180 s files (143.8 s first→last `analyzed_at`, 40/40
+   `done`), ≈23 400 tracks in 24 h against 19 000 needed — coverage in 24 h is **met at
+   fixture scale** (one generated sine fixture; the full 20 000-track capped sweep, ≈20 h,
+   was not run, and content-dependent cost on music is unmeasured).*
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
    the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
    items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`

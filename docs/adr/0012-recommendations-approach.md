@@ -134,67 +134,58 @@ not the response shape — and until it lands, "sounds like" is not a claim any 
 
 Status stays **Accepted** and the decision above is unchanged. This amendment corrects the
 budget in "Negative / accepted costs" (≈1–3 s per track) and records the windowing it forced.
+It is a dated amendment, not a rewrite of the original text above.
 
-**Measured cost.** Through the capped pipeline a 180 s track cost 28.9 s (2.1 tracks/min);
-`essentiaFeatures` alone on an uncapped host cost 10–12 s ([`../qa/TESTING.md`](../qa/TESTING.md)
-§6.1). On this host, 2026-12-10 (`pnpm bench:analysis`, 12 hard-linked copies of the
-`seed-real-library` 180 s MP3, one core pinned with `taskset -c 0`, no CPU quota; decode +
-essentia + embedding, the functions `analyzeTrack` composes): whole-decode (window 300)
-11.58 s/track average, **5.18 tracks/min**. That bench is one generated 220 Hz sine run
-twelve times; essentia's rhythm/key work is content-dependent, so content-dependent cost
-on music is not measured here and the rates below are that sine's, not a property of music.
-**Outcome against the original budget, stated plainly: the 1–3 s/track budget was never met
-for whole-file analysis, and it is not met by the new default either.** The sample rate is
-not the variable that decides this: every figure below is at the same 44.1 kHz decode, and
-only the analysed length changes. Window 60 (below) measures 4.58 s/track average (4.46 s
-steady-state) on this host — 4.5 s/track, about 50 % over the top of the budget — and
-≈11 s/track extrapolated under the 1 CPU cap. Window 30, at the same 44.1 kHz rate, measures
-2.86 s/track host-uncapped and so meets the top of the budget (3 s) on this host only
-(extrapolated ≈7.1 s/track capped, still short of exit criterion 1's 13.19 tracks/min under
-the cap, and not the default). So the budget does not hold for a whole file at 44.1 kHz,
-on either host, and windowing to the 60 s default does not restore it; the amendment
-replaces the budget with the measured cost, it does not claim compliance. (An earlier
-wording of this paragraph made the claim about the sample rate itself, which contradicted
-the window-30 figure below, measured at that same rate; the correction is to the scope of
-the claim, not to any measured number.)
+**Measured cost, qualified by window and rate.** Through the capped pipeline a whole-decode
+180 s track cost 28.9 s (2.1 tracks/min); `essentiaFeatures` alone on an uncapped host cost
+10–12 s ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). Re-measured 2026-12-10 with
+`pnpm bench:analysis` (6 hard-linked copies of the `seed-real-library` 180 s 220 Hz sine MP3;
+decode → window → essentia → embedding, the functions `analyzeTrack` composes; steady-state
+means tracks 2–6, after the first track's WASM load): host one core pinned
+(`taskset -c 0`, no quota) whole-decode 10.28 s/track steady-state, window 60 4.14 s/track,
+window 30 2.55 s/track, window 20 2.02 s/track; under a real 1 CPU / 1 GB cap
+(`docker run --cpus=1 --memory=1g`, same image the capped stack runs) whole-decode
+24.99 s/track, window 60 9.14 s/track, window 30 5.00 s/track, window 20 3.69 s/track.
+Every figure is at the same 44.1 kHz decode; only the analysed length changes, so the
+sample rate is not the variable that decides the budget. **Outcome against the original
+budget, stated plainly: the 1–3 s/track budget was never met for whole-file analysis at
+44.1 kHz on either host.** This amendment therefore replaces that budget with the measured
+per-window costs above; it does not claim the original budget was met. The bench fixture is
+one generated sine run six times: essentia's rhythm/key work is content-dependent, so
+content-dependent cost on music is not measured here and these rates are that sine's, not a
+property of music. Feature values from a pure tone are meaningless and are not quoted.
 
-**Candidate rejected: a 22 050 Hz analysis rate.** Halving the rate on the same 180 s probe
-(essentia only, this host) took 5.04 s against 11.45 s at 44.1 kHz — but the downsampled signal
-read 74.9 BPM where the same signal at 44.1 kHz read 112.0 BPM. RhythmExtractor2013's wrapper
-passes no sample rate, so its BPM would be computed on 22 050 samples as if they were 44.1 kHz;
-the other three algorithms do take a `sampleRate` (`node_modules/essentia.js/dist/core_api.d.ts:141, 562, 1083`:
-LoudnessEBUR128, Danceability, KeyExtractor) but the call sites deliberately pass no positional
-arguments, so a rate would have to be threaded through three places — KeyExtractor's list is
-fifteen slots long — with no coverage for the WASM abort path (`apps/worker/src/features/essentia.ts`).
-Stored numbers at 22 050 would not mean what the 44.1 kHz rows mean. Rejected. Re-runnable
-probe: `pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050`
-(resamples in the decoder's ffmpeg invocation; compare `--sample-rate 44100`).
+**Candidate rejected: a 22 050 Hz analysis rate.** Re-measured 2026-12-10 on the same probe
+(`scripts/bench-analysis.ts --window 300 --count 1`): at 22 050 Hz essentia took 6.50 s and
+read 74.9 BPM; at 44 100 Hz it took 11.76 s and read 112.0 BPM. RhythmExtractor2013's wrapper
+passes no sample rate, so its BPM is computed on 22 050 samples as if they were 44.1 kHz;
+the other algorithms take a `sampleRate` but the call sites deliberately pass no positional
+arguments, so a rate would have to be threaded through them with no coverage for the WASM
+abort path (`apps/worker/src/features/essentia.ts`). Stored numbers at 22 050 would not mean
+what the 44.1 kHz rows mean. Rejected. Re-runnable probe:
+`pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050` against
+`--sample-rate 44100` (the per-track `bpm=` line is the evidence).
 
-**Chosen: the loudest window, behind `ANALYSIS_WINDOW_SECONDS` (default 60, range 10–300).**
+**Chosen: the loudest window, behind `ANALYSIS_WINDOW_SECONDS` (default 20, range 10–300).**
 The decoder still returns at most the first 300 s; `selectAnalysisWindow` then picks the
 highest-energy window (candidate starts every 1 s plus the end-aligned start, earliest wins
-ties). Measured on the same bench: window 60 → 4.58 s/track average (4.46 s steady-state,
-after the first track's WASM load), **13.10 tracks/min host-uncapped, 2.53× the whole-decode
-rate**; window 30 → 2.86 s/track average, 21.00 tracks/min host-uncapped — the one
-configuration that meets 3 s/track on this host (see "Measured cost" above). Window 30 is
-available by configuration but is not the default. The argument against it is **not** that
-its feature quality is unmeasured while 60 s is measured: no feature-quality measurement in
-this repository says 30 s summarises a track as well as 60 s does, and none says 60 s
-summarises a track well either — the absence of evidence applies to both. The default is
-therefore not evidence-based against the 1–3 s criterion, and is not claimed to meet it.
-It is justified only against tracks/min and coverage: 60 s retains twice the signal of a
-30 s excerpt (which is typically a single chorus or drop) for 2.53× the whole-decode rate,
-while 30 s would meet 3 s only host-uncapped — extrapolated ≈7.1 s/track under the cap it
-still misses exit criterion 1 — so trading coverage for 30 s buys compliance with a budget
-this amendment supersedes, not compliance with the exit criterion, on the basis of a
-feature-quality trade nobody has measured. Revisit the default when a feature-quality
-evaluation exists. Window 300 reproduces the pre-amendment behaviour.
+ties). The default is the longest measured window that meets exit criterion 1 under the
+1 CPU cap: window 20 measured 3.69 s/track capped (16.26 tracks/min, above the 13.19
+tracks/min the criterion needs) where window 30 measured 5.00 s/track capped
+(12.00 tracks/min, short of it) and window 60 measured 9.14 s/track capped (6.56 tracks/min).
+No feature-quality measurement in this repository says 20 s summarises a track as well as
+60 s does, and none says 60 s summarises a track well either — the absence of evidence
+applies to every window. The default is therefore justified against the exit criterion's
+rate, not against feature quality, and it should be revisited when a feature-quality
+evaluation exists. Operators may raise `ANALYSIS_WINDOW_SECONDS` (30/60/300 cost the capped
+rates above) accepting that backfill then misses the 24 h criterion. Window 300 reproduces
+the pre-amendment whole-decode behaviour.
 
 **What the stored numbers now mean.** `bpm`, `key`, `scale`, `energy`, `valence`, `loudness`,
 `danceability` and the embedding all describe the selected window, not the whole track:
 loudness and energy read higher than whole-track values on tracks with quiet passages, and
 the embedding's 16 time segments tile the window. Rows analysed under the window carry a
-`+window<N>s` suffix in `analyzer_version` (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window60s`);
+`+window<N>s` suffix in `analyzer_version` (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window20s`);
 rows without the suffix are whole-decode rows and are **not comparable** with windowed ones.
 Comparability holds only within one suffix: a `+window30s` row and a `+window120s` row are as
 incomparable as a whole-decode row, so cosine similarity and the feature envelope compare like
@@ -205,23 +196,31 @@ still skipped), so upgrading with an analysed library, or later changing
 `ANALYSIS_WINDOW_SECONDS`, re-analyses the library on the next sweep and the mixed state
 repairs itself — no manual clearing of `track_features` is needed. If that re-analysis
 exhausts its attempts, the terminal `failed` upsert clears the previous window's feature
-columns, embedding, `source` and `analyzer_version` (`source = 'none'`,
-`analyzer_version = 'none'`): a failed row never keeps a prior window's essentia (or
-fallback) numbers under a `failed` status.
+columns and nulls the embedding, and writes `source = 'none'` with
+`analyzer_version = 'none'` (the sentinel migration `0006` defines for failed rows, where
+both are meaningless because no analysis produced the row): a failed row never keeps a prior
+window's essentia or fallback numbers, source or version under a `failed` status. Asserted in
+`apps/worker/src/features/features.test.ts` (unit, over a recording fake `sql`) and in
+`apps/worker/test/integration/features.test.ts` (real database row).
 
 **Quiet intros.** The loudest-window search is the mitigation: an intro quieter than the
 music after it is skipped, up to the 300 s decode cap. The accepted cost is the remainder —
-with the 60 s default, an intro longer than 240 s still occupies the head of every candidate
-window the search can reach, and such a track is summarised by its best 60 s window inside
+with the 20 s default, an intro longer than 280 s still occupies the head of every candidate
+window the search can reach, and such a track is summarised by its best 20 s window inside
 the first 300 s, intro included. A track that is quiet throughout is summarised as-is
 (earliest window on ties, which for uniform energy is the first).
 
-**Exit criterion 1 is not claimed met.** ≥95 % of 20 000 tracks in 24 h needs 13.19 tracks/min
-under the 1 CPU cap. The bench above is a 12-track host run, not that sweep, and no 20 000-track
-capped sweep was re-run for this amendment. Extrapolating the §6.1 capped/host ratio
-(28.9 s capped against ≈11.6 s host whole-decode) onto the 4.46 s steady-state window-60
-track gives ≈11 s/track capped, ≈5.4 tracks/min, ≈39 % in 24 h — an extrapolation from
-measured ratios, not a measurement, and still short of the criterion (TESTING.md §6.1,
-ROADMAP M4 exit criterion 1). Closing the rest needs a measured step this amendment does not
-take: a shorter default window with a feature-quality evaluation, parallel analysis
-(`features.analyze` is `batchSize: 1`), or a cheaper analyser.
+**Exit criterion 1, re-run on the capped stack 2026-12-10.** ≥95 % of 20 000 tracks in 24 h
+needs 13.19 tracks/min under the 1 CPU cap. The capped sweep was re-run at fixture scale
+through the real pipeline (deploy/loadtest overlay, api/worker/postgres each verified
+`NanoCpus=1000000000`, `SEED_COUNT=40` real 180 s files, sweep triggered by restarting the
+worker, as in TESTING §6.1): 40/40 rows `done` (`source = 'essentia'`, `+window20s`), first→last
+`analyzed_at` span 143.8 s over 39 intervals = **16.27 tracks/min steady-state (3.69 s/track)**,
+matching the capped bench's window-20 rate; restart→40th row took ≤166 s including boot and
+enqueue. At that measured rate 24 h covers ≈23 400 tracks — above 19 000 — so the rate half of
+exit criterion 1 is **met on this fixture**, with the sine-fixture and content-dependence
+caveats above stated rather than smoothed over. The full 20 000-track capped sweep was not
+run (at 16.27 tracks/min it is ≈20 h of wall clock); the claim rests on the measured rate
+over 40 real pipeline rows, the same sampling shape as the original 21-row measurement in
+§6.1, now from the other side of the criterion. Resume-after-restart remains met (a
+matching-suffix `done` row is skipped before decoding).
