@@ -201,6 +201,23 @@ section claims either is tested or signed.
   scoring, is not bounded by the caps. That is not the capped-stack p95, and M3 exit
   criterion 1 is not claimed met — see `docs/qa/LOAD_TEST.md` §7.5.
 
+- **`GET /search` branch retention is now deterministic and margin-bounded in every branch.**
+  Two review findings on the entry above are closed. The exact branch no longer ranks its
+  whole `tsquery` match set: it takes the 2 000 lowest-id matches and keeps the best 500 by
+  `ts_rank` (ties on id) inside that margin — identical retention for match sets up to the
+  margin, and beyond it a high-`ts_rank` row with a high id can be cut before scoring. On a
+  synthetic 23 000-row catalogue the `Bench Artist` exact branch fell from 72.162 ms
+  (parallel sequential scan plus top-N heapsort over 20 000 matches) to 12.689 ms
+  (primary-key scan stopping at the margin), `EXPLAIN (ANALYZE, BUFFERS)` on uncapped local
+  Postgres. The trigram branches complete their margin's boundary tie by id (the cap
+  lowest-id rows at the boundary distance, fetched only when a tie straddles the margin
+  cut), so membership honours API.md's "ties break on id" under any plan; with 3 000
+  identical `title_key`s the retained 500 previously differed between the GiST and
+  sequential-scan plans and now agree. Through `searchLibrary` on the same catalogue
+  (medians of five calls): `Bench Artist` 105 → 62 ms, `Bench Track 12345` 47 → 60 ms,
+  `Bench Album 42` 47 → 48 ms. Still not the capped-stack p95; M3 exit criterion 1 remains
+  unclaimed until the capped rerun — see `docs/qa/LOAD_TEST.md` §7.5.
+
 - **The load test measures `GET /search` and radio, and search misses its target.** Two new phases
   in `scripts/load-test.ts` answer ROADMAP M3 exit criterion 1 and M4 exit criterion 2 against the
   seeded 20k catalogue. Measured 2026-12-10 under 1 CPU / 1 GB per container: radio p95 37.8 ms

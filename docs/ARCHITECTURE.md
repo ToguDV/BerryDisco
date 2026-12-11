@@ -429,8 +429,10 @@ Non-obvious choices:
   `ts_rank`, trigrams by `<->` distance through the GiST indexes of migration
   `0008_search_gist_indexes.sql`) and album/artist similarity is scored only for candidate
   rows through candidate-driven primary-key joins, so scoring work scales with the capped
-  candidate set; candidate generation can still grow with the catalogue (the exact branch
-  sorts its GIN match set when `ts_rank` ties), measured at 20k/60k tracks in
+  candidate set; candidate generation can still grow with the catalogue (every branch
+  fetches an index-ordered margin of at most four times its cap — the exact branch ranks
+  `ts_rank` only inside a lowest-id margin, and a trigram margin's boundary tie is
+  completed by id — rather than ranking its whole match set), measured at 20k/60k tracks in
   docs/qa/LOAD_TEST.md section 7.5.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).

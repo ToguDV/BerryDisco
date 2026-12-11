@@ -350,14 +350,37 @@ artist however relevant they are), and album/artist similarity is computed only 
 rows, so scores for retained rows are exactly the old scores. The trigram branches fetch four
 times the cap through the GiST KNN scan and re-sort by `(distance, id)`: ordering the GiST
 scan by `(distance, id)` directly loses the ordered scan (measured locally as a sequential
-scan plus top-N sort of every `%` match, ~120 ms on the 20k catalogue), and the re-sort keeps
-membership deterministic within the fetched margin. The margin cut itself is not id-ordered
-(the inner queries order by distance alone), so a distance tie straddling the margin cut can
-make the retained rows differ between executions or plans. The exact branch's cap is score-blind where `ts_rank` ties: for a correctly
-spelled query whose vector matches most of the catalogue (this fixture's `Bench Artist`
-matches all 20 000 rows, every `ts_rank` identical) it keeps the 500 lowest ids, so a row its
-title similarity would have promoted can be cut, and the branch pays a top-N sort of its
-match set. Local measurement (not the capped stack): on an uncapped local
+scan plus top-N sort of every `%` match, ~120 ms on the 20k catalogue). Retention is
+deterministic in every branch, margin included:
+
+- Trigram branches complete the boundary tie. The GiST scan returns equal-distance rows in
+  index order, so a flat margin cut keeps a plan-dependent set whenever a distance tie
+  straddles it (measured locally with 3 000 identical `title_key`s: the retained 500 had
+  md5 `faf1034481ebe650c47c3c268088dc94` under the GiST plan and
+  `362b483067e1828d97249d0e68692182` under a sequential-scan plan). Each branch now reads
+  the boundary distance — the cap-th row of the margin in `(distance, id)` order — and,
+  only when the margin's last distance equals it, fetches the cap lowest-id rows at
+  exactly that distance through a primary-key-ordered scan before keeping its cap best by
+  `(distance, id)`. After the fix both plans above return
+  `362b483067e1828d97249d0e68692182`, the md5 of the 500 lowest ids. When no tie straddles
+  the cut the tie fetch is limited to zero rows.
+- The exact branch ranks a bounded margin, not its whole match set. It first takes the
+  2 000 lowest-id matches, then keeps the best 500 of those by `ts_rank` with an `id`
+  tiebreak, so `ts_rank` is computed at most 2 000 times per search. For `Bench Artist`
+  (20 000 matches, every `ts_rank` tied) the old form was a parallel sequential scan plus
+  a top-N heapsort over all matches (**72.162 ms**, `EXPLAIN (ANALYZE, BUFFERS)` on a
+  synthetic 23 000-row catalogue: the 20 000-row bench shape plus 3 000 identical-title
+  rows); the margin form is a primary-key index scan that stops after 2 000 matches
+  (**12.689 ms**, same catalogue and query). A match set of at most 2 000 rows keeps
+  exactly the old retention; beyond the margin, a high-`ts_rank` row with a high id can
+  now be cut before scoring, extending the disclosed tie case above. The planner picks
+  the margin fetch per query (primary-key scan when matches are dense, GIN bitmap scan
+  plus a top-N sort by id when they are sparse), and through `searchLibrary` on the same
+  23 000-row catalogue (medians of five calls, before → after): `Bench Track 12345`
+  47 → 60 ms, `Bench Artist` 105 → 62 ms, `Bench Album 42` 47 → 48 ms, `Bench Trak 12345`
+  49 → 52 ms. The identical-title misspelling above costs 26 → 91 ms locally: its tie
+  fetch scans in id order and this fixture's tied ids cluster after all 20 000 bench ids,
+  the worst case for that fetch; a normal query pays no tie fetch at all. Local measurement (not the capped stack): on an uncapped local
 Postgres with a synthetic 20 000-row catalogue inflated the way §6 describes, `EXPLAIN (ANALYZE,
 BUFFERS)` of the tracks-group query through its `page` CTE (the final `SELECT_TRACK`
 projection omitted, the same truncation before and after) for `Bench Track 12345`, three runs
@@ -390,10 +413,10 @@ is that per-search work is now independent of catalogue size. Measured with the 
 `searchLibrary` (bind parameters, full query, medians of five calls, same synthetic
 catalogue inflated to 60 000 tracks): `Bench Track 12345` 43.4 ms at 20k, 66.7 ms at 60k;
 `Bench Artist` 99.6 ms, 259.5 ms; `Bench Album 42` 44.3 ms, 99.9 ms. The remaining growth
-is in candidate generation, not scoring: the exact branch sorts its GIN match set by
-`ts_rank` before its cap (`Bench Artist` matches every row, all `ts_rank` values tie),
-the GiST margin traversal deepens with the index, and the album branch scans the tracks
-of its matched albums. "Bounded" in this section therefore means: scoring work scales
+is in candidate generation, not scoring: the GiST margin traversal deepens with the
+index, the album branch scans the tracks of its matched albums, and a dense exact match
+set is fetched up to its 2 000-row margin (then ranked only inside it, per the exact-margin
+fix above). "Bounded" in this section therefore means: scoring work scales
 with the capped candidate set (at most 500 rows per exact/title/album branch, 1 000 for
 the artist branch); it does not mean a query over a larger catalogue costs the same.
 Local synthetic-catalogue numbers only, **not** the capped-stack p95; the criterion is

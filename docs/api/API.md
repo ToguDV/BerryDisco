@@ -218,7 +218,11 @@ The response echoes the normalised query (NFKC, lower-cased, inner whitespace co
 The tracks group scores a bounded candidate set (at most 500 rows per candidate branch for
 the exact, title and album branches, and up to 1 000 rows for the artist branch), so a group
 whose candidate set is exhausted returns `nextCursor: null` even when more rows in the library
-would match.
+would match. Retention inside each branch is deterministic: the exact branch ranks by
+`ts_rank` (ties on id) within its lowest-id 2 000-row margin, and the trigram branches keep
+by `(distance, id)` with any boundary tie completed by id, so a tie straddling a cap cannot
+make membership depend on the plan. A row beyond the exact margin can still be cut before
+scoring however high its `ts_rank` would have ranked.
 ## 7. Upload protocol
 ### 7.1 Two-step and resumable
 
