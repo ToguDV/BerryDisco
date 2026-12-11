@@ -148,7 +148,7 @@ describe('the year in review', () => {
     expect(mockPush).toHaveBeenCalledWith('/library/track/t1');
   });
 
-  it('renders nothing for a year with no plays, and keeps its own failure separate', async () => {
+  it('says "Not enough plays yet" for a year with no plays, and keeps its own failure separate', async () => {
     const quiet = await renderStats(
       repositoryWith({
         yearInReview: async () => ({
@@ -164,7 +164,9 @@ describe('the year in review', () => {
         }),
       }),
     );
-    expect(quiet.queryByText('Year in review · 2026')).toBeNull();
+    expect(quiet.getByText('Year in review · 2026')).toBeTruthy();
+    expect(quiet.getByText('Not enough plays yet')).toBeTruthy();
+    expect(quiet.queryByTestId('stats-year-fact-plays')).toBeNull();
     expect(quiet.getByTestId('stats-track-t1')).toBeTruthy();
 
     const failing = await renderStats(
@@ -176,6 +178,28 @@ describe('the year in review', () => {
     );
     expect(failing.getByText(failureMessage(serverFailure(500, 'internal_error')))).toBeTruthy();
     expect(failing.getByTestId('stats-track-t1')).toBeTruthy();
+  });
+  it('applies the thirty-play floor to the year section, like the rankings', async () => {
+    const view = await renderStats(
+      repositoryWith({
+        yearInReview: async () => ({
+          year: 2026,
+          playCount: 12,
+          totalMsPlayed: 720_000,
+          completedCount: 5,
+          uniqueTrackCount: 4,
+          uniqueAlbumCount: 2,
+          uniqueArtistCount: 1,
+          byMonth: [{ month: 1, playCount: 12, totalMsPlayed: 720_000 }],
+          topTracks: [],
+        }),
+      }),
+    );
+
+    expect(view.getByText('Year in review · 2026')).toBeTruthy();
+    expect(view.getByText('Not enough plays yet')).toBeTruthy();
+    expect(view.queryByTestId('stats-year-fact-plays')).toBeNull();
+    expect(view.queryByTestId('stats-year-month-1')).toBeNull();
   });
 });
 

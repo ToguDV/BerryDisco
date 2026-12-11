@@ -34,7 +34,8 @@ export type StatsRepository = {
   tracks(window?: StatsWindow): Promise<TrackStat[]>;
   albums(window?: StatsWindow): Promise<AlbumStat[]>;
   artists(window?: StatsWindow): Promise<ArtistStat[]>;
-  yearInReview(year?: number): Promise<YearInReview>;
+  /** The server's current calendar year: no year selector is shipped (DESIGN.md screen 19). */
+  yearInReview(): Promise<YearInReview>;
 };
 
 function text(value: unknown): string {
@@ -108,10 +109,8 @@ export class ApiStatsRepository implements StatsRepository {
     }));
   }
 
-  async yearInReview(year?: number): Promise<YearInReview> {
-    const review = await this.apiClient.request<WireYearInReview>('/server/stats/year-in-review', {
-      query: { year },
-    });
+  async yearInReview(): Promise<YearInReview> {
+    const review = await this.apiClient.request<WireYearInReview>('/server/stats/year-in-review');
     return {
       year: count(review.year),
       playCount: count(review.playCount),

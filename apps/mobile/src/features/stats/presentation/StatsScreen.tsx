@@ -10,8 +10,10 @@
  * picture of the ranking, not of the listening (`DESIGN.md` R2: no decoration). A play count and
  * a duration are what the data supports.
  *
- * The year section is the stated exception to the thirty-play floor (DESIGN.md row 19):
- * it appears with the first play of the year. The floor applies to the three rankings.
+ * The year section shares the thirty-play floor with the three rankings: under it the
+ * section says `Not enough plays yet` instead of ranking a handful of plays (DESIGN.md
+ * screen 19). It covers the server's current calendar year only; no year selector is
+ * shipped, so last year's review is not reachable from this screen.
  */
 
 import { useRouter } from 'expo-router';
@@ -120,7 +122,8 @@ function YearInReviewSection({
   onOpenTrack: (trackId: string) => void;
 }) {
   const { data, loading, failure, retry } = section;
-  if (!loading && !failure && (!data || data.playCount === 0)) return null;
+  if (!loading && !failure && !data) return null;
+  const enoughPlays = data ? hasEnoughPlays([{ playCount: data.playCount }]) : false;
   const facts: { key: string; label: string; value: string }[] = data
     ? [
         { key: 'plays', label: t('stats.yearInReview.plays'), value: formatCount(data.playCount) },
@@ -154,7 +157,10 @@ function YearInReviewSection({
       />
       {loading ? <SkeletonRows count={3} /> : null}
       {failure ? <ErrorBanner message={failureMessage(failure)} onRetry={retry} /> : null}
-      {data && data.playCount > 0 ? (
+      {!loading && !failure && data && !enoughPlays ? (
+        <EmptyState icon="clock" title={t('stats.notEnoughPlays')} />
+      ) : null}
+      {data && enoughPlays ? (
         <>
           {facts.map((fact) => (
             <ListRow

@@ -18,7 +18,7 @@ import { join, relative } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react-native';
 
-import { capabilityPresent } from '@/core/capabilities';
+import { capabilityAbsent, capabilityLoading, capabilityPresent, type CapabilityGate } from '@/core/capabilities';
 import { en, t } from '@/i18n';
 
 import type { LibraryRepository } from '../data/libraryApiRepository';
@@ -185,13 +185,13 @@ describe('TrackDetailScreen copy', () => {
     };
   }
 
-  async function renderTrack(track = makeTrack()) {
+  async function renderTrack(track = makeTrack(), radioCapability: CapabilityGate = capabilityPresent) {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
     return render(
       <QueryClientProvider client={client}>
-        <TrackDetailScreen trackId={track.id} repository={repositoryWith(track)} radioCapability={capabilityPresent} />
+        <TrackDetailScreen trackId={track.id} repository={repositoryWith(track)} radioCapability={radioCapability} />
       </QueryClientProvider>,
     );
   }
@@ -205,6 +205,24 @@ describe('TrackDetailScreen copy', () => {
     expect(view.getByText('Lossless')).toBeTruthy();
     expect(view.getByText('Last played')).toBeTruthy();
     expect(view.getByText('Aphex Twin · 4:53')).toBeTruthy();
+  });
+
+  it('shows the radio action only when the recommendations capability is present', async () => {
+    const view = await renderTrack();
+    await view.findByText('Album artist');
+    expect(view.getByLabelText('Start radio')).toBeTruthy();
+  });
+
+  it('hides the radio action without the recommendations capability', async () => {
+    const view = await renderTrack(makeTrack(), capabilityAbsent);
+    await view.findByText('Album artist');
+    expect(view.queryByLabelText('Start radio')).toBeNull();
+  });
+
+  it('hides the radio action while the recommendations capability is loading', async () => {
+    const view = await renderTrack(makeTrack(), capabilityLoading);
+    await view.findByText('Album artist');
+    expect(view.queryByLabelText('Start radio')).toBeNull();
   });
 
   it('drops the year and last-played rows when the data is absent', async () => {

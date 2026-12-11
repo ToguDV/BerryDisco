@@ -22,7 +22,10 @@ section claims either is tested or signed.
   capability. Android: `Start radio` on album and artist detail beside the track action, behind
   the same capability resolved by the route. `GET /server/stats/year-in-review` now has a
   consumer: a section on the desktop Stats page and on the Android Stats screen (year totals,
-  the year's monthly rows (months with plays, titled by month name) and the year's top tracks; absent for a year with no plays, its
+  the year's monthly rows (months with plays, titled by month name) and the year's top tracks; the
+  server's current calendar year only — no year selector is shipped, so last year's review is
+  not reachable; on Android the section shares the thirty-play floor with the rankings and
+  otherwise says `Not enough plays yet`, on desktop it is absent for a year with no plays; its
   failure independent of the ranking sections). No contract change: both surfaces were already
   in `openapi.yaml` and the API integration tests already covered them.
 
