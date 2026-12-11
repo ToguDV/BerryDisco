@@ -480,6 +480,10 @@ section claims either is tested or signed.
 
 ### Fixed
 
+- **Mobile organise apply now requires typing `ORGANISE`** (salvage review F5), matching the
+  desktop gate in DESIGN.md §6; the Settings dialog previously moved files on one tap. The DSD
+  picker mapping is also keyed on the server-advertised `dsf` container id (F6), so `.dsf` files
+  are selectable when the transcode cache advertises them.
 - **A starved browse-under-import phase is a miss, not inconclusive (review findings F1–F4).**
   `browseUnderImportPass` returned `null` whenever fewer files were attempted than requested,
   so with the default 200 files and a dead worker — where the pending cap of 8 is never drained

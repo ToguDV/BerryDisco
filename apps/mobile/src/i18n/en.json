@@ -39,6 +39,8 @@
     "organise": "Organise library",
     "organiseBody": "{moves} tracks would move to their canonical paths.",
     "organiseConfirm": "Organise",
+    "organiseTypeLabel": "Type ORGANISE to confirm",
+    "organiseConfirmWord": "ORGANISE",
     "organised": "Library organised"
   },
   "playlists": {

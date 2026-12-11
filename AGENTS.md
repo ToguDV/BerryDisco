@@ -119,8 +119,8 @@ the owner too, so every change lands through a pull request (`docs/ops/CI_CD.md`
 ## 7. Verification commands
 
 ```bash
-pnpm verify            # docs:check → contract:check → contract:lint → typecheck → lint → audit:test → test → contract:types + git diff → tokens + git diff
-pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the eighteen Playwright journeys; no visible window (ADR-0020)
+pnpm verify            # docs:check → contract:check → contract:lint → typecheck → lint → audit:test → test:security → test → contract:types + git diff → tokens + git diff
+pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the nineteen Playwright journeys; no visible window (ADR-0020)
 pnpm docs:check        # broken relative links, missing anchors, ADR index, status lines
 ```
 
@@ -135,9 +135,10 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 4 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 5 | `pnpm lint` | `eslint .` (no prettier in this repo) |
 | 6 | `pnpm audit:test` | `node --test scripts/check-audit-exceptions.test.mjs`: the audit gate's matching logic over synthetic reports — expiry, stale, severity and version-range mismatch, unlisted findings, the `npm:<id>` fallback. Needs no network and no Postgres (unlike `pnpm audit:check`, which needs the registry and stays in the weekly `audit` workflow) |
-| 7 | `pnpm test` | `vitest run`: unit, integration and security (file and case counts in [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §1, so the two cannot drift apart) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
-| 8 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
-| 9 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
+| 7 | `pnpm test:security` | `vitest run apps/api/test/security`: the §4 security suite alone, so CI reports a security-specific result before the full run (the same cases run again inside step 8) |
+| 8 | `pnpm test` | `vitest run`: unit, integration and security (file and case counts in [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §1, so the two cannot drift apart) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 9 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
+| 10 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
 Not covered by `verify`, and therefore run by hand when you touch that area: `pnpm --dir
 apps/mobile typecheck`, `pnpm --dir apps/mobile test` and `pnpm --dir apps/mobile test:e2e:design` in
@@ -162,8 +163,11 @@ media session and the expo-sqlite driver round-trip) are named in TESTING.md §8
 them as tested.
 
 Documentation-only changes still run `pnpm docs:check` (links and anchors). A broken link is a
-failing test. Mermaid rendering and the rest of the planned docs job are **not**
-implemented — see [`docs/ops/CI_CD.md`](docs/ops/CI_CD.md) §4. Redocly lint is implemented:
+failing test. The standalone `docs` job (`.github/workflows/docs.yml`, §4 of
+[`docs/ops/CI_CD.md`](docs/ops/CI_CD.md)) is implemented: it re-runs `pnpm docs:check`, checks
+mermaid fences with `node scripts/check-mermaid.mjs` (closed and non-empty fences; full
+`mmdc` rendering is not run) and owns external links through lychee (`lychee.toml`). It is not
+a required status check. Redocly lint is implemented:
 it runs as `pnpm contract:lint`, step 3 of the `verify` chain above.
 
 ## 8. Do not

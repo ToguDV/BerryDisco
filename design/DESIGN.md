@@ -326,13 +326,14 @@ one but renders the *labelled* placeholder, never a dead link.
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4 — not shipped** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
-| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3 — shipped on desktop** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
+| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Both clients implemented, gated on `library.organise`: desktop Settings → Library, Android Settings row (`settings-organise`) | **M3 — shipped on desktop and Android** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation on desktop; on Android the dialog names the move count. Apply requires typing `ORGANISE` on both clients and is the only call that moves a file |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
 designed once. 15 (offline manager), 19 (stats), 20 (search), 21 (recommendations) and 25
 (organise) ship: stats and the offline manager are rows in Settings on Android, search is a tab,
 recommendations are the Library's *For you* chip and the desktop's `/for-you` route, and organise
-is Settings → Library on desktop. 22 (lyrics) stays empty-but-labelled and no other screen may
+is Settings → Library on desktop and the Settings row on Android (typed `ORGANISE` gate on both).
+22 (lyrics) stays empty-but-labelled and no other screen may
 link to it as if complete.
 
 ---

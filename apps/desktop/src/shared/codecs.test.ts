@@ -55,7 +55,9 @@ describe('codec ids to extensions', () => {
   });
 
   it('offers the transcode codecs only when the server advertises them (A18, ADR-0021)', () => {
-    expect(extensionsForCodecs(['alac', 'wma', 'ape', 'dsd'])).toEqual([
+    // The ids the server actually sends: `alac`/`wma`/`ape` codecs plus the `dsf` container id
+    // from `TRANSCODE_EXTENSIONS` (`packages/config`) — never the contracts `dsd` codec id.
+    expect(audioExtensions(['wma', 'ape', 'dsf', 'alac'])).toEqual([
       'alac',
       'ape',
       'dff',

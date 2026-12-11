@@ -53,11 +53,14 @@ function repositoryWith(overrides: Partial<ServerInfoRepository> = {}): ServerIn
   };
 }
 
-async function renderSettings(repository: ServerInfoRepository) {
+async function renderSettings(
+  repository: ServerInfoRepository,
+  organise?: import('../data/organiseRepository').OrganiseRepository,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const view = await render(
     <QueryClientProvider client={client}>
-      <SettingsScreen repository={repository} />
+      <SettingsScreen repository={repository} organise={organise} />
     </QueryClientProvider>,
   );
   // TanStack notifies subscribers on a macrotask, so flush one inside `act`: the row's settled
@@ -209,6 +212,31 @@ describe('the M3 rows', () => {
     expect(view.getByTestId('settings-stats')).toBeTruthy();
     await fireEvent.press(view.getByTestId('settings-stats'));
     expect(mockPush).not.toHaveBeenCalledWith('/stats');
+  });
+
+  it('gates organise apply behind typing ORGANISE (DESIGN.md §6)', async () => {
+    const apply = jest.fn(async () => undefined);
+    const view = await renderSettings(
+      repositoryWith({
+        read: async () => ({
+          name: 'Pi Disco',
+          version: '0.4.2',
+          apiVersion: 'v1',
+          capabilities: ['library.organise'],
+        }),
+      }),
+      { plan: async () => ({ moves: 3, unchanged: 1, collisions: 0 }), apply },
+    );
+
+    await fireEvent.press(view.getByTestId('settings-organise'));
+    const confirm = await view.findByTestId('settings-organise-confirm');
+    // One tap moves nothing: the confirm stays disabled until the word is typed.
+    await fireEvent.press(confirm);
+    expect(apply).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(view.getByTestId('settings-organise-input'), 'ORGANISE');
+    await fireEvent.press(confirm);
+    expect(apply).toHaveBeenCalledTimes(1);
   });
 
   it('opens Stats and Downloads when the capability is advertised', async () => {

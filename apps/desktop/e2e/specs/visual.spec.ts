@@ -8,11 +8,12 @@ import { apiRequest, importFile, login, readStack, waitForImport } from '../supp
  * Visual snapshots at the two window sizes `docs/qa/TESTING.md` §7.3 names, 1280 × 800 (the
  * window `main/index.ts` opens with) and 1440 × 900.
  *
- * **Not part of `pnpm test:e2e:desktop`.** The renderer ships no font files (`font-src 'self'` in
- * `shared/csp.ts`, no `@font-face` in the bundle), so its text is drawn with whatever fontconfig
- * substitutes for `Bricolage Grotesque` / `Inter` / `system-ui` on the machine that runs the test.
- * Antialiasing and hinting then differ between hosts, and a committed baseline is only valid for
- * the host that produced it. The suite therefore runs this file on demand
+ * **Not part of `pnpm test:e2e:desktop`.** The renderer bundles the Inter variable face
+ * (`font-src 'self'` in `shared/csp.ts`, `@font-face` in `styles.css`), but the tokens stack
+ * puts the unbundled `Bricolage Grotesque` first, so a host with that family installed renders
+ * from it instead. The guard below therefore asserts the *resolved* family (see the `document.fonts`
+ * probe in the test), not merely that Inter is available: on a Bricolage host the suite fails
+ * closed rather than comparing a host-bound baseline. The suite therefore runs this file on demand
  * (`pnpm test:e2e:visual`, which packages the app first), and the baselines under
  * `e2e/specs/__screenshots__/visual.spec.ts/` — the `snapshotPathTemplate` in
  * `e2e/playwright.config.ts` — are Linux renders from 2026-12-10, proven stable by two consecutive
@@ -56,10 +57,28 @@ test('visual: library and upload drawer at 1280x800 and 1440x900', async () => {
     await signIn(page, state);
     await waitForTracks(page);
 
-    // A8 guard: the bundled Inter face must be loaded before any baseline is compared, or a
-    // host-fontconfig substitution would silently produce a host-bound render.
+    // A8 guard: the bundled Inter face must be loaded *and* the computed stack must resolve to
+    // it before any baseline is compared. `document.fonts.check('16px "Inter"')` alone proves
+    // only availability — a host with Bricolage Grotesque installed (first in every tokens
+    // stack, not bundled) would still render from Bricolage. So also require the loaded
+    // @font-face entry, and probe with canvas: the body stack must measure identically to
+    // Inter alone over a sample sentence, which it does only when Inter is the resolved face.
     await expect
-      .poll(() => page.evaluate(() => document.fonts.check('16px "Inter"')))
+      .poll(() =>
+        page.evaluate(() => {
+          const interLoaded = [...document.fonts].some(
+            (face) => face.family === 'Inter' && face.status === 'loaded',
+          );
+          if (!interLoaded || !document.fonts.check('16px "Inter"')) return false;
+          const canvas = document.createElement('canvas').getContext('2d');
+          if (!canvas) return false;
+          const sample = 'BerryDisco 0123456789 the quick brown fox jumps over the lazy dog';
+          canvas.font = '16px "Inter"';
+          const interWidth = canvas.measureText(sample).width;
+          canvas.font = `16px ${getComputedStyle(document.body).fontFamily}`;
+          return Math.abs(canvas.measureText(sample).width - interWidth) < 0.01;
+        }),
+      )
       .toBe(true);
 
     // Deterministic catalogue: drop everything the earlier journeys created, then import the

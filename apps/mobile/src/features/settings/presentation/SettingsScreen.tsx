@@ -19,11 +19,14 @@ import { useMutationReplayRuntime } from '@/features/playlists/presentation/muta
 import {
   AppBar,
   BerryText,
+  Button,
+  DialogFrame,
   Icon,
   ListRow,
   Screen,
   SectionHeader,
   Skeleton,
+  TextField,
   theme,
   toneColor,
 } from '@/design/components';
@@ -68,7 +71,12 @@ export function SettingsScreen({
   // dialog instance per path: the two consequences differ, and the copy is fixed per scope.
   const [confirming, setConfirming] = useState<'device' | 'all' | null>(null);
   const [organiseMoves, setOrganiseMoves] = useState<number | null>(null);
+  const [organiseTyped, setOrganiseTyped] = useState('');
   const [organising, setOrganising] = useState(false);
+  // Apply moves the user's files (AGENTS.md §2.6), so it sits behind the same typed gate as the
+  // desktop (`DESIGN.md` §6): one tap on a confirm is not enough to rename a library.
+  const organiseConfirmed =
+    organiseTyped.trim().toUpperCase() === t('settings.organiseConfirmWord');
   const canOrganise = server.data?.capabilities.includes('library.organise') ?? false;
 
   async function openOrganise() {
@@ -77,12 +85,14 @@ export function SettingsScreen({
   }
 
   async function confirmOrganise() {
+    if (!organiseConfirmed || organising) return;
     setOrganising(true);
     try {
       await organise.apply();
     } finally {
       setOrganising(false);
       setOrganiseMoves(null);
+      setOrganiseTyped('');
     }
   }
 
@@ -190,18 +200,51 @@ export function SettingsScreen({
         />
       </ScrollView>
 
-      <ConfirmDialog
+      <DialogFrame
         visible={organiseMoves !== null && organiseMoves > 0}
         title={t('settings.organise')}
-        body={t('settings.organiseBody', { moves: organiseMoves ?? 0 })}
-        cancelLabel={t('common.cancel')}
-        confirmLabel={t('settings.organiseConfirm')}
         busy={organising}
-        onCancel={() => setOrganiseMoves(null)}
-        onConfirm={() => void confirmOrganise()}
+        onCancel={() => {
+          setOrganiseMoves(null);
+          setOrganiseTyped('');
+        }}
         testID="settings-organise-dialog"
-        confirmTestID="settings-organise-confirm"
-      />
+      >
+        <BerryText variant="bodyMd" tone="secondary" style={styles.dialogBody}>
+          {t('settings.organiseBody', { moves: organiseMoves ?? 0 })}
+        </BerryText>
+        <TextField
+          label={t('settings.organiseTypeLabel')}
+          value={organiseTyped}
+          onChangeText={setOrganiseTyped}
+          placeholder={t('settings.organiseConfirmWord')}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect={false}
+          testID="settings-organise-input"
+        />
+        <View style={styles.dialogActions}>
+          <Button
+            label={t('common.cancel')}
+            variant="ghost"
+            size="md"
+            onPress={() => {
+              setOrganiseMoves(null);
+              setOrganiseTyped('');
+            }}
+            disabled={organising}
+          />
+          <Button
+            label={t('settings.organiseConfirm')}
+            variant="destructive"
+            size="md"
+            busy={organising}
+            onPress={() => void confirmOrganise()}
+            disabled={!organiseConfirmed}
+            testID="settings-organise-confirm"
+          />
+        </View>
+      </DialogFrame>
       <ConfirmDialog
         visible={confirming === 'device'}
         title={t('settings.signOutDeviceTitle')}
@@ -278,4 +321,11 @@ const styles = StyleSheet.create({
   },
   leading: { width: theme.size.artwork.row, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, minWidth: 0, gap: theme.space[1] },
+  dialogBody: { marginTop: theme.space[2] },
+  dialogActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: theme.space[2],
+  },
 });
