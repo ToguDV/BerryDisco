@@ -23,7 +23,7 @@ section claims either is tested or signed.
   isolated `berrydisco_cov_gates` database): `rules.ts` 100 % on every axis (102 lines /
   69 branches), so the `domain/**` floor rises 82/71/100/82 → 100/100/100/100 and the global
   floors rise to the lower of the two runs (57.19 % lines, 76.19 % branches, 80.84 % functions
-  → 57/76/80/57 on that branch alone; combined with the desktop renderer suites below the global floors are 59/76/80/59 (higher measured value per axis).
+  → 57/76/80/57 on that branch alone; combined with the desktop renderer suites below the global floors are 59/76/80/59 (combined-tree measurement, rounded down).
 - **Desktop renderer component tests, and a coverage floor for `apps/desktop/**`.**
   `@testing-library/react` and `jsdom` are root devDependencies (test-only, so neither reaches
   the production bundle or the packaged app), used through a per-file
@@ -40,7 +40,7 @@ section claims either is tested or signed.
   renderer suite). The same change raised the global measurement over 158 files / 19 051 lines
   from 57.07% lines / 75.57% branches / 80.84% functions before the suites to 59.73% / 75.71% /
   80.38% after them, so the global floors in `vitest.config.ts` are raised in the same change
-  to 59/75/80/59 on that branch alone (59/76/80/59 combined, higher per axis); functions fell because the suites pull 36 more functions into the v8 map
+  to 59/75/80/59 on that branch alone (59/76/80/59 combined); functions fell because the suites pull 36 more functions into the v8 map
   while covering 25 of them, and the functions floor stays at 80 with that recorded. The desktop
   unit count in `TESTING.md` §2 is now twenty-three files /
   204 cases. No production renderer code changed.
@@ -65,7 +65,7 @@ section claims either is tested or signed.
   (`xvfb-run -a` headless; that form is unexercised on this host, and only Linux/x64 has been
   run), forces `BERRYDISCO_E2E_WINDOW=hidden`, and stays out of
   `pnpm verify`; the `desktop-package` matrix remains the installer/feed gate.
- **The weekly dependency audit is a real gate, with the findings recorded rather than hidden.**
+- **The weekly dependency audit is a real gate, with the findings recorded rather than hidden.**
   `audit-exceptions.json` (repo root) now lists every accepted advisory — GHSA and npm id,
   package, severity, workspace, vulnerable/patched ranges, a one-line reason, an owner and a
   review date staggered across Jan–Mar 2027 (the 22 root `tar` advisories individually, every three days from 2027-01-14) — and
