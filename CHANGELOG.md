@@ -87,6 +87,23 @@ section claims either is tested or signed.
   `apps/worker/src/features/features.test.ts` (unit, recording fake `sql`) and
   `apps/worker/test/integration/features.test.ts` («clears the previous features and source
   when a re-analysis exhausts», real database).
+- **Radio from an album or artist seed, and a year-in-review section in both clients.** Both
+  clients already started radio from a track; the contract's `album` and `artist` seeds
+  (`GET /recommendations/radio?seedType=`) had no entry point. Desktop: `Play radio` on the album
+  and artist pages, beside the existing track-panel action, behind the `recommendations`
+  capability. Android: `Start radio` on album and artist detail beside the track action, behind
+  the same capability resolved by the route. `GET /server/stats/year-in-review` now has a
+  consumer: a section on the desktop Stats page and on the Android Stats screen (year totals,
+  the year's monthly rows (months with plays, titled by month name) and the year's top tracks; the
+  server's current calendar year only — no year selector is shipped, so last year's review is
+  not reachable; on Android the section shares the thirty-play floor with the rankings and
+  otherwise says `Not enough plays yet`, on desktop it is absent for a year with no plays; its
+  failure independent of the ranking sections). No contract change: both surfaces were already
+  in `openapi.yaml` and the API integration tests already covered them. The desktop artist
+  radio path is covered end to end (an artist-seed Playwright journey asserting the queued
+  track, the artist context and the queue reasons, hidden window) and in Vitest
+  (`ArtistPage` and `useRadio` rendered under jsdom; scoped coverage 87.01 % and 100 % lines).
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

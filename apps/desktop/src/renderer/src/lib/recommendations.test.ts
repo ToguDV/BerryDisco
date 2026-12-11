@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerInfo } from '@berrydisco/contracts';
-import { hasPlaybackResume, hasRecommendations, reasonLabel } from './recommendations';
+import { hasPlaybackResume, hasRecommendations, radioPath, reasonLabel } from './recommendations';
 
 function info(overrides: Partial<ServerInfo>): ServerInfo {
   return {
@@ -33,6 +33,18 @@ describe('reasonLabel', () => {
     expect(reasonLabel('because_you_play')).toBe('Because you play');
     expect(reasonLabel('rediscover')).toBe('Rediscover');
     expect(reasonLabel('future_reason' as never)).toBe('From your library');
+  });
+});
+
+describe('radioPath', () => {
+  it('addresses every seed kind the contract accepts', () => {
+    expect(radioPath('track', 't-1')).toBe('/recommendations/radio?seedType=track&seedId=t-1&limit=50');
+    expect(radioPath('album', 'a-1')).toBe('/recommendations/radio?seedType=album&seedId=a-1&limit=50');
+    expect(radioPath('artist', 'ar-1')).toBe('/recommendations/radio?seedType=artist&seedId=ar-1&limit=50');
+  });
+
+  it('encodes the seed id', () => {
+    expect(radioPath('album', 'a b/c')).toContain('seedId=a%20b%2Fc');
   });
 });
 

@@ -184,7 +184,10 @@ web UI.
   229 requests at 20k tracks against the 200 ms exit criterion (met, §Exit criteria 1 and
   [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5; the earlier run5 measurement was 990.9 ms).
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
-  `lastPlayedAt` derived from `play_events`.
+  `lastPlayedAt` derived from `play_events`. The year-in-review aggregate now has a consumer
+  in both clients: the desktop Stats page and the Android Stats screen render its totals,
+  its monthly rows (months with plays, titled by month name) and its top tracks, behind
+  `stats.detail`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
   bandwidth cap. Shipped: shuffle/repeat and per-file retry (2 files in flight, 3 attempts per
@@ -270,9 +273,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative
   filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)). Served by the API
-  and shipped in `apps/mobile` (2026-12-10): the *For you* chip lists Forgotten favourites and
-  Discovery, and a track's detail screen starts radio from that row; every row shows its reason as
-  a badge. The ranking uses stored metadata and play history, not audio features — no surface
+  and shipped in both clients: the *For you* chip and the desktop `/for-you` route list
+  Forgotten favourites and Discovery, and radio is seeded from a track, an album or an
+  artist in both clients — desktop track panel plus album and artist pages (`Play radio`),
+  Android track, album and artist detail (`Start radio`) — behind the `recommendations`
+  capability; every row shows its reason as a badge. The ranking uses stored metadata and play history, not audio features — no surface
   reads `track_features` yet.
 
 **Exit criteria**

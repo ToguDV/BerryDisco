@@ -57,7 +57,8 @@ function RecommendationSection({
  * Recommendations (M4, DESIGN.md §4 #21): forgotten favourites and the discovery mix as
  * ordinary lists whose rows carry the server's `reason`. Gated on the `recommendations`
  * capability; a server without it hides the nav item and this page offers the library.
- * Radio lives on the track panel, seeded by the track it is played from.
+ * Radio lives on the track panel and on the album and artist pages, seeded by the
+ * entity on screen.
  */
 export function ForYouPage(): ReactNode {
   const session = useSessionState();

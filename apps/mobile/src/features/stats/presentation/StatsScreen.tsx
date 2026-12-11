@@ -9,6 +9,11 @@
  * No charts. The contract returns numbers, and a sparkline drawn from twenty rows would be a
  * picture of the ranking, not of the listening (`DESIGN.md` R2: no decoration). A play count and
  * a duration are what the data supports.
+ *
+ * The year section shares the thirty-play floor with the three rankings: under it the
+ * section says `Not enough plays yet` instead of ranking a handful of plays (DESIGN.md
+ * screen 19). It covers the server's current calendar year only; no year selector is
+ * shipped, so last year's review is not reachable from this screen.
  */
 
 import { useRouter } from 'expo-router';
@@ -29,10 +34,10 @@ import {
   toneColor,
 } from '@/design/components';
 import { t } from '@/i18n';
-import { formatCount } from '@/features/library/domain/format';
+import { formatCount, formatDurationMs } from '@/features/library/domain/format';
 import type { StatsRepository } from '../data/statsRepository';
 import { hasEnoughPlays, type AlbumStat, type ArtistStat, type TrackStat } from '../domain/stats';
-import { useStats } from './useStats';
+import { useStats, type YearSection } from './useStats';
 
 export type StatsScreenProps = {
   /** Resolved by the route from `/server/info`; a prop so the screen test owns the value. */
@@ -51,6 +56,7 @@ export function StatsScreen({ capability, repository }: StatsScreenProps) {
         <EmptyState icon="clock" title={t('stats.unavailable')} />
       ) : (
         <ScrollView contentContainerStyle={styles.list} testID="stats-screen">
+          <YearInReviewSection section={stats.year} onOpenTrack={(id) => router.push(`/library/track/${id}`)} />
           <Section
             icon="music"
             title={t('stats.sections.tracks')}
@@ -105,6 +111,102 @@ export function StatsScreen({ capability, repository }: StatsScreenProps) {
         </ScrollView>
       )}
     </Screen>
+  );
+}
+
+function YearInReviewSection({
+  section,
+  onOpenTrack,
+}: {
+  section: YearSection;
+  onOpenTrack: (trackId: string) => void;
+}) {
+  const { data, loading, failure, retry } = section;
+  if (!loading && !failure && !data) return null;
+  const enoughPlays = data ? hasEnoughPlays([{ playCount: data.playCount }]) : false;
+  const facts: { key: string; label: string; value: string }[] = data
+    ? [
+        { key: 'plays', label: t('stats.yearInReview.plays'), value: formatCount(data.playCount) },
+        {
+          key: 'completed',
+          label: t('stats.yearInReview.completed'),
+          value: formatCount(data.completedCount),
+        },
+        {
+          key: 'timePlayed',
+          label: t('stats.yearInReview.timePlayed'),
+          value: formatDurationMs(data.totalMsPlayed),
+        },
+        { key: 'tracks', label: t('stats.yearInReview.tracks'), value: formatCount(data.uniqueTrackCount) },
+        { key: 'albums', label: t('stats.yearInReview.albums'), value: formatCount(data.uniqueAlbumCount) },
+        {
+          key: 'artists',
+          label: t('stats.yearInReview.artists'),
+          value: formatCount(data.uniqueArtistCount),
+        },
+      ]
+    : [];
+  return (
+    <View>
+      <SectionHeader
+        title={
+          data
+            ? t('stats.yearInReview.title') + ` · ${data.year}`
+            : t('stats.yearInReview.title')
+        }
+      />
+      {loading ? <SkeletonRows count={3} /> : null}
+      {failure ? <ErrorBanner message={failureMessage(failure)} onRetry={retry} /> : null}
+      {!loading && !failure && data && !enoughPlays ? (
+        <EmptyState icon="clock" title={t('stats.notEnoughPlays')} />
+      ) : null}
+      {data && enoughPlays ? (
+        <>
+          {facts.map((fact) => (
+            <ListRow
+              key={fact.key}
+              testID={`stats-year-fact-${fact.key}`}
+              title={fact.label}
+              secondary={fact.value}
+            />
+          ))}
+          {/* Months with plays only, titled by month name: a bare `1`…`12` is neither a
+              name nor a number with a unit, and zero rows decorate (DESIGN.md R1/R4). */}
+          {data.byMonth.some((month) => month.playCount > 0) ? (
+            <>
+              <SectionHeader title={t('stats.yearInReview.byMonth')} />
+              {data.byMonth
+                .filter((month) => month.playCount > 0)
+                .map((month) => (
+                  <ListRow
+                    key={month.month}
+                    testID={`stats-year-month-${month.month}`}
+                    title={t(`stats.yearInReview.months.${month.month}`)}
+                    secondary={t('stats.yearInReview.monthLine', {
+                      plays: formatCount(month.playCount),
+                      time: formatDurationMs(month.totalMsPlayed),
+                    })}
+                  />
+                ))}
+            </>
+          ) : null}
+          <SectionHeader title={t('stats.yearInReview.topTracks')} />
+          {data.topTracks.map((row) => (
+            <ListRow
+              key={row.trackId}
+              testID={`stats-year-track-${row.trackId}`}
+              title={row.title}
+              secondary={t('stats.row.trackLine', {
+                plays: formatCount(row.playCount),
+                album: row.albumTitle,
+              })}
+              leading={<Icon name="music" size={theme.size.icon.md} color={toneColor.tertiary} />}
+              onPress={() => onOpenTrack(row.trackId)}
+            />
+          ))}
+        </>
+      ) : null}
+    </View>
   );
 }
 

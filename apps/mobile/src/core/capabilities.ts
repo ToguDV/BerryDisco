@@ -17,7 +17,7 @@ export type CapabilityGate = {
 };
 
 /** The capabilities this client gates a surface on. Unknown strings stay unknown. */
-export type GatedCapability = 'search' | 'stats.detail';
+export type GatedCapability = 'search' | 'stats.detail' | 'recommendations';
 
 export const capabilityLoading: CapabilityGate = { available: false, loading: true };
 export const capabilityAbsent: CapabilityGate = { available: false, loading: false };
