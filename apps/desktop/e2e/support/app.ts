@@ -55,6 +55,21 @@ export async function launchApp(
     }
   }
   page.setDefaultTimeout(20_000);
+  // The switch mutes the sink and cannot be read back per window; `setAudioMuted` is the
+  // per-webContents flag, and asserting it is what stops a future refactor from putting sound
+  // back in the room (AGENTS.md section 8).
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const candidate of BrowserWindow.getAllWindows()) {
+      candidate.webContents.setAudioMuted(true);
+    }
+  });
+  const audible = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().filter((candidate) => !candidate.webContents.isAudioMuted())
+      .length,
+  );
+  if (audible > 0) {
+    throw new Error('the E2E app is not muted: --mute-audio was not honoured');
+  }
   return {
     app,
     page,

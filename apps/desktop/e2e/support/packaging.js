@@ -64,9 +64,16 @@ function packagedLaunchEnv(userDataDir, windowMode, baseEnv) {
   };
 }
 
-/** `--no-sandbox` only when the caller opted in via `E2E_ELECTRON_NO_SANDBOX=1` (CI runners). */
+/**
+ * `--no-sandbox` only when the caller opted in via `E2E_ELECTRON_NO_SANDBOX=1` (CI runners).
+ *
+ * `--mute-audio` is always on: the play and seek journeys decode a real fixture, and the suite
+ * must not be heard on the machine running it (AGENTS.md section 8). It mutes the output sink,
+ * not the media element, so `currentTime` and the `play`/`timeupdate`/`ended` events the
+ * assertions wait on keep firing.
+ */
 function electronLaunchArgs(env) {
-  return env.E2E_ELECTRON_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
+  return [...(env.E2E_ELECTRON_NO_SANDBOX === '1' ? ['--no-sandbox'] : []), '--mute-audio'];
 }
 
 module.exports = { unpackedLayout, packagedBinaryPath, packagedLaunchEnv, electronLaunchArgs };
