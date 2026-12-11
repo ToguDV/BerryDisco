@@ -27,7 +27,7 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-11: **80 files, 645 cases**, all green, 123 s wall
+Counts are from `pnpm test` at 2026-12-11: **83 files, 692 cases**, all green, 123 s wall
 clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented.
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
@@ -142,7 +142,7 @@ fallback through `rulesCondition` and asserts the rendered SQL and bound values 
 Commands, from the workspace root (names from `package.json`, all of them real):
 
 ```bash
-pnpm test               # vitest run: unit + integration + security; needs Postgres (80 files / 645 cases on 2026-12-11)
+pnpm test               # vitest run: unit + integration + security; needs Postgres (83 files / 692 cases on 2026-12-11)
 pnpm coverage           # vitest run --coverage: the same suite plus the floors above; writes gitignored coverage/
 pnpm test:unit          # vitest run --exclude '**/test/integration/**': the pure packages and the desktop; packages/db's migration and snapshot suites still need Postgres
 pnpm test:integration   # vitest run apps/api/test/integration: the API half only (9 files, 53 cases)

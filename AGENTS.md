@@ -134,7 +134,7 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 3 | `pnpm contract:lint` | Redocly lint (`redocly.yaml`) over `docs/api/openapi.yaml`: error-level violations fail the step; the one deliberate localhost-server warning stays visible |
 | 4 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 5 | `pnpm lint` | `eslint .` (no prettier in this repo) |
-| 7 | `pnpm test` | `vitest run`: unit, integration and security (80 files, 645 cases on 2026-12-11, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 7 | `pnpm test` | `vitest run`: unit, integration and security (83 files, 692 cases on 2026-12-11, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
 | 8 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
 | 9 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
