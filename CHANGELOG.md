@@ -80,6 +80,114 @@ section claims either is tested or signed.
   their patched releases are majors the pinning tools do not declare — `tar` 8, `glob` 14,
   `minimatch` 11, `tinypool` 2, `css-what` 8, `vitest`/`@vitest/mocker` 4, Zod 4 —
 
+- **Track-seeded radio ranks on the stored embedding (ADR-0012 signal 1, closing the recorded
+  remaining work).** `similar_to` for a track seed now orders the metadata candidates by cosine
+  similarity over `track_features.embedding`, computed by a LATERAL join bounded to that
+  candidate set (no pgvector), comparing only rows from the same analysis window and falling
+  back to the metadata ordering when the seed track has no comparable `done` row; album/artist
+  seeds, the response shape and every `reason` are unchanged. Asserted in
+  `apps/api/test/integration/recommendations.test.ts` (cosine order, different-window unscored,
+  no-done-seed fallback); ADR-0012, ARCHITECTURE §6, PRODUCT_SPEC §6.1, ROADMAP M4 and API.md
+  §15 record the closure.
+
+- **An offline held-out bench for the shipped recency-weighted ranking (M4 exit criterion 4).**
+  `scripts/bench-recommendations.ts` (`pnpm bench:recommendations [--week=8]`) builds a seeded
+  240-track catalogue and a deterministic synthetic 63-day play history, calls the shipped
+  `mostPlayedTrackIds` directly (shared score, decay constant and tie-break; not a copy) as of
+  the week-8 (day-56) boundary over training plays only, and prints the completed-only share of
+  those 20 played in the following held-out week (any-play alongside; ADR-0012 skips are not
+  plays). Measured 2026-12-10 (seed 20261210, week 8): **70.0 % completed-only (14/20; any-play
+  also 14/20) against the 30 % target — met at fixture scale on synthetic history**, 21.3 %
+  completed baseline (23.8 % any-play), completed-only 45.0-65.0 % across seeds 1, 7, 42, 123 and
+  20261211; two runs produce byte-identical JSON. `docs/qa/TESTING.md` §6.2 records the method,
+  the choosable `--week` window and the caveat that no real `play_events` history was split;
+  `ROADMAP.md` M4 exit 4 and TESTING §12.1 carry the same fixture-scale closure, with the
+  real-history run as recorded follow-up. Generator, split, parsing and scoring maths are
+  asserted by `apps/api/test/integration/recommendation-bench.test.ts`, which also asserts the
+  exact 14/20 and the 30 % floor on the frozen seed.
+
+- **Search latency closed on the capped stack (M3 exit criterion 1, first half).** `GET /search`
+  now bounds tracks-group candidate generation per branch (exact branch ranked by `ts_rank` inside
+  a lowest-id margin, trigram branches capped by `<->` distance through migration
+  `0008_search_gist_indexes.sql`, margins tie-completed by id, final order `score DESC, id ASC`),
+  so scoring runs over at most the capped candidate set instead of every `search_doc @@ tsq` /
+  `%` match. Re-measured 2026-12-10 on the capped stack (LOAD_TEST §8 steps 1–6, then
+  `pnpm exec tsx scripts/load-test.ts --run --browse-under-import`): **search p95 63.7 ms over
+  229 requests (worst query kind 68.6 ms), 0 empty results, 0 top-3 misses**, against the 200 ms
+  target; the pre-fix run5 measurement was 990.9 ms. The same combined run re-measured browse
+  while 200 files imported at p95 25.0 ms over 801 requests (200/200 imported). Full numbers,
+  the disclosed recall decision (rows outside every branch cap cannot appear) and the ranking
+  assertions are in `docs/qa/LOAD_TEST.md` §7.5/§7.7.
+
+- **A browse-under-import phase for the load generator, and the M3 exit criterion 1 half it
+  closes.** `scripts/load-test.ts` gains an opt-in phase (`--browse-under-import`,
+  `--browse-under-import-only`, or `LOADTEST_BROWSE_UNDER_IMPORT=1`; off by default, so existing
+  runs do not change) that queues 200 real files through the upload endpoint at a paced enqueue
+  rate (2/s, at most 8 pending, so the shared 600/min `auth-read` window cannot refuse browse
+  reads) while a browse client keeps its 250 ms cadence. Measured 2026-12-10 on the capped
+  stack (1 CPU / 1 GB for api, worker and postgres) against the 20k catalogue: **browse p95
+  23.5 ms over 798 requests (0 errors, 0 × 429) while 200/200 files imported in 199.7 s
+  (60.1/min)** — the 250 ms half of M3 exit criterion 1 is met on this fixture, with no
+  browse-visible head-of-line blocking. The imported files are the small committed fixtures and
+  the enqueues are paced; both caveats and the full numbers are in `docs/qa/LOAD_TEST.md` §7.7,
+  and `ROADMAP.md`'s M3 exit criterion 1 annotation is updated to match.
+
+- **Windowed audio analysis behind `ANALYSIS_WINDOW_SECONDS` (default 20), and the ADR-0012
+  budget corrected with the measured cost.** Decode + essentia + embedding over a whole 180 s
+  track costs 10.28 s/track steady-state on the measuring host (28.9 s through the 1 CPU-capped
+  pipeline in the earlier measurement, 2.1 tracks/min; 24.99 s/track in the capped bench),
+  not the 1–3 s ADR-0012 budgeted — that budget was never met for whole-file analysis at
+  44.1 kHz and the amendment replaces it with measured per-window costs rather than claiming
+  compliance. The analyser now summarises the loudest window of the decoded signal
+  (`selectAnalysisWindow`, 1 s candidate steps, decode cap unchanged at 300 s). On the
+  6-track fixture bench (`pnpm bench:analysis`) the capped rates are: window 300
+  2.40 tracks/min, window 60 6.56, window 30 12.00, window 20 (default) 16.26. Stored rows
+  carry a `+window<N>s` suffix in `analyzer_version`; pre-window rows are whole-decode
+  semantics and are not comparable with windowed ones; rows are comparable only within the
+  same `+window<N>s` suffix, and changing `ANALYSIS_WINDOW_SECONDS` re-analyses the library
+  on the next sweep (mismatched `done` rows are re-enqueued and recomputed). The 22 050 Hz
+  candidate was rejected: the probe read 74.9 BPM against 112.0 BPM at 44.1 kHz.
+  ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h, needing 13.19 tracks/min under the cap)
+  was re-run on the capped stack at fixture scale: 40/40 real 180 s files analysed through
+  the pipeline at 16.27 tracks/min steady-state (≈23 400 in 24 h), so the criterion is met on
+  this fixture — the full 20 000-track capped sweep was not run and content-dependent cost
+  on music is unmeasured (TESTING.md §6.1, ADR-0012 amendment). Feature quality is
+  unmeasured for every window length; the 20 s default rests on the criterion's rate.
+- **A terminally failed re-analysis no longer keeps the previous window's features.** When
+  `features.analyze` exhausts its attempts on a track whose `done` row was summarised under a
+  different `ANALYSIS_WINDOW_SECONDS`, the `failed` upsert now clears `bpm`, `key`, `scale`,
+  `energy`, `valence`, `loudness`, `danceability` and `embedding` and writes
+  `source = 'none'` / `analyzer_version = 'none'`, instead of leaving the old essentia (or
+  fallback) numbers and source on a `failed` row. Asserted in
+  `apps/worker/src/features/features.test.ts` (unit, recording fake `sql`) and
+  `apps/worker/test/integration/features.test.ts` («clears the previous features and source
+  when a re-analysis exhausts», real database).
+- **Radio from an album or artist seed, and a year-in-review section in both clients.** Both
+  clients already started radio from a track; the contract's `album` and `artist` seeds
+  (`GET /recommendations/radio?seedType=`) had no entry point. Desktop: `Play radio` on the album
+  and artist pages, beside the existing track-panel action, behind the `recommendations`
+  capability. Android: `Start radio` on album and artist detail beside the track action, behind
+  the same capability resolved by the route. `GET /server/stats/year-in-review` now has a
+  consumer: a section on the desktop Stats page and on the Android Stats screen (year totals,
+  the year's monthly rows (months with plays, titled by month name) and the year's top tracks; the
+  server's current calendar year only — no year selector is shipped, so last year's review is
+  not reachable; on Android the section shares the thirty-play floor with the rankings and
+  otherwise says `Not enough plays yet`, on desktop it is absent for a year with no plays; its
+  failure independent of the ranking sections). No contract change: both surfaces were already
+  in `openapi.yaml` and the API integration tests already covered them. The desktop artist
+  radio path is covered end to end (an artist-seed Playwright journey asserting the queued
+  track, the artist context and the queue reasons, hidden window) and in Vitest
+  (`ArtistPage` and `useRadio` rendered under jsdom; scoped coverage 87.01 % and 100 % lines).
+
+- **Every desktop error code pinned to its one UI line, and the merged coverage floors
+  recorded.** `apps/desktop/src/renderer/src/lib/errors.test.ts` (37 cases) asserts the exact
+  line for every server error code in `errorMessage`, the default line for a missing or unknown
+  code, and the `failureCode`/`failureMessage` shape handling. The merge that landed the
+  search caps, analysis window, radio/year-in-review surfaces and recommendation bench on the
+  second-pass tree took the per-axis higher coverage floor (global 59/76/81/59; the desktop
+  branch floor at 74 % needed the new suite: without it the merged `apps/desktop/**` branches
+  measured 73.19 %, with it 75.64 % on the verifying run — full measurement in `TESTING.md` §3.1).
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
@@ -259,6 +367,45 @@ section claims either is tested or signed.
 
 ### Changed
 
+- **`GET /search` tracks-group scoring is bounded per branch, and misspelling ranking can change
+  at the cap.** Each candidate branch now keeps its best 500 rows (exact by `ts_rank`; title
+  and album trigrams by `<->` distance through the GiST indexes of migration
+  `0008_search_gist_indexes.sql`; the artist branch keeps up to 1 000), and album/artist similarity is computed only for candidate
+  rows instead of through a correlated `LATERAL` per candidate track. Scores for retained rows are
+  unchanged; rows outside every branch cap cannot appear, so a misspelt query can lose a row
+  that would previously have won on its album/artist components, and deep cursor paging ends
+  when the capped set is exhausted. The exact branch's cap is also score-blind where `ts_rank`
+  ties (a query matching the whole catalogue keeps the 500 lowest ids), and the artist branch
+  keeps the 500 lowest track ids per matched artist, then the 1 000 lowest across them.
+  Locally (uncapped Postgres, synthetic 20 000-row catalogue,
+  `EXPLAIN (ANALYZE, BUFFERS)` of the tracks-group query through its `page` CTE for
+  `Bench Track 12345`, three runs each) total cost fell from 6697.70 to 4541.47 and
+  execution from 316.0–324.4 ms to 39.6–40.7 ms; through the real `searchLibrary` the
+  medians still grow with catalogue size (20k → 60k tracks: `Bench Track 12345`
+  43.4 → 66.7 ms, `Bench Artist` 99.6 → 259.5 ms) because candidate generation, unlike
+  scoring, is not bounded by the caps. That local measurement is not the capped-stack
+  p95, and on it alone M3 exit criterion 1 was not claimed met; it was claimed only
+  after the capped-stack rerun recorded in the search-latency entry above — see
+  `docs/qa/LOAD_TEST.md` §7.5.
+
+- **`GET /search` branch retention is now deterministic and margin-bounded in every branch.**
+  Two review findings on the entry above are closed. The exact branch no longer ranks its
+  whole `tsquery` match set: it takes the 2 000 lowest-id matches and keeps the best 500 by
+  `ts_rank` (ties on id) inside that margin — identical retention for match sets up to the
+  margin, and beyond it a high-`ts_rank` row with a high id can be cut before scoring. On a
+  synthetic 23 000-row catalogue the `Bench Artist` exact branch fell from 72.162 ms
+  (parallel sequential scan plus top-N heapsort over 20 000 matches) to 12.689 ms
+  (primary-key scan stopping at the margin), `EXPLAIN (ANALYZE, BUFFERS)` on uncapped local
+  Postgres. The trigram branches complete their margin's boundary tie by id (the cap
+  lowest-id rows at the boundary distance, fetched only when a tie straddles the margin
+  cut), so membership honours API.md's "ties break on id" under any plan; with 3 000
+  identical `title_key`s the retained 500 previously differed between the GiST and
+  sequential-scan plans and now agree. Through `searchLibrary` on the same catalogue
+  (medians of five calls): `Bench Artist` 105 → 62 ms, `Bench Track 12345` 47 → 60 ms,
+  `Bench Album 42` 47 → 48 ms. Still not the capped-stack p95; M3 exit criterion 1 was
+  unclaimed until the capped rerun (run7, 2026-12-10, recorded in the search-latency
+  entry above) — see `docs/qa/LOAD_TEST.md` §7.5.
+
 - **The load test measures `GET /search` and radio, and search misses its target.** Two new phases
   in `scripts/load-test.ts` answer ROADMAP M3 exit criterion 1 and M4 exit criterion 2 against the
   seeded 20k catalogue. Measured 2026-12-10 under 1 CPU / 1 GB per container: radio p95 37.8 ms
@@ -316,6 +463,33 @@ section claims either is tested or signed.
   Both additive; `schema.ts` mirrors them.
 
 ### Fixed
+
+- **A starved browse-under-import phase is a miss, not inconclusive (review findings F1–F4).**
+  `browseUnderImportPass` returned `null` whenever fewer files were attempted than requested,
+  so with the default 200 files and a dead worker — where the pending cap of 8 is never drained
+  and only 8 files are ever attempted — `LOADTEST_FAIL_ON_MISS=1` exited 0 while TESTING.md
+  claimed "a run in which no file imports is a miss, never a pass". An incomplete attempt (or a
+  zero import window) now returns `false`; `null` is reserved for a run in which no browse
+  request ran, and `scripts/load-test.test.ts` pins the 8-of-200 starvation case. The browse
+  loop now also excludes samples issued after the last terminal import, as its docstring and
+  LOAD_TEST §2 claimed. LOAD_TEST §7.7, ROADMAP M3 exit 1 and TESTING §6 now state that the
+  250 ms browse-under-import number was taken sequentially after the burst (opt-in phase, single
+  browse client at 250 ms pace), not concurrent with the 8 rps burst. Coverage figures in
+  TESTING.md §2/§3.1 and `vitest.config.ts` were re-measured 2026-12-11 (158 files / 19 136
+  lines; lines 57.26 %, branches 75.53–75.56 %, functions 80.86 %; floors unchanged at 56/74/80).
+
+- **The browse-under-import phase's `headOfLine` evidence is now scoped to its own window.**
+  It mixed the phase-local pending peak with the sampler's run-wide maxima, so in a combined
+  `--run --browse-under-import` run the devices/search/radio phases' CPU and queue peaks were
+  reported as the import window's. The sampler's sample counts are now snapshotted at the phase
+  boundary (and again immediately after it, before the probe), the queue/import samplers keep
+  per-sample histories, and the fields are renamed `windowPeak*`/`window*CpuMaxPct` with a
+  `windowSamples` count. The measured run6 numbers are unchanged: it ran the phase alone, where
+  run-wide and window peaks coincide. The review also closed the documentation contradictions it
+  left behind (`TESTING.md` §12.1 still called the half unmeasured; `LOAD_TEST.md` §2 counted
+  five phases over a list of six and ordered the probe before browse-under-import; §7.7 now
+  distinguishes the `pg_stat_activity` '1 active' from the sampler's 0 `running`/`active` peaks
+  and names run6 and its 5-file smoke run in §1's provenance).
 
 - **The runtime image's worker could not start.** `dist/worker.js` keeps `essentia.js` external,
   and the image linked it under `apps/worker/node_modules`, which Node does not search from

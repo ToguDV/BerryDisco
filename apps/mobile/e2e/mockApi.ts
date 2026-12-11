@@ -209,6 +209,7 @@ const serverInfo = {
     'playback.events',
     'search',
     'stats.detail',
+    'recommendations',
   ],
   limits: {
     allowedCodecs: ['flac', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'aiff'],
@@ -338,6 +339,45 @@ export async function installMockApi(pageUnderTest: Page, options: MockOptions =
             playedTrackCount: row.trackCount,
           }));
       return json(200, { items: rows, from: null, to: null, generatedAt: '2026-12-05T10:15:00Z' });
+    }
+    if (path === '/server/stats/year-in-review' && method === 'GET') {
+      const monthPlays = [38, 0, 44, 41, 52, 48, 39, 43, 37, 46, 40, 35];
+      const byMonth = monthPlays.map((playCount, index) => ({
+        month: index + 1,
+        playCount: options.empty ? 0 : playCount,
+        totalMsPlayed: (options.empty ? 0 : playCount) * 240_000,
+      }));
+      const topTracks = options.empty
+        ? []
+        : tracks.slice(0, 2).map((row, index) => ({
+            trackId: row.id,
+            title: row.title,
+            albumId: row.albumId,
+            albumTitle: row.albumTitle,
+            albumArtistId: row.albumArtistId,
+            albumArtistName: row.albumArtistName,
+            playCount: 48 - index * 7,
+            lastPlayedAt: '2026-12-04T21:12:00Z',
+            totalMsPlayed: Number(row.durationMs ?? 0) * (48 - index * 7),
+            completedCount: 40 - index * 5,
+          }));
+      const playCount = byMonth.reduce((total, month) => total + month.playCount, 0);
+      return json(200, {
+        year: 2026,
+        from: '2026-01-01T00:00:00Z',
+        to: '2027-01-01T00:00:00Z',
+        playCount,
+        totalMsPlayed: byMonth.reduce((total, month) => total + month.totalMsPlayed, 0),
+        completedCount: options.empty ? 0 : 401,
+        uniqueTrackCount: options.empty ? 0 : 214,
+        uniqueAlbumCount: options.empty ? 0 : 58,
+        uniqueArtistCount: options.empty ? 0 : 31,
+        firstPlayedAt: '2026-01-03T20:14:00Z',
+        lastPlayedAt: '2026-12-04T21:12:00Z',
+        byMonth,
+        topTracks,
+        generatedAt: '2026-12-05T10:15:00Z',
+      });
     }
     if (path === '/server/stats') {
       return json(200, {

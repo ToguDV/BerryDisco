@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 /**
- * Desktop E2E: the ten journey spec files in docs/qa/TESTING.md §7.3 (sixteen tests),
+ * Desktop E2E: the ten journey spec files in docs/qa/TESTING.md §7.3 (eighteen tests),
  * run against the packaged
  * Electron binary and a real API + worker (global setup owns the stack).
  *
@@ -16,7 +16,7 @@ import { defineConfig } from '@playwright/test';
  * Two projects, because the two suites answer different questions and only one of them can be
  * stable wherever the app is launched:
  *
- * * `journeys` — the sixteen scripted tests, run by `pnpm test:e2e:desktop`.
+ * * `journeys` — the eighteen scripted tests, run by `pnpm test:e2e:desktop`.
  * * `visual` — `specs/visual.spec.ts`, the 1280/1440 pixel baselines. Opt-in
  *   (`pnpm test:e2e:visual`): the renderer ships no font files, so its text is drawn by the
  *   host's fontconfig substitution and a committed baseline is only valid on the image that

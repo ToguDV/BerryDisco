@@ -5,6 +5,25 @@ const bool = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
 
+/**
+ * Decode cap in seconds for analysis (ADR-0012 amendment): the worker decodes at most this
+ * many seconds, and the analysis window cannot exceed it — a window above the cap would
+ * silently degrade to whole-decode instead of being rejected. Single source: the env schema
+ * below bounds `ANALYSIS_WINDOW_SECONDS` by it, and `apps/worker/src/features/decode.ts`
+ * imports it (re-exported there as `ANALYSIS_MAX_SECONDS` for existing callers).
+ */
+export const ANALYSIS_MAX_SECONDS = 300;
+
+/**
+ * Default analysis window in seconds (ADR-0012 amendment): the single source of the default.
+ * Consumed by the env schema below, `makeTestConfig`, and the analysis bench; the literal in
+ * `.env.example` is the operator-facing copy of this value.
+ */
+export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 20;
+
+/** Minimum analysis window in seconds; below this the rhythm/key estimators have too little signal. */
+export const ANALYSIS_WINDOW_MIN_SECONDS = 10;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
@@ -38,6 +57,18 @@ const envSchema = z.object({
   TRANSCODE_CACHE_MAX_MB: z.coerce.number().int().min(64).max(1_048_576).default(4096),
   MEDIA_THREADS: z.coerce.number().int().min(1).max(16).default(1),
   FFMPEG_PATH: z.string().default(''),
+  // Audio-analysis window (ADR-0012 amendment, 2026-12-10): features and the embedding
+  // describe the loudest this many seconds of the decoded signal, not the whole file.
+  // 300 reproduces the pre-window whole-decode behaviour; the 20 s default is the longest
+  // window that met ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h = 13.19 tracks/min)
+  // under the 1 CPU cap on the reference fixture (TESTING.md §6.1). Minimum 10 s: below that the rhythm/key
+  // estimators have too little signal to summarise.
+  ANALYSIS_WINDOW_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(ANALYSIS_WINDOW_MIN_SECONDS)
+    .max(ANALYSIS_MAX_SECONDS)
+    .default(DEFAULT_ANALYSIS_WINDOW_SECONDS),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
@@ -64,6 +95,8 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   maxTrackDurationSec: number;
   /** Binary the worker spawns for ffmpeg work (`media.derivative`, M4 decoding); `ffmpeg` when `FFMPEG_PATH` is empty. */
   ffmpegPath: string;
+  /** Loudest-window length in seconds the analyser summarises per track (`ANALYSIS_WINDOW_SECONDS`). */
+  analysisWindowSeconds: number;
   transcodeCacheMaxBytes: number;
   isProduction: boolean;
 }
@@ -144,6 +177,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxUploadBytes: raw.MAX_UPLOAD_MB * 1024 * 1024,
     maxTrackDurationSec: raw.MAX_TRACK_DURATION_SEC,
     ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
+    analysisWindowSeconds: raw.ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: raw.TRANSCODE_CACHE_MAX_MB * 1024 * 1024,
     isProduction: raw.NODE_ENV === 'production',
   };

@@ -935,7 +935,7 @@ export interface paths {
         };
         /**
          * Full-text search
-         * @description Ranked search over the library, grouped by entity. Ranking is Postgres full-text (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm` similarity, so a misspelling or a missing accent still matches; the score itself is not exposed, only the order. Each group is capped by `limit` and paginated independently: the response carries one opaque cursor per requested group, and a cursor is only accepted together with a single value in `types`, because it belongs to that group. Clients must check the `search` capability from `GET /server/info` before calling it; a server built before M3 answers 404.
+         * @description Ranked search over the library, grouped by entity. Ranking is Postgres full-text (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm` similarity, so a misspelling or a missing accent still matches; the score itself is not exposed, only the order. Each group is capped by `limit` and paginated independently: the response carries one opaque cursor per requested group, and a cursor is only accepted together with a single value in `types`, because it belongs to that group. The tracks group scores a bounded candidate set (at most 500 rows per candidate branch for the exact, title and album branches, and up to 1 000 rows for the artist branch), so a group whose candidate set is exhausted returns `nextCursor: null` even when more rows in the library would match. Retention inside each branch is deterministic: the exact branch ranks by `ts_rank` (ties on id) within its lowest-id 2 000-row margin, and the trigram branches keep by `(distance, id)` with any boundary tie completed by id, so a tie straddling a cap cannot make membership depend on the plan; a row beyond the exact margin can still be cut before scoring. Clients must check the `search` capability from `GET /server/info` before calling it; a server built before M3 answers 404.
          */
         get: operations["searchLibrary"];
         put?: never;
@@ -2835,7 +2835,7 @@ export interface components {
             items: components["schemas"]["RecommendationItem"][];
         };
         /**
-         * @description Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
+         * @description Grouped search results. Each group is capped by `limit`; the tracks group scores a bounded candidate set, so its `nextCursor` can be null while more rows would match. `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
          * @example {
          *       "query": "aphex",
          *       "nextCursors": {

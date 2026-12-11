@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ListPlus, Play } from 'lucide-react';
+import { ChevronLeft, ListPlus, Play, Radio } from 'lucide-react';
 import type { Album, Track } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { formatBytes, formatCount, formatDuration, formatSampleRate, plural } from '../lib/format';
 import { usePlayer } from '../store/player';
+import { hasRecommendations } from '../lib/recommendations';
+import { useSessionState } from '../lib/session';
+import { useRadio } from '../hooks/useRadio';
 import { Artwork } from '../components/Artwork';
 import { TrackTable } from '../components/TrackTable';
 import { Button, ErrorBanner, SkeletonRows } from '../components/ui';
@@ -16,6 +19,8 @@ export function AlbumPage(): ReactNode {
   const navigate = useNavigate();
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
+  const session = useSessionState();
+  const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
 
   const album = useQuery({
     queryKey: ['album', albumId],
@@ -35,6 +40,8 @@ export function AlbumPage(): ReactNode {
     if (left.trackNo !== right.trackNo) return left.trackNo - right.trackNo;
     return left.title.localeCompare(right.title);
   });
+
+  const radio = useRadio({ type: 'album', id: albumId }, album.data?.title ?? 'Radio');
 
   if (album.isPending || tracksQuery.isPending) return <SkeletonRows count={10} />;
 
@@ -96,6 +103,16 @@ export function AlbumPage(): ReactNode {
             >
               Play
             </Button>
+            {showRadio ? (
+              <Button
+                variant="secondary"
+                icon={<Radio className="icon" aria-hidden />}
+                loading={radio.isPending}
+                onClick={() => radio.mutate()}
+              >
+                Play radio
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               icon={<ListPlus className="icon" aria-hidden />}
@@ -110,6 +127,12 @@ export function AlbumPage(): ReactNode {
         </div>
       </header>
 
+      {radio.error ? (
+        <ErrorBanner
+          message={errorMessage(radio.error instanceof Error ? radio.error.message : null)}
+          onRetry={() => radio.mutate()}
+        />
+      ) : null}
       {tracksQuery.error ? (
         <ErrorBanner
           message={errorMessage(tracksQuery.error instanceof Error ? tracksQuery.error.message : null)}

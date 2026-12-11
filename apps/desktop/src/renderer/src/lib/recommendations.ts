@@ -33,3 +33,15 @@ export function hasPlaybackResume(info: ServerInfo | undefined | null): boolean 
   if (!info) return false;
   return info.capabilities.includes('playback.resume') || info.features.multiDeviceResume === true;
 }
+
+/** The entity kinds `GET /recommendations/radio` accepts as a seed. */
+export type RadioSeedType = 'track' | 'album' | 'artist';
+
+/**
+ * The radio request for one seed. The contract accepts track, album and artist seeds
+ * (`seedType`); the track seed is excluded from its own list server-side, an album or
+ * artist seed is a similarity source only.
+ */
+export function radioPath(seedType: RadioSeedType, seedId: string, limit = 50): string {
+  return `/recommendations/radio?seedType=${seedType}&seedId=${encodeURIComponent(seedId)}&limit=${limit}`;
+}

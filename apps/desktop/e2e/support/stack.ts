@@ -40,7 +40,14 @@ export interface StackState {
   env: Record<string, string>;
   apiPid: number | null;
   workerPid: number | null;
-  seeded: { trackId: string; trackTitle: string; albumTitle: string; albumId: string } | null;
+  seeded: {
+    trackId: string;
+    trackTitle: string;
+    albumTitle: string;
+    albumId: string;
+    artistId: string;
+    artistName: string;
+  } | null;
 }
 
 export interface PollOptions {
@@ -503,7 +510,9 @@ export async function seedLibrary(
   if (finished.status !== 'succeeded') {
     throw new Error(`seeding import did not succeed: ${JSON.stringify(finished)}`);
   }
-  const tracks = await apiRequest<{ items: { id: string; title: string; albumId: string; albumTitle: string }[] }>(
+  const tracks = await apiRequest<{
+    items: { id: string; title: string; albumId: string; albumTitle: string; albumArtistId: string; albumArtistName: string }[];
+  }>(
     state,
     '/tracks?limit=10&sort=title',
     { token },
@@ -517,6 +526,8 @@ export async function seedLibrary(
       trackTitle: track.title,
       albumTitle: track.albumTitle,
       albumId: track.albumId,
+      artistId: track.albumArtistId,
+      artistName: track.albumArtistName,
     },
   };
 }

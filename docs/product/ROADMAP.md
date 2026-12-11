@@ -180,11 +180,14 @@ web UI.
 **Deliverables**
 
 - `GET /search` with `tsvector` + `unaccent` + `pg_trgm`, ranked, cursor-paginated, typo-tolerant.
-  Ranked and typo-tolerant, with one cursor per group; measured 2026-12-11 at p95 791.9 ms over
-  20k tracks against the 200 ms exit criterion (not met, §Exit criteria 1 and
-  [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5).
+  Ranked and typo-tolerant, with one cursor per group; measured 2026-12-10 at p95 63.7 ms over
+  229 requests at 20k tracks against the 200 ms exit criterion (met, §Exit criteria 1 and
+  [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5; the earlier run5 measurement was 990.9 ms).
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
-  `lastPlayedAt` derived from `play_events`.
+  `lastPlayedAt` derived from `play_events`. The year-in-review aggregate now has a consumer
+  in both clients: the desktop Stats page and the Android Stats screen render its totals,
+  its monthly rows (months with plays, titled by month name) and its top tracks, behind
+  `stats.detail`.
 - Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
   bandwidth cap. Shipped: shuffle/repeat and per-file retry (2 files in flight, 3 attempts per
@@ -211,18 +214,19 @@ web UI.
 1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
    p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing. *Correctness:
    met on the 60-track suite, and a 2026-12-10 load run added top-3 over the 20k fixture for five
-   benchmark queries — 0 misses. Latency: **not met.** First measured 2026-12-10 at p95 990.9 ms
-   over 139 requests, 5.0× the target, with Postgres at 102 % of its 1 CPU cap; the cause and the three
-   candidate fixes are in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5. The "while 200 files are
-   importing" half is still unmeasured. *Update 2026-12-11: re-measured on the capped stack
-   (`LOADTEST_DURATION_MS=120000 LOADTEST_OUT=/tmp/berrydisco-load/run.json pnpm exec tsx
-   scripts/load-test.ts --run`; devices phase bounded to 120 s, the 120 s search phase unchanged):
-   **p95 791.9 ms over 161 requests (worst query kind 818.0 ms), 0 empty results, 0 top-3 misses,
-   0 errors — NOT MET, 4.0× the 200 ms target.** No search query change landed in this tree: the
-   `feat/search-latency` branch was not merged (still changes-required after two fix rounds — the
-   exact-match branch still ranks the whole `search_doc @@ tsquery` set, and the trigram margin cut
-   has no tiebreak in its ordering), so the 990.9 ms → 791.9 ms difference is run-to-run variance on
-   an unchanged query. This criterion stays missed (TESTING §12.1, LOAD_TEST §7.5).*
+   benchmark queries — 0 misses. Latency: **met.** Measured 2026-12-10 (run7, after the per-branch
+   candidate caps of LOAD_TEST §7.5) at p95 63.7 ms over 229 requests at 1.9 rps — worst query kind
+   (artist) 68.6 ms, 0 empty results, 0 top-3 misses, 0 errors, 0 × 429 — against the 200 ms target
+   on the capped stack; the earlier run5 measurement was p95 990.9 ms over 139 requests with
+   Postgres at 102 % of its 1 CPU cap, and §7.5 keeps that cause and the fix. The "while 200 files are
+   importing" half is **met on the load fixture**: measured 2026-12-10 at browse p95 23.5 ms over
+   798 browse requests at 250 ms pace while 200 files imported in 199.7 s (60.1/min), 0 errors,
+   0 × 429, no browse-visible head-of-line blocking (run6), and re-measured on the combined run7 at
+   p95 25.0 ms over 801 browse requests while 200 files imported in 200.3 s (59.9/min) —
+   [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.7, including its caveats (small fixture files,
+   paced enqueues, and phases run sequentially — the 250 ms number was taken without the browse
+   burst running, its single browse client alone at 250 ms pace, not concurrent with the 8 rps
+   burst).*
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.
@@ -251,6 +255,17 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   **Measured 2026-12-10: 10–12 s per 180 s track on an uncapped host and 28.9 s through the
   pipeline under the 1 CPU cap** — 2.1 tracks/min, not 20–60. The 1–3 s budget is not what
   `essentia.js` costs at 44.1 kHz on a whole file ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).
+  *Amended 2026-12-10 ([ADR-0012](../adr/0012-recommendations-approach.md)): the budget above is
+  replaced by the measured cost qualified per window at the unchanged 44.1 kHz decode
+  (whole-decode 10.28 s/track host / 24.99 s/track capped steady-state on a 180 s fixture;
+  **the 1–3 s/track budget was never met for whole-file analysis and is superseded, not
+  claimed met**), and analysis now summarises the loudest window
+  (`ANALYSIS_WINDOW_SECONDS`, default 20 — the longest window measured above exit criterion
+  1's 13.19 tracks/min under the cap: 16.26 tracks/min capped bench, 16.27 tracks/min through
+  the capped pipeline; window 30 measured 12.00 and window 60 6.56 tracks/min capped). The
+  22 050 Hz candidate was rejected (probe BPM 74.9 vs 112.0 at 44.1 kHz). Feature quality is
+  unmeasured for every window length, so the default rests on the criterion's rate, not on
+  summarisation quality (TESTING.md §6.1).*
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
   or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces
   the `media.derivative` queue and its consumer together — M1 ships neither.
@@ -258,10 +273,15 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative
   filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)). Served by the API
-  and shipped in `apps/mobile` (2026-12-10): the *For you* chip lists Forgotten favourites and
-  Discovery, and a track's detail screen starts radio from that row; every row shows its reason as
-  a badge. The ranking uses stored metadata and play history, not audio features — no surface
-  reads `track_features` yet.
+  and shipped in both clients: the *For you* chip and the desktop `/for-you` route list
+  Forgotten favourites and Discovery, and radio is seeded from a track, an album or an
+  artist in both clients — desktop track panel plus album and artist pages (`Play radio`),
+  Android track, album and artist detail (`Start radio`) — behind the `recommendations`
+  capability; every row shows its reason as a badge. The ranking uses stored metadata and play
+  history, and since 2026-12-10 track-seeded radio also reads `track_features`: `similar_to`
+  orders by cosine similarity over the stored embedding (same analysis window only), falling
+  back to metadata similarity when the seed track has no comparable `done` row (ADR-0012 signal
+  1; album/artist seeds keep the metadata ordering).
 
 **Exit criteria**
 
@@ -271,11 +291,12 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through
    the pipeline under the 1 CPU cap (28.9 s per 180 s track, worker saturated): ≈2 900 tracks in
    24 h = **14.5 %** of 20 000, against 95 % → roughly 161 h for the library
-   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Update 2026-12-10: the `feat/analysis-budget`
-   branch was not merged (still changes-required after two fix rounds — its ADR text contradicts
-   itself on whether window 30 meets 3 s/track at 44.1 kHz, and its terminal-failure upsert could
-   flip a `done` row to `failed` while keeping its features), so no analysis window or lower rate
-   has landed and no new measurement exists; the 2.1 tracks/min figure above stands.*
+   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Window amendment and capped re-run
+   2026-12-10: loudest-window analysis (default 20 s) measured at **16.27 tracks/min through
+   the capped pipeline** over 40 real 180 s files (143.8 s first→last `analyzed_at`, 40/40
+   `done`), ≈23 400 tracks in 24 h against 19 000 needed — coverage in 24 h is **met at
+   fixture scale** (one generated sine fixture; the full 20 000-track capped sweep, ≈20 h,
+   was not run, and content-dependent cost on music is unmeasured).*
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
    the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
    items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`
@@ -284,11 +305,17 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    the second play is served from cache without invoking ffmpeg (assert on worker log).
 4. Recommendations are evaluated offline against held-out play history: at least 30% of the top 20
    for a given week were actually played in the following week, recorded honestly even if it fails.
-   *Update 2026-12-10: still open and unmeasured. The `feat/recommendation-eval` branch was not
-   merged (still changes-required after two fix rounds — among its findings, its TESTING.md counts
-   were written down rather than measured: 133/153 cases where its own tree counted 135/155;
-   `npx vitest list` counts 129 API integration + 20 worker cases = 149 in this tree), and no held-out percentage is recorded in
-   this tree (TESTING §12.1).*
+   *Measured 2026-12-10 (`pnpm bench:recommendations`,
+   [`TESTING.md` §6.2](../qa/TESTING.md)): **70.0 % completed-only (14/20; any-play also 14/20) at
+   week 8 — met at fixture scale on synthetic history** against the 30 % target, on a 240-track
+   seeded catalogue with 56 training days and one held-out week (687 training plays / 171 distinct
+   tracks; held-out 90 plays / 57 distinct, 51 completed-only; 21.3 % completed / 23.8 % any-play
+   random baseline; completed-only 45.0-65.0 % across five seeds). The top 20 is the shipped
+   recency-weighted `because_you_play` ranking (`mostPlayedTrackIds`), called directly with the
+   boundary as `asOf`, and the exact 14/20 plus the 30 % floor are asserted on the frozen seed.
+   This is not precision on real listening: no real `play_events` history exists on the measuring
+   host, so the same split against real history remains the recorded follow-up in TESTING §12.1;
+   the criterion is met on the synthetic fixture, and that wording is the same in both documents.*
 
 **Not in M4:** collaborative filtering across users (impossible with one user), a hosted
 recommendation service, any model that cannot run on a Pi 5 within a nightly budget.

@@ -215,6 +215,14 @@ with two groups is 400 `invalid_request`. Ranking is Postgres `tsvector` over ti
 artist names, accent-folded with `unaccent`, plus `pg_trgm` similarity, so a misspelling or a
 missing accent still matches; the score is not exposed, only the order, and ties break on id.
 The response echoes the normalised query (NFKC, lower-cased, inner whitespace collapsed).
+The tracks group scores a bounded candidate set (at most 500 rows per candidate branch for
+the exact, title and album branches, and up to 1 000 rows for the artist branch), so a group
+whose candidate set is exhausted returns `nextCursor: null` even when more rows in the library
+would match. Retention inside each branch is deterministic: the exact branch ranks by
+`ts_rank` (ties on id) within its lowest-id 2 000-row margin, and the trigram branches keep
+by `(distance, id)` with any boundary tie completed by id, so a tie straddling a cap cannot
+make membership depend on the plan. A row beyond the exact margin can still be cut before
+scoring however high its `ts_rank` would have ranked.
 ## 7. Upload protocol
 ### 7.1 Two-step and resumable
 
@@ -664,9 +672,13 @@ will not trust with the library ([ADR-0012](../adr/0012-recommendations-approach
 
 Ranking is deterministic for a given library and history:
 
-1. **Metadata similarity** (`similar_to`) — same album, then same album artist, then same genre,
-   then release year within ±10. This is the content signal in the sense of ADR-0012 as long as
-   audio features are not populated; the row shape does not change when they are.
+1. **Similarity** (`similar_to`) — same album, then same album artist, then same genre,
+   then release year within ±10. For a track seed whose `track_features` row is `done`, the
+   candidates those predicates produce are ordered first by cosine similarity over the stored
+   512-dim embedding (same analysis window only; unscored candidates last, then the metadata
+   order, then id), and the metadata order decides alone when the seed track has no comparable
+   `done` row. Album and artist seeds keep the metadata order. The row shape is unchanged
+   (ADR-0012 signal 1, 2026-12-10).
 2. **Listening history** (`because_you_play`) — the recency-weighted play score
    `Σ exp(-Δt / 30 days)`, highest first.
 3. **Untouched** (`rediscover`) — never played, or not played for 30 days, least recently played

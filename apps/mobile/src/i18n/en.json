@@ -238,6 +238,32 @@
     "row": {
       "trackLine": "{plays} plays · {album}",
       "albumLine": "{plays} plays · {artist}"
+    },
+    "yearInReview": {
+      "title": "Year in review",
+      "plays": "Plays",
+      "completed": "Completed",
+      "timePlayed": "Time played",
+      "tracks": "Tracks",
+      "albums": "Albums",
+      "artists": "Artists",
+      "byMonth": "By month",
+      "months": {
+        "1": "Jan",
+        "2": "Feb",
+        "3": "Mar",
+        "4": "Apr",
+        "5": "May",
+        "6": "Jun",
+        "7": "Jul",
+        "8": "Aug",
+        "9": "Sep",
+        "10": "Oct",
+        "11": "Nov",
+        "12": "Dec"
+      },
+      "topTracks": "Top tracks this year",
+      "monthLine": "{plays} plays · {time} played"
     }
   },
   "downloads": {

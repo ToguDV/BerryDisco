@@ -385,6 +385,96 @@ describe('recommendations in a library with no play history', () => {
   });
 });
 
+describe('recommendations with analysed tracks (ADR-0012 signal 1)', () => {
+  let h: Harness;
+  let token: string;
+
+  /** A 512-dim embedding with a single signed basis component, so every cosine below is exact by construction. */
+  const basis = (component: number, sign: 1 | -1 = 1): number[] => {
+    const embedding = new Array<number>(512).fill(0);
+    embedding[component] = sign;
+    return embedding;
+  };
+
+  async function seedFeature(
+    sql: Sql,
+    track: string,
+    embedding: number[],
+    analyzerVersion: string,
+  ): Promise<void> {
+    await sql`
+      INSERT INTO track_features (
+        track_id, status, bpm, energy, loudness, danceability, embedding,
+        source, analyzer_version, attempts
+      ) VALUES (
+        ${track}, 'done', 120, 0.5, -8, 0.5, ${embedding},
+        'signal-fallback', ${analyzerVersion}, 1
+      )
+    `;
+  }
+
+  beforeAll(async () => {
+    h = await createHarness();
+    token = (await login(h.baseUrl)).accessToken;
+    await seedLibrary(h.sql);
+    const window20 = 'berrydisco-signal-1+window20s';
+    // Seed track 1 and track 5 share an embedding (cosine 1); track 3 is orthogonal (0),
+    // track 2 is opposite (-1). Track 4's identical embedding carries a different window
+    // suffix, so it is not comparable with the seed and must not be scored (ADR-0012 amendment).
+    // Tracks 6-12 have no feature row at all.
+    await seedFeature(h.sql, trackId(1), basis(0), window20);
+    await seedFeature(h.sql, trackId(5), basis(0), window20);
+    await seedFeature(h.sql, trackId(3), basis(1), window20);
+    await seedFeature(h.sql, trackId(2), basis(0, -1), window20);
+    await seedFeature(h.sql, trackId(4), basis(0), 'berrydisco-signal-1+window60s');
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('ranks track-seeded similar_to by embedding cosine, unscored candidates last in metadata order', async () => {
+    const response = await call<RecommendationBody>(
+      h.baseUrl,
+      'GET',
+      `/recommendations/radio?seedType=track&seedId=${trackId(1)}`,
+      { token },
+    );
+    expect(response.status).toBe(200);
+    // Metadata alone would lead with track 10 (title_key order inside the seed's album); the
+    // identical embedding puts track 5 first, then cosine 0, then cosine -1. Track 4 (different
+    // window suffix) and the unanalysed tracks follow in metadata (title_key) order.
+    expect(ids(response.body).slice(0, 3)).toEqual([trackId(5), trackId(3), trackId(2)]);
+    expect(ids(response.body).slice(3, 11)).toEqual([
+      trackId(10),
+      trackId(11),
+      trackId(12),
+      trackId(4),
+      trackId(6),
+      trackId(7),
+      trackId(8),
+      trackId(9),
+    ]);
+    expect(response.body.items[0]?.reason).toBe('similar_to');
+    expect(response.body.items.slice(0, 11).every((item) => item.reason === 'similar_to')).toBe(true);
+    expect(ids(response.body)).not.toContain(trackId(1));
+  });
+
+  it('falls back to metadata similarity when the seed track has no done feature row', async () => {
+    const response = await call<RecommendationBody>(
+      h.baseUrl,
+      'GET',
+      `/recommendations/radio?seedType=track&seedId=${trackId(6)}`,
+      { token },
+    );
+    expect(response.status).toBe(200);
+    // Track 6 was never analysed, so no candidate is scored against it even though tracks
+    // 2-5 carry embeddings: the seed album leads in title_key order, as before signal 1.
+    expect(ids(response.body).slice(0, 3)).toEqual([trackId(1), trackId(10), trackId(11)]);
+    expect(response.body.items.slice(0, 3).every((item) => item.reason === 'similar_to')).toBe(true);
+  });
+});
+
 describe('recommendations in an empty library', () => {
   let h: Harness;
   let token: string;

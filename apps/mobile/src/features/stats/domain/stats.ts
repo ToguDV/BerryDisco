@@ -50,6 +50,25 @@ export type ArtistStat = {
 /** Any of the three rows: the only field every section shares. */
 export type CountedStat = { playCount: number };
 
+/** One UTC calendar month bucket of a year-in-review aggregate (months 1-12, zeros kept). */
+export type YearMonthStat = { month: number; playCount: number; totalMsPlayed: number };
+
+/**
+ * One calendar year's aggregate (`GET /server/stats/year-in-review`): the totals, the
+ * twelve monthly buckets and the ten most played tracks of that year.
+ */
+export type YearInReview = {
+  year: number;
+  playCount: number;
+  totalMsPlayed: number;
+  completedCount: number;
+  uniqueTrackCount: number;
+  uniqueAlbumCount: number;
+  uniqueArtistCount: number;
+  byMonth: YearMonthStat[];
+  topTracks: TrackStat[];
+};
+
 /** Whether a section has enough plays to mean anything. Pure, so the rule is testable. */
 export function hasEnoughPlays(items: readonly CountedStat[], minimum: number = statsMinPlays): boolean {
   return items.reduce((total, item) => total + item.playCount, 0) >= minimum;

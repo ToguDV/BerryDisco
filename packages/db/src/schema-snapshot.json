@@ -123,6 +123,11 @@
           "definition": "CREATE INDEX albums_title_idx ON public.albums USING btree (title_key, id)"
         },
         {
+          "name": "albums_title_trgm_gist_idx",
+          "unique": false,
+          "definition": "CREATE INDEX albums_title_trgm_gist_idx ON public.albums USING gist (title_key gist_trgm_ops)"
+        },
+        {
           "name": "albums_title_trgm_idx",
           "unique": false,
           "definition": "CREATE INDEX albums_title_trgm_idx ON public.albums USING gin (title_key gin_trgm_ops)"
@@ -208,6 +213,11 @@
           "name": "artists_name_key_key",
           "unique": true,
           "definition": "CREATE UNIQUE INDEX artists_name_key_key ON public.artists USING btree (name_key)"
+        },
+        {
+          "name": "artists_name_trgm_gist_idx",
+          "unique": false,
+          "definition": "CREATE INDEX artists_name_trgm_gist_idx ON public.artists USING gist (name_key gist_trgm_ops)"
         },
         {
           "name": "artists_name_trgm_idx",
@@ -1976,6 +1986,11 @@
           "name": "tracks_title_idx",
           "unique": false,
           "definition": "CREATE INDEX tracks_title_idx ON public.tracks USING btree (title_key, id)"
+        },
+        {
+          "name": "tracks_title_trgm_gist_idx",
+          "unique": false,
+          "definition": "CREATE INDEX tracks_title_trgm_gist_idx ON public.tracks USING gist (title_key gist_trgm_ops)"
         },
         {
           "name": "tracks_title_trgm_idx",
