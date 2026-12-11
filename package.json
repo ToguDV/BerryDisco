@@ -23,6 +23,7 @@
     "dev:desktop": "bash scripts/dev-stack.sh desktop",
     "dev:desktop:renderer": "pnpm --filter @berrydisco/desktop dev",
     "build:desktop": "pnpm --filter @berrydisco/desktop build",
+    "smoke:desktop": "node scripts/smoke-desktop-package.mjs",
     "tokens": "pnpm --filter @berrydisco/design-tokens build",
     "start:api": "tsx apps/api/src/server.ts",
     "start:worker": "tsx apps/worker/src/worker.ts",

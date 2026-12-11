@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { packagedBinaryPath } from './packaging.js';
 
 /**
  * Playwright loads these files as CommonJS (apps/desktop/package.json has no "type": "module"),
@@ -32,9 +33,7 @@ export const JWT_SECRET =
 export const ADMIN_EMAIL = 'owner@example.com';
 export const ADMIN_PASSWORD = 'e2e-owner-passphrase-9f2c';
 
-export const PACKAGED_BINARY = resolve(
-  REPO_ROOT,
-  'apps/desktop/release/linux-unpacked/berrydisco',
-);
+/** `release/<appOutDir>/<binary>` for this platform/arch — defined once in `./packaging.js`. */
+export const PACKAGED_BINARY = packagedBinaryPath(REPO_ROOT, process.platform, process.arch);
 
 export const FIXTURES = resolve(REPO_ROOT, 'test/fixtures');

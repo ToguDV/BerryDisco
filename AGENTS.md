@@ -142,7 +142,9 @@ Not covered by `verify`, and therefore run by hand when you touch that area: `pn
 apps/mobile typecheck`, `pnpm --dir apps/mobile test`, `pnpm --dir apps/mobile test:e2e:design` and
 `pnpm --dir apps/mobile check:manifest` (after `expo prebuild`) in `apps/mobile`
 ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8); `pnpm test:e2e:desktop` for the desktop journeys
-(§7.3 there); and `pnpm test:db`, which starts the local Postgres container. Two more gates exist
+(§7.3 there); `pnpm smoke:desktop` for the desktop packaging smoke and cold-start measurement
+(§7.4 there — needs a display or `xvfb-run -a`, window forced hidden, deliberately outside
+`verify`); and `pnpm test:db`, which starts the local Postgres container. Two more gates exist
 that `verify` deliberately skips: `pnpm coverage` (`vitest run --coverage`, the same suite plus the
 `coverage.thresholds` in `vitest.config.ts` — CI runs it in the `verify` job, adding ~11 s), and
 `pnpm bench:load` (`scripts/load-test.ts`, which needs a running capped stack and writes nothing to

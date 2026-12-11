@@ -53,6 +53,18 @@ section claims either is tested or signed.
   primary-key/unique constraint without regenerating the file (views, sequences, triggers, foreign
   keys, check constraints and enum/domain definitions are outside the snapshot). `pnpm schema:snapshot` rewrites the file; the generator measured 20 tables, 170
   columns and 61 indexes on 2026-12-11.
+ **A desktop packaging smoke of its own, and the first cold-start measurement.**
+  `pnpm smoke:desktop` (`scripts/smoke-desktop-package.mjs`) builds the unpacked app, asserts the
+  asar carries the main, preload and renderer entries the main process loads and the version in
+  `apps/desktop/package.json`, then launches the binary hidden for a 5 s hold and fails on an
+  early exit, a missing `desktop.ready`, a visible window (`windowVisible:true`), a renderer
+  load that never finishes, or a boot/uncaught failure in its output. With
+  `--cold-start=5` it times spawn→first harness IPC per launch and prints the median: **475 ms** on the
+  maintainer workstation (2026-12-11, five runs, 464–494 ms; method and host caveat in
+  `docs/qa/TESTING.md` §7.4, §6 row updated from "not measured"). It needs a display
+  (`xvfb-run -a` headless; that form is unexercised on this host, and only Linux/x64 has been
+  run), forces `BERRYDISCO_E2E_WINDOW=hidden`, and stays out of
+  `pnpm verify`; the `desktop-package` matrix remains the installer/feed gate.
 
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
