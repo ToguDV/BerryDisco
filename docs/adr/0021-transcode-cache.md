@@ -101,10 +101,12 @@ live-transcode TTFB penalty.
 - Promote `TRANSCODE_ENABLED` to the default once a play of a derivative has been measured on the
   reference host (stream TTFB target in [TESTING](../qa/TESTING.md) §6) and the cache cap has been
   sized against a real ALAC library.
-- The clients map `limits.allowedCodecs` to picker extensions through a hand-written table in
+- ~~The clients map `limits.allowedCodecs` to picker extensions through a hand-written table in
   `apps/desktop/src/shared/codecs.ts` and `apps/mobile/src/features/upload/domain/codecAllowList.ts`;
   neither maps `wma`, `ape` or `dsf` yet, so those three cannot be selected from a client today
-  (`.m4a`/ALAC can). Adding the mappings and their tests is client work, not a server change.
+  (`.m4a`/ALAC can). Adding the mappings and their tests is client work, not a server change.~~
+  **Done 2026-12-11** (A18): `codecs.ts`/`codecAllowList.ts` map alac/wma/ape/dsf and
+  `codecs.test.ts` / `codecAllowList.test.ts` assert the advertised-only offer.
 - Desktop and Android clients may offer the original download for a transcode-only track; the
   `/download` route already gives it to them.
 - Audio analysis (`essentia.js`) shares the same "worker writes `derived/`" shape but is a separate

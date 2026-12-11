@@ -225,11 +225,29 @@ describe('the M3 rows', () => {
           capabilities: ['library.organise'],
         }),
       }),
-      { plan: async () => ({ moves: 3, unchanged: 1, collisions: 0 }), apply },
+      {
+        plan: async () => ({
+          moves: 3,
+          unchanged: 1,
+          collisions: 0,
+          entries: [
+            {
+              trackId: 't1',
+              from: 'old/song.mp3',
+              to: 'Artist/Album/01 - Song.mp3',
+              collision: null,
+            },
+          ],
+        }),
+        apply,
+      },
     );
 
     await fireEvent.press(view.getByTestId('settings-organise'));
     const confirm = await view.findByTestId('settings-organise-confirm');
+    // The planned move is visible before the confirm can enable: the diff is read first.
+    expect(view.getByText('old/song.mp3')).toBeTruthy();
+    expect(view.getByText('Artist/Album/01 - Song.mp3')).toBeTruthy();
     // One tap moves nothing: the confirm stays disabled until the word is typed.
     await fireEvent.press(confirm);
     expect(apply).not.toHaveBeenCalled();
@@ -237,6 +255,78 @@ describe('the M3 rows', () => {
     await fireEvent.changeText(view.getByTestId('settings-organise-input'), 'ORGANISE');
     await fireEvent.press(confirm);
     expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a banner with Retry when the plan fails, and Library organised on a zero-move retry', async () => {
+    const failure = { kind: 'server', status: 503, code: 'service_unavailable', details: {} };
+    const plan = jest
+      .fn()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ moves: 0, unchanged: 4, collisions: 0, entries: [] });
+    const view = await renderSettings(
+      repositoryWith({
+        read: async () => ({
+          name: 'Pi Disco',
+          version: '0.4.2',
+          apiVersion: 'v1',
+          capabilities: ['library.organise'],
+        }),
+      }),
+      { plan, apply: async () => undefined },
+    );
+
+    await fireEvent.press(view.getByTestId('settings-organise'));
+    expect(await view.findByText('Server unavailable. Retry.')).toBeTruthy();
+    expect(view.queryByTestId('settings-organise-confirm')).toBeNull();
+
+    await fireEvent.press(view.getByRole('button', { name: 'Retry' }));
+    expect(await view.findByText('Library organised')).toBeTruthy();
+    expect(view.queryByTestId('settings-organise-confirm')).toBeNull();
+  });
+
+  it('keeps the organise dialog open with a banner and Retry when apply fails', async () => {
+    const failure = { kind: 'server', status: 503, code: 'service_unavailable', details: {} };
+    const apply = jest.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined);
+    const view = await renderSettings(
+      repositoryWith({
+        read: async () => ({
+          name: 'Pi Disco',
+          version: '0.4.2',
+          apiVersion: 'v1',
+          capabilities: ['library.organise'],
+        }),
+      }),
+      {
+        plan: async () => ({
+          moves: 1,
+          unchanged: 0,
+          collisions: 0,
+          entries: [
+            {
+              trackId: 't1',
+              from: 'old/song.mp3',
+              to: 'Artist/Album/01 - Song.mp3',
+              collision: null,
+            },
+          ],
+        }),
+        apply,
+      },
+    );
+
+    await fireEvent.press(view.getByTestId('settings-organise'));
+    await view.findByTestId('settings-organise-confirm');
+    await fireEvent.changeText(view.getByTestId('settings-organise-input'), 'ORGANISE');
+    await fireEvent.press(view.getByTestId('settings-organise-confirm'));
+
+    expect(await view.findByText('Server unavailable. Retry.')).toBeTruthy();
+    // Nothing was applied and the dialog did not close on a swallowed rejection.
+    expect(view.getByTestId('settings-organise-confirm')).toBeTruthy();
+    expect(view.getByText('old/song.mp3')).toBeTruthy();
+
+    await fireEvent.press(view.getByRole('button', { name: 'Retry' }));
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(view.queryByTestId('settings-organise-confirm')).toBeNull();
   });
 
   it('opens Stats and Downloads when the capability is advertised', async () => {
