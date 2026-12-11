@@ -281,7 +281,8 @@ section claims either is tested or signed.
     `{"confirm": true}`, answers `202` and enqueues `library.organise`, so the worker renames
     and updates `tracks.file_path` (destination reserved by exclusive create; import shares the
     one canonical-path definition in `packages/fs/src/organise.ts`). Desktop exposes it in
-    Settings → Library behind a typed `ORGANISE` confirmation; the mobile client does not.
+    Settings → Library and the mobile client in Settings, both behind a typed `ORGANISE`
+    confirmation and gated on `library.organise` (A19, closed 2026-12-10).
     Covered on a 300-track fixture; the 20k wall clock is not measured.
   - *Metrics.* Prometheus `/metrics`, off by default and never anonymous: while
     `METRICS_ENABLED` is off the route is not registered; on, `METRICS_TOKEN` (≥ 32 bytes) is
