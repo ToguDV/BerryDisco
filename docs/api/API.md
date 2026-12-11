@@ -672,9 +672,13 @@ will not trust with the library ([ADR-0012](../adr/0012-recommendations-approach
 
 Ranking is deterministic for a given library and history:
 
-1. **Metadata similarity** (`similar_to`) — same album, then same album artist, then same genre,
-   then release year within ±10. This is the content signal in the sense of ADR-0012 as long as
-   audio features are not populated; the row shape does not change when they are.
+1. **Similarity** (`similar_to`) — same album, then same album artist, then same genre,
+   then release year within ±10. For a track seed whose `track_features` row is `done`, the
+   candidates those predicates produce are ordered first by cosine similarity over the stored
+   512-dim embedding (same analysis window only; unscored candidates last, then the metadata
+   order, then id), and the metadata order decides alone when the seed track has no comparable
+   `done` row. Album and artist seeds keep the metadata order. The row shape is unchanged
+   (ADR-0012 signal 1, 2026-12-10).
 2. **Listening history** (`because_you_play`) — the recency-weighted play score
    `Σ exp(-Δt / 30 days)`, highest first.
 3. **Untouched** (`rediscover`) — never played, or not played for 30 days, least recently played

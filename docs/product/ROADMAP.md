@@ -277,8 +277,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   Forgotten favourites and Discovery, and radio is seeded from a track, an album or an
   artist in both clients — desktop track panel plus album and artist pages (`Play radio`),
   Android track, album and artist detail (`Start radio`) — behind the `recommendations`
-  capability; every row shows its reason as a badge. The ranking uses stored metadata and play history, not audio features — no surface
-  reads `track_features` yet.
+  capability; every row shows its reason as a badge. The ranking uses stored metadata and play
+  history, and since 2026-12-10 track-seeded radio also reads `track_features`: `similar_to`
+  orders by cosine similarity over the stored embedding (same analysis window only), falling
+  back to metadata similarity when the seed track has no comparable `done` row (ADR-0012 signal
+  1; album/artist seeds keep the metadata ordering).
 
 **Exit criteria**
 

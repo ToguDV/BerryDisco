@@ -36,6 +36,8 @@ function candidateLimit(limit: number): number {
 interface Seed {
   /** Tracks that must never appear: a track seed excludes itself, nothing else is banned. */
   excludeTrackIds: string[];
+  /** The seed track whose stored embedding ranks `similar_to`, or null for album/artist seeds. */
+  trackId: string | null;
   albumIds: string[];
   artistIds: string[];
   genreIds: string[];
@@ -59,6 +61,7 @@ async function seedFromTrack(sql: Sql, id: string): Promise<Seed> {
   `;
   return {
     excludeTrackIds: [id],
+    trackId: id,
     albumIds: [row.album_id],
     artistIds: [...new Set([row.album_artist_id, ...credits.map((credit) => credit.artist_id)])],
     genreIds: row.genre_id ? [row.genre_id] : [],
@@ -97,6 +100,7 @@ async function seedFromAlbum(sql: Sql, id: string): Promise<Seed> {
   ]);
   return {
     excludeTrackIds: [],
+    trackId: null,
     albumIds: [id],
     artistIds: [...new Set([row.album_artist_id, ...credits.map((credit) => credit.artist_id)])],
     genreIds: genres.map((genre) => genre.genre_id),
@@ -136,6 +140,7 @@ async function seedFromArtist(sql: Sql, id: string): Promise<Seed> {
   ]);
   return {
     excludeTrackIds: [],
+    trackId: null,
     albumIds: [],
     artistIds: [id],
     genreIds: genres.map((genre) => genre.genre_id),
@@ -162,6 +167,20 @@ export async function resolveSeed(
  * Tracks that resemble the seed. One bounded query: the OR conditions are the similarity
  * predicate, the same expressions order the matches (album first, then album artist, genre, year
  * distance), and the seed track — when there is one — is filtered in SQL so it cannot eat a slot.
+ *
+ * Audio similarity (ADR-0012 signal 1): for a track seed with a `done` `track_features` row, the
+ * matches are ordered first by cosine similarity between the seed embedding and each candidate's
+ * embedding (`score DESC NULLS LAST`), then by the metadata ordering, then by id, so the order is
+ * deterministic (score, metadata, id). The score is computed in the same query by a LATERAL join
+ * over `track_features` keyed on the candidate track, so it is evaluated only for rows the
+ * metadata predicate already produced — there is no pgvector index and no scan of every stored
+ * embedding. A candidate is scored only when its row is `done` with an embedding from the same
+ * analysis window as the seed (`+window<N>s` suffix; rows without the suffix are whole-decode
+ * rows and compare only with each other, per the ADR-0012 amendment), and a zero-norm embedding
+ * (a silent window) scores NULL instead of dividing by zero. When the seed track has no `done`
+ * row, when an album/artist seed has no single track embedding, or for an unscored candidate,
+ * the score is NULL for every affected row and the metadata ordering decides — today's behaviour,
+ * unchanged in shape and in the `reason` each row carries.
  */
 async function similarTrackIds(sql: Sql, seed: Seed, limit: number): Promise<string[]> {
   const conditions: Fragment[] = [];
@@ -193,9 +212,32 @@ async function similarTrackIds(sql: Sql, seed: Seed, limit: number): Promise<str
     SELECT t.id
     FROM tracks t
     JOIN albums al ON al.id = t.album_id
+    LEFT JOIN LATERAL (
+      SELECT f.embedding, f.analyzer_version
+      FROM track_features f
+      WHERE f.track_id = ${seed.trackId} AND f.status = 'done' AND f.embedding IS NOT NULL
+    ) seedf ON true
+    LEFT JOIN LATERAL (
+      SELECT CASE
+        WHEN sum(c.value * s.value) IS NULL
+          OR sum(c.value * c.value) = 0
+          OR sum(s.value * s.value) = 0
+        THEN NULL::float8
+        ELSE sum(c.value * s.value)
+          / (sqrt(sum(c.value * c.value)) * sqrt(sum(s.value * s.value)))
+      END AS cosine
+      FROM track_features cand
+      CROSS JOIN LATERAL unnest(cand.embedding) WITH ORDINALITY AS c(value, ord)
+      JOIN LATERAL unnest(seedf.embedding) WITH ORDINALITY AS s(value, ord) ON s.ord = c.ord
+      WHERE cand.track_id = t.id
+        AND cand.status = 'done'
+        AND cand.embedding IS NOT NULL
+        AND COALESCE(substring(cand.analyzer_version FROM 'window[0-9]+s$'), '')
+          = COALESCE(substring(seedf.analyzer_version FROM 'window[0-9]+s$'), '')
+    ) cos ON true
     WHERE (${joinFragments(sql, conditions, sql` OR `)})
       AND ${exclusion}
-    ORDER BY ${joinFragments(sql, ordering, sql`, `)}
+    ORDER BY cos.cosine DESC NULLS LAST, ${joinFragments(sql, ordering, sql`, `)}
     LIMIT ${limit}
   `;
   return rows.map((row) => row.id);

@@ -224,3 +224,25 @@ run (at 16.27 tracks/min it is ≈20 h of wall clock); the claim rests on the me
 over 40 real pipeline rows, the same sampling shape as the original 21-row measurement in
 §6.1, now from the other side of the criterion. Resume-after-restart remains met (a
 matching-suffix `done` row is skipped before decoding).
+
+## Implementation note (2026-12-10) — track-seeded radio ranks on the stored embedding
+
+Signal 1 is now read by the ranking, closing the gap the two notes above left open.
+`similar_to` for a **track** seed is ordered by cosine similarity between the seed track's
+`track_features.embedding` and each candidate's, computed in the same bounded query
+(`apps/api/src/repositories/recommendations.ts`): a LATERAL join to `track_features` keyed on the
+candidate track, so the 512-dim dot product is evaluated only for rows the metadata predicates
+(album, album artist, genre, year ±10) already produced — no pgvector, no scan of every stored
+embedding. The order is deterministic: cosine (descending, unscored candidates last), then the
+metadata ordering, then track id. A candidate is scored only when its row is `done` with an
+embedding from the same analysis window as the seed (same `+window<N>s` suffix; suffix-less rows
+compare only with each other), and a zero-norm embedding scores as unscored rather than dividing
+by zero. When the seed track has no `done` row the score is NULL for every candidate and the
+metadata ordering decides, exactly as before; album- and artist-seeded radio keep the metadata
+ordering, because those seeds are sets with no single stored embedding. The response shape and
+the `reason` values are unchanged — only the order inside `similar_to` changed, as the notes above
+predicted. Evidence: `apps/api/test/integration/recommendations.test.ts`
+(«ranks track-seeded similar_to by embedding cosine…» and «falls back to metadata similarity when
+the seed track has no done feature row»), run 2026-12-10 with
+`TEST_DATABASE_URL=postgres://berrydisco:test@localhost:55432/berrydisco_lane_gates pnpm vitest run apps/api/test/integration/recommendations.test.ts`.
+Status stays **Accepted**; this is additive work under the decision above, not a new decision.

@@ -442,7 +442,12 @@ Non-obvious choices:
 - **Recommendations read the same rows the same way.** No precomputed table, no nightly batch, no
   state outside Postgres. The three surfaces are bounded queries merged with explicit `reason`
   labels (`recommendations.ts`), so the feature exists before audio analysis and does not change
-  shape when `track_features`/`track_embeddings` are populated.
+  shape when `track_features` are populated. Since 2026-12-10 a track-seeded radio request also
+  reads them: candidates the metadata predicates produce are ordered by cosine similarity over
+  `track_features.embedding` (a LATERAL join keyed on the candidate track — there is no pgvector),
+  restricted to rows from the same analysis window as the seed, with the metadata ordering as the
+  tie-break and the fallback when the seed track has no `done` row. Album- and artist-seeded radio
+  keep the metadata ordering (ADR-0012).
 - **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
@@ -488,7 +493,9 @@ Non-obvious choices:
   than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`
   (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
   a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
-  Postgres images carry no vector extension (migration `0006_track_features.sql`).
+  Postgres images carry no vector extension (migration `0006_track_features.sql`). The one reader
+  besides the worker that writes it is track-seeded radio (§6, ADR-0012 signal 1), which orders
+  `similar_to` by cosine similarity over it within the metadata candidate set.
 
 Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
@@ -524,8 +531,10 @@ index, so they state their basis instead of hiding it: every row carries `simila
 200 with fewer (or zero) rows, never an error. Radio is the exception to "never an error": its
 seed id is required input, so a seed the library does not contain is a `404`, and an empty library
 has no seed to offer — Forgotten favourites and Discovery are the two surfaces that answer
-`200 {items: []}` on an empty library (API.md §15). The ranking is metadata-first until ADR-0012's
-audio features land, which is why the same endpoint can ship in M4 before the analysis pass exists.
+`200 {items: []}` on an empty library (API.md §15). Track-seeded radio ranks `similar_to` by embedding cosine similarity when the seed track has a
+comparable `done` row and falls back to the metadata ordering when it does not (2026-12-10,
+ADR-0012 signal 1); the endpoint shipped before the analysis pass existed and kept its shape when
+the ranking started reading the embedding.
 
 ---
 

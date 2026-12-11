@@ -15,6 +15,16 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Track-seeded radio ranks on the stored embedding (ADR-0012 signal 1, closing the recorded
+  remaining work).** `similar_to` for a track seed now orders the metadata candidates by cosine
+  similarity over `track_features.embedding`, computed by a LATERAL join bounded to that
+  candidate set (no pgvector), comparing only rows from the same analysis window and falling
+  back to the metadata ordering when the seed track has no comparable `done` row; album/artist
+  seeds, the response shape and every `reason` are unchanged. Asserted in
+  `apps/api/test/integration/recommendations.test.ts` (cosine order, different-window unscored,
+  no-done-seed fallback); ADR-0012, ARCHITECTURE §6, PRODUCT_SPEC §6.1, ROADMAP M4 and API.md
+  §15 record the closure.
+
 - **An offline held-out bench for the shipped recency-weighted ranking (M4 exit criterion 4).**
   `scripts/bench-recommendations.ts` (`pnpm bench:recommendations [--week=8]`) builds a seeded
   240-track catalogue and a deterministic synthetic 63-day play history, calls the shipped
