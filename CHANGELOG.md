@@ -53,7 +53,7 @@ section claims either is tested or signed.
   primary-key/unique constraint without regenerating the file (views, sequences, triggers, foreign
   keys, check constraints and enum/domain definitions are outside the snapshot). `pnpm schema:snapshot` rewrites the file; the generator measured 20 tables, 170
   columns and 61 indexes on 2026-12-11.
- **A desktop packaging smoke of its own, and the first cold-start measurement.**
+- **A desktop packaging smoke of its own, and the first cold-start measurement.**
   `pnpm smoke:desktop` (`scripts/smoke-desktop-package.mjs`) builds the unpacked app, asserts the
   asar carries the main, preload and renderer entries the main process loads and the version in
   `apps/desktop/package.json`, then launches the binary hidden for a 5 s hold and fails on an
@@ -65,6 +65,20 @@ section claims either is tested or signed.
   (`xvfb-run -a` headless; that form is unexercised on this host, and only Linux/x64 has been
   run), forces `BERRYDISCO_E2E_WINDOW=hidden`, and stays out of
   `pnpm verify`; the `desktop-package` matrix remains the installer/feed gate.
+ **The weekly dependency audit is a real gate, with the findings recorded rather than hidden.**
+  `audit-exceptions.json` (repo root) now lists every accepted advisory — GHSA and npm id,
+  package, severity, workspace, vulnerable/patched ranges, a one-line reason, an owner and a
+  review date staggered across Jan–Mar 2027 (the 22 root `tar` advisories individually, every three days from 2027-01-14) — and
+  `pnpm audit:check` (`scripts/check-audit-exceptions.mjs`, logic tested by `pnpm audit:test`,
+  which also runs in `pnpm verify`)
+  runs `pnpm audit --json` for the root workspace and for `apps/mobile` (its own lockfile,
+  ADR-0018) and fails on an unlisted finding, a package/severity/dev-flag or version-range mismatch, a stale entry or an
+  expired review date. The `audit` workflow drops `continue-on-error`. Measured 2026-12-11:
+  41 findings, all listed — root 32 (8 moderate, 22 high, 2 critical), mobile 9 (8 moderate,
+  1 high). Two were instead fixed by upgrading: `drizzle-orm` to `^0.45.2` and `sharp` to
+  `^0.35.5` took the root count from 36 (2026-12-10) to 32. The rest stay excepted honestly:
+  their patched releases are majors the pinning tools do not declare — `tar` 8, `glob` 14,
+  `minimatch` 11, `tinypool` 2, `css-what` 8, `vitest`/`@vitest/mocker` 4, Zod 4 —
 
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
