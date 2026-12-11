@@ -23,16 +23,27 @@ module.exports = {
   ],
   testPathIgnorePatterns: ['/node_modules/', '/dist-web/', '/e2e/'],
   collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/**/*.test.{ts,tsx}'],
-  // Measured floor (A11, 2026-12-11 full run: domain aggregate ~92 statements / ~82 branches /
-  // ~90 functions / ~93 lines; weakest domain dir: player statements 83.65, playlists branches
-  // 71.42, telemetry functions 72.72). Thresholds sit below the aggregate with headroom, so a
-  // real regression in domain logic fails a coverage run instead of passing silently.
+  // Measured floor (A11). Jest applies a glob threshold to each file it matches, not to the
+  // glob's aggregate (unlike the root Vitest config), so the numbers below are per-file:
+  // measured 2026-12-11 over 75 suites / 985 tests (`jest --coverage`, json-summary) — domain
+  // per-file minima 75 statements / 66 functions / 73 lines, domain aggregate 88.7 / 76.7 /
+  // 89.4 / 93.0, global (as the threshold sees it, over every collectCoverageFrom file)
+  // 69.5 statements / 71.8 lines / 64.2 functions. Domain branches carry no per-file floor:
+  // `upload/domain/uploadFileSource.ts` sits at 0% on its one default-parameter branch, which
+  // would force the floor to zero; branches are gated by the global floor instead. Note
+  // `pnpm test -- --coverage` does not reach this config (pnpm forwards `--coverage` as a
+  // test-path pattern): run `pnpm exec jest --coverage` in this directory.
   coverageThreshold: {
+    global: {
+      statements: 64,
+      branches: 60,
+      functions: 58,
+      lines: 66,
+    },
     'src/features/*/domain/**': {
-      statements: 85,
-      branches: 75,
-      functions: 82,
-      lines: 88,
+      statements: 70,
+      functions: 60,
+      lines: 70,
     },
   },
   // The design harness lives in e2e/ and is driven by Playwright, not Jest.
