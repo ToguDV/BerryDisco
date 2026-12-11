@@ -15,6 +15,15 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Structural schema snapshot, closing the snapshot-equality gap** (`TESTING.md` §3.3, §12.1):
+  `packages/db/src/schema-snapshot.test.ts` builds the schema — tables, columns with types,
+  nullability and defaults, indexes and primary-key/unique constraints — from the live migrated
+  database through `information_schema`/`pg_catalog` (not `pg_dump`, which would pin the Postgres
+  version) and compares it against the committed `packages/db/src/schema-snapshot.json` inside
+  `pnpm test`, failing with a line diff when a migration changed the schema without regenerating
+  the file. `pnpm schema:snapshot` rewrites the file; the generator measured 20 tables, 170
+  columns and 61 indexes on 2026-12-11.
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
@@ -27,8 +36,9 @@ section claims either is tested or signed.
   `apps/api/test/integration/search-doc.test.ts`, which uploads a new accented fixture
   (`08-accented.mp3`, `Jóga / Björk / Homogenic`) through the real pipeline and then `PATCH`es the
   row; both writers store `joga`/`bjork`/`agaetis` and never the accented form. Snapshot equality
-  remains absent, with the reason recorded: no `drizzle-kit` check in CI, and a `pg_dump` snapshot
-  would pin the Postgres version rather than the schema.
+  remained absent at that point, with the reason recorded: no `drizzle-kit` check in CI, and a
+  `pg_dump` snapshot would pin the Postgres version rather than the schema (closed by the
+  structural snapshot entry above).
 
 - **A real-file fixture and an organise bench, and the two exit criteria they measured.**
   `scripts/seed-real-library.ts` (`pnpm seed:real`) hard-links one 180 s MP3 20 000 times and

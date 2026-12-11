@@ -27,7 +27,7 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-10: **79 files, 643 cases**, all green, 109 s wall
+Counts are from `pnpm test` at 2026-12-11: **80 files, 645 cases**, all green, 123 s wall
 clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented.
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
@@ -227,14 +227,22 @@ schemaless `public` before each case) and answers the first three claims of this
 | The worker waits through a migration another process applies, then boots | «waits through a migration another process applies, instead of refusing to boot» |
 | The worker refuses to boot after the window and names every pending file | «refuses to boot after the window and names every pending file» (the clock is injected: `attempts`/`delayMs`, defaults 30 × 2 s) |
 | `0007`'s resume and stats indexes exist with the documented key order | «leaves play_events with the indexes the resume and stats queries use (0007)» |
+| The live migrated schema equals the committed structural snapshot | «matches the committed schema-snapshot.json» and «is stable across two builds of the same database» (`packages/db/src/schema-snapshot.test.ts`, its own `berrydisco_schema_snapshot_test` database) |
 
 The `503` from `/health/ready` while migrations are pending is **not** a behaviour to test: the API
 applies migrations before it listens (`apps/api/src/server.ts` awaits `migrate()`), so a client sees
 a refused connection, not a `503`; the worker is the process that waits (`assertSchemaCurrent`). The
-one assertion this section still cannot make is **snapshot equality**: there is no `drizzle-kit`
-check in CI, and a committed `pg_dump` would pin the Postgres version rather than the schema. The
-migrations are the source and `db/schema.ts` is checked by the type checker against the queries,
-not against the live database.
+Snapshot equality is asserted structurally, not with `pg_dump` (a dump pins the Postgres version
+rather than the schema): `schema-snapshot.test.ts` builds the snapshot from the live migrated
+database through `information_schema`/`pg_catalog` — tables, columns with types, nullability and
+defaults, indexes and primary-key/unique constraints, sorted by schema, table, ordinal position
+and name — in `packages/db/src/schema-snapshot.ts`, and compares it against the committed
+`packages/db/src/schema-snapshot.json`. A migration that changes the schema fails the test with a
+line diff until the file is regenerated with `pnpm schema:snapshot` and committed with the
+migration. Function bodies, triggers, foreign keys and check constraints are outside this
+snapshot and remain covered (where they are covered) by their own tests. The migrations are still
+the source and `db/schema.ts` is checked by the type checker against the queries, not against the
+live database.
 
 ### 3.4 Fast and slow
 
@@ -1122,7 +1130,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | --- | --- | --- |
 | All 27 §4 cases have a file in `apps/api/test/security/**` (SEC-01 … SEC-27, §4 names the case per id); the F1–F4 defects §4 recorded are fixed in the tree (multipart content-type → 415 in `app.ts`, truncated part → 413 in `routes/uploads.ts`, query-string credentials redacted by `redactUrl`, non-string path → `PathRejected`) | M1 "all 27 SEC-* cases pass" | Keep the suite green; the remaining §4 notes are wording drift between a row and the contract, not missing cases |
 | Coverage is enforced (`@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts`, §3.1), with `apps/api/src/lib/ranges.ts` at the ADR-0010 100 % floor; the one shortfall left is `apps/api/src/domain/rules.ts` branches at 64.81 % measured against the requested 100 % (the `domain/**` glob gates at its 71.21 % aggregate) | M1 "branch floors in §2 are enforced" | Raise `domain/` branch coverage or amend ADR-0010 with the measured value as the floor |
-| ~~No migration test~~ closed 2026-12-10: `packages/db/src/migrate.test.ts` covers idempotent double-run, the advisory-lock race, a bad filename, an empty file, the worker's wait and its refusal to boot naming the pending files (§3.3). The `503` clause was a claim about behaviour that does not exist (the API migrates before it listens). **Snapshot equality is still absent**: no `drizzle-kit` check in CI, and a `pg_dump` snapshot would pin the Postgres version | M1 integration completeness | A structural schema snapshot (tables/columns/indexes via `information_schema`, not `pg_dump`) compared against a committed file, updated with each migration |
+| ~~No migration test~~ closed 2026-12-10: `packages/db/src/migrate.test.ts` covers idempotent double-run, the advisory-lock race, a bad filename, an empty file, the worker's wait and its refusal to boot naming the pending files (§3.3). The `503` clause was a claim about behaviour that does not exist (the API migrates before it listens). ~~**Snapshot equality is still absent**~~ closed 2026-12-11: `packages/db/src/schema-snapshot.test.ts` compares a structural snapshot (tables/columns/types/nullability/defaults/indexes via `information_schema`/`pg_catalog`, not `pg_dump`) built from the live migrated database against the committed `packages/db/src/schema-snapshot.json`, regenerated with `pnpm schema:snapshot` (§3.3) | M1 integration completeness | Nothing code-side; regenerate the snapshot with every schema-changing migration |
 | Desktop: the renderer tests are pure functions and one Zustand store suite; there is no React Testing Library and no jsdom, so no component renders in Vitest, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the sixteen Playwright tests are outside the coverage map) | M2 desktop half, and §1's "coverage is measured and gated" | `@testing-library/react` + jsdom, a store test for the delete dialog and the selection bar, and a per-glob floor in `vitest.config.ts` taken from the measurement |
 | Desktop: the axe scan covers the fourteen states the journeys reach — four of the sixteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
 | Desktop: the 1280/1440 snapshots are opt-in (`pnpm test:e2e:visual`) and host-bound — the renderer ships no font files, so text follows the host's fontconfig and a baseline from another image fails | M2 "visual snapshots stable" | Ship the display font as a file (`font-src 'self'` already allows it), then add `--project=visual` to `desktop-e2e` once two images agree |
