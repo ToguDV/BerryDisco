@@ -15,6 +15,17 @@ section claims either is tested or signed.
 
 ### Added
 
+- **A desktop packaging smoke of its own, and the first cold-start measurement.**
+  `pnpm smoke:desktop` (`scripts/smoke-desktop-package.mjs`) builds the unpacked app, asserts the
+  asar carries the main, preload and renderer entries the main process loads and the version in
+  `apps/desktop/package.json`, then launches the binary hidden for a 5 s hold and fails on an
+  early exit, a missing `desktop.ready`, or a boot/uncaught failure in its output. With
+  `--cold-start=5` it times spawn→first IPC per launch and prints the median: **492 ms** on the
+  maintainer workstation (2026-12-11, five runs, 480–514 ms; method and host caveat in
+  `docs/qa/TESTING.md` §7.4, §6 row updated from "not measured"). It needs a display
+  (`xvfb-run -a` headless), forces `BERRYDISCO_E2E_WINDOW=hidden`, and stays out of
+  `pnpm verify`; the `desktop-package` matrix remains the installer/feed gate.
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

@@ -78,7 +78,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 | Metrics endpoint | Vitest, unit + Postgres integration | `apps/api/src/lib/metrics.test.ts` (rendering, escaping, buckets, determinism), `packages/config/src/config.test.ts` (flag/token rules) and `apps/api/test/integration/metrics.test.ts` (off: route absent, 404; on: 401 without token, documented families rendered, real stream requests and bytes move the Range/byte counters) | Every PR, `pnpm test` | Yes | Off by default, never anonymous, templated route labels only |
 | Desktop unit | Vitest | **Twenty-one** files, 195 cases: `main/auto-update.test.ts` (22: the launch and 6 h checks, the `-rc.` gate, feed logging, install-on-quit disarmed before the unsigned-build dialog opens, a quit while the dialog is open installing nothing, a download that finishes after `stop()` opening no dialog, a failed dialog disarming install-on-quit, a rejected in-flight download observed instead of crashing main), `components/RuleEditor.test.ts` (4), `lib/upload-copy.test.ts` (7), `lib/upload-summary.test.ts` (5: the drawer's counts in one pass), `lib/uploads-cache.test.ts` (18: the delta reducer), `lib/upload-expiry.test.ts` (8: the five-second retirement), `lib/dev-credentials.test.ts` (3), `main/upload-engine.test.ts` (27: flush, chunk ranges, poll scheduler, 429 gate, hash workers), `main/selection.test.ts` (11: the folder walk and the one skip count), `main/logger.test.ts` (12: no credential shape survives, circular and non-enumerable errors, path reduced to its leaf), `main/api-paths.test.ts` (9: the generated route table equals the document, both the prefixed and the renderer's prefix-less spelling resolve, the helper refuses an unknown operation, no hand-written URL is left), `shared/codecs.test.ts` (14), `shared/external-links.test.ts` (9), `hooks/useUploadSkips.test.ts` (2), `lib/selection.test.ts` (4: the set behind `Ctrl/Cmd+A`, `Ctrl/Cmd+click` and `Delete`), `main/ipc.test.ts` (11: every request/response channel registered exactly once and exercised through the real preload module, an untrusted sender refused on all of them, an invalid payload answered `invalid_request` with the payload-channel set derived from the handlers, `apiRequest` refusing a path the document does not define and the three credential prefixes, `uploadSkipped` emitted once per selection and the auto-update state bridge), `lib/capabilities.test.ts` (4: the `search`/`stats.detail`/`library.organise` gates), `lib/organise.test.ts` (3: the plan projection), `store/player.test.ts` (14: shuffle permutation and remapping, repeat off/all/one, the pending resume seek, recommendation reasons in the queue), `lib/resume.test.ts` (5: the cross-device candidate pick and the mid-track window) and `lib/recommendations.test.ts` (3: reason labels and the capability gates). No React Testing Library, no MSW. No unit test or journey exercises `ResumePrompt` end to end (fetch → toast → accept → pending seek); only the pure pick in `lib/resume.ts` and the player's pending-seek slot are covered | Every PR, `pnpm test` | Yes (as far as it goes) | Component coverage stays at 0–28 % and is not gated; the sixteen Playwright tests do not feed the coverage map |
 | Desktop e2e | Playwright `_electron` against the packaged app, `pnpm test:e2e:desktop` (`--project=journeys`) | 16 tests in 10 spec files in `apps/desktop/e2e/specs/` (login, upload, play, seek, offline, tag-edit, delete, hardening, search-stats-organise, playback-modes); axe scans fourteen stable states across those files (§10), and four tests reach no scan | `desktop-e2e` job; every PR | Yes | All pass, max 2 retries; zero critical or serious axe violations on the fourteen scanned states. Measured 2026-12-10 after the integration merge: **16/16 green** on this host in 3.6 min, no visible window (ADR-0020) |
-| Desktop packaging | `electron-builder` per OS in the `desktop-package` CI matrix, then a `yaml` parse of the feed each run writes | Linux `AppImage`, Windows `nsis`, macOS `dmg` + `zip`, all `--publish never`; the job asserts the feed names a file that exists and carries the right version | `desktop-package` job, `workflow_dispatch` and `v*` tags only ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR | Three artefacts and three coherent feeds. Measured on Linux here: AppImage 132 821 858 B in 26.56 s with `latest-linux.yml` (372 B, sha512 matches); macOS `zip` 127 864 832 B with `latest-mac.yml` (345 B). The DMG and the NSIS installer are built only on their runners (`--mac dmg` stops at `spawn sips ENOENT` here; there is no wine), and no run of the job has been observed yet. The macOS and Windows artefacts are **unsigned** (`identity: null`, `notarize: false`): signing and notarisation are deferred by the owner (2026-12-10, a certificate-acquisition problem), so nothing here is evidence that a signed or notarised build works |
+| Desktop packaging | `electron-builder` per OS in the `desktop-package` CI matrix, then a `yaml` parse of the feed each run writes; locally, `pnpm smoke:desktop` asserts the unpacked artefact's layout and launches it (§7.4) | Linux `AppImage`, Windows `nsis`, macOS `dmg` + `zip`, all `--publish never`; the job asserts the feed names a file that exists and carries the right version | `desktop-package` job, `workflow_dispatch` and `v*` tags only ([CI_CD](../ops/CI_CD.md) §8) | No — never runs on a PR | Three artefacts and three coherent feeds. Measured on Linux here: AppImage 132 821 858 B in 26.56 s with `latest-linux.yml` (372 B, sha512 matches); macOS `zip` 127 864 832 B with `latest-mac.yml` (345 B). The DMG and the NSIS installer are built only on their runners (`--mac dmg` stops at `spawn sips ENOENT` here; there is no wine), and no run of the job has been observed yet. The macOS and Windows artefacts are **unsigned** (`identity: null`, `notarize: false`): signing and notarisation are deferred by the owner (2026-12-10, a certificate-acquisition problem), so nothing here is evidence that a signed or notarised build works |
 | Desktop visual | Playwright `toHaveScreenshot`, the `visual` project, `pnpm test:e2e:visual` | Four committed baselines in `apps/desktop/e2e/specs/__screenshots__/visual.spec.ts/`, taken over a catalogue reset to three fixtures: `library` and `upload-drawer` at 1280 × 800 and 1440 × 900, animations disabled, `threshold: 0.2` (per-pixel colour distance) with `maxDiffPixelRatio: 0.002` — 0.2 % of pixels, not a 0.2 % colour distance | By hand, and only on the host that produced them | No | Stable, measured 2026-12-10 on Linux: two consecutive runs over the committed baselines diffed at 0 px. Deliberately **not** in `desktop-e2e`, nor in `pnpm test:e2e:desktop`: the renderer ships no font files, so text is drawn from the host's fontconfig substitution and a baseline from another image reports a false failure (§7.3) |
 | Mobile types | `pnpm --dir apps/mobile typecheck` | `tsc --noEmit` over the Expo app | `mobile` job, gated by `changes` ([CI_CD](../ops/CI_CD.md) §6) | Yes | Zero errors |
 | Mobile unit/screen | `pnpm --dir apps/mobile test` (Jest, `jest-expo`) | 71 suites (`pnpm exec jest --listTests`), 964 cases on 2026-12-10: API client, errors/copy, player machine, play order (seeded shuffle, repeat, "previous" after a shuffle), resume-point selection, telemetry, upload engine/queue/resume, upload controller, smart rules, paging, formatters, auth repository, dev sign-in defaults, i18n, the offline playlist queue (batch key, replay, duplicate delivery), recommendations (paths, reasons, screens), search (grouping, per-group cursors, capability gate, screen), stats (rankings, thirty-play threshold, screen) and offline downloads (engine, machine, eviction, offline album, SQLite store, screens), the shell, the route-tree gate, screens (§8.1). The case count is a timestamp, not a constant | Same job | Yes | All green; `domain/` coverage is a **target, unmeasured** (no coverage threshold) |
@@ -488,7 +488,7 @@ documented target each script answers.
 | Library browse p95 < 150 ms at 20k tracks | ARCHITECTURE §10 | `pnpm bench:load --run`, burst phase at the contract's rate ceiling | 27.9 ms p95 (2026-12-07) |
 | Stream TTFB < 300 ms on LAN | ARCHITECTURE §10 | `pnpm bench:load --run`, device A, 150 Range requests | 3.2 ms p95 on loopback — a floor, not a LAN number |
 | Import > 40 tracks/min on a Pi 5 | ARCHITECTURE §10 | `scripts/bench-import.ts` on the reference Pi 5 | not measured on that hardware |
-| Desktop cold start < 2 s | ARCHITECTURE §10 | Needs a packaging smoke that records it; none exists (§7.4) | not measured |
+| Desktop cold start < 2 s | ARCHITECTURE §10 | `pnpm smoke:desktop -- --cold-start=5`: spawn→first IPC (`window.berry.session.get()`) of the unpacked binary, fresh profile per run, window hidden (§7.4) | **492 ms median** (2026-12-11, §7.4) — this host only, first-IPC endpoint, not first paint |
 | 50 rps for 60 s | PRODUCT_SPEC §10.1 | **Unreachable by contract**: API §11 caps the single account at 600 authenticated reads/min, so 10 rps is the ceiling and 50 rps is 3 000 requests per window of 429 | 31 % refusals at a deliberate 15 rps probe |
 | `GET /search` p95 < 200 ms @ 20k | ROADMAP M3 exit 1 | `pnpm bench:load --run`, search phase at the contract's 120/min | **990.9 ms p95** (2026-12-10) — missed, `LOAD_TEST.md` §7.5 |
 | Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
@@ -710,18 +710,63 @@ it has been observed from this host. What *is* produced and asserted here is the
 AppImage (`latest-linux.yml`, 372 B, sha512 matching the 132 821 858 B artefact) and the macOS zip
 (`latest-mac.yml`, 345 B).
 
-### 7.4 Packaging smoke
+### 7.4 Packaging smoke and cold start
 
-Not written as a separate script. `pnpm test:e2e:desktop` **is** the packaging smoke in practice:
-it runs `electron-builder --dir` and then launches the unpacked binary with the window hidden
-(`xvfb-run -a` in CI; the session's display on a workstation, where the window stays unmapped:
-[ADR-0020](../adr/0020-e2e-without-visible-windows.md)), and the login test already proves the
-renderer loads, `window.berry` is exposed and the API is reachable
-(`apps/desktop/e2e/specs/login.spec.ts`). That spec also asserts the isolation this smoke is about:
-`typeof window.berry` is `object`, and `typeof require` and `typeof process` are `undefined` in the
-renderer. What is still missing is a cold-start measurement (§6), which needs a timing hook. The
-installer artefacts themselves are the `desktop-package` matrix, not this suite (§2), and the
-macOS/Windows ones are unsigned (owner exception, 2026-12-10).
+`pnpm smoke:desktop` (`scripts/smoke-desktop-package.mjs`) is the packaging smoke that has its
+own script, beside the Playwright suite that remains the journeys' smoke. It builds the unpacked
+app (`pnpm --filter @berrydisco/desktop package:dir`), asserts the artefact layout the main
+process needs — the unpacked binary exists and is executable; `resources/app.asar` carries
+`out/main/index.js` (the packaged `main` entry), `out/preload/index.js`
+(`join(__dirname, '../preload/index.js')` in `main/index.ts`) and `out/renderer/index.html`
+with a JS bundle (`serveRenderer(join(__dirname, '../renderer'))`); and the `package.json`
+embedded in the asar — the metadata `app.getVersion()` reads — carries the version in
+`apps/desktop/package.json` — then launches the binary directly for a 5 s hold and fails if it
+exits early, if no `desktop.ready` line appears, or if its output carries an uncaught/boot
+failure (`desktop.boot.failed`, `Uncaught`, `UnhandledPromiseRejection`, `FATAL:`; host noise
+such as this host's `MESA-LOADER` line is not a failure). `--skip-build` reuses the last
+`package:dir` output. The `--cold-start=N` mode adds the §6 measurement, over the same harness
+seams as `e2e/support/app.ts` (throwaway `BERRYDISCO_USER_DATA_DIR` profile,
+`BERRYDISCO_AUTO_UPDATE=off`, sandboxed unless `E2E_ELECTRON_NO_SANDBOX=1`):
+
+```bash
+pnpm smoke:desktop -- --cold-start=5   # build + layout + launch, then 5 timed launches
+```
+
+**Where it runs, and where it does not.** It needs a display — Chromium connects to one even
+for an unmapped window ([ADR-0020](../adr/0020-e2e-without-visible-windows.md)) — so it runs on
+a workstation, or headless as `xvfb-run -a pnpm smoke:desktop`. The window stays hidden:
+`BERRYDISCO_E2E_WINDOW=hidden` is forced by the script, never taken from the caller, and the
+cold-start mode asserts no window is visible, as `launchApp` does. It is **not** part of
+`pnpm verify` (packaging takes minutes and needs the display); the `desktop-package` CI matrix
+([CI_CD](../ops/CI_CD.md) §8) stays the installer and update-feed gate, on dispatch and tags
+only, and the sixteen journeys stay the launched-app behaviour gate.
+
+**Cold start, measured 2026-12-11 on this host** (`pnpm smoke:desktop -- --cold-start=5`, one
+command: `package:dir`, the layout assertions above, the 5 s launch hold — `desktop.ready` at
+377 ms — then five launches, fresh profile each, no server involved; the first IPC is
+`window.berry.session.get()`, which the local main process answers without an API):
+
+| Run | spawn → `domcontentloaded` | spawn → first IPC |
+| --- | --- | --- |
+| 1 | 502 ms | 514 ms |
+| 2 | 469 ms | 480 ms |
+| 3 | 475 ms | 488 ms |
+| 4 | 478 ms | 492 ms |
+| 5 | 490 ms | 501 ms |
+| **Median** | **478 ms** | **492 ms** |
+
+Host caveat, stated rather than implied: this is the maintainer workstation (`togu`; AMD Ryzen 5
+3600, 6 cores / 12 threads, 15 GiB RAM, Ubuntu 24.04, kernel 7.0.0-38-generic; Node v24.14.0,
+Electron 45.6.1), with the OS page cache warm from the build and the launch hold that precede the
+timed runs — it is not a reference VPS, a Pi, or a cold-cache reboot measurement, and no other
+host may be read from it. The endpoint is first IPC, not first paint: the hidden window is never
+composited (ADR-0020), so a visible first paint — `show()` plus compositing — is **not** measured
+here and would add to these figures. Against the §6 target (< 2 s, ARCHITECTURE §10) the
+first-IPC median is inside it on this host by roughly 4×; the measurement is recorded, not gated
+(the script prints it and exits on layout/launch failures only), because a timing floor on one
+workstation would flake on any other machine that runs it by hand. Installer artefacts remain the
+`desktop-package` matrix (§2), and the macOS/Windows ones are unsigned (owner exception,
+2026-12-10).
 
 ### 7.5 Screenshots of the running app
 
@@ -1126,11 +1171,11 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | Desktop: the renderer tests are pure functions and one Zustand store suite; there is no React Testing Library and no jsdom, so no component renders in Vitest, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the sixteen Playwright tests are outside the coverage map) | M2 desktop half, and §1's "coverage is measured and gated" | `@testing-library/react` + jsdom, a store test for the delete dialog and the selection bar, and a per-glob floor in `vitest.config.ts` taken from the measurement |
 | Desktop: the axe scan covers the fourteen states the journeys reach — four of the sixteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
 | Desktop: the 1280/1440 snapshots are opt-in (`pnpm test:e2e:visual`) and host-bound — the renderer ships no font files, so text follows the host's fontconfig and a baseline from another image fails | M2 "visual snapshots stable" | Ship the display font as a file (`font-src 'self'` already allows it), then add `--project=visual` to `desktop-e2e` once two images agree |
-| Desktop: no packaging smoke script of its own (the e2e suite is the smoke, §7.4) and no cold-start measurement (§6); the installers are unsigned and only built on `workflow_dispatch`/tags | M2 "packaging smoke green" | A timing hook for cold start, and certificates for the two platforms (owner exception above) |
+| Desktop: a packaging smoke script of its own now exists (`pnpm smoke:desktop`, §7.4) and the cold start is measured on this host (492 ms median to first IPC, 2026-12-11, §7.4); what remains is that the visible first paint is unmeasured (the hidden seam never composites), the measurement is one workstation and warm-cache, and the installers are unsigned and only built on `workflow_dispatch`/tags | M2 "packaging smoke green" | A visible-window timing on a reference machine if the first-paint number is ever needed, and certificates for the two platforms (owner exception above) |
 | Mobile: no goldens, no emulator and no device run, so §8.4 is unproved; the upload, player, play-order, resume, offline-queue, recommendations, search, stats and downloads suites exist and all run in `pnpm test` (§8.1). The M3 items added on 2026-12-10 (shuffle/repeat, the resume offer, the offline playlist queue, search, stats and offline downloads) are covered as far as Jest reaches and no further: a queued playlist edit has never replayed from a phone, a download has never completed on a device, and the queues' SQLite statements have never run on one. | M2 mobile half, M3 exit 2 | A physical-phone pass for §8.4 (owner exception above); a golden baseline if the mockup comparison stops being enough |
 | `schemathesis`/`prism` not installed (the `redocly`/`oasdiff` half of this row closed 2026-12-10: `pnpm contract:lint` runs in `verify`, and the `contract-breaking` job runs oasdiff on PRs, exercised locally with a deliberate breaking change, §5; the job had not yet run on a hosted runner at the time of writing) | M3 "the `oasdiff` gate has been exercised" | A nightly seeded-stack job to host schemathesis (seeded fixture DB, auth, stateful sequences) plus its Python toolchain (§5, §9.1) |
 | `pnpm audit` wired weekly but non-blocking (the "no nightly or release workflow" half of the original row is stale: the tag-only `release` job exists, CI_CD §8; `audit.yml` runs Mondays, `continue-on-error` while findings are non-zero — 36 at 2026-12-10, §2) | M2/M3 §9 rows | Zero findings or an `audit-exceptions.json`, then drop `continue-on-error` |
-| §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement, and no cold-start measurement. The real-file tools now exist (`scripts/seed-real-library.ts`, `scripts/bench-organise.ts`) and §6.1 records organise and analysis at 20 000 real files; the Pi 5 import number and the desktop cold start are still absent | M3 perf | Measure import on a Pi 5 and the desktop cold start (§6 rows); the organise and analysis numbers are recorded |
+| §6 perf numbers: one local `bench-browse.ts` run; no k6 script, no reference-Pi measurement. The desktop cold start is measured on this host (§6, §7.4). The real-file tools now exist (`scripts/seed-real-library.ts`, `scripts/bench-organise.ts`) and §6.1 records organise and analysis at 20 000 real files; the Pi 5 import number is still absent | M3 perf | Measure import on a Pi 5 (§6 rows); the organise and analysis numbers are recorded, and the desktop cold start is recorded on this host |
 | Audio features: **missed** on the 1 CPU cap — 2.1 tracks/min (28.9 s per 180 s track), so a 24 h run covers ≈14.5 % of 20 000, not 95 % (§6.1, ROADMAP M4 exit 1) | M4 exit 1 | Amend ADR-0012's 1–3 s/track budget with the measured cost, then choose an analysis window or a 22 050 Hz analysis rate and re-run the sweep |
 | Search correctness is asserted (top 3 for 50 hand-written queries) over a 60-track synthetic catalogue, not the 20k fixture, and `pnpm bench:load` has no `/search` phase, so the `p95 < 200 ms` half of the M3 exit criterion is unmeasured | M3 exit 1 (ROADMAP) | ~~Add a search phase~~ closed 2026-12-10: the phase exists and the 20k run measured **p95 990.9 ms**, so the criterion is **missed, not unmeasured** — 0 empty results and 0 top-3 misses over five benchmark queries, so the gap is latency. Fix the query (three candidates in [LOAD_TEST §7.5](LOAD_TEST.md)) and re-run; the "browse p95 under 250 ms while 200 files import" half is still unmeasured |
 | No client consumes `GET /server/stats/year-in-review`, and radio starts only from a track although the contract accepts `album` and `artist` seeds (`seedType`): `apps/desktop/src/renderer/src/components/TrackDetailPanel.tsx` and `apps/mobile/src/features/library/presentation/TrackDetailScreen.tsx` are the only entry points | M3 stats surface and the M4 radio surface (ADR-0012 names any track/artist/album) | A year-in-review surface (or a recorded deferral) and album/artist radio entry points; both are additive under the contract |
