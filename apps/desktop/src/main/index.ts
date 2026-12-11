@@ -91,6 +91,22 @@ function createWindow(): void {
 
   // See `BERRYDISCO_E2E_WINDOW` above: the E2E suite leaves the window unmapped.
   if (!hiddenWindow) window.once('ready-to-show', () => window?.show());
+  // Renderer-load evidence for the packaging smoke (`scripts/smoke-desktop-package.mjs`):
+  // `desktop.ready` below proves the main process booted, not that the renderer loaded.
+  // A main-frame load failure or a gone renderer is logged as `desktop.renderer.failed`,
+  // which the smoke fails on; a completed load logs `desktop.renderer.ready`. A renderer
+  // script that throws on mount can still pass both — that remains the Playwright journeys'
+  // to catch (TESTING §7.4).
+  window.webContents.on('did-finish-load', () => {
+    logger.info('desktop.renderer.ready');
+  });
+  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+    if (!isMainFrame) return;
+    logger.error('desktop.renderer.failed', { errorCode, errorDescription });
+  });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    logger.error('desktop.renderer.failed', { reason: details.reason });
+  });
   window.on('closed', () => {
     window = null;
   });
@@ -201,6 +217,10 @@ async function bootstrap(): Promise<void> {
   // available and whether a session was restored — the three facts every desktop bug report asks.
   logger.info('desktop.ready', {
     packaged: app.isPackaged,
+    // The packaging smoke fails when this is true under `BERRYDISCO_E2E_WINDOW=hidden`:
+    // ADR-0020 makes an unmapped window a hard rule, and the env string alone must not be
+    // the only thing standing between an unattended run and a mapped window.
+    windowVisible: window?.isVisible() ?? false,
     signedIn: sessionManager.signedIn,
     encryptionAvailable: tokenStore.encryptionAvailable(),
     uploads: uploads.snapshot().rows.length,

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ADMIN_EMAIL, ADMIN_PASSWORD, PACKAGED_BINARY } from './env';
+import { electronLaunchArgs, packagedLaunchEnv } from './packaging.js';
 import type { StackState } from './stack';
 
 /**
@@ -27,24 +28,17 @@ export async function launchApp(
   // `hidden` is the default (ADR-0020). The visual snapshot suite asks for `visible`: an
   // unmapped window never produces a composited frame, and `page.screenshot()` waits 20 s for
   // one and then fails, so a pixel baseline needs a window the display server actually paints.
-  const windowMode = options.window ?? process.env.BERRYDISCO_E2E_WINDOW ?? 'hidden';
+  const windowMode = (options.window ?? process.env.BERRYDISCO_E2E_WINDOW ?? 'hidden') as 'hidden' | 'visible';
   const app = await electron.launch({
     executablePath: PACKAGED_BINARY,
-    env: {
-      ...process.env,
-      TZ: 'UTC',
-      BERRYDISCO_USER_DATA_DIR: userDataDir,
-      // The suite must not put a window on the machine running it (ADR-0020). `hidden` is the
-      // test seam in `apps/desktop/src/main/index.ts` that skips `show()`; set
-      // `BERRYDISCO_E2E_WINDOW=visible` in the shell to watch a journey while debugging.
-      BERRYDISCO_E2E_WINDOW: windowMode,
-      // The packaged binary must not phone the update feed (or show an install dialog) mid-journey
-      // (ADR-0022): `BERRYDISCO_AUTO_UPDATE=off` is the seam in `main/index.ts`.
-      BERRYDISCO_AUTO_UPDATE: 'off',
-    },
+    // The seam set (throwaway profile, hidden window unless `visible` was asked for,
+    // update feed off) is defined once in `./packaging.js`, shared with the packaging
+    // smoke script; `hidden` is the default (ADR-0020). Set
+    // `BERRYDISCO_E2E_WINDOW=visible` in the shell to watch a journey while debugging.
+    env: packagedLaunchEnv(userDataDir, windowMode, process.env),
     // GitHub's runner cannot install Chromium's setuid sandbox helper, so CI opts out of the
     // sandbox explicitly. Unset locally: the packaged binary launches sandboxed here.
-    args: process.env.E2E_ELECTRON_NO_SANDBOX === '1' ? ['--no-sandbox'] : [],
+    args: electronLaunchArgs(process.env),
     timeout: 60_000,
   });
   const page = await app.firstWindow();

@@ -26,6 +26,13 @@ import { accessSync, constants, closeSync, existsSync, mkdtempSync, openSync, re
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// The packaged-launch contract (appOutDir per platform/arch, env seams, `--no-sandbox`
+// opt-in) lives once in `apps/desktop/e2e/support/packaging.js`, shared with the
+// Playwright harness (`app.ts`/`env.ts`) so the smoke and the journeys cannot drift
+// into testing different launch contracts. Only Linux/x64 has been exercised.
+import packaging from '../apps/desktop/e2e/support/packaging.js';
+
+const { unpackedLayout, packagedLaunchEnv, electronLaunchArgs } = packaging;
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DESKTOP_DIR = join(REPO_ROOT, 'apps/desktop');
@@ -61,21 +68,7 @@ function parseArgs(argv) {
 // Artefact layout
 // ---------------------------------------------------------------------------
 
-/** Unpacked layout per platform, mirroring electron-builder's `appOutDir` names. */
-function unpackedLayout(platform) {
-  switch (platform) {
-    case 'darwin':
-      return {
-        dir: join(RELEASE_DIR, 'mac-unpacked'),
-        binary: join('BerryDisco.app', 'Contents', 'MacOS', 'berrydisco'),
-        asar: join('BerryDisco.app', 'Contents', 'Resources', 'app.asar'),
-      };
-    case 'win32':
-      return { dir: join(RELEASE_DIR, 'win-unpacked'), binary: 'berrydisco.exe', asar: join('resources', 'app.asar') };
-    default:
-      return { dir: join(RELEASE_DIR, 'linux-unpacked'), binary: 'berrydisco', asar: join('resources', 'app.asar') };
-  }
-}
+const layoutFor = () => unpackedLayout(RELEASE_DIR, process.platform, process.arch);
 
 /**
  * Minimal asar reader (header only, plus one file's bytes). The format, as written by
@@ -130,7 +123,7 @@ function assertLayout() {
     if (!ok) failures.push(label);
   };
 
-  const layout = unpackedLayout(process.platform);
+  const layout = layoutFor();
   const binaryPath = join(layout.dir, layout.binary);
   const asarPath = join(layout.dir, layout.asar);
   check(existsSync(binaryPath), `unpacked binary exists (${binaryPath})`);
@@ -196,6 +189,10 @@ function assertLayout() {
  */
 const ERROR_PATTERNS = [
   'desktop.boot.failed',
+  // Main-frame load failure / renderer gone, logged by the webContents hooks in
+  // main/index.ts. A renderer bundle that throws on mount writes nothing here;
+  // that failure is only caught by the Playwright journeys (TESTING §7.4).
+  'desktop.renderer.failed',
   'Uncaught',
   'UnhandledPromiseRejection',
   'Unhandled Rejection',
@@ -204,17 +201,11 @@ const ERROR_PATTERNS = [
 ];
 
 function smokeEnv(userDataDir) {
-  return {
-    ...process.env,
-    TZ: 'UTC',
-    BERRYDISCO_USER_DATA_DIR: userDataDir,
-    // Forced, never taken from the caller's environment: no window is ever mapped
-    // (ADR-0020, AGENTS.md §8). A display is still required — Chromium connects to it
-    // even for an unmapped window — hence the DISPLAY check in main().
-    BERRYDISCO_E2E_WINDOW: 'hidden',
-    // The packaged binary must not phone the update feed (ADR-0022 seam, as in e2e/support/app.ts).
-    BERRYDISCO_AUTO_UPDATE: 'off',
-  };
+  // Forced `hidden` window mode, never taken from the caller's environment: no window is
+  // ever mapped (ADR-0020, AGENTS.md §8). A display is still required — Chromium connects
+  // to it even for an unmapped window — hence the DISPLAY check in main(). The seam set
+  // itself is `packagedLaunchEnv` in the shared harness module (see the import above).
+  return packagedLaunchEnv(userDataDir, 'hidden', process.env);
 }
 
 function sleep(ms) {
@@ -267,6 +258,18 @@ async function launchSmoke(binaryPath, holdMs) {
     if (readyMs === null) {
       return { ok: false, detail: `no desktop.ready line within the ${holdMs} ms hold\n${output.slice(-2_000)}` };
     }
+    // ADR-0020, enforced rather than assumed: `desktop.ready` carries `windowVisible`
+    // (main/index.ts), so if the `hidden` seam is renamed or read differently and a
+    // window gets mapped, this run fails instead of passing silently on a desktop.
+    if (output.includes('"windowVisible":true')) {
+      return { ok: false, detail: `window was mapped under BERRYDISCO_E2E_WINDOW=hidden (desktop.ready windowVisible:true)\n${output.slice(-2_000)}` };
+    }
+    // The renderer must have finished loading: `desktop.ready` proves main booted,
+    // `desktop.renderer.ready` (did-finish-load in main/index.ts) proves the load
+    // completed. A mount-time script throw can still pass both — journeys catch that.
+    if (!output.includes('desktop.renderer.ready')) {
+      return { ok: false, detail: `no desktop.renderer.ready line within the ${holdMs} ms hold (renderer load did not finish)\n${output.slice(-2_000)}` };
+    }
     console.log(`  ok   stayed alive for the ${holdMs} ms hold; desktop.ready at ${Math.round(readyMs)} ms`);
     return { ok: true };
   } finally {
@@ -313,16 +316,21 @@ async function measureColdStart(binaryPath, runs) {
       app = await _electron.launch({
         executablePath: binaryPath,
         env: smokeEnv(userDataDir),
-        args: process.env.E2E_ELECTRON_NO_SANDBOX === '1' ? ['--no-sandbox'] : [],
+        args: electronLaunchArgs(process.env),
         timeout: 60_000,
       });
       const page = await app.firstWindow();
       await page.waitForLoadState('domcontentloaded');
       const domMs = performance.now() - startedAt;
       // The hidden window is never composited (ADR-0020), so first paint is not
-      // observable here; the endpoint is the first bridge IPC instead: session.get()
-      // over window.berry, the same bridge the journeys drive. Poll briefly because
-      // the preload can lag domcontentloaded by a tick.
+      // observable here; the endpoint is `domcontentloaded` plus the first harness
+      // IPC: this harness's first successful `window.berry.session.get()`. That is a
+      // conservative proxy, not the app's real first IPC — the renderer already calls
+      // the same bridge at mount (`lib/session.ts`) and module scripts run before
+      // `domcontentloaded`, plus Playwright's `_electron.launch` adds its own
+      // instrumentation (`--inspect` / remote debugging and injected helpers). Polled
+      // every 5 ms, so the value is quantised to that tick plus one evaluate round
+      // trip; read the median, not the last digit of a run.
       let ipcMs = null;
       const deadline = performance.now() + 30_000;
       while (performance.now() < deadline) {
@@ -335,16 +343,16 @@ async function measureColdStart(binaryPath, runs) {
         } catch {
           // Bridge not exposed yet; retry until the deadline.
         }
-        await sleep(50);
+        await sleep(5);
       }
-      if (ipcMs === null) throw new Error('first IPC (window.berry.session.get) never answered');
+      if (ipcMs === null) throw new Error('first harness IPC (window.berry.session.get) never answered');
       const shown = await app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows().filter((candidate) => candidate.isVisible()).length,
       );
       if (shown > 0) throw new Error('a window is visible: BERRYDISCO_E2E_WINDOW=hidden was not honoured');
       samples.push({ domMs, ipcMs });
       console.log(
-        `  run ${run}/${runs}: spawn→domcontentloaded ${Math.round(domMs)} ms, spawn→first IPC ${Math.round(ipcMs)} ms`,
+        `  run ${run}/${runs}: spawn→domcontentloaded ${Math.round(domMs)} ms, spawn→first harness IPC ${Math.round(ipcMs)} ms`,
       );
     } finally {
       await app?.close().catch(() => undefined);
@@ -354,11 +362,11 @@ async function measureColdStart(binaryPath, runs) {
   const ipc = samples.map((sample) => sample.ipcMs);
   const dom = samples.map((sample) => sample.domMs);
   console.log(
-    `  cold start (${samples.length} runs): spawn→first IPC median ${Math.round(median(ipc))} ms ` +
+    `  cold start (${samples.length} runs): spawn→first harness IPC median ${Math.round(median(ipc))} ms ` +
       `(min ${Math.round(Math.min(...ipc))} ms, max ${Math.round(Math.max(...ipc))} ms); ` +
       `spawn→domcontentloaded median ${Math.round(median(dom))} ms`,
   );
-  console.log('  samples (ms, spawn→first IPC):', ipc.map((value) => Math.round(value)).join(', '));
+  console.log('  samples (ms, spawn→first harness IPC):', ipc.map((value) => Math.round(value)).join(', '));
   return samples;
 }
 
@@ -396,7 +404,7 @@ function main() {
       return 1;
     }
 
-    const layout = unpackedLayout(process.platform);
+    const layout = layoutFor();
     const binaryPath = join(layout.dir, layout.binary);
     console.log(`launching ${binaryPath} for ${options.holdMs} ms (window hidden, ADR-0020) …`);
     const launched = await launchSmoke(binaryPath, options.holdMs);
@@ -406,7 +414,7 @@ function main() {
     }
 
     if (options.coldStartRuns > 0) {
-      console.log(`measuring cold start (${options.coldStartRuns} runs, spawn→first IPC) …`);
+      console.log(`measuring cold start (${options.coldStartRuns} runs, spawn→first harness IPC) …`);
       try {
         await measureColdStart(binaryPath, options.coldStartRuns);
       } catch (error) {

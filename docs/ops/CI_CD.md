@@ -295,10 +295,10 @@ The configuration is the `build` block of
 Locally, `pnpm smoke:desktop` (`scripts/smoke-desktop-package.mjs`, [TESTING §7.4](../qa/TESTING.md))
 builds the same unpacked layout with `package:dir`, asserts the asar carries the main, preload
 and renderer entries and the `apps/desktop/package.json` version, launches the binary hidden
-(ADR-0020) for a 5 s hold, and — with `--cold-start=N` — measures spawn→first-IPC times. It needs
+(ADR-0020) for a 5 s hold, and — with `--cold-start=N` — measures spawn→first-harness-IPC times. It needs
 a display (`xvfb-run -a` headless) and is **not** a `verify` step or a CI job: packaging plus a
 display do not belong in the per-PR gate, and the matrix above remains the installer/feed
-evidence on dispatch and tags. Its 2026-12-11 cold-start median (492 ms, five runs) is recorded
+evidence on dispatch and tags. Its 2026-12-11 cold-start median (475 ms to first harness IPC, five runs) is recorded
 as a this-host measurement in TESTING §7.4, not as a gate.
 
 ### 8.1 The update feed
