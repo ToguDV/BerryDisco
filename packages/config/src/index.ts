@@ -38,6 +38,12 @@ const envSchema = z.object({
   TRANSCODE_CACHE_MAX_MB: z.coerce.number().int().min(64).max(1_048_576).default(4096),
   MEDIA_THREADS: z.coerce.number().int().min(1).max(16).default(1),
   FFMPEG_PATH: z.string().default(''),
+  // Audio-analysis window (ADR-0012 amendment, 2026-12-10): features and the embedding
+  // describe the loudest this many seconds of the decoded signal, not the whole file.
+  // 300 reproduces the pre-window whole-decode behaviour; the 60 s default is what the
+  // measured essentia cost buys (TESTING.md §6.1). Minimum 10 s: below that the rhythm/key
+  // estimators have too little signal to summarise.
+  ANALYSIS_WINDOW_SECONDS: z.coerce.number().int().min(10).max(300).default(60),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
@@ -64,6 +70,8 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   maxTrackDurationSec: number;
   /** Binary the worker spawns for ffmpeg work (`media.derivative`, M4 decoding); `ffmpeg` when `FFMPEG_PATH` is empty. */
   ffmpegPath: string;
+  /** Loudest-window length in seconds the analyser summarises per track (`ANALYSIS_WINDOW_SECONDS`). */
+  analysisWindowSeconds: number;
   transcodeCacheMaxBytes: number;
   isProduction: boolean;
 }
@@ -144,6 +152,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxUploadBytes: raw.MAX_UPLOAD_MB * 1024 * 1024,
     maxTrackDurationSec: raw.MAX_TRACK_DURATION_SEC,
     ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
+    analysisWindowSeconds: raw.ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: raw.TRANSCODE_CACHE_MAX_MB * 1024 * 1024,
     isProduction: raw.NODE_ENV === 'production',
   };

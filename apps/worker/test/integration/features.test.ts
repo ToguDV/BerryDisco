@@ -173,6 +173,26 @@ describe('features.analyze', () => {
     expect(outcome).toEqual({ outcome: 'done', source: 'essentia' });
   });
 
+  it('analyses only the configured window of the decoded signal, and records it in the version', async () => {
+    const trackId = await seedTrack('Window Track');
+    let analysedLength = 0;
+    // 120 s decoded; the default configured window is 60 s (ANALYSIS_WINDOW_SECONDS).
+    const decoded = new Float32Array(120 * ANALYSIS_SAMPLE_RATE).fill(0.1);
+    const outcome = await analyzeTrack(ctx, trackId, 0, 3, {
+      decode: async () => decoded,
+      analyze: async (samples) => {
+        analysedLength = samples.length;
+        return fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
+      },
+    });
+    expect(outcome.outcome).toBe('done');
+    expect(analysedLength).toBe(60 * ANALYSIS_SAMPLE_RATE);
+    const versions = await sql<{ analyzer_version: string }[]>`
+      SELECT analyzer_version FROM track_features WHERE track_id = ${trackId}
+    `;
+    expect(versions[0]?.analyzer_version).toContain('+window60s');
+  });
+
   it('resumes after a restart without recomputing finished tracks', async () => {
     const trackId = await seedTrack('Resume Track');
     let calls = 0;

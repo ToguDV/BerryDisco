@@ -11,6 +11,24 @@ const baseEnv = {
   ADMIN_EMAIL: 'owner@example.test',
 } as NodeJS.ProcessEnv;
 
+describe('analysis window configuration', () => {
+  it('defaults to the loudest 60 s window (ADR-0012 amendment)', () => {
+    const config = loadConfig(baseEnv);
+    expect(config.ANALYSIS_WINDOW_SECONDS).toBe(60);
+    expect(config.analysisWindowSeconds).toBe(60);
+  });
+
+  it('accepts an operator window, including 300 for whole-decode behaviour', () => {
+    expect(loadConfig({ ...baseEnv, ANALYSIS_WINDOW_SECONDS: '120' }).analysisWindowSeconds).toBe(120);
+    expect(loadConfig({ ...baseEnv, ANALYSIS_WINDOW_SECONDS: '300' }).analysisWindowSeconds).toBe(300);
+  });
+
+  it('rejects windows the estimators cannot summarise or the decode cap cannot serve', () => {
+    expect(() => loadConfig({ ...baseEnv, ANALYSIS_WINDOW_SECONDS: '9' })).toThrow(/ANALYSIS_WINDOW_SECONDS/);
+    expect(() => loadConfig({ ...baseEnv, ANALYSIS_WINDOW_SECONDS: '301' })).toThrow(/ANALYSIS_WINDOW_SECONDS/);
+  });
+});
+
 describe('metrics configuration', () => {
   it('is off by default and needs no token', () => {
     const config = loadConfig(baseEnv);

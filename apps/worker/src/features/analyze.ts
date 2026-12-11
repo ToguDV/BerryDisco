@@ -6,9 +6,13 @@
  * Finished tracks are never recomputed: the consumer checks before decoding, the sweep
  * excludes them.
  *
- * Analysis prefers essentia.js; any essentia failure falls back to the deterministic signal
- * estimators and the row records `source = 'signal-fallback'`. Only decode/empty-signal
- * failures count against the track's attempts.
+ * Analysis prefers essentia.js over the windowed signal (see `selectAnalysisWindow`: the
+ * loudest `ANALYSIS_WINDOW_SECONDS`, default 60 s, of the decoded signal — ADR-0012
+ * amendment, 2026-12-10); any essentia failure falls back to the deterministic signal
+ * estimators over the same window and the row records `source = 'signal-fallback'`. Only
+ * decode/empty-signal failures count against the track's attempts. The stored
+ * `analyzer_version` carries a `+window<N>s` suffix, so a row states which window it
+ * summarises; rows written before the window existed have no suffix and are not recomputed.
  */
 import { QUEUES, type Sql } from '@berrydisco/db';
 import { resolveLibraryPath } from '@berrydisco/fs';
@@ -19,6 +23,7 @@ import {
   ANALYSIS_SAMPLE_RATE,
   buildEmbedding,
   fallbackFeatures,
+  selectAnalysisWindow,
   type SignalFeatures,
 } from './signal.js';
 
@@ -40,6 +45,8 @@ export interface AnalyzeDeps {
   analyze?: Analyzer;
   /** Defaults to `decodeToPcm`; the container and codec are the track's own detection. */
   decode?: (filePath: string, container: string, codec: string) => Promise<Float32Array>;
+  /** Test seam; production uses `ctx.config.analysisWindowSeconds` (`ANALYSIS_WINDOW_SECONDS`). */
+  windowSeconds?: number;
 }
 
 export type AnalyzeOutcome =
@@ -112,10 +119,13 @@ export async function analyzeTrack(
     const absolutePath = await resolveLibraryPath(ctx.libraryRoot, track.file_path);
     const samples = await decode(absolutePath, track.container, track.codec);
     if (samples.length === 0) throw new Error('decoded signal is empty');
-    const features = await analyzeSamples(samples, deps, (error) => {
+    const windowSeconds = deps.windowSeconds ?? ctx.config.analysisWindowSeconds;
+    const window = selectAnalysisWindow(samples, ANALYSIS_SAMPLE_RATE, windowSeconds);
+    const features = await analyzeSamples(window, deps, (error) => {
       ctx.logger.warn({ trackId, err: error }, 'essentia failed; using the signal fallback');
     });
-    const embedding = buildEmbedding(samples, ANALYSIS_SAMPLE_RATE);
+    const embedding = buildEmbedding(window, ANALYSIS_SAMPLE_RATE);
+    const analyzerVersion = `${features.analyzerVersion}+window${windowSeconds}s`;
     await ctx.sql`
       INSERT INTO track_features (
         track_id, status, bpm, key, scale, energy, valence, loudness, danceability,
@@ -123,7 +133,7 @@ export async function analyzeTrack(
       ) VALUES (
         ${trackId}, 'done', ${features.bpm}, ${features.key}, ${features.scale},
         ${features.energy}, ${features.valence}, ${features.loudness}, ${features.danceability},
-        ${embedding}, ${features.source}, ${features.analyzerVersion}, NULL, ${attempts},
+        ${embedding}, ${features.source}, ${analyzerVersion}, NULL, ${attempts},
         now(), now()
       )
       ON CONFLICT (track_id) DO UPDATE SET
@@ -134,7 +144,7 @@ export async function analyzeTrack(
         error = NULL, attempts = EXCLUDED.attempts, analyzed_at = now(), updated_at = now()
     `;
     ctx.logger.info(
-      { trackId, source: features.source, bpm: features.bpm, attempts },
+      { trackId, source: features.source, bpm: features.bpm, attempts, windowSeconds },
       'features.analyze done',
     );
     return { outcome: 'done', source: features.source };

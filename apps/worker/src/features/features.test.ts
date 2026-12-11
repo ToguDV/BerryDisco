@@ -11,6 +11,7 @@ import {
   buildEmbedding,
   estimateValence,
   fallbackFeatures,
+  selectAnalysisWindow,
 } from './signal.js';
 
 /** 20 s of decaying bursts at 120 BPM over a quiet 110 Hz (A) bed tone. */
@@ -66,6 +67,37 @@ describe('fallbackFeatures', () => {
     }
     const features = fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
     expect(features.key).toBe('C');
+  });
+});
+
+describe('selectAnalysisWindow', () => {
+  // Sample rate 10: 100 samples is a 10 s signal and a 3 s window is 30 samples, so the
+  // candidate starts (every 1 s, plus the end-aligned start) are pinned by index.
+  const sr = 10;
+
+  it('returns the signal unchanged when it fits in the window', () => {
+    const samples = new Float32Array(20).fill(0.5);
+    expect(selectAnalysisWindow(samples, sr, 3)).toBe(samples);
+    expect(selectAnalysisWindow(samples, sr, 0)).toBe(samples);
+  });
+
+  it('skips a long quiet intro for the loud window instead of summarising the intro', () => {
+    const samples = new Float32Array(100);
+    samples.fill(0.01, 0, 70);
+    samples.fill(1, 70);
+    // The only all-loud 30-sample window is the end-aligned one; earlier windows dilute it.
+    expect(selectAnalysisWindow(samples, sr, 3)).toEqual(samples.slice(70, 100));
+  });
+
+  it('keeps the earliest window when every window has the same energy', () => {
+    const samples = new Float32Array(100).fill(0.5);
+    expect(selectAnalysisWindow(samples, sr, 3)).toEqual(samples.slice(0, 30));
+  });
+
+  it('can select the end-aligned window when the loud part is at the very end', () => {
+    const samples = new Float32Array(100).fill(0.01);
+    samples.fill(1, 90);
+    expect(selectAnalysisWindow(samples, sr, 3)).toEqual(samples.slice(70, 100));
   });
 });
 

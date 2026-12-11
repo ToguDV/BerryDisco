@@ -19,6 +19,14 @@ export const EMBEDDING_BANDS = EMBEDDING_DIM / EMBEDDING_SEGMENTS;
  * a value the 0..3 danceability scale cannot hold.
  */
 export const ANALYSIS_SAMPLE_RATE = 44_100;
+/**
+ * Default analysis window (ADR-0012 amendment, 2026-12-10): the loudest this many seconds of
+ * the decoded signal, searched in 1 s steps over the decode cap. Measured 2026-12-10: essentia
+ * over a whole 180 s track costs 11.45 s on this host (3.44 s for a 60 s window) — the 1–3 s
+ * budget in ADR-0012 does not hold at 44.1 kHz over a whole file (TESTING.md §6.1). 300 (the
+ * decode cap) reproduces the pre-window behaviour.
+ */
+export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 60;
 /** Bump when the formulas below change so stale rows are recognisable. */
 export const SIGNAL_ANALYZER_VERSION = 'berrydisco-signal-1';
 export const ESSENTIA_ANALYZER_VERSION = 'essentia.js-0.1.3+berrydisco-signal-1';
@@ -241,6 +249,52 @@ function estimateTempo(envelope: Float32Array, framesPerSecond: number): { bpm: 
     }
   }
   return { bpm: bestLag > 0 ? (framesPerSecond * 60) / bestLag : 0, regularity: 0 };
+}
+
+/**
+ * The analysis window: the highest-energy `windowSeconds` of the decoded signal (sum of
+ * squares, candidate starts every 1 s plus the final start that ends at the last sample;
+ * ties keep the earliest start, so silence deterministically yields the first window).
+ *
+ * Why loudest, not first: a track with a long quiet intro would otherwise be summarised by
+ * its intro — near-silence energy/loudness and whatever tempo the intro implies. The loudest
+ * window costs one prefix-sum pass over the decoded samples (the decode itself is unchanged
+ * and stays capped at `ANALYSIS_MAX_SECONDS`), and it defines every stored field alike:
+ * energy and loudness describe the window, not the whole track, so they read higher than
+ * whole-track values on tracks with quiet passages. The search only reaches as far as the
+ * decode cap, so an intro longer than the cap minus the window still wins over the music
+ * after it — that remainder is the accepted cost, stated in the ADR-0012 amendment.
+ *
+ * A signal no longer than the window is returned unchanged (the same array), so short tracks
+ * and a 300 s window keep whole-track semantics. Pure and deterministic.
+ */
+export function selectAnalysisWindow(
+  samples: Float32Array,
+  sampleRate: number,
+  windowSeconds: number,
+): Float32Array {
+  const windowSamples = Math.round(windowSeconds * sampleRate);
+  if (windowSamples <= 0 || windowSamples >= samples.length) return samples;
+  // Prefix sums of squares: each candidate window's energy is then O(1) instead of O(window).
+  const prefix = new Float64Array(samples.length + 1);
+  for (let i = 0; i < samples.length; i += 1) {
+    const value = samples[i]!;
+    prefix[i + 1] = prefix[i]! + value * value;
+  }
+  const step = Math.max(1, sampleRate);
+  const lastStart = samples.length - windowSamples;
+  let bestStart = 0;
+  let bestEnergy = -1;
+  for (let start = 0; start <= lastStart; start += step) {
+    const energy = prefix[start + windowSamples]! - prefix[start]!;
+    if (energy > bestEnergy) {
+      bestEnergy = energy;
+      bestStart = start;
+    }
+  }
+  const tailEnergy = prefix[samples.length]! - prefix[lastStart]!;
+  if (tailEnergy > bestEnergy) bestStart = lastStart;
+  return samples.slice(bestStart, bestStart + windowSamples);
 }
 
 /**
