@@ -21,6 +21,7 @@ describe('health endpoints', () => {
   });
 
   afterAll(async () => {
+    if (!h) return;
     await chmod(h.dataDir, 0o700).catch(() => undefined);
     await h.close();
   });
