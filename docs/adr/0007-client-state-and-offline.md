@@ -91,8 +91,8 @@ One more row of the 2026-12-05 table is dated: **the IPC contract test is writte
 `apps/desktop/src/main/ipc.test.ts` (eleven cases) exercises every request/response and event
 channel through the real preload module, refuses an untrusted sender on all of them and derives
 the payload-channel set from the handlers, so a channel added on one side only is caught by a test
-as well as by `pnpm typecheck`. The desktop also has twenty-one unit-test files, not the one that
-row names.
+as well as by `pnpm typecheck`. The desktop also has twenty-three unit-test files as of
+2026-12-10, not the one that row names (TESTING.md §2 is the current count).
 
 ## Context
 
