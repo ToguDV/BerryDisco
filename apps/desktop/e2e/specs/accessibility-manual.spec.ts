@@ -65,8 +65,7 @@ test.describe('accessibility manual script, automated', () => {
         await page.waitForTimeout(300);
         await page.keyboard.press('Escape');
         await page.waitForTimeout(300);
-        const activeLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
-        expect(activeLabel).toBeTypeOf('string');
+        await expect(trigger).toBeFocused();
       }
 
       // Reduced motion: the media query must match under emulation.
