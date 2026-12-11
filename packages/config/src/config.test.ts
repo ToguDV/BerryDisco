@@ -12,10 +12,10 @@ const baseEnv = {
 } as NodeJS.ProcessEnv;
 
 describe('analysis window configuration', () => {
-  it('defaults to the loudest 60 s window (ADR-0012 amendment)', () => {
+  it('defaults to the loudest 20 s window (ADR-0012 amendment)', () => {
     const config = loadConfig(baseEnv);
-    expect(config.ANALYSIS_WINDOW_SECONDS).toBe(60);
-    expect(config.analysisWindowSeconds).toBe(60);
+    expect(config.ANALYSIS_WINDOW_SECONDS).toBe(20);
+    expect(config.analysisWindowSeconds).toBe(20);
   });
 
   it('accepts an operator window, including 300 for whole-decode behaviour', () => {

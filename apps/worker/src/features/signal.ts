@@ -266,8 +266,8 @@ function estimateTempo(envelope: Float32Array, framesPerSecond: number): { bpm: 
  * `DEFAULT_ANALYSIS_WINDOW_SECONDS` in `@berrydisco/config`, applied where the operator value
  * is parsed (`ANALYSIS_WINDOW_SECONDS`, bounded there by the decode cap). This module only
  * consumes the configured number. Measured 2026-12-10 (TESTING.md §6.1): essentia over a
- * whole 180 s track costs 11.45 s on this host; the ADR-0012 amendment records the windowed
- * cost against the original 1–3 s budget, which the default does not meet (see the amendment).
+ * whole 180 s track costs 10.28 s steady-state on this host; the ADR-0012 amendment records the windowed
+ * cost against the original 1–3 s budget, which whole-file analysis never met (see the amendment).
  */
 export function selectAnalysisWindow(
   samples: Float32Array,

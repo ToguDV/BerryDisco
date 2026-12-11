@@ -8,7 +8,7 @@
  * configured window; a matching `done` row is never recomputed.
  *
  * Analysis prefers essentia.js over the windowed signal (see `selectAnalysisWindow`: the
- * loudest `ANALYSIS_WINDOW_SECONDS`, default 60 s, of the decoded signal — ADR-0012
+ * loudest `ANALYSIS_WINDOW_SECONDS`, default 20 s, of the decoded signal — ADR-0012
  * amendment, 2026-12-10); any essentia failure falls back to the deterministic signal
  * estimators over the same window and the row records `source = 'signal-fallback'`. Only
  * decode/empty-signal failures count against the track's attempts. The stored
@@ -67,7 +67,7 @@ interface ExistingRow {
   analyzer_version: string | null;
 }
 
-/** The `analyzer_version` suffix recording the configured window, e.g. `+window60s`. */
+/** The `analyzer_version` suffix recording the configured window, e.g. `+window20s`. */
 function windowSuffix(windowSeconds: number): string {
   return `+window${windowSeconds}s`;
 }

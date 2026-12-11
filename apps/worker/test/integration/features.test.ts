@@ -178,7 +178,7 @@ describe('features.analyze', () => {
   it('analyses only the configured window of the decoded signal, and records it in the version', async () => {
     const trackId = await seedTrack('Window Track');
     let analysedLength = 0;
-    // 120 s decoded; the default configured window is 60 s (ANALYSIS_WINDOW_SECONDS).
+    // 120 s decoded; the default configured window is 20 s (ANALYSIS_WINDOW_SECONDS).
     const decoded = new Float32Array(120 * ANALYSIS_SAMPLE_RATE).fill(0.1);
     const outcome = await analyzeTrack(ctx, trackId, 0, 3, {
       decode: async () => decoded,
@@ -188,11 +188,11 @@ describe('features.analyze', () => {
       },
     });
     expect(outcome.outcome).toBe('done');
-    expect(analysedLength).toBe(60 * ANALYSIS_SAMPLE_RATE);
+    expect(analysedLength).toBe(20 * ANALYSIS_SAMPLE_RATE);
     const versions = await sql<{ analyzer_version: string }[]>`
       SELECT analyzer_version FROM track_features WHERE track_id = ${trackId}
     `;
-    expect(versions[0]?.analyzer_version).toContain('+window60s');
+    expect(versions[0]?.analyzer_version).toContain('+window20s');
   });
 
   it('resumes after a restart without recomputing finished tracks', async () => {
@@ -233,7 +233,7 @@ describe('features.analyze', () => {
     expect(first.outcome).toBe('done');
     expect(calls).toBe(1);
 
-    // Same configured window (60 s): the sweep stays away and the consumer no-ops.
+    // Same configured window (20 s): the sweep stays away and the consumer no-ops.
     const sameSender = recordingSender();
     await enqueueMissingFeatures(sameSender.sender, ctx);
     expect(sameSender.sent).not.toContain(trackId);
@@ -258,7 +258,7 @@ describe('features.analyze', () => {
       SELECT analyzer_version FROM track_features WHERE track_id = ${trackId}
     `;
     expect(versions[0]?.analyzer_version).toContain('+window30s');
-    expect(versions[0]?.analyzer_version).not.toContain('+window60s');
+    expect(versions[0]?.analyzer_version).not.toContain('+window20s');
 
     // And once re-analysed at 30 s, a 30 s sweep no longer re-enqueues it.
     const after = recordingSender();
@@ -274,7 +274,7 @@ describe('features.analyze', () => {
     expect(first.outcome).toBe('done');
     const done = await featureRow(trackId);
     expect(done?.source).toBe('signal-fallback');
-    expect(done?.analyzer_version).toContain('+window60s');
+    expect(done?.analyzer_version).toContain('+window20s');
     expect(done?.bpm).not.toBeNull();
     expect(done?.embedding).toHaveLength(512);
 
