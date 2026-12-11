@@ -94,7 +94,7 @@ export async function registerQueues(
     for (const job of jobs) {
       logger.info({ jobId: job.id }, 'library.organise');
       const outcome = await organiseLibrary(ctx);
-      await analyzeImportedTables(ctx.sql);
+      if (outcome.moved > 0) await analyzeImportedTables(ctx.sql);
       logger.info({ jobId: job.id, ...outcome }, 'library.organise finished');
     }
   });
