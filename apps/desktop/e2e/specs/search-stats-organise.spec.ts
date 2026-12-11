@@ -113,6 +113,38 @@ test('radio: the album page starts radio from the album seed', async () => {
   }
 });
 
+test('radio: the artist page starts radio from the artist seed', async () => {
+  const state = readStack();
+  expect(state.seeded, 'the stack seeds one track').not.toBeNull();
+  const launched = await launchApp();
+  try {
+    const { page } = launched;
+    await signIn(page, state);
+    await waitForTracks(page);
+
+    await page.getByRole('link', { name: 'Albums' }).click();
+    await page.getByText(state.seeded!.albumTitle, { exact: true }).first().click();
+    await page.getByRole('link', { name: state.seeded!.artistName, exact: true }).click();
+    await expect(page.getByRole('heading', { name: state.seeded!.artistName, exact: true })).toBeVisible();
+    const radio = page.getByRole('button', { name: 'Play radio' });
+    await expect(radio).toBeVisible();
+    await radio.click();
+    // Same outcome assertion as the album seed: the player names the seeded track under
+    // the artist's context, which the artist page's own track table also renders — an
+    // empty artist-radio list queues nothing and both assertions fail.
+    await expect(page.locator('.player-title')).toContainText(state.seeded!.trackTitle);
+    await expect(page.locator('.player-sub')).toContainText(state.seeded!.artistName);
+    await page.getByRole('button', { name: /Queue/ }).click();
+    const queuePanel = page.getByRole('region', { name: 'Queue' });
+    await expect(queuePanel).toContainText(state.seeded!.trackTitle);
+    await expect(queuePanel).toContainText(/Similar tracks|Because you play|Rediscover|From your library/);
+    await queuePanel.getByRole('button', { name: 'Close' }).click();
+    await expectAccessible(page, 'artist radio');
+  } finally {
+    await launched.close();
+  }
+});
+
 test('organise: the dry-run moves nothing and apply waits for the typed word', async () => {
   const state = readStack();
   expect(state.seeded, 'the stack seeds one track').not.toBeNull();
