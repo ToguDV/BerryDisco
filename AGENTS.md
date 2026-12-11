@@ -133,7 +133,7 @@ What `verify` is, exactly (`package.json` → `scripts.verify`, the same chain C
 | 4 | `pnpm typecheck` | `tsc --noEmit` over the workspace |
 | 5 | `pnpm lint` | `eslint .` (no prettier in this repo) |
 | 6 | `pnpm audit:test` | `node --test scripts/check-audit-exceptions.test.mjs`: the audit gate's matching logic over synthetic reports — expiry, stale, severity and version-range mismatch, unlisted findings, the `npm:<id>` fallback. Needs no network and no Postgres (unlike `pnpm audit:check`, which needs the registry and stays in the weekly `audit` workflow) |
-| 7 | `pnpm test` | `vitest run`: unit, integration and security (72 files, 595 cases on 2026-12-10, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
+| 7 | `pnpm test` | `vitest run`: unit, integration and security (79 files, 643 cases on 2026-12-11, and growing) — so Postgres must be reachable (`TEST_DATABASE_URL`, default `postgres://berrydisco:test@localhost:55432/berrydisco_test`) |
 | 8 | `pnpm contract:types` + `git diff --exit-code` | `packages/contracts/src/generated/openapi.d.ts`, `apps/mobile/src/api/schema.g.ts` and `apps/desktop/src/main/api-paths.g.ts` are current |
 | 9 | `pnpm tokens` + `git diff --exit-code` | `apps/mobile/src/design/tokens.g.ts` and `packages/design-tokens/dist` are current |
 
