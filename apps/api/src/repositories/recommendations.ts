@@ -16,7 +16,7 @@ type Fragment = SqlFragment;
  * (ADR-0012). One month is long enough that last week's album still counts and short enough that
  * a phase from two years ago does not dominate the radio fill.
  */
-const PLAY_DECAY_SECONDS = 30 * 24 * 60 * 60;
+export const PLAY_DECAY_SECONDS = 30 * 24 * 60 * 60;
 
 /** "Nearby release year" for metadata similarity: ±10 years. */
 const YEAR_PROXIMITY = 10;
@@ -201,15 +201,25 @@ async function similarTrackIds(sql: Sql, seed: Seed, limit: number): Promise<str
   return rows.map((row) => row.id);
 }
 
-/** `because_you_play`: tracks with the highest recency-weighted play score. */
-async function mostPlayedTrackIds(sql: Sql, limit: number): Promise<string[]> {
+/**
+ * `because_you_play`: tracks with the highest recency-weighted play score, evaluated as of
+ * `asOf` (default now) over plays strictly before it. Exported so the offline held-out bench
+ * (`scripts/bench-recommendations.ts`) scores this exact query at a past boundary instead of
+ * re-implementing it — one source for the score the criterion measures.
+ */
+export async function mostPlayedTrackIds(
+  sql: Sql,
+  limit: number,
+  asOf: Date = new Date(),
+): Promise<string[]> {
   const rows = await sql<{ id: string }[]>`
     SELECT pe.track_id AS id
     FROM play_events pe
+    WHERE pe.started_at < ${asOf}
     GROUP BY pe.track_id
     ORDER BY
       sum(
-        exp(-EXTRACT(EPOCH FROM (now() - pe.started_at))::float8 / ${PLAY_DECAY_SECONDS})
+        exp(-EXTRACT(EPOCH FROM (${asOf}::timestamptz - pe.started_at))::float8 / ${PLAY_DECAY_SECONDS})
       ) DESC,
       max(pe.started_at) DESC,
       pe.track_id ASC

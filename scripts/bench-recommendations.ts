@@ -5,15 +5,17 @@
  *
  * Method: build a seeded synthetic catalogue and one deterministic 63-day play
  * history, insert it into a disposable database, then read `play_events` back
- * with the same score `mostPlayedTrackIds` in
- * `apps/api/src/repositories/recommendations.ts` uses for `because_you_play`:
+ * through the shipped `mostPlayedTrackIds` in
+ * `apps/api/src/repositories/recommendations.ts` itself (called, not copied:
  * `score = sum(exp(-(as_of - started_at) / 30 days))`, ordered by score DESC,
- * then latest play DESC, then track id ASC. The score is evaluated as of the
- * end of week N (day 56) over plays strictly before that boundary, so the
- * following week's plays cannot influence the top 20. A leakage guard throws
- * if a play at/after the boundary is present before scoring. The share printed
- * is hits/20 against every distinct track played in week N+1 (any play,
- * completed or skip); the completed-only share is reported alongside.
+ * then latest play DESC, then track id ASC, with PLAY_DECAY_SECONDS imported
+ * from the same module). The score is evaluated as of the end of week N
+ * (default week 8, day 56; `--week=<1..8>` chooses N) over plays strictly
+ * before that boundary, so the following week's plays cannot influence the
+ * top 20. A leakage guard throws if a play at/after the boundary is present
+ * before scoring. The primary share printed is completed-only hits/20
+ * (ADR-0012: a skip, ms_played/duration < 0.25, is a negative signal, not a
+ * play); the any-play share is reported alongside.
  *
  * The history is synthetic: this host has no real `play_events` history to
  * split. The number therefore describes the shipped ranking on generated
@@ -29,27 +31,38 @@
  * Requires a disposable database (the script truncates it):
  *
  *   TEST_DATABASE_URL=postgres://berrydisco:test@localhost:55432/berrydisco_lane_gates \
- *     pnpm bench:recommendations [--json] [--seed=123]
+ *     pnpm bench:recommendations [--json] [--seed=123] [--week=8]
  *
- * Exits 0 unless BENCH_FAIL_ON_MISS=1 is set and the share misses the target.
+ * Exits 0 unless BENCH_FAIL_ON_MISS=1 is set and the completed-only share
+ * misses the target. The integration suite
+ * (`apps/api/test/integration/recommendation-bench.test.ts`) asserts the
+ * threshold on the default-seed fixture, so `pnpm verify` goes red if the
+ * shipped ranking regresses below it.
  */
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSql, migrate, type Sql } from '@berrydisco/db';
 import { resetDatabase } from '@berrydisco/test-utils';
+import {
+  mostPlayedTrackIds,
+  PLAY_DECAY_SECONDS,
+} from '../apps/api/src/repositories/recommendations.js';
+
+export { PLAY_DECAY_SECONDS };
 
 export const BENCH_SEED_DEFAULT = 20261210;
 export const TARGET_SHARE = 0.3;
 export const TOP_K = 20;
 
-/** 56 training days (8 weeks) followed by 7 held-out days. */
+/** 56 training days (8 weeks) followed by 7 held-out days, by default. */
 export const TRAINING_DAYS = 56;
 export const HELDOUT_DAYS = 7;
+/** Default split: top 20 as of the end of week 8, held out over week 9. */
+export const DEFAULT_WEEK = TRAINING_DAYS / 7;
+/** Latest choosable week: week 8 is the last whose following week fits the 63-day history. */
+export const MAX_WEEK = (TRAINING_DAYS + HELDOUT_DAYS) / 7 - 1;
 const DAY_SECONDS = 86_400;
-
-/** Same decay as PLAY_DECAY_SECONDS in repositories/recommendations.ts (tau = 30 days). */
-export const PLAY_DECAY_SECONDS = 30 * 24 * 60 * 60;
 
 /** Catalogue shape, fixed before the first run: 20 artists, 40 albums, 240 tracks. */
 const ARTISTS = 20;
@@ -219,14 +232,20 @@ export function generateHistory(random: () => number, catalogue: BenchCatalogue)
   return plays.sort((a, b) => a.offsetSeconds - b.offsetSeconds);
 }
 
-export function splitHistory(plays: readonly BenchPlay[]): {
+export function splitHistory(
+  plays: readonly BenchPlay[],
+  trainingDays: number = TRAINING_DAYS,
+): {
   training: BenchPlay[];
   heldout: BenchPlay[];
 } {
-  const boundary = TRAINING_DAYS * DAY_SECONDS;
+  const boundary = trainingDays * DAY_SECONDS;
+  const heldoutEnd = boundary + HELDOUT_DAYS * DAY_SECONDS;
   return {
     training: plays.filter((play) => play.offsetSeconds < boundary),
-    heldout: plays.filter((play) => play.offsetSeconds >= boundary),
+    heldout: plays.filter(
+      (play) => play.offsetSeconds >= boundary && play.offsetSeconds < heldoutEnd,
+    ),
   };
 }
 
@@ -240,7 +259,7 @@ export interface HeldOutScore {
   completedShareOfTop20: number;
 }
 
-/** Share of the top 20 actually played in the held-out week (any play; completed alongside). */
+/** Share of the top 20 actually played in the held-out week (completed primary; any-play alongside). */
 export function shareOfTop20(
   recommended: readonly string[],
   heldoutIds: ReadonlySet<string>,
@@ -261,33 +280,23 @@ export function shareOfTop20(
 }
 
 /**
- * The shipped `because_you_play` score (`mostPlayedTrackIds`), evaluated as of
- * `asOf` instead of `now()`: plays at/after `as_of` are excluded by time, not
- * by deletion, which is what hides the held-out week from the ranking.
+ * The shipped `because_you_play` ranking itself, evaluated as of `asOf`:
+ * delegates to `mostPlayedTrackIds` so the bench number cannot drift from the
+ * shipped score, decay constant or tie-break. Plays at/after `as_of` are
+ * excluded by time, which is what hides the held-out week from the ranking.
  */
 export async function top20ByRecencyScore(
   sql: Sql,
   asOf: Date,
   limit: number = TOP_K,
 ): Promise<string[]> {
-  const rows = await sql<{ id: string }[]>`
-    SELECT pe.track_id AS id
-    FROM play_events pe
-    WHERE pe.started_at < ${asOf}
-    GROUP BY pe.track_id
-    ORDER BY
-      sum(
-        exp(-EXTRACT(EPOCH FROM (${asOf}::timestamptz - pe.started_at))::float8 / ${PLAY_DECAY_SECONDS})
-      ) DESC,
-      max(pe.started_at) DESC,
-      pe.track_id ASC
-    LIMIT ${limit}
-  `;
-  return rows.map((row) => row.id);
+  return mostPlayedTrackIds(sql, limit, asOf);
 }
 
 export interface BenchResult {
   seed: number;
+  /** Week N whose end is the scoring boundary; week N+1 is held out. Default 8. */
+  week: number;
   anchorDay: string;
   scoring: string;
   catalogue: { artists: number; albums: number; tracks: number };
@@ -369,18 +378,25 @@ async function insertPlays(
 
 /**
  * Seed the catalogue and training plays, score the top 20 as of the boundary,
- * then insert the held-out week and measure the hits. `anchorDayMs` is the UTC
- * midnight the held-out week ends on; when omitted it is read from the database.
+ * then insert the held-out week and measure the hits. `week` (1..8, default 8)
+ * picks the boundary: end of that week, following week held out. `anchorDayMs`
+ * is the UTC midnight the held-out week ends on; when omitted it is read from
+ * the database.
  */
 export async function runBench(
   sql: Sql,
-  options: { seed?: number; anchorDayMs?: number } = {},
+  options: { seed?: number; anchorDayMs?: number; week?: number } = {},
 ): Promise<BenchResult> {
   const seed = options.seed ?? BENCH_SEED_DEFAULT;
+  const week = options.week ?? DEFAULT_WEEK;
+  if (!Number.isInteger(week) || week < 1 || week > MAX_WEEK) {
+    throw new Error(`--week must be an integer in 1..${MAX_WEEK}, got ${week}`);
+  }
+  const trainingDays = week * 7;
   const random = mulberry32(seed);
   const catalogue = buildCatalogue(random);
   const plays = generateHistory(random, catalogue);
-  const { training, heldout } = splitHistory(plays);
+  const { training, heldout } = splitHistory(plays, trainingDays);
 
   let anchorDayMs = options.anchorDayMs;
   if (anchorDayMs === undefined) {
@@ -389,8 +405,8 @@ export async function runBench(
     `;
     anchorDayMs = Date.parse(`${rows[0]!.anchor_day}T00:00:00Z`);
   }
-  const trainingStartMs = anchorDayMs - (TRAINING_DAYS + HELDOUT_DAYS) * DAY_SECONDS * 1_000;
-  const boundary = new Date(trainingStartMs + TRAINING_DAYS * DAY_SECONDS * 1_000);
+  const trainingStartMs = anchorDayMs - (trainingDays + HELDOUT_DAYS) * DAY_SECONDS * 1_000;
+  const boundary = new Date(trainingStartMs + trainingDays * DAY_SECONDS * 1_000);
 
   await resetDatabase(sql);
   await insertCatalogue(sql, catalogue);
@@ -415,17 +431,18 @@ export async function runBench(
   const score = shareOfTop20(top20, heldoutIds, completedHeldoutIds);
   return {
     seed,
+    week,
     anchorDay: new Date(anchorDayMs).toISOString().slice(0, 10),
     scoring:
-      'sum(exp(-(boundary - started_at)/30d)) over plays before day 56, ' +
-      'ORDER BY score DESC, max(started_at) DESC, track_id ASC (mostPlayedTrackIds)',
+      `sum(exp(-(boundary - started_at)/${PLAY_DECAY_SECONDS / DAY_SECONDS}d)) over plays before day ${trainingDays}, ` +
+      'ORDER BY score DESC, max(started_at) DESC, track_id ASC (mostPlayedTrackIds, called directly)',
     catalogue: {
       artists: catalogue.artists.length,
       albums: catalogue.albums.length,
       tracks: catalogue.tracks.length,
     },
     training: {
-      days: TRAINING_DAYS,
+      days: trainingDays,
       plays: training.length,
       distinctTracks: new Set(training.map((play) => play.trackId)).size,
     },
@@ -441,23 +458,28 @@ export async function runBench(
     shareOfTop20: score.shareOfTop20,
     completedHits: score.completedHits,
     completedShareOfTop20: score.completedShareOfTop20,
-    randomBaselineShare: heldoutIds.size / catalogue.tracks.length,
+    randomBaselineShare: completedHeldoutIds.size / catalogue.tracks.length,
     target: TARGET_SHARE,
-    meetsTarget: score.shareOfTop20 >= TARGET_SHARE,
+    // Met on the completed-only share: a skip (ADR-0012) is not a play.
+    meetsTarget: score.completedShareOfTop20 >= TARGET_SHARE,
   };
 }
 
 export interface BenchArgs {
   seed: number;
   json: boolean;
+  /** Week N whose end is the scoring boundary (1..8, default 8). */
+  week: number;
 }
 
-/** Strict parsing: `--seed=7` / `--seed 7` / `--json`; anything else throws. */
+/** Strict parsing: `--seed=7` / `--seed 7` / `--week=4` / `--week 4` / `--json`; anything else throws. */
 export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   const args = argv[0] === '--' ? argv.slice(1) : [...argv];
   let seed = BENCH_SEED_DEFAULT;
   let json = false;
+  let week = DEFAULT_WEEK;
   let seedSeen = false;
+  let weekSeen = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
     if (arg === '--json') {
@@ -481,24 +503,46 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
       }
       seed = Number(value);
       if (!Number.isInteger(seed)) throw new Error(`--seed must be an integer, got ${value}`);
+    } else if (arg === '--week' || arg.startsWith('--week=')) {
+      if (weekSeen) throw new Error('--week given twice');
+      weekSeen = true;
+      const inline = arg === '--week' ? undefined : arg.slice('--week='.length);
+      let value: string;
+      if (inline !== undefined) {
+        if (inline === '') throw new Error('--week requires a non-empty value');
+        value = inline;
+      } else {
+        const next = args[i + 1];
+        if (next === undefined || next.startsWith('--')) {
+          throw new Error('--week requires a value (use --week=<int> or --week <int>)');
+        }
+        value = next;
+        i += 1;
+      }
+      week = Number(value);
+      if (!Number.isInteger(week) || week < 1 || week > MAX_WEEK) {
+        throw new Error(`--week must be an integer in 1..${MAX_WEEK}, got ${value}`);
+      }
     } else {
-      throw new Error(`unrecognised argument: ${arg} (expected --json or --seed[=]<int>)`);
+      throw new Error(
+        `unrecognised argument: ${arg} (expected --json, --seed[=]<int> or --week[=]<int>)`,
+      );
     }
   }
-  return { seed, json };
+  return { seed, json, week };
 }
 
 function formatResult(result: BenchResult): string {
   const pct = (value: number): string => `${(value * 100).toFixed(1)}%`;
   return [
-    `Recommendation bench (seed ${result.seed}, anchor day ${result.anchorDay})`,
+    `Recommendation bench (seed ${result.seed}, week ${result.week}, anchor day ${result.anchorDay})`,
     `Scoring: ${result.scoring}`,
     `Catalogue: ${result.catalogue.tracks} tracks, ${result.catalogue.albums} albums, ${result.catalogue.artists} artists`,
-    `Training (week N): ${result.training.plays} plays over ${result.training.days} days (${result.training.distinctTracks} distinct tracks)`,
-    `Held out (week N+1): ${result.heldout.plays} plays over ${result.heldout.days} days (${result.heldout.distinctTracks} distinct tracks; ${result.heldout.completedDistinctTracks} completed-only)`,
+    `Training (week N = week ${result.week}): ${result.training.plays} plays over ${result.training.days} days (${result.training.distinctTracks} distinct tracks)`,
+    `Held out (week ${result.week + 1}): ${result.heldout.plays} plays over ${result.heldout.days} days (${result.heldout.distinctTracks} distinct tracks; ${result.heldout.completedDistinctTracks} completed-only)`,
     `Top 20: ${result.top20.join(', ')}`,
-    `Hits in held-out week: ${result.hits}/20 = ${pct(result.shareOfTop20)} (completed-only: ${result.completedHits}/20 = ${pct(result.completedShareOfTop20)})`,
-    `Random baseline: ${pct(result.randomBaselineShare)}`,
+    `Hits in held-out week (completed-only, primary): ${result.completedHits}/20 = ${pct(result.completedShareOfTop20)} (any-play incl. skips: ${result.hits}/20 = ${pct(result.shareOfTop20)})`,
+    `Random baseline (completed-only distinct / catalogue): ${pct(result.randomBaselineShare)}`,
     `Target ${pct(result.target)}: ${result.meetsTarget ? 'met' : 'missed'} on synthetic history (see TESTING.md section 6.2).`,
   ].join('\n');
 }
@@ -515,11 +559,11 @@ async function main(): Promise<void> {
   if (dbName === 'berrydisco_test' || dbName === 'berrydisco') {
     throw new Error(`refusing to truncate database "${dbName}"; use a disposable bench database`);
   }
-  const { seed, json } = parseBenchArgs(process.argv.slice(2));
+  const { seed, json, week } = parseBenchArgs(process.argv.slice(2));
   const sql = createSql(databaseUrl, { max: 4, applicationName: 'berrydisco-bench-recommendations' });
   try {
     await migrate(sql);
-    const result = await runBench(sql, { seed });
+    const result = await runBench(sql, { seed, week });
     console.log(json ? JSON.stringify(result, null, 2) : formatResult(result));
     if (process.env.BENCH_FAIL_ON_MISS === '1' && !result.meetsTarget) {
       process.exitCode = 1;

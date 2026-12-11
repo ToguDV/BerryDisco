@@ -298,14 +298,16 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 4. Recommendations are evaluated offline against held-out play history: at least 30% of the top 20
    for a given week were actually played in the following week, recorded honestly even if it fails.
    *Measured 2026-12-10 (`pnpm bench:recommendations`,
-   [`TESTING.md` §6.2](../qa/TESTING.md)): **70.0 % (14/20; completed-only also 14/20) — met on
-   synthetic history** against the 30 % target, on a 240-track seeded catalogue with 56 training
-   days and one held-out week (687 training plays / 171 distinct tracks; held-out 90 plays /
-   57 distinct; 23.8 % random baseline; 60.0-70.0 % across five seeds). The top 20 is the shipped
-   recency-weighted `because_you_play` ranking (`mostPlayedTrackIds`) evaluated as of the end of
-   the training window. This is not precision on real listening: no real `play_events` history
-   exists on the measuring host, so the same split still has to run against real history before
-   the criterion can be called on real listening either way.*
+   [`TESTING.md` §6.2](../qa/TESTING.md)): **70.0 % completed-only (14/20; any-play also 14/20) at
+   week 8 — met at fixture scale on synthetic history** against the 30 % target, on a 240-track
+   seeded catalogue with 56 training days and one held-out week (687 training plays / 171 distinct
+   tracks; held-out 90 plays / 57 distinct, 51 completed-only; 21.3 % completed / 23.8 % any-play
+   random baseline; completed-only 45.0-65.0 % across five seeds). The top 20 is the shipped
+   recency-weighted `because_you_play` ranking (`mostPlayedTrackIds`), called directly with the
+   boundary as `asOf`, and the exact 14/20 plus the 30 % floor are asserted on the frozen seed.
+   This is not precision on real listening: no real `play_events` history exists on the measuring
+   host, so the same split against real history remains the recorded follow-up in TESTING §12.1;
+   the criterion is met on the synthetic fixture, and that wording is the same in both documents.*
 
 **Not in M4:** collaborative filtering across users (impossible with one user), a hosted
 recommendation service, any model that cannot run on a Pi 5 within a nightly budget.

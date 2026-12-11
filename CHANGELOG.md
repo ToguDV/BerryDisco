@@ -16,17 +16,20 @@ section claims either is tested or signed.
 ### Added
 
 - **An offline held-out bench for the shipped recency-weighted ranking (M4 exit criterion 4).**
-  `scripts/bench-recommendations.ts` (`pnpm bench:recommendations`) builds a seeded 240-track
-  catalogue and a deterministic synthetic 63-day play history, scores the top 20 by the same
-  score `mostPlayedTrackIds` uses (`sum(exp(-(as_of - started_at) / 30 days))`, then latest play,
-  then track id) as of the day-56 boundary over training plays only, and prints the share of
-  those 20 played in the following held-out week. Measured 2026-12-10 (seed 20261210):
-  **70.0 % (14/20; completed-only also 14/20) against the 30 % target — met on synthetic
-  history**, 23.8 % random baseline, 60.0-70.0 % across seeds 1, 7, 42, 123 and 20261211;
-  two runs produce byte-identical JSON. `docs/qa/TESTING.md` §6.2 records the method and the
-  caveat that no real `play_events` history was split; `ROADMAP.md` M4 exit 4 and TESTING §12.1
-  carry the closure. Generator, split and scoring maths are asserted by
-  `apps/api/test/integration/recommendation-bench.test.ts`.
+  `scripts/bench-recommendations.ts` (`pnpm bench:recommendations [--week=8]`) builds a seeded
+  240-track catalogue and a deterministic synthetic 63-day play history, calls the shipped
+  `mostPlayedTrackIds` directly (shared score, decay constant and tie-break; not a copy) as of
+  the week-8 (day-56) boundary over training plays only, and prints the completed-only share of
+  those 20 played in the following held-out week (any-play alongside; ADR-0012 skips are not
+  plays). Measured 2026-12-10 (seed 20261210, week 8): **70.0 % completed-only (14/20; any-play
+  also 14/20) against the 30 % target — met at fixture scale on synthetic history**, 21.3 %
+  completed baseline (23.8 % any-play), completed-only 45.0-65.0 % across seeds 1, 7, 42, 123 and
+  20261211; two runs produce byte-identical JSON. `docs/qa/TESTING.md` §6.2 records the method,
+  the choosable `--week` window and the caveat that no real `play_events` history was split;
+  `ROADMAP.md` M4 exit 4 and TESTING §12.1 carry the same fixture-scale closure, with the
+  real-history run as recorded follow-up. Generator, split, parsing and scoring maths are
+  asserted by `apps/api/test/integration/recommendation-bench.test.ts`, which also asserts the
+  exact 14/20 and the 30 % floor on the frozen seed.
 
 - **Search latency closed on the capped stack (M3 exit criterion 1, first half).** `GET /search`
   now bounds tracks-group candidate generation per branch (exact branch ranked by `ts_rank` inside
