@@ -80,8 +80,7 @@ ships the content-signal half of the decision above, with one storage departure 
 
 **Negative / accepted costs**
 - Whole-library analysis on a Pi 5 is slow: estimate ~1–3 s per track single-threaded, i.e.
-  hours for 10k tracks (superseded by the 2026-12-10 amendment below: measured 10–12 s per
-  180 s track uncapped, 28.9 s through the capped pipeline). Mitigated by a low-priority queue, parallelism config, and a "features
+  hours for 10k tracks. Mitigated by a low-priority queue, parallelism config, and a "features
   pending" indicator rather than a blocking spinner.
 - WASM model adds ~30–80 MB to the worker image and a new failure surface. Pinned, checksummed.
 - Recommendation quality is unproven until M4's evaluation harness exists.
@@ -141,8 +140,17 @@ budget in "Negative / accepted costs" (≈1–3 s per track) and records the win
 §6.1). On this host, 2026-12-10 (`pnpm bench:analysis`, 12 hard-linked copies of the
 `seed-real-library` 180 s MP3, one core pinned with `taskset -c 0`, no CPU quota; decode +
 essentia + embedding, the functions `analyzeTrack` composes): whole-decode (window 300)
-11.58 s/track average, **5.18 tracks/min**. The 1–3 s budget does not hold at 44.1 kHz over a
-whole file, on either host.
+11.58 s/track average, **5.18 tracks/min**. That bench is one generated 220 Hz sine run
+twelve times; essentia's rhythm/key work is content-dependent, so content-dependent cost
+on music is not measured here and the rates below are that sine's, not a property of music.
+**Outcome against the original budget, stated plainly: the 1–3 s/track budget was never met
+at 44.1 kHz, and it is not met by the new default either.** Window 60 (below) measures
+4.58 s/track average (4.46 s steady-state) on this host — 4.5 s/track, about 50 % over the
+top of the budget — and ≈11 s/track extrapolated under the 1 CPU cap. Window 30 measures
+2.86 s/track host-uncapped and so meets 3 s on this host (extrapolated ≈7.1 s/track capped,
+still short of exit criterion 1's 13.19 tracks/min under the cap). The budget does not hold
+at 44.1 kHz over a whole file, on either host, and windowing to the default does not restore
+it; the amendment replaces the budget with the measured cost, it does not claim compliance.
 
 **Candidate rejected: a 22 050 Hz analysis rate.** Halving the rate on the same 180 s probe
 (essentia only, this host) took 5.04 s against 11.45 s at 44.1 kHz — but the downsampled signal
@@ -161,10 +169,20 @@ The decoder still returns at most the first 300 s; `selectAnalysisWindow` then p
 highest-energy window (candidate starts every 1 s plus the end-aligned start, earliest wins
 ties). Measured on the same bench: window 60 → 4.58 s/track average (4.46 s steady-state,
 after the first track's WASM load), **13.10 tracks/min host-uncapped, 2.53× the whole-decode
-rate**; window 30 → 21.00 tracks/min, available by configuration but not the default, because
-a 30 s loudest excerpt is a single chorus or drop and no feature-quality measurement in this
-repository says it summarises a track as well as 60 s does. Window 300 reproduces the
-pre-amendment behaviour.
+rate**; window 30 → 2.86 s/track average, 21.00 tracks/min host-uncapped — the one
+configuration that meets 3 s/track on this host (see "Measured cost" above). Window 30 is
+available by configuration but is not the default. The argument against it is **not** that
+its feature quality is unmeasured while 60 s is measured: no feature-quality measurement in
+this repository says 30 s summarises a track as well as 60 s does, and none says 60 s
+summarises a track well either — the absence of evidence applies to both. The default is
+therefore not evidence-based against the 1–3 s criterion, and is not claimed to meet it.
+It is justified only against tracks/min and coverage: 60 s retains twice the signal of a
+30 s excerpt (which is typically a single chorus or drop) for 2.53× the whole-decode rate,
+while 30 s would meet 3 s only host-uncapped — extrapolated ≈7.1 s/track under the cap it
+still misses exit criterion 1 — so trading coverage for 30 s buys compliance with a budget
+this amendment supersedes, not compliance with the exit criterion, on the basis of a
+feature-quality trade nobody has measured. Revisit the default when a feature-quality
+evaluation exists. Window 300 reproduces the pre-amendment behaviour.
 
 **What the stored numbers now mean.** `bpm`, `key`, `scale`, `energy`, `valence`, `loudness`,
 `danceability` and the embedding all describe the selected window, not the whole track:

@@ -6,11 +6,23 @@ const bool = z
   .transform((value) => value === 'true' || value === '1');
 
 /**
+ * Decode cap in seconds for analysis (ADR-0012 amendment): the worker decodes at most this
+ * many seconds, and the analysis window cannot exceed it — a window above the cap would
+ * silently degrade to whole-decode instead of being rejected. Single source: the env schema
+ * below bounds `ANALYSIS_WINDOW_SECONDS` by it, and `apps/worker/src/features/decode.ts`
+ * imports it (re-exported there as `ANALYSIS_MAX_SECONDS` for existing callers).
+ */
+export const ANALYSIS_MAX_SECONDS = 300;
+
+/**
  * Default analysis window in seconds (ADR-0012 amendment): the single source of the default.
  * Consumed by the env schema below, `makeTestConfig`, and the analysis bench; the literal in
  * `.env.example` is the operator-facing copy of this value.
  */
 export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 60;
+
+/** Minimum analysis window in seconds; below this the rhythm/key estimators have too little signal. */
+export const ANALYSIS_WINDOW_MIN_SECONDS = 10;
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -50,7 +62,12 @@ const envSchema = z.object({
   // 300 reproduces the pre-window whole-decode behaviour; the 60 s default is what the
   // measured essentia cost buys (TESTING.md §6.1). Minimum 10 s: below that the rhythm/key
   // estimators have too little signal to summarise.
-  ANALYSIS_WINDOW_SECONDS: z.coerce.number().int().min(10).max(300).default(DEFAULT_ANALYSIS_WINDOW_SECONDS),
+  ANALYSIS_WINDOW_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(ANALYSIS_WINDOW_MIN_SECONDS)
+    .max(ANALYSIS_MAX_SECONDS)
+    .default(DEFAULT_ANALYSIS_WINDOW_SECONDS),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),

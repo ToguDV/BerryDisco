@@ -18,9 +18,15 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, extname } from 'node:path';
 import { analysisInputFormat } from '@berrydisco/fs';
+import { ANALYSIS_MAX_SECONDS } from '@berrydisco/config';
 import { ANALYSIS_SAMPLE_RATE } from './signal.js';
 
-export const ANALYSIS_MAX_SECONDS = 300;
+/**
+ * Decode cap in seconds, owned by `@berrydisco/config` (`ANALYSIS_MAX_SECONDS` there) so the
+ * env schema's ceiling for `ANALYSIS_WINDOW_SECONDS` and this cap cannot drift apart: a window
+ * may not exceed the decode cap. Re-exported here for existing callers/tests.
+ */
+export { ANALYSIS_MAX_SECONDS };
 
 /** SECURITY §6.5: a stuck decoder is a failed job, not a wedged worker. */
 export const ANALYSIS_DECODE_TIMEOUT_MS = 120_000;
@@ -38,6 +44,39 @@ export const DECODE_TIMEOUT_MS = ANALYSIS_DECODE_TIMEOUT_MS;
 
 /** Alias of {@link ANALYSIS_MAX_PCM_BYTES} (the worker hardening's name for the same ceiling). */
 export const DECODE_MAX_BYTES = ANALYSIS_MAX_PCM_BYTES;
+
+/**
+ * Lowest analysis sample rate a caller may request. Production always uses
+ * {@link ANALYSIS_SAMPLE_RATE}; the only other caller is the bench's rejected 22 050 Hz probe.
+ */
+export const MIN_ANALYSIS_SAMPLE_RATE = 8_000;
+
+/**
+ * Validates a caller-supplied analysis rate. A rate above {@link ANALYSIS_SAMPLE_RATE} (or a
+ * non-integer / implausibly low one) is an option error, not a file error: without this guard
+ * it surfaced as `decode_output_limit`, blaming the file for the caller's rate.
+ */
+export function analysisSampleRate(sampleRate: number): number {
+  if (
+    !Number.isInteger(sampleRate) ||
+    sampleRate < MIN_ANALYSIS_SAMPLE_RATE ||
+    sampleRate > ANALYSIS_SAMPLE_RATE
+  ) {
+    throw new Error(
+      `invalid_sample_rate:${sampleRate} (must be an integer ${MIN_ANALYSIS_SAMPLE_RATE}..${ANALYSIS_SAMPLE_RATE})`,
+    );
+  }
+  return sampleRate;
+}
+
+/**
+ * PCM byte ceiling for one decode at `sampleRate`: the decode cap in seconds of mono f32 at
+ * that rate, plus the same one-pipe-read margin as {@link ANALYSIS_MAX_PCM_BYTES}. Scales with
+ * the effective rate so a lower-rate probe is bounded by its own output, not the 44.1 kHz one.
+ */
+export function maxPcmBytesForRate(sampleRate: number): number {
+  return ANALYSIS_MAX_SECONDS * analysisSampleRate(sampleRate) * 4 + 1_048_576;
+}
 
 /**
  * Demuxer per extension, from the containers `detect.ts` accepts (SECURITY §6.4/§6.5), used
@@ -108,7 +147,7 @@ export function decodeArgs(
 ): string[] {
   const demuxer = analysisInputFormat(container, codec);
   if (!demuxer) throw new Error(`no_analysis_demuxer:${container}:${codec}`);
-  return buildArgs(filePath, demuxer, sampleRate);
+  return buildArgs(filePath, demuxer, analysisSampleRate(sampleRate));
 }
 
 function buildArgs(filePath: string, demuxer: string, sampleRate: number = ANALYSIS_SAMPLE_RATE): string[] {
@@ -161,14 +200,16 @@ export async function decodeToPcm(
       : (ffmpegBinaryOrOptions ?? {});
   const binary = options.binary || 'ffmpeg';
   const timeoutMs = options.timeoutMs ?? ANALYSIS_DECODE_TIMEOUT_MS;
-  const maxPcmBytes = options.maxPcmBytes ?? options.maxBytes ?? ANALYSIS_MAX_PCM_BYTES;
+  const sampleRate = analysisSampleRate(options.sampleRate ?? ANALYSIS_SAMPLE_RATE);
+  const maxPcmBytes =
+    options.maxPcmBytes ?? options.maxBytes ?? maxPcmBytesForRate(sampleRate);
   const demuxer = resolveDemuxer(filePath, options.container, options.codec);
   if (!demuxer) {
     throw new Error(
       `no_analysis_demuxer:${basename(filePath)}:${options.container ?? ''}:${options.codec ?? ''}`,
     );
   }
-  const args = buildArgs(filePath, demuxer, options.sampleRate ?? ANALYSIS_SAMPLE_RATE);
+  const args = buildArgs(filePath, demuxer, sampleRate);
   return new Promise<Float32Array>((resolve, reject) => {
     const child = spawn(binary, args, {
       shell: false,

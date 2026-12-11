@@ -470,12 +470,17 @@ Non-obvious choices:
   terminal only at `attempts >= 3`: below that the sweep re-enqueues the track and
   `GET /server/stats` counts it as pending, not failed, so `featuresPendingCount` is
   `trackCount - featuresAnalyzedCount - featuresFailedCount` and the three counters always
-  sum to `trackCount`. No row means pending, which is the resumable state of the
-  low-priority `features.analyze` backfill — a restart re-sends exactly the tracks without a
-  `done` row, plus `done` rows whose `analyzer_version` does not end in the currently configured
-  `+window<N>s` suffix, and recomputes none of the matching-suffix rows: changing
+  sum to `trackCount`. A `done` row is analysis-current only when its `analyzer_version` ends
+  in the currently configured `+window<N>s` suffix. No row means pending, which is the
+  resumable state of the low-priority `features.analyze` backfill — a restart re-sends the
+  tracks without a `done` row and those whose `done` row's suffix does not match the
+  configured window, and recomputes none of the matching-suffix rows: changing
   `ANALYSIS_WINDOW_SECONDS` therefore re-analyses the library on the next sweep, and a library
-  analysed before the window existed is repaired the same way. The sweep pages in batches of 500 until the
+  analysed before the window existed is repaired the same way. `featuresAnalyzedCount`
+  (`count(*)` of `done` rows) is not suffix-aware: it counts rows whose stored features may
+  still be superseded by the window in flight, so it can report a library as fully analysed
+  while a window-change re-analysis is queued, and `featuresPendingCount` correspondingly
+  understates that re-analysis backlog. The sweep pages in batches of 500 until the
   backlog is enqueued or 10,000 jobs are sent in one run (`FEATURES_SWEEP_MAX_ENQUEUED` in
   `apps/worker/src/features/analyze.ts`), so a 10k-track library drains in one sweep rather
   than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`

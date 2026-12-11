@@ -19,15 +19,6 @@ export const EMBEDDING_BANDS = EMBEDDING_DIM / EMBEDDING_SEGMENTS;
  * a value the 0..3 danceability scale cannot hold.
  */
 export const ANALYSIS_SAMPLE_RATE = 44_100;
-/**
- * Default analysis window (ADR-0012 amendment, 2026-12-10): the loudest this many seconds of
- * the decoded signal, searched in 1 s steps over the decode cap. Measured 2026-12-10: essentia
- * over a whole 180 s track costs 11.45 s on this host (3.44 s for a 60 s window) — the 1–3 s
- * budget in ADR-0012 does not hold at 44.1 kHz over a whole file (TESTING.md §6.1). 300 (the
- * decode cap) reproduces the pre-window behaviour. The single source of the default value is
- * `DEFAULT_ANALYSIS_WINDOW_SECONDS` in `@berrydisco/config`, applied where the operator value
- * is parsed; this module only consumes the configured number.
- */
 /** Bump when the formulas below change so stale rows are recognisable. */
 export const SIGNAL_ANALYZER_VERSION = 'berrydisco-signal-1';
 export const ESSENTIA_ANALYZER_VERSION = 'essentia.js-0.1.3+berrydisco-signal-1';
@@ -270,6 +261,13 @@ function estimateTempo(envelope: Float32Array, framesPerSecond: number): { bpm: 
  *
  * A signal no longer than the window is returned unchanged (the same array), so short tracks
  * and a 300 s window keep whole-track semantics. Pure and deterministic.
+ *
+ * The configured length itself is not decided here: the single source of the default is
+ * `DEFAULT_ANALYSIS_WINDOW_SECONDS` in `@berrydisco/config`, applied where the operator value
+ * is parsed (`ANALYSIS_WINDOW_SECONDS`, bounded there by the decode cap). This module only
+ * consumes the configured number. Measured 2026-12-10 (TESTING.md §6.1): essentia over a
+ * whole 180 s track costs 11.45 s on this host; the ADR-0012 amendment records the windowed
+ * cost against the original 1–3 s budget, which the default does not meet (see the amendment).
  */
 export function selectAnalysisWindow(
   samples: Float32Array,

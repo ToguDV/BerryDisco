@@ -547,21 +547,26 @@ construction — the collision path is covered by that unit suite and the 300-tr
 | 20 000 tracks | ≈**161 h**; in 24 h ≈2 900 = **14.5 %**, against the 95 % the criterion asks |
 | Sweep enqueue | ~5 jobs/s; 2 797 of the first sweep's 10 000 cap in 9 min, so enqueue alone takes ~33 min |
 
-The criterion is **missed**, not unmeasured, and by ~6.6×. `essentia.js` at 44.1 kHz over a whole
-file does not cost the 1–3 s/track [ADR-0012](../adr/0012-recommendations-approach.md) budgets; the
-cap matters less than the algorithm, because `features.analyze` runs `batchSize: 1` — a 4 vCPU
-VPS buys nothing. An analysis window (the first 60 s of the file instead of all of it) or a lower
-analysis sample rate (22 050) are the two engineering candidates; both change what the row means
-and need `ADR-0012` amended first. A longer fixture would be slower still, so these numbers are
-optimistic for a real library.
+The criterion was **missed**, not unmeasured, at that measurement, and by ~6.6×. `essentia.js`
+at 44.1 kHz over a whole file does not cost the 1–3 s/track
+[ADR-0012](../adr/0012-recommendations-approach.md) budgets; the cap matters less than the
+algorithm, because `features.analyze` runs `batchSize: 1` — a 4 vCPU VPS buys nothing. At
+that point two engineering candidates were named — an analysis window or a lower analysis
+sample rate (22 050 Hz) — both changing what the row means and both needing ADR-0012 amended
+first. ADR-0012 has since been amended (2026-12-10): the shipped window is the **loudest**
+60 s (not the first 60 s), and 22 050 Hz was rejected; see the next section. A longer fixture
+would be slower still, so these numbers are optimistic for a real library.
 
 **After the amendment (2026-12-10): loudest-window analysis, host bench.** ADR-0012 is amended
 (measured budget, window definition, comparability) and the window is implemented behind
 `ANALYSIS_WINDOW_SECONDS` (default 60, range 10–300; 300 = whole-decode). `pnpm bench:analysis`
 (`scripts/bench-analysis.ts`) runs the functions `analyzeTrack` composes — decode →
 `selectAnalysisWindow` → `essentiaFeatures` → `buildEmbedding` — over 12 hard-linked copies of
-the same generated 180 s MP3, one core pinned (`taskset -c 0`), no CPU quota. A pure tone is
-not music, so the feature values are meaningless; the cost is per-sample and carries over.
+the same generated 180 s MP3, one core pinned (`taskset -c 0`), no CPU quota. One 180 s
+220 Hz sine, twelve runs; content-dependent cost is not measured here — essentia's
+`RhythmExtractor2013`/`KeyExtractor` work is content-dependent, so the rate below is that
+sine's, not established for music. A pure tone is not music, so the feature values are
+meaningless.
 
 | Window | Command result (12 tracks) | Rate |
 | --- | --- | --- |
@@ -575,7 +580,13 @@ scheduler affinity back, so the script prints the declared label — or `unknown
 BENCH_ANALYSIS_AFFINITY)` when none was declared — never a measured schedule. Declaration must
 match the `taskset` wrapper actually used.
 
-**Criterion 1 is still not claimed met.** No 20 000-track capped sweep was re-run. The criterion
+**Criterion 1 is still not claimed met — and neither is the original 1–3 s/track budget.**
+Window 60 measures 4.58 s/track average (4.46 s steady-state) host-uncapped, ≈4.5 s/track:
+about 50 % over the top of the 1–3 s budget, which was never met at 44.1 kHz and is not met
+by the new default. Window 30 (2.86 s/track) meets 3 s on this host but is not the default:
+feature quality is unmeasured for both 30 s and 60 s, so that absence is not evidence for
+60 s; the default is justified only on tracks/min and coverage (ADR-0012 amendment).
+No 20 000-track capped sweep was re-run. The criterion
 needs 13.19 tracks/min under the 1 CPU cap; extrapolating the capped/host ratio above
 (28.9 s capped vs ≈11.6 s host whole-decode) onto the 4.46 s steady-state window-60 track gives
 ≈11 s/track capped ≈ 5.4 tracks/min ≈ 39 % in 24 h — a labelled extrapolation, not a

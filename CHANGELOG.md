@@ -54,7 +54,10 @@ section claims either is tested or signed.
   `ANALYSIS_WINDOW_SECONDS` re-analyses the library on the next sweep (mismatched `done`
   rows are re-enqueued and recomputed).
   ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h) is **not** claimed met: the capped 20k
-  sweep was not re-run (TESTING.md §6.1).
+  sweep was not re-run (TESTING.md §6.1). The shipped default (window 60, 4.58 s/track on that
+  host) likewise does not meet the original 1–3 s/track budget, which was never met at 44.1 kHz;
+  window 30 (2.86 s/track) would meet 3 s host-uncapped and is not the default, feature quality
+  being unmeasured for both (ADR-0012 amendment).
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
