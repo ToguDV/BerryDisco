@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react-native';
 
-import { capabilityAbsent, type CapabilityGate } from '@/core/capabilities';
+import { capabilityAbsent, capabilityLoading, capabilityPresent, type CapabilityGate } from '@/core/capabilities';
 
 import type { LibraryRepository } from '../data/libraryApiRepository';
 import { makeAlbum, makeArtist, makeGenre, makeTrack } from '../data/testFixtures';
@@ -49,17 +49,13 @@ function repositoryWith(): LibraryRepository {
   };
 }
 
-async function renderArtist(radioCapability?: CapabilityGate) {
+async function renderArtist(radioCapability: CapabilityGate = capabilityPresent) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <ArtistDetailScreen
-        artistId="artist-1"
-        repository={repositoryWith()}
-        {...(radioCapability ? { radioCapability } : {})}
-      />
+      <ArtistDetailScreen artistId="artist-1" repository={repositoryWith()} radioCapability={radioCapability} />
     </QueryClientProvider>,
   );
 }
@@ -79,6 +75,12 @@ describe('ArtistDetailScreen radio', () => {
 
   it('hides radio without the recommendations capability', async () => {
     const view = await renderArtist(capabilityAbsent);
+    expect((await view.findAllByText('Aphex Twin')).length).toBeGreaterThan(0);
+    expect(view.queryByTestId('artist-radio')).toBeNull();
+  });
+
+  it('renders no radio action while the capability is still loading', async () => {
+    const view = await renderArtist(capabilityLoading);
     expect((await view.findAllByText('Aphex Twin')).length).toBeGreaterThan(0);
     expect(view.queryByTestId('artist-radio')).toBeNull();
   });

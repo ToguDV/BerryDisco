@@ -74,7 +74,10 @@ function repositoryWith(overrides: Partial<StatsRepository> = {}): StatsReposito
       uniqueTrackCount: 40,
       uniqueAlbumCount: 10,
       uniqueArtistCount: 8,
-      byMonth: [{ month: 1, playCount: 120, totalMsPlayed: 3_600_000 }],
+      byMonth: [
+        { month: 1, playCount: 120, totalMsPlayed: 3_600_000 },
+        { month: 2, playCount: 0, totalMsPlayed: 0 },
+      ],
       topTracks: [
         {
           trackId: 't1',
@@ -137,6 +140,8 @@ describe('the year in review', () => {
     expect(view.getByTestId('stats-year-fact-plays')).toBeTruthy();
     expect(view.getByText('120')).toBeTruthy();
     expect(view.getByTestId('stats-year-month-1')).toBeTruthy();
+    expect(view.getByText('Jan')).toBeTruthy();
+    expect(view.queryByTestId('stats-year-month-2')).toBeNull();
     expect(view.getByTestId('stats-year-track-t1')).toBeTruthy();
 
     await fireEvent.press(view.getByTestId('stats-year-track-t1'));

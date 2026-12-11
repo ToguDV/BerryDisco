@@ -3,7 +3,11 @@
  *
  * The window is optional and the sort is the contract's own vocabulary (`playCount`,
  * `lastPlayedAt`, `totalMsPlayed`), so the screen never invents an ordering: the server ranks.
- * Rows are mapped loosely — a field a proxy drops becomes `''`/`0`, never `undefined` on screen.
+ * Rows are mapped through the generated contract types (`WireTrackStat` below), so a
+ * field rename or retype in `openapi.yaml` is a compile error here, in `data/`, where the
+ * generated type stops (ADR-0014) — never a silent `0`/`''` on screen. The runtime
+ * coercion of each field stays, so a field a proxy drops becomes `''`/`0`, never
+ * `undefined` on screen.
  */
 
 import type { ApiClient } from '@/api/client';
@@ -15,6 +19,7 @@ import type { AlbumStat, ArtistStat, TrackStat, YearInReview } from '../domain/s
 type WireTrackStats = components['schemas']['TrackStatsList'];
 type WireAlbumStats = components['schemas']['AlbumStatsList'];
 type WireArtistStats = components['schemas']['ArtistStatsList'];
+type WireTrackStat = components['schemas']['TrackStat'];
 type WireYearInReview = components['schemas']['YearInReviewStats'];
 type WireYearMonth = components['schemas']['YearMonthStat'];
 
@@ -44,17 +49,7 @@ function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
-function mapTrackStat(row: {
-  trackId?: unknown;
-  title?: unknown;
-  albumId?: unknown;
-  albumTitle?: unknown;
-  albumArtistName?: unknown;
-  playCount?: unknown;
-  lastPlayedAt?: unknown;
-  totalMsPlayed?: unknown;
-  completedCount?: unknown;
-}): TrackStat {
+function mapTrackStat(row: WireTrackStat): TrackStat {
   return {
     trackId: text(row.trackId),
     title: text(row.title),

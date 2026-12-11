@@ -9,6 +9,9 @@
  * No charts. The contract returns numbers, and a sparkline drawn from twenty rows would be a
  * picture of the ranking, not of the listening (`DESIGN.md` R2: no decoration). A play count and
  * a duration are what the data supports.
+ *
+ * The year section is the stated exception to the thirty-play floor (DESIGN.md row 19):
+ * it appears with the first play of the year. The floor applies to the three rankings.
  */
 
 import { useRouter } from 'expo-router';
@@ -161,18 +164,26 @@ function YearInReviewSection({
               secondary={fact.value}
             />
           ))}
-          <SectionHeader title={t('stats.yearInReview.byMonth')} />
-          {data.byMonth.map((month) => (
-            <ListRow
-              key={month.month}
-              testID={`stats-year-month-${month.month}`}
-              title={`${month.month}`}
-              secondary={t('stats.yearInReview.monthLine', {
-                plays: formatCount(month.playCount),
-                time: formatDurationMs(month.totalMsPlayed),
-              })}
-            />
-          ))}
+          {/* Months with plays only, titled by month name: a bare `1`…`12` is neither a
+              name nor a number with a unit, and zero rows decorate (DESIGN.md R1/R4). */}
+          {data.byMonth.some((month) => month.playCount > 0) ? (
+            <>
+              <SectionHeader title={t('stats.yearInReview.byMonth')} />
+              {data.byMonth
+                .filter((month) => month.playCount > 0)
+                .map((month) => (
+                  <ListRow
+                    key={month.month}
+                    testID={`stats-year-month-${month.month}`}
+                    title={t(`stats.yearInReview.months.${month.month}`)}
+                    secondary={t('stats.yearInReview.monthLine', {
+                      plays: formatCount(month.playCount),
+                      time: formatDurationMs(month.totalMsPlayed),
+                    })}
+                  />
+                ))}
+            </>
+          ) : null}
           <SectionHeader title={t('stats.yearInReview.topTracks')} />
           {data.topTracks.map((row) => (
             <ListRow

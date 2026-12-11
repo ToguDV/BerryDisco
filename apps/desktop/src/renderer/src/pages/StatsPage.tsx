@@ -7,7 +7,7 @@ import { get } from '../lib/api';
 import { canViewStats } from '../lib/capabilities';
 import { errorMessage } from '../lib/errors';
 import { formatCount, formatDate, formatDuration } from '../lib/format';
-import { yearFacts } from '../lib/year-in-review';
+import { yearFacts, yearMonths } from '../lib/year-in-review';
 import { useSessionState } from '../lib/session';
 import { EmptyState, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
 
@@ -109,22 +109,24 @@ export function StatsPage(): ReactNode {
             </ul>
           </section>
 
-          <section className="section">
-            <div className="section-head">
-              <h2 className="t-title-sm">By month</h2>
-            </div>
-            <ul className="stat-list">
-              {year.data.byMonth.map((month) => (
-                <li key={month.month} className="stat-row">
-                  <span className="stat-main">
-                    <span className="t-body-md">{month.month}</span>
-                  </span>
-                  <span className="t-numeric-md">{formatCount(month.playCount)}</span>
-                  <span className="t-numeric-md dim">{formatDuration(month.totalMsPlayed)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {yearMonths(year.data).length > 0 ? (
+            <section className="section">
+              <div className="section-head">
+                <h2 className="t-title-sm">By month</h2>
+              </div>
+              <ul className="stat-list">
+                {yearMonths(year.data).map((month) => (
+                  <li key={month.month} className="stat-row">
+                    <span className="stat-main">
+                      <span className="t-body-md">{month.label}</span>
+                    </span>
+                    <span className="t-numeric-md">{formatCount(month.playCount)}</span>
+                    <span className="t-numeric-md dim">{formatDuration(month.totalMsPlayed)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           {year.data.topTracks.length > 0 ? (
             <section className="section">

@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react-native';
 
-import { capabilityAbsent } from '@/core/capabilities';
+import { capabilityAbsent, capabilityLoading, capabilityPresent, type CapabilityGate } from '@/core/capabilities';
 import { serverFailure } from '@/core/errors/apiFailure';
 
 import type { LibraryRepository } from '../data/libraryApiRepository';
@@ -60,13 +60,13 @@ function repositoryWith(overrides: Partial<LibraryRepository> = {}): LibraryRepo
   };
 }
 
-async function renderAlbum(repository: LibraryRepository, radioCapability?: Parameters<typeof AlbumDetailScreen>[0]['radioCapability']) {
+async function renderAlbum(repository: LibraryRepository, radioCapability: CapabilityGate = capabilityPresent) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <AlbumDetailScreen albumId="album-1" repository={repository} {...(radioCapability ? { radioCapability } : {})} />
+      <AlbumDetailScreen albumId="album-1" repository={repository} radioCapability={radioCapability} />
     </QueryClientProvider>,
   );
 }
@@ -121,6 +121,10 @@ describe('AlbumDetailScreen', () => {
 
     const gated = await renderAlbum(repositoryWith(), capabilityAbsent);
     expect(gated.queryByTestId('album-radio')).toBeNull();
+
+    const loading = await renderAlbum(repositoryWith(), capabilityLoading);
+    await loading.findByText('Tracks');
+    expect(loading.queryByTestId('album-radio')).toBeNull();
   });
 
   it('shows No tracks for an album with none', async () => {

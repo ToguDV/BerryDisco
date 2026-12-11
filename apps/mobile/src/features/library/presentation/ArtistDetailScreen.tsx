@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { failureOf } from '@/core/errors/apiFailure';
-import { capabilityPresent, type CapabilityGate } from '@/core/capabilities';
+import { type CapabilityGate } from '@/core/capabilities';
 import { useFailureSurface } from '@/core/errors/failureSurface';
 import { playFrom } from '@/features/player/presentation/playback';
 import {
@@ -36,15 +36,15 @@ const idOfAlbum = (album: { id: string }): string => album.id;
 export type ArtistDetailScreenProps = {
   artistId: string;
   repository?: LibraryRepository;
-  /** The `recommendations` gate for the radio action; see `AlbumDetailScreen`. */
-  radioCapability?: CapabilityGate;
+  /** The `recommendations` gate for the radio action; required and fail-closed, see `AlbumDetailScreen`. */
+  radioCapability: CapabilityGate;
 };
 
 /** Artist detail: counted header, the artist's albums as a rail, then its tracks. */
 export function ArtistDetailScreen({
   artistId,
   repository = libraryRepository,
-  radioCapability = capabilityPresent,
+  radioCapability,
 }: ArtistDetailScreenProps) {
   const router = useRouter();
   const artist = useEntityQuery(libraryKeys.artist(artistId), () =>
@@ -85,7 +85,7 @@ export function ArtistDetailScreen({
                     : undefined
                 }
                 onRadio={
-                  radioCapability.available && artist.data
+                  !radioCapability.loading && radioCapability.available && artist.data
                     ? () =>
                         router.push(
                           `/recommendations/radio?seedType=artist&seedId=${artist.data?.id ?? ''}&title=${encodeURIComponent(artist.data?.name ?? '')}`,

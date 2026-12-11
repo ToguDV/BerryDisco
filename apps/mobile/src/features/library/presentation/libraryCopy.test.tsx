@@ -18,6 +18,7 @@ import { join, relative } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react-native';
 
+import { capabilityPresent } from '@/core/capabilities';
 import { en, t } from '@/i18n';
 
 import type { LibraryRepository } from '../data/libraryApiRepository';
@@ -190,7 +191,7 @@ describe('TrackDetailScreen copy', () => {
     });
     return render(
       <QueryClientProvider client={client}>
-        <TrackDetailScreen trackId={track.id} repository={repositoryWith(track)} />
+        <TrackDetailScreen trackId={track.id} repository={repositoryWith(track)} radioCapability={capabilityPresent} />
       </QueryClientProvider>,
     );
   }

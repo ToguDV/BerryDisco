@@ -97,8 +97,16 @@ test('radio: the album page starts radio from the album seed', async () => {
     const radio = page.getByRole('button', { name: 'Play radio' });
     await expect(radio).toBeVisible();
     await radio.click();
-    // The seeded album is its own similarity source, so the queue takes the track.
-    await expect(page.getByText(state.seeded!.trackTitle, { exact: true }).first()).toBeVisible();
+    // Assert the outcome, not the album page's own track table (which renders the seeded
+    // title before any click): radio must queue the track and name the album as the
+    // player's context. An empty radio list queues nothing and both assertions fail.
+    await expect(page.locator('.player-title')).toContainText(state.seeded!.trackTitle);
+    await expect(page.locator('.player-sub')).toContainText(state.seeded!.albumTitle);
+    await page.getByRole('button', { name: /Queue/ }).click();
+    const queuePanel = page.getByRole('region', { name: 'Queue' });
+    await expect(queuePanel).toContainText(state.seeded!.trackTitle);
+    await expect(queuePanel).toContainText(/Similar tracks|Because you play|Rediscover|From your library/);
+    await queuePanel.getByRole('button', { name: 'Close' }).click();
     await expectAccessible(page, 'album radio');
   } finally {
     await launched.close();

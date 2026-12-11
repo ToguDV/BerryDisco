@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { useCover } from '@/core/media/cover';
-import { capabilityPresent, type CapabilityGate } from '@/core/capabilities';
+import { type CapabilityGate } from '@/core/capabilities';
 import { playFrom } from '@/features/player/presentation/playback';
 import {
   AppBar,
@@ -38,10 +38,10 @@ export type AlbumDetailScreenProps = {
   repository?: LibraryRepository;
   /**
    * The `recommendations` gate for the radio action, resolved by the route from
-   * `/server/info`. Optional so screen tests keep the shipped behaviour (a radio
-   * action) without a server; the route always passes the real gate.
+   * `/server/info`. Required like every other screen gate: a missing gate must fail
+   * closed (absent/loading renders nothing), never open (see `core/capabilities.ts`).
    */
-  radioCapability?: CapabilityGate;
+  radioCapability: CapabilityGate;
   /**
    * The download list. The route injects it; when it is absent (screen tests that only assert the
    * album) no `Keep offline` control renders and the download engine is never reached — the
@@ -60,7 +60,7 @@ export type AlbumDetailScreenProps = {
 export function AlbumDetailScreen({
   albumId,
   repository = libraryRepository,
-  radioCapability = capabilityPresent,
+  radioCapability,
   downloads,
 }: AlbumDetailScreenProps) {
   const router = useRouter();
@@ -94,7 +94,7 @@ export function AlbumDetailScreen({
                 album={album.data}
                 onPlay={ordered.length > 0 ? () => playFrom(ordered, 0, album.data?.title ?? '') : undefined}
                 onRadio={
-                  radioCapability.available && album.data
+                  !radioCapability.loading && radioCapability.available && album.data
                     ? () =>
                         router.push(
                           `/recommendations/radio?seedType=album&seedId=${album.data?.id ?? ''}&title=${encodeURIComponent(album.data?.title ?? '')}`,

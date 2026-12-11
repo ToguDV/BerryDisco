@@ -9,7 +9,7 @@ import {
   Screen,
   SkeletonRows,
 } from '@/design/components';
-import { capabilityPresent, type CapabilityGate } from '@/core/capabilities';
+import { type CapabilityGate } from '@/core/capabilities';
 import { theme } from '@/design/theme';
 import { t } from '@/i18n';
 import {
@@ -30,8 +30,8 @@ import { RemoveTrackDialog } from './widgets/trackActions';
 export type TrackDetailScreenProps = {
   trackId: string;
   repository?: LibraryRepository;
-  /** The `recommendations` gate for the radio action; see `AlbumDetailScreen`. */
-  radioCapability?: CapabilityGate;
+  /** The `recommendations` gate for the radio action; required and fail-closed, see `AlbumDetailScreen`. */
+  radioCapability: CapabilityGate;
 };
 
 type Fact = { label: string; value: string };
@@ -45,7 +45,7 @@ type Fact = { label: string; value: string };
 export function TrackDetailScreen({
   trackId,
   repository = libraryRepository,
-  radioCapability = capabilityPresent,
+  radioCapability,
 }: TrackDetailScreenProps) {
   const router = useRouter();
   const back = () => router.back();
@@ -60,11 +60,12 @@ export function TrackDetailScreen({
         actions={
           track.data
             ? [
-                ...(radioCapability.available
+                ...(radioCapability.available && !radioCapability.loading
                   ? [
                       {
-                        // Radio from this track (`GET /recommendations/radio?seedType=track`): the one
-                        // place a seeded surface belongs, because the seed is the row on screen.
+                        // Radio is seeded from a track, an album or an artist detail
+                        // (`GET /recommendations/radio?seedType=`); this screen seeds
+                        // it from the track row on screen.
                         icon: icons.radio,
                         label: t('recommendations.radio'),
                         onPress: () =>

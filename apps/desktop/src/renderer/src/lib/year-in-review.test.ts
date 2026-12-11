@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { YearInReviewStats } from '@berrydisco/contracts';
-import { yearFacts } from './year-in-review';
+import { yearFacts, yearMonths } from './year-in-review';
 
 function stats(overrides: Partial<YearInReviewStats> = {}): YearInReviewStats {
   return {
@@ -38,5 +38,21 @@ describe('yearFacts', () => {
     const facts = yearFacts(stats({ playCount: 0, totalMsPlayed: 0 }));
     expect(facts[0]).toEqual({ label: 'Plays', value: '0' });
     expect(facts[2]).toEqual({ label: 'Time played', value: '0:00' });
+  });
+
+  it('titles the months with plays by month name and drops the zero buckets', () => {
+    const months = yearMonths(
+      stats({
+        byMonth: [
+          { month: 1, playCount: 0, totalMsPlayed: 0 },
+          { month: 2, playCount: 3, totalMsPlayed: 30_000 },
+          { month: 12, playCount: 1, totalMsPlayed: 10_000 },
+        ] as YearInReviewStats['byMonth'],
+      }),
+    );
+    expect(months).toEqual([
+      { month: 2, label: 'Feb', playCount: 3, totalMsPlayed: 30_000 },
+      { month: 12, label: 'Dec', playCount: 1, totalMsPlayed: 10_000 },
+    ]);
   });
 });

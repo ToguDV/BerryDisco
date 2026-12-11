@@ -118,7 +118,7 @@ the owner too, so every change lands through a pull request (`docs/ops/CI_CD.md`
 
 ```bash
 pnpm verify            # docs:check → contract:check → contract:lint → typecheck → lint → test → contract:types + git diff → tokens + git diff
-pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the sixteen Playwright journeys; no visible window (ADR-0020)
+pnpm test:e2e          # alias for test:e2e:desktop: builds, then runs the seventeen Playwright journeys; no visible window (ADR-0020)
 pnpm docs:check        # broken relative links, missing anchors, ADR index, status lines
 ```
 
