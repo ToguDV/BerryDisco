@@ -68,6 +68,21 @@ export default tseslint.config(
     },
   },
   {
+    // Expo config plugins are CommonJS by contract (loaded by @expo/config-plugins from
+    // app.config.js); `require`/`module` are the runtime, not a style choice.
+    files: ['apps/mobile/plugins/**/*.js'],
+    languageOptions: {
+      globals: {
+        module: 'readonly',
+        require: 'readonly',
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      'no-undef': 'off',
+    },
+  },
+  {
     files: ['scripts/**/*.mjs', '**/scripts/**/*.mjs'],
     languageOptions: {
       globals: {
