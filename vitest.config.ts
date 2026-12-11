@@ -66,53 +66,48 @@ export default defineConfig({
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
-      // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
-      // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
-      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
-      // coverage database so the shared test database could not skew the run), on the
-      // combined tree integrating the smart-rule compiler suites and the desktop renderer
-      // suites. Each branch measured (2026-12-10): the rules branch gated the global at
-      // 57/76/80/57 with `domain/rules.ts` at 100% (102 lines / 69 branches, 158 files /
-      // 19 049 lines, 57.19% lines, 76.19-76.21% branches, 80.84% functions); the renderer
-      // branch gated the global at 59/75/80/59 with `apps/desktop/**` at 33/74/67/33
-      // (158 files / 19 051 lines before the rules change, 59.73% lines, 75.71% branches,
-      // 80.38% functions; functions fell from 80.84% because the renderer suites pull 36
-      // more functions into the v8 map while covering 25 of them, so the functions floor
-      // stays at 80 with that drop recorded). Combined floors below take the higher
-      // measured value per axis: lines 59, branches 76, functions 80, statements 59.
-      // If a change raises coverage, raise the number in the same commit; if it lowers it,
-      // the change needs a test or the reduction is argued for in the PR. Never lower a
-      // number here to land a change (AGENTS.md §8).
+      // Floors, not aspirations. Every number below is the value measured on 2026-12-10/11
+      // with `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an
+      // isolated coverage database), on the combined tree integrating the smart-rule,
+      // desktop-renderer and schema-snapshot branches. Per-branch measurements:
+      // rules branch 57/76/80/57 (158 files / 19 049 lines, 57.19% lines, 76.19-76.21%
+      // branches, 80.84% functions, `domain/rules.ts` 100%); renderer branch 59/75/80/59
+      // (59.73% lines, 75.71% branches, 80.38% functions — functions fell because its
+      // suites pull 36 more functions into the v8 map while covering 25, floor stays 80
+      // on that branch); schema-snapshot branch 57/75/81/57 (159 files / 19 159 lines,
+      // 57.38-57.46% lines, 75.56-75.63% branches, 81.25% functions, including
+      // `packages/db/src/schema-snapshot.ts`). Combined floors take the higher measured
+      // value per axis: lines 59, branches 76, functions 81, statements 59; the
+      // `domain/**` glob is gated at the ADR-0010 100% its rules suites measure, and
+      // `apps/desktop/**` at 33/74/67/33 (see below), superseding the lower per-branch
+      // aggregates that predate those suites. If a change raises coverage, raise the
+      // number in the same commit; if it lowers it, the change needs a test or the
+      // reduction is argued for in the PR. Never lower a number here to land a change
+      // (AGENTS.md §8).
       thresholds: {
-        // Measured global on each branch is recorded above; combined floors are the
-        // higher measured value per axis. The low global is honest, not a harness fault:
-        // `apps/desktop` is most of those files (76 of 158) at 33.74% lines after the
-        // renderer component tests (28.36% before them), because its renderer and
-        // Electron main process are exercised by the Playwright journeys (§7.3), which
-        // run outside this coverage map — see docs/qa/TESTING.md §2.
+        // Measured global per branch is recorded above; combined floors are the higher
+        // measured value per axis. The low global is honest, not a harness fault:
+        // `apps/desktop` is most of those files at 33.74% lines after the renderer
+        // component tests (28.36% before them), because its renderer and Electron main
+        // process are exercised by the Playwright journeys (§7.3), which run outside
+        // this coverage map \u2014 see docs/qa/TESTING.md §2. The schema-snapshot branch
+        // split (2026-12-11, reused-database run, lines/branches/functions): apps/api
+        // 83.71/77.74/91.86; apps/worker 82.59/71.63/96.58; apps/desktop 28.36/73.87/67.24
+        // (before the renderer suites); packages/db 90.90/86.30/58.54 (with the snapshot
+        // module); packages/auth 93.44/68.18/100; packages/config 94.78/81.08/100;
+        // packages/contracts 93.03/69.38/90; packages/fs 95.31/84.86/93.33.
         lines: 59,
         branches: 76,
-        functions: 80,
+        functions: 81,
         statements: 59,
         // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
-        // `lib/ranges.ts` (extracted from `routes/stream.ts` on 2026-12-10, with
-        // `apps/api/src/lib/ranges.test.ts`) meets ADR-0010's requested 100% on every
-        // axis, so it is gated at exactly that. `domain/rules.ts` now meets it too:
-        // `apps/api/src/domain/rules.test.ts` exercises every field, operator, artist
-        // branch and compiler fallback through `rulesCondition`, and the one case that
-        // could never execute — an `artist` case in `expression()`, unreachable because
-        // `singleCondition` routes artist first — was removed (`expression` now takes
-        // the field excluding `artist`). Both files in the glob measure 100% on every
-        // axis, so the glob is gated at exactly that (branch 1); the renderer branch's
-        // earlier 82/71/100/82 aggregate predates those suites and is superseded by the
-        // higher measured value.
-        // The precise split of the global (2026-12-10, per branch above, lines /
-        // branches / functions): apps/api 83.71-84.20 / 77.74-79.63 / 91.86;
-        // apps/worker 82.59 / 71.63 / 96.58; apps/desktop 33.74 / 74.50 / 67.45 (after
-        // the renderer component tests; see the `apps/desktop/**` floor below for the
-        // observed branch spread); packages/auth 93.44 / 68.18 / 100;
-        // packages/config 94.78 / 81.08 / 100; packages/contracts 93.03 / 69.39 / 90;
-        // packages/db 86.83 / 91.67 / 42.42; packages/fs 95.31 / 84.86 / 93.33.
+        // `lib/ranges.ts` meets ADR-0010's requested 100% on every axis, gated at
+        // exactly that. `domain/rules.ts` now meets it too: `rules.test.ts` exercises
+        // every field, operator, artist branch and compiler fallback through
+        // `rulesCondition`, and the unreachable `artist` case in `expression()` was
+        // removed. Both files in the glob measure 100% on every axis, so the glob is
+        // gated at exactly that; the other branches' 82/71 aggregates predate those
+        // suites and are superseded by the higher measured value.
         // Statements equal lines for every group.
         'apps/api/src/domain/**': {
           lines: 100, // measured 100% aggregate (rules.ts 100% of 102 lines / 69 branches; recommendations.ts 100% of 26 lines / 12 branches)

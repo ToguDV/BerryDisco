@@ -287,7 +287,14 @@ a given concurrency (`docs/qa/TESTING.md` §3.6).
 
 PostgreSQL 16. UUIDv7 primary keys (sortable by creation). All timestamps `timestamptz` in UTC.
 The DDL lives in `packages/db/migrations/*.sql`; `packages/db/src/schema.ts` mirrors it for the
-queries, and this is the shape.
+queries, and this is the shape. The committed structural snapshot
+`packages/db/src/schema-snapshot.json` (tables, columns, types via `format_type` — precision included —
+nullability, defaults, identity/generated attributes, collations, indexes
+and primary-key/unique constraints, read from `information_schema`/`pg_catalog`, not `pg_dump`;
+index/default text is deparsed, so stable per Postgres major) is regenerated with
+`pnpm schema:snapshot` after every migration that changes a table, column, index or
+primary-key/unique constraint, and compared
+against the live migrated database by `packages/db/src/schema-snapshot.test.ts` in `pnpm test`.
 
 ```mermaid
 erDiagram

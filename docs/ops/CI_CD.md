@@ -525,7 +525,9 @@ required assets build before a release depends on them.
 - [ ] Contract diff reviewed by eye, and the PR's `contract-breaking` job (oasdiff against the
       base branch, §4) is green: `/api/v1` is frozen, so any breaking change is a new ADR
 - [ ] Generated artefacts current: `pnpm contract:types` and `pnpm tokens` produce no diff
-      (`pnpm verify` already proves this)
+      (`pnpm verify` already proves this); `packages/db/src/schema-snapshot.json` is likewise
+      current after any migration — proven by `pnpm test` (the schema-snapshot suite), not
+      by a `git diff` step; regenerate with `pnpm schema:snapshot`
 - [ ] Migration present and tested against a dump of a real library (`pg_restore` then boot)
 - [ ] Release notes include: upgrade order (`api` before `worker`), backup step, known issues
 - [ ] Unsigned-build warning text is accurate for this version (Electron)

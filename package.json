@@ -34,6 +34,7 @@
     "test:integration": "vitest run apps/api/test/integration",
     "coverage": "vitest run --coverage",
     "db:migrate": "tsx packages/db/src/migrate-cli.ts",
+    "schema:snapshot": "tsx scripts/schema-snapshot.ts",
     "contract:types": "tsx scripts/generate-contract-types.ts",
     "contract:check": "tsx scripts/check-contract.ts",
     "contract:lint": "redocly lint",

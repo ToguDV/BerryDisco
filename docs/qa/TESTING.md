@@ -27,7 +27,7 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-10: **79 files, 643 cases**, all green, 109 s wall
+Counts are from `pnpm test` at 2026-12-11: **80 files, 645 cases**, all green, 123 s wall
 clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented.
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
@@ -68,7 +68,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates the combined tree at global floors 59/76/80/59 (lines/branches/functions/statements) — the higher measured value per axis of its two branch measurements: the smart-rule branch measured 158 files / 19 049 lines at 57.19 % lines, 76.19–76.21 % branches, 80.84 % functions (floors 57/76/80/57), and the desktop-renderer branch measured 158 files / 19 051 lines (before the rules change) at 59.73 % lines, 75.71 % branches, 80.38 % functions (floors 59/75/80/59; functions *fell* from 80.84 % (688/851) to 80.38 % (713/887) because the renderer suites pull 36 more functions into the v8 map while covering 25, so the functions floor stays at 80 with the drop recorded). Per-glob floors: `apps/api/src/domain/**` 100/100/100/100 (measured aggregate 100 % on every axis over `rules.ts` — 102 lines / 69 branches, at the ADR-0010 floor — plus `recommendations.ts`, 26 lines / 12 branches; superseding the renderer branch's earlier 82/71/100/82 aggregate, which predates the rules suites), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches), `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met) and `apps/desktop/**` 33/74/67/33 (measured 2026-12-10 at 33.74 lines / 74.40–74.52 % branches / 67.45 % functions over 9 405 lines / 1 246–1 248 branches / 384 functions, across several runs — the branch denominator jitters; 28.36/73.87/67.24 before the renderer component suites). ADR-0010's requested floors are met for `domain/` and `lib/ranges.ts`; api lines are 83.71–84.20 % |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/db` (migration and schema-snapshot suites, which need Postgres), `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 21 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates the combined tree at global floors 59/76/81/59 (lines/branches/functions/statements) — the higher measured value per axis of its branch measurements (the schema-snapshot branch measured 159 files / 19 159 lines at 57.38–57.46% lines, 75.56–75.63% branches, 81.25% functions — floors 57/75/81/57 on that branch alone — before the rules and renderer suites): the smart-rule branch measured 158 files / 19 049 lines at 57.19 % lines, 76.19–76.21 % branches, 80.84 % functions (floors 57/76/80/57), and the desktop-renderer branch measured 158 files / 19 051 lines (before the rules change) at 59.73 % lines, 75.71 % branches, 80.38 % functions (floors 59/75/80/59; functions *fell* from 80.84 % (688/851) to 80.38 % (713/887) because the renderer suites pull 36 more functions into the v8 map while covering 25, so the functions floor stays at 80 with the drop recorded). Per-glob floors: `apps/api/src/domain/**` 100/100/100/100 (measured aggregate 100 % on every axis over `rules.ts` — 102 lines / 69 branches, at the ADR-0010 floor — plus `recommendations.ts`, 26 lines / 12 branches; superseding the renderer branch's earlier 82/71/100/82 aggregate, which predates the rules suites), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches), `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met) and `apps/desktop/**` 33/74/67/33 (measured 2026-12-10 at 33.74 lines / 74.40–74.52 % branches / 67.45 % functions over 9 405 lines / 1 246–1 248 branches / 384 functions, across several runs — the branch denominator jitters; 28.36/73.87/67.24 before the renderer component suites). ADR-0010's requested floors are met for `domain/` and `lib/ranges.ts`; api lines are 83.71–84.20 % |
 | Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (19 files, 129 cases: auth, library, playlists, playlist mutations, playlists lock, playback, tags, track deletion, upload edges, upload throughput, batch import status, organise, metrics, search, **search_doc writers**, stats/resume, recommendations, transcode, contract) and `apps/worker/test/integration/**` (3 files, 19 cases: batch runner and the artist link, `import.upload` over real pg-boss, the worker process (SIGTERM), `features.analyze`, the `tags.write` reaper). 22 files, 148 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases, before `tracks-delete.test.ts`): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
@@ -128,7 +128,7 @@ per-file schema, no transaction rollback and no migration step in a global hook.
 **Coverage is v8** (`@vitest/coverage-v8` 3.2.4), off unless asked for: a plain `pnpm test`
 instruments nothing and writes no `coverage/`. `pnpm coverage` (`vitest run --coverage`) writes
 `coverage/` (text, json-summary, lcov; gitignored) and enforces the thresholds above. The floors
-are the measurement, rounded down, taking the higher measured value per axis on the combined tree: on 2026-12-10 the rules branch covered 158 files / 19 049 lines at 57.19 % lines and 76.19–76.21 % branches across two consecutive runs, 80.84 % functions, and the renderer branch covered 158 files / 19 051 lines (before the rules change) at 59.73 % lines and 75.71 % branches on two consecutive runs, 80.38 % functions (down from 80.84 % before the renderer component suites, for the reason given in §2; the earlier 18 833-line / 56.36–56.48 % figure predates both trees). `apps/api/src/server.ts`
+are the measurement, rounded down, taking the higher measured value per axis on the combined tree: on 2026-12-10 the rules branch covered 158 files / 19 049 lines at 57.19 % lines and 76.19–76.21 % branches across two consecutive runs, 80.84 % functions; the renderer branch covered 158 files / 19 051 lines (before the rules change) at 59.73 % lines and 75.71 % branches, 80.38 % functions; and on 2026-12-11 the schema-snapshot branch covered 159 files / 19 159 lines at 57.38–57.46 % lines and 75.56–75.63 % branches across two runs (higher on a freshly created test database, lower on a reused one), 81.25 % functions (before the rules and renderer suites). Combined floors are therefore 59/76/81/59. `apps/api/src/server.ts`
 is the only source exclusion (50 lines of `listen()`/signal boot, exercised indirectly through
 `createHarness()`); `apps/mobile` is a separate Jest workspace and is not in this map. The
 `lib/ranges.ts` and `domain/**` per-glob floors are ADR-0010's requested 100 %, both met in full:
@@ -139,9 +139,9 @@ fallback through `rulesCondition` and asserts the rendered SQL and bound values 
 Commands, from the workspace root (names from `package.json`, all of them real):
 
 ```bash
-pnpm test               # vitest run: unit + integration + security; needs Postgres (46 files / 373 cases on 2026-12-07)
+pnpm test               # vitest run: unit + integration + security; needs Postgres (80 files / 645 cases on 2026-12-11)
 pnpm coverage           # vitest run --coverage: the same suite plus the floors above; writes gitignored coverage/
-pnpm test:unit          # vitest run --exclude '**/test/integration/**': the pure packages and the desktop, no database
+pnpm test:unit          # vitest run --exclude '**/test/integration/**': the pure packages and the desktop; packages/db's migration and snapshot suites still need Postgres
 pnpm test:integration   # vitest run apps/api/test/integration: the API half only (9 files, 53 cases)
 pnpm test:db            # disposable Postgres 16 on 127.0.0.1:55432 (docker), what the above expect
 pnpm test:e2e           # alias for test:e2e:desktop (§7.3; builds and packages first)
@@ -153,8 +153,9 @@ Two consequences worth stating, because the names mislead:
   `apps/worker/test/integration/**` (`concurrency.test.ts`, 8 cases, plus a `tag-reaper.test.ts`
   that landed after the count above) and are reached only by `pnpm test` — which is what
   `pnpm verify` and the CI `verify` job run.
-- **`pnpm test:unit` excludes every `**/test/integration/**` path**, so it is fast and
-  database-free but not a complete unit run: the worker's integration file leaves with it. It is a
+- **`pnpm test:unit` excludes every `**/test/integration/**` path**, so it is not a complete
+  unit run and not database-free: the worker's integration file leaves with it, while
+  `packages/db`'s migration and schema-snapshot suites stay and still need Postgres. It is a
   loop for the pure packages, not the gate.
 
 The coverage floors are enforced by `coverage.thresholds` in `vitest.config.ts` and bite only
@@ -225,19 +226,39 @@ schemaless `public` before each case) and answers the first three claims of this
 | The worker waits through a migration another process applies, then boots | «waits through a migration another process applies, instead of refusing to boot» |
 | The worker refuses to boot after the window and names every pending file | «refuses to boot after the window and names every pending file» (the clock is injected: `attempts`/`delayMs`, defaults 30 × 2 s) |
 | `0007`'s resume and stats indexes exist with the documented key order | «leaves play_events with the indexes the resume and stats queries use (0007)» |
+| The live migrated schema equals the committed structural snapshot | «matches the committed schema-snapshot.json» and «is stable across two builds of the same database» (`packages/db/src/schema-snapshot.test.ts`, its own per-process `berrydisco_schema_snapshot_test_<pid>` database) |
 
 The `503` from `/health/ready` while migrations are pending is **not** a behaviour to test: the API
 applies migrations before it listens (`apps/api/src/server.ts` awaits `migrate()`), so a client sees
 a refused connection, not a `503`; the worker is the process that waits (`assertSchemaCurrent`). The
-one assertion this section still cannot make is **snapshot equality**: there is no `drizzle-kit`
-check in CI, and a committed `pg_dump` would pin the Postgres version rather than the schema. The
-migrations are the source and `db/schema.ts` is checked by the type checker against the queries,
-not against the live database.
+Snapshot equality is asserted structurally, not with `pg_dump` (a dump pins the Postgres version
+rather than the schema): `schema-snapshot.test.ts` builds the snapshot from the live migrated
+database through `information_schema`/`pg_catalog` — tables, columns with types (rendered by
+`format_type(atttypid, atttypmod)`, so precision/scale, arrays and domain use are captured),
+nullability, defaults, identity and generated-column attributes, non-default collations, indexes
+and primary-key/unique constraints, sorted by schema, table, ordinal position and name — in
+`packages/db/src/schema-snapshot.ts`, and compares it against the committed
+`packages/db/src/schema-snapshot.json`. A migration that changes a table, column, index or
+primary-key/unique constraint fails the test with a structural diff (naming the table, column or
+index and the changed field) until the file is regenerated with `pnpm schema:snapshot` and
+committed with the migration. The snapshot also includes `public.schema_migrations`, whose
+DDL is in `packages/db/src/migrate.ts` rather than a migration file, so a change there also
+needs `pnpm schema:snapshot`. The suite's per-process database is dropped in `afterAll`
+(`DROP DATABASE IF EXISTS ... WITH (FORCE)` via `dropSchemaSnapshotDatabase`, after its pool
+closes; `pnpm schema:snapshot` drops it in its `finally`), so a run leaves no database behind.
+Index definitions, defaults and generated expressions are deparsed
+text, so they are stable per Postgres major version (CI and deploy pin `postgres:16-alpine`), not
+across majors. Views, sequences, triggers, function bodies, foreign keys, check constraints and
+enum/domain definitions are outside this snapshot and remain covered (where they are covered) by
+their own tests. The migrations are still
+the source and `db/schema.ts` is checked by the type checker against the queries, not against the
+live database.
 
 ### 3.4 Fast and slow
 
-`pnpm test:unit` is the fast loop (4 files, 36 cases, sub-second of compute). It opens no socket and
-no database, but it is **not** sandboxed: `packages/fs/src/fs.test.ts` and
+`pnpm test:unit` is the fast loop. It excludes `**/test/integration/**` but is not database-free:
+`packages/db/src/migrate.test.ts` and `schema-snapshot.test.ts` stay in it and open sockets and
+create databases, so Postgres must be reachable. It is **not** sandboxed: `packages/fs/src/fs.test.ts` and
 `apps/worker/src/tags/tags.test.ts` write into real `mkdtemp` directories on the host filesystem,
 because path rejection and byte-for-byte tag rewriting are exactly what must be tested against a
 real FS. `memfs` is not a dependency. A test that needs Postgres, a queue or the Fastify app is
@@ -1118,7 +1139,7 @@ Honest status of the criteria above, so a new agent does not read intent as fact
 | --- | --- | --- |
 | All 27 §4 cases have a file in `apps/api/test/security/**` (SEC-01 … SEC-27, §4 names the case per id); the F1–F4 defects §4 recorded are fixed in the tree (multipart content-type → 415 in `app.ts`, truncated part → 413 in `routes/uploads.ts`, query-string credentials redacted by `redactUrl`, non-string path → `PathRejected`) | M1 "all 27 SEC-* cases pass" | Keep the suite green; the remaining §4 notes are wording drift between a row and the contract, not missing cases |
 | Coverage is enforced (`@vitest/coverage-v8` + `coverage.thresholds` in `vitest.config.ts`, §3.1), with `apps/api/src/lib/ranges.ts` and `apps/api/src/domain/**` at the ADR-0010 100 % floor, both met on every axis (measured 2026-12-10: `domain/rules.ts` 100 % of 102 lines / 69 branches over two consecutive runs) | M1 "branch floors in §2 are enforced" | Keep the `domain/` floors at 100 % as new branches land |
-| ~~No migration test~~ closed 2026-12-10: `packages/db/src/migrate.test.ts` covers idempotent double-run, the advisory-lock race, a bad filename, an empty file, the worker's wait and its refusal to boot naming the pending files (§3.3). The `503` clause was a claim about behaviour that does not exist (the API migrates before it listens). **Snapshot equality is still absent**: no `drizzle-kit` check in CI, and a `pg_dump` snapshot would pin the Postgres version | M1 integration completeness | A structural schema snapshot (tables/columns/indexes via `information_schema`, not `pg_dump`) compared against a committed file, updated with each migration |
+| ~~No migration test~~ closed 2026-12-10: `packages/db/src/migrate.test.ts` covers idempotent double-run, the advisory-lock race, a bad filename, an empty file, the worker's wait and its refusal to boot naming the pending files (§3.3). The `503` clause was a claim about behaviour that does not exist (the API migrates before it listens). ~~**Snapshot equality is still absent**~~ closed 2026-12-11: `packages/db/src/schema-snapshot.test.ts` compares a structural snapshot (tables/columns/types/nullability/defaults/indexes via `information_schema`/`pg_catalog`, not `pg_dump`) built from the live migrated database against the committed `packages/db/src/schema-snapshot.json`, regenerated with `pnpm schema:snapshot` (§3.3) | M1 integration completeness | Nothing code-side; regenerate the snapshot with every migration that changes a table, column, index or primary-key/unique constraint |
 | ~~Desktop: the renderer tests are pure functions and one Zustand store suite; there is no React Testing Library and no jsdom, so no component renders in Vitest, and `apps/desktop/**` has no coverage floor, so `pnpm coverage` cannot go red on a renderer regression (the sixteen Playwright tests are outside the coverage map)~~ closed 2026-12-10: `@testing-library/react` + jsdom are root devDependencies, `DeleteTracksDialog.test.tsx` (6 cases) and `TrackTable.test.tsx` (3 cases) render components under a per-file jsdom docblock, and `apps/desktop/**` is gated at 33/74/67/33, measured at 33.74 lines / 74.40–74.52 % branches / 67.45 % functions over 9 405 lines / 1 246–1 248 branches / 384 functions across several runs (28.36/73.87/67.24 before) | M2 desktop half, and §1's "coverage is measured and gated" | Nothing code-side; raise the `apps/desktop/**` floor in the same commit when coverage rises |
 | Desktop: the axe scan covers the fourteen states the journeys reach — four of the sixteen tests (two in `delete.spec.ts`, two in `hardening.spec.ts`) reach no scan — and not the settings, albums, artists, genres or needs-review routes; `moderate`/`minor` findings are annotations with no tracker entry yet | M2 "axe clean" | Fold `expectAccessible` into the remaining routes, and open an issue per first advisory that is worth fixing |
 | Desktop: the 1280/1440 snapshots are opt-in (`pnpm test:e2e:visual`) and host-bound — the renderer ships no font files, so text follows the host's fontconfig and a baseline from another image fails | M2 "visual snapshots stable" | Ship the display font as a file (`font-src 'self'` already allows it), then add `--project=visual` to `desktop-e2e` once two images agree |
