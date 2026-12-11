@@ -615,6 +615,7 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | API restart-loops, log says `Fatal: password authentication failed for user "berrydisco"` | `pgdata` was initialised with a different `POSTGRES_PASSWORD`. Postgres reads that variable only on first init; editing `.env` afterwards does not change the role's password | Fresh install (no data worth keeping): `docker compose down -v`, then `up -d` again. Existing database: `docker compose exec postgres psql -U berrydisco -d postgres -c "ALTER USER berrydisco WITH PASSWORD '…'"` with the value from `.env` |
 | `caddy` fails to start: `failed to bind host port 0.0.0.0:80/tcp: address already in use` | something else on the host owns port 80 or 443 | stop it, or publish Caddy on other ports and front it from whatever already owns 80/443 (§5) |
 | Worker up, imports never start, API log shows no `migrations applied` | API is crash-looping on a config error, so `worker` waits on `service_healthy` forever | `docker compose logs api \| head -20`, fix `.env` |
+| Published Postgres port refuses connections (`docker port` empty, `127.0.0.1:<port>` refused) while `docker ps` shows the container up | `dbnet` is `internal: true`: a published port on a container attached only to an internal network is never programmed by Docker (the binding stays in `HostConfig`, nothing listens) | Attach Postgres to a non-internal network for the session that needs the port — a compose override adding `app` to the `postgres` service's networks (the workaround in [`LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.3) — or use `docker compose exec postgres psql`. The shipped `internal: true` wiring is deliberate: the DB gets no route off the host |
 
 ## 12. What has been verified, and with which numbers
 
@@ -775,6 +776,16 @@ Postgres at 70 MiB holds 3 tracks and 2 albums: `shared_buffers=256MB` is a ceil
 real traffic, so [`RUNBOOK.md`](RUNBOOK.md) §12's 200–350 MB expectation is not contradicted by this
 row — it is simply a smaller data set than that expectation describes.
 
+Verified on this host 2026-12-11 (`feat/second-pass-gaps`): ownership by a UID other than the
+invoking one — the API image ran `--user 1001:1001` against a data directory owned `1001:1001`,
+created `library`/`inbox`/`derived` owned `1001:1001`, and logged `Server listening`;
+an upgrade across versions — `scripts/upgrade-smoke.sh v0.1.0` applied the v0.1.0 schema
+(5 migrations), seeded a user, applied HEAD (11 migrations total) with the user id unchanged,
+and a second HEAD run was a no-op (`Schema already up to date`); and a restic `s3:` backend —
+init/backup/restore against a scratch S3 endpoint (Moto on loopback; the MinIO image pull was
+denied by this host's registry mirror) with the restored file's sha256 identical
+(`7914d348…1041`).
+
 ### 12.8 What this host could not verify
 
 | Not verified | Why |
@@ -784,9 +795,7 @@ row — it is simply a smaller data set than that expectation describes.
 | `linux/arm64` (Pi 5, arm NAS) | no ARM host here |
 | Public ACME certificates, DNS, port 80/443 reachability | no public domain; only `tls internal` was exercised |
 | SMB/NFS bind mounts, NAS-managed shares, case-insensitive filesystems (§6) | no such mount on this host |
-| Ownership by a UID other than the invoking one (`PUID`/`PGID`) | the run used the same uid:gid as the files it owns |
-| An upgrade across `BERRYDISCO_TAG` versions (§8) | only a same-image restart was performed |
-| restic `s3:`/`sftp:` backends | local file repository only |
+| restic `sftp:` backend | scratch `atmoz/sftp` container rejected the injected authorized key (the entrypoint manages its own `authorized_keys`); password auth is not usable from restic's ssh subprocess here. The `s3:` backend is verified above; a real SFTP server with key auth remains to be exercised |
 | Windows/macOS hosts, Kubernetes/Swarm | not supported targets (§1) |
 | Android on a physical device (foreground upload service under Doze, media notification, lock-screen session, the real `expo-sqlite` driver) | **deferred by the owner (2026-12-10)**. The 30-day M2 dogfood is complete and was satisfactory (owner statement, recorded in [`ROADMAP.md`](../product/ROADMAP.md) M2), but no phone has run the app, and the dogfood is not evidence for any of this. Evidence stays at Jest + the web design gate + the merged-manifest assertion ([`TESTING.md`](../qa/TESTING.md) §8.4) |
 | macOS / Windows code signing and notarisation | **deferred by the owner (2026-12-10)** — an acquisition problem (no certificate exists), not an engineering one. Every desktop artefact ships unsigned (`mac.identity: null`, `notarize: false`; [`CI_CD.md`](CI_CD.md) §8.2), so no measurement here or in CI is evidence that a signed or notarised build installs or updates cleanly |

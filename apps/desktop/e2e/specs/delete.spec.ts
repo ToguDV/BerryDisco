@@ -237,6 +237,7 @@ test('delete: a Ctrl-click selection removes both rows and both files in one req
     await expect(dialog).toContainText(
       'This removes 2 tracks from your library and deletes the audio files from the server.',
     );
+    await expectAccessible(page, 'delete selection dialog');
 
     const confirm = dialog.getByRole('button', { name: 'Remove and delete files' });
     await expect(confirm).toBeDisabled();

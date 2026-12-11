@@ -638,7 +638,21 @@ export async function scanLibrary(
     `;
   }
 
+  if (result.imported > 0 || result.removed > 0) {
+    await analyzeImportedTables(ctx.sql);
+  }
   return result;
+}
+
+/** Tables a bulk scan or organise rewrites row by row, leaving planner statistics stale (LOAD_TEST §7.2). */
+export const BULK_TABLES = ['tracks', 'albums', 'artists', 'track_artists'] as const;
+
+/** `ANALYZE` the bulk-touched tables so the planner sees the post-import row counts (LOAD_TEST §7.2). */
+export async function analyzeImportedTables(sql: WorkerContext['sql']): Promise<void> {
+  for (const table of BULK_TABLES) {
+    // `table` comes only from the BULK_TABLES allow-list above, never from input.
+    await sql.unsafe(`ANALYZE ${table}`);
+  }
 }
 
 export { indexFile };

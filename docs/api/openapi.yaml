@@ -852,7 +852,7 @@ paths:
                     addedAt: "2026-10-01T09:15:00Z"
                     updatedAt: "2026-10-01T09:15:00Z"
                     hasCover: true
-                nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
+                nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
         "304":
           $ref: '#/components/responses/NotModified'
         "400":
@@ -4189,7 +4189,7 @@ components:
         the last row's sort key and id; clients must pass it back unchanged and must not parse
         it. It is bound to the query that produced it.
       pattern: '^[A-Za-z0-9_-]{8,512}$'
-      example: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
+      example: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
     Error:
       type: object
       description: >-
@@ -6049,7 +6049,7 @@ components:
           description: Cursor for the next page, or null on the last page.
       example:
         items: []
-        nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
+        nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
     Paginated_album:
       type: object
       description: Cursor page of albums, with a cheap total.

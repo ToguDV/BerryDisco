@@ -34,8 +34,9 @@ export const DEFAULT_ALLOWED_CODECS: readonly string[] = [
  * Codec id → file extensions. The only table of its kind in this client.
  *
  * `vorbis`/`pcm`/`mp4` are aliases a deployment can put in `ALLOWED_CODECS`; they resolve to the
- * extension the same file actually carries. `alac`, `wma`, `ape` and `dsd` are deliberately
- * absent: the worker rejects them, so offering them would only queue a known failure.
+ * extension the same file actually carries. The transcode codecs (`alac`, `wma`, `ape`, `dsd`,
+ * ADR-0021) are offered only when the server advertises them in `allowedCodecs` — which it does
+ * only with the cache enabled — so the reference set below still excludes them.
  */
 const CODEC_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   flac: ['flac'],
@@ -49,6 +50,10 @@ const CODEC_EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   wav: ['wav'],
   pcm: ['wav'],
   aiff: ['aiff'],
+  alac: ['alac', 'm4a'],
+  wma: ['wma'],
+  ape: ['ape'],
+  dsd: ['dsf', 'dff'],
 };
 
 /** Every extension a music folder can contain that is *audio*, supported or not. */

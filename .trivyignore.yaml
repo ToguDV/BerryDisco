@@ -1,0 +1,4 @@
+# Trivy exceptions for `.github/workflows/trivy.yml` (A24), dated 2026-12-11.
+# Empty on purpose: no image advisory is accepted yet. Add an entry only with a CVE id,
+# a reason, and a review date; the scan fails on every unlisted HIGH/CRITICAL fixable finding.
+vulnerabilities: []

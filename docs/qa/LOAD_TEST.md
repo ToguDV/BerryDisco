@@ -646,8 +646,8 @@ because each one exposed a defect in the harness, not in the server:
   says nothing about a month of use, about disk growth, about `library.gc`, or about what happens
   when Postgres restarts mid-import.
 - **Not a cover-heavy load.** The library's covers are the two the fixtures carry; `/tracks/{id}/cover`
-  was not exercised, so the `sharp` path and the derived cache were idle (SEC-23 remains unwritten
-  for the same reason: no cover bomb fixture).
+  was not exercised, so the `sharp` path and the derived cache were idle in this run (SEC-23
+  itself is covered by `apps/api/test/security/cover-bomb.test.ts`).
 - **Browse-under-import imports small files, paced.** §7.7's 200 files are 8–25 KB fixtures
   enqueued at 2/s with at most 8 pending, chosen to stay inside the `auth-read` window; neither
   a full-length-track import nor an unpaced 200-file burst is measured by that phase.

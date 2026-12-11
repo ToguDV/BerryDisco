@@ -1,0 +1,60 @@
+name: e2e-nightly
+
+# Nightly desktop journeys with full retries (A21). The PR gate (`desktop-e2e` in
+# ci.yml) runs the same suite once per PR; this workflow re-runs it nightly so a
+# flake that only appears on a schedule is seen as a flake, not as a red PR.
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # nightly 02:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-e2e-nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: berrydisco
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: berrydisco_test
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U berrydisco -d berrydisco_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      E2E_DATABASE_URL: postgres://berrydisco:test@127.0.0.1:55432/berrydisco_e2e
+      CI: "true"
+      E2E_ELECTRON_NO_SANDBOX: "1"
+      TURBO_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install xvfb and ffmpeg
+        run: |
+          command -v xvfb-run >/dev/null || (sudo apt-get update && sudo apt-get install -y xvfb)
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: pnpm install --frozen-lockfile
+      - run: xvfb-run -a pnpm test:e2e:desktop
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-nightly
+          path: |
+            apps/desktop/e2e/playwright-report
+            apps/desktop/test-results
+            .e2e/logs
+          retention-days: 7

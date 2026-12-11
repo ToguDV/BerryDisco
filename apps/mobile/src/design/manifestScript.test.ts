@@ -233,6 +233,18 @@ describe('merged Android manifest gate (SECURITY.md §4.2)', () => {
     expect(run(['--path', untyped]).stderr).toContain('the playback service must be typed mediaPlayback');
   });
 
+  it('fails when the upload foreground service is missing or mistyped (A17)', () => {
+    const missing = writeManifest(
+      mutation().replace('expo.modules.uploadkeepalive.UploadForegroundService', 'dev.berrydisco.mobile.Unrelated'),
+    );
+    expect(run(['--path', missing]).stderr).toContain('the upload keep-alive foreground service must be declared');
+
+    const untyped = writeManifest(
+      mutation().replace('android:foregroundServiceType="dataSync"', 'android:foregroundServiceType="mediaPlayback"'),
+    );
+    expect(run(['--path', untyped]).stderr).toContain('the upload foreground service must be typed dataSync');
+  });
+
   it('fails when backups are allowed or the extraction rules are gone (M7)', () => {
     const backup = writeManifest(mutation().replace('android:allowBackup="false"', 'android:allowBackup="true"'));
     expect(run(['--path', backup]).stderr).toContain('allowBackup: expected "false", got "true"');

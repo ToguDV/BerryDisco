@@ -1,0 +1,31 @@
+name: trivy
+
+# Container image scan (A24): builds the image locally and scans it for HIGH/CRITICAL
+# fixable advisories, failing the run on a finding. Dated exceptions live in
+# `.trivyignore.yaml` (currently none). Scheduled and manual; the PR image job in
+# ci.yml only builds/smoke-runs the image.
+
+on:
+  schedule:
+    - cron: '0 4 * * 1' # Mondays 04:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -f deploy/Dockerfile -t berrydisco:trivy-scan .
+      - name: Scan for HIGH/CRITICAL fixable vulnerabilities
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: berrydisco:trivy-scan
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          trivyignores: .trivyignore.yaml

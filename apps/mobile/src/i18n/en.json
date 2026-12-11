@@ -35,7 +35,11 @@
     "signOutAllBody": "Every device must sign in again.",
     "diagnosticsSection": "Diagnostics",
     "pendingEdits": "Pending edits",
-    "librarySection": "Library"
+    "librarySection": "Library",
+    "organise": "Organise library",
+    "organiseBody": "{moves} tracks would move to their canonical paths.",
+    "organiseConfirm": "Organise",
+    "organised": "Library organised"
   },
   "playlists": {
     "title": "Playlists",

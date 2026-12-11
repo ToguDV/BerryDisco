@@ -138,11 +138,14 @@ M0 is this documentation set; it ships nothing executable.
 ### 6.1 Deferral register
 
 Every deferral names where the item went and why. "Later" is not a reason. Rows whose
-Moved cell begins **Owner-only** are the single owner-only register — one row per item,
-blocked on something only the owner can supply (a device, a certificate, a specification,
-owner data, a hardware run, or a visible-window run). Other documents link to this section
-(§6.1) and do not restate these rows; [TESTING §12.1](../qa/TESTING.md) is the cross-linking
-register on the QA side.
+Moved cell begins **Owner-only** in this section register the deferral decisions — one row
+per item, blocked on something only the owner can supply (a device, a certificate, a
+specification, owner data, a hardware run, or a visible-window run). Operational owner
+blocks (branch protection, GHCR visibility, Play Console, the security mailbox, public
+ACME/DNS, NAS mounts, hosted-runner observation) are registered in the document that owns
+them; each carries a one-line index row at the end of this table pointing at that document,
+which remains the precise record. Other documents link to this section (§6.1) or to the
+owning document; [TESTING §12.1](../qa/TESTING.md) is the cross-linking register on the QA side.
 
 | Item | Moved | Reason |
 | --- | --- | --- |
@@ -167,6 +170,21 @@ register on the QA side.
 | Visible-window first-paint timing (packaged desktop app) | **Owner-only.** Not scheduled; the hidden packaging smoke is closed evidence for launch only ([TESTING §7.4](../qa/TESTING.md)) | Exact missing thing: one visible-window run timing spawn → first paint on a reference machine. The owner must run it: ADR-0020 forbids visible windows in agent or unattended runs, and the hidden smoke seam never composites, so no agent-run number can close this. Registered from [TESTING §12.1](../qa/TESTING.md) |
 | Pi 5 reference measurement | **Owner-only.** Secondary reference host (§10.1), not yet run | Exact missing thing: a Pi 5 (8 GB) run of the import/browse numbers in [TESTING §6](../qa/TESTING.md). This host has no Pi 5, and §10.1 forbids extrapolating the VPS/capped-stack numbers to it. Registered from [TESTING §12.1](../qa/TESTING.md) |
 | Recommendation evaluation against real play history | **Owner-only.** M4 exit criterion 4 follow-up ([ROADMAP](ROADMAP.md)) | Exact missing thing: a copy of real `play_events` on the measuring host, split at the same week-8 boundary as the synthetic bench. The synthetic result is closed at fixture scale — 70.0 % completed-only (14/20) at week 8, `pnpm bench:recommendations` ([TESTING §6.2](../qa/TESTING.md)) — and describes generated listening, not the owner's. Registered from [TESTING §12.1](../qa/TESTING.md) |
+| Rollback on a real install (O3) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.8. Missing thing: a real installed upgrade rolled back and played from. |
+| Case-insensitive volume behaviour (O5) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.8. Missing thing: a case-insensitive filesystem mount. |
+| Clean-VPS first play in 5 minutes (O6) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.2/§12.8 and [ROADMAP](ROADMAP.md) M2 exit 3. Missing thing: a person on a clean VPS, three attempts. |
+| Public ACME certificate (O7) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.8. Missing thing: a public domain with DNS and ports 80/443. |
+| SMB/NFS NAS mounts (O8) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §6/§12.8. Missing thing: an SMB/NFS mount on the host. |
+| GHCR package made public (O9) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §7. Missing thing: the package visibility setting, verifiable only by an anonymous pull. |
+| v1.0.0 tag (O10) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §2/§11. Missing thing: the owner's release decision; its upgrade prerequisite is tracked by the upgrade smoke (DEPLOYMENT §12.8). |
+| Branch protection settings (O11) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §6. Missing thing: the repository settings edit that requires the named checks. |
+| Hosted-runner observation (O12) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §6. Missing thing: an observed hosted run of the jobs this host cannot run. |
+| Play Console service account (O13) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §9. Missing thing: a Play Console service account and key. |
+| 50 rps browse measurement (O15) | **Owner-only** — index row | Registered in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.1. Missing thing: a load window above the shipped 600 reads/min rate limit, or an owner decision to raise it for a measurement. |
+| Real security mailbox (O16) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §4.2/§9. Missing thing: a monitored mailbox address the owner supplies. |
+| Tapjacking / overlay verification (O17) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §4.2. Missing thing: a physical Android device to attempt an overlay on. |
+| Gradle dependency verification (O18) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §9. Missing thing: a committed native project or generated `verification-metadata.xml` (ADR-0018 generates `android/`). |
+| Release-channel ADR (O19) | **Owner-only** — index row | Registered in [ROADMAP](ROADMAP.md) M2 exit 5. Missing thing: the owner's release-channel decision recorded as an ADR. |
 
 **Promotions** (owner decisions, recorded here because they change the acceptance surface, not just
 a date): on 2026-12-05, **playlists and smart collections were promoted from M3 into the MVP**

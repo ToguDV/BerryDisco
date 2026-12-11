@@ -1,0 +1,39 @@
+name: docs
+
+# Documentation gates (A22): internal link/anchor checking (`pnpm docs:check`,
+# already in `verify`), external link checking (lychee, `lychee.toml`), and the
+# mermaid fence check (`scripts/check-mermaid.mjs`). PR + push on doc paths.
+
+on:
+  pull_request:
+    paths: ['docs/**', 'design/**', '*.md', 'lychee.toml', 'scripts/check-mermaid.mjs', '.github/workflows/docs.yml']
+  push:
+    branches: [main]
+    paths: ['docs/**', 'design/**', '*.md', 'lychee.toml', 'scripts/check-mermaid.mjs', '.github/workflows/docs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Internal links, anchors, ADR index, status lines
+        run: pnpm docs:check
+      - name: Mermaid fences are closed and non-empty
+        run: node scripts/check-mermaid.mjs
+      - name: External links (lychee)
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --config lychee.toml --no-progress 'docs/**/*.md' '*.md' 'design/*.md'
+          fail: true

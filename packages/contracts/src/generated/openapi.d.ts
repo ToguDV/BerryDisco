@@ -1011,7 +1011,7 @@ export interface components {
         };
         /**
          * @description Opaque pagination token produced by the server and returned in `nextCursor`. It encodes the last row's sort key and id; clients must pass it back unchanged and must not parse it. It is bound to the query that produced it.
-         * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
+         * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
          */
         Cursor: string;
         /**
@@ -2943,7 +2943,7 @@ export interface components {
          * @description Cursor page of tracks. `total` is absent by design because counting a filtered track set is not cheap; use `GET /server/stats` for library-wide totals.
          * @example {
          *       "items": [],
-         *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0"
+         *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ"
          *     }
          */
         Paginated_track: {
@@ -4603,7 +4603,7 @@ export interface operations {
                      *           "hasCover": true
                      *         }
                      *       ],
-                     *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0"
+                     *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ"
                      *     }
                      */
                     "application/json": components["schemas"]["Paginated_track"];
