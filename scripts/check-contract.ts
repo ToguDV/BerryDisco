@@ -67,6 +67,26 @@ if (!fields.includes('durationMs') || !fields.includes('playCount')) {
   problems.push('SmartRule.field is missing documented fields');
 }
 
+// Every cursor-shaped example token (a base64url JSON object carrying `k` and `id`) must also
+// carry the `q` query fingerprint `decodeCursor` requires; a `q`-less example is a documented
+// request the shipped server rejects with `invalid_cursor` (TESTING.md §12.1, A6/A7).
+const specText = readFileSync(specPath, 'utf8');
+for (const [where, text] of [['docs/api/openapi.yaml', specText], ['docs/api/API.md', readFileSync(apiDocPath, 'utf8')]] as const) {
+  for (const match of text.matchAll(/eyJ[A-Za-z0-9_-]{10,}/g)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(Buffer.from(match[0], 'base64url').toString('utf8'));
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null || !('k' in parsed) || !('id' in parsed)) continue;
+    const payload = parsed as Record<string, unknown>;
+    if (typeof payload.q !== 'string' || payload.q === '') {
+      problems.push(`${where}: cursor example ${match[0]} has no string q fingerprint (decodeCursor would reject it)`);
+    }
+  }
+}
+
 const apiDoc = readFileSync(apiDocPath, 'utf8');
 for (const id of operationIds) {
   if (!apiDoc.includes(`[\`${id}\`]`)) {

@@ -78,6 +78,12 @@
             </intent-filter>
         </service>
 
+        <!-- upload-keepalive local module: ongoing notification while the queue works (A17). -->
+        <service
+            android:name="expo.modules.uploadkeepalive.UploadForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- expo-file-system: hands a scoped URI to the app the user picked from. -->
         <provider
             android:name="expo.modules.filesystem.FileSystemFileProvider"

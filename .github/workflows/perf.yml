@@ -1,0 +1,80 @@
+name: perf
+
+# Nightly/weekly capped-stack load run (M2/A20). Reuses the reference-host harness
+# (`scripts/load-test.ts`, LOAD_TEST.md) against the capped compose overlay
+# (`deploy/loadtest/docker-compose.load.yml`: 1 CPU / 1 GB per container) with
+# LOADTEST_FAIL_ON_MISS=1, so a missed p95 target fails the run instead of being
+# one recorded local number. Scheduled and manual only: a full seed+run is too
+# long for the PR gate, and `verify`/`desktop-e2e` already gate correctness.
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # Mondays 03:00 UTC, after the audit run
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install ffmpeg
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: pnpm install --frozen-lockfile
+      - name: Build the image the capped stack runs
+        run: docker build -f deploy/Dockerfile -t berrydisco:perf .
+      - name: Generate the load-test environment (CI-only values, never committed)
+        working-directory: deploy/loadtest
+        run: |
+          umask 077
+          cat > .env <<EOF
+          POSTGRES_PASSWORD=ci-perf-password-not-a-real-secret
+          JWT_SECRET=$(openssl rand -hex 32)
+          ADMIN_EMAIL=owner@example.test
+          ADMIN_PASSWORD=ci-perf-admin-password-1
+          BERRYDISCO_IMAGE=berrydisco
+          BERRYDISCO_TAG=perf
+          EOF
+      - name: Start the capped stack (18181 api / 18182 postgres)
+        run: |
+          docker compose -p berrydisco-load --project-directory deploy/loadtest \
+            --env-file deploy/loadtest/.env \
+            -f deploy/docker-compose.yml -f deploy/loadtest/docker-compose.load.yml up -d --wait
+      - name: Wait for the API
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:18181/api/v1/health && exit 0
+            sleep 5
+          done
+          docker compose -p berrydisco-load logs api | tail -100
+          exit 1
+      - name: Seed and run the load test (fail on a missed target)
+        env:
+          LOADTEST_FAIL_ON_MISS: '1'
+          LOADTEST_BASE_URL: http://127.0.0.1:18181/api/v1
+          LOADTEST_EMAIL: owner@example.test
+          LOADTEST_PASSWORD: ci-perf-admin-password-1
+          LOADTEST_DATABASE_URL: postgres://berrydisco:ci-perf-password-not-a-real-secret@127.0.0.1:18182/berrydisco
+          LOADTEST_DURATION_MS: '120000'
+          LOADTEST_OUT: perf-report.json
+        run: |
+          pnpm bench:load -- --seed
+          pnpm bench:load -- --run
+          cat perf-report.json
+      - name: Tear down
+        if: always()
+        run: |
+          docker compose -p berrydisco-load --project-directory deploy/loadtest \
+            --env-file deploy/loadtest/.env \
+            -f deploy/docker-compose.yml -f deploy/loadtest/docker-compose.load.yml down -v || true

@@ -1,0 +1,7 @@
+{
+  "name": "upload-keepalive",
+  "platforms": ["android"],
+  "android": {
+    "modules": ["expo.modules.uploadkeepalive.UploadKeepAliveModule"]
+  }
+}

@@ -1,0 +1,23 @@
+# Lychee configuration for `.github/workflows/docs.yml` (A22).
+# Internal links are checked by `pnpm docs:check`; lychee owns the external ones.
+verbose = "info"
+no_progress = true
+timeout = 20
+retry_wait_time = 2
+max_retries = 2
+scheme = ["http", "https"]
+
+# Loopback/example hosts appear in docs as shapes, never as fetchable targets.
+exclude = [
+  "127\\.0\\.0\\.1",
+  "localhost",
+  "example\\.(com|test|org|net)",
+  "192\\.168\\.",
+  "10\\.",
+]
+
+exclude_path = [
+  "node_modules",
+  "apps/mobile/node_modules",
+  ".git",
+]

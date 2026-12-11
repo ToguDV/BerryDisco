@@ -28,6 +28,9 @@ name: audit
 # the entry in the same commit, and this job goes green again.
 
 on:
+  # A15: also on pull requests, so a new unlisted advisory fails the PR that introduces it,
+  # not only the Monday run. Known findings stay accepted via audit-exceptions.json.
+  pull_request:
   schedule:
     - cron: '0 7 * * 1' # Mondays 07:00 UTC
   workflow_dispatch:

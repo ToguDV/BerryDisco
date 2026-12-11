@@ -34,6 +34,10 @@ import {
   serverInfoRepository,
   type ServerInfoRepository,
 } from '../data/serverInfoRepository';
+import {
+  organiseRepository,
+  type OrganiseRepository,
+} from '../data/organiseRepository';
 import { serverDescriptionLine } from '../domain/serverDescription';
 import { useCapability } from './useCapability';
 import { useServerInfo } from './useServerInfo';
@@ -41,9 +45,13 @@ import { useServerInfo } from './useServerInfo';
 export type SettingsScreenProps = {
   /** Injected by tests; the app passes the singleton wired to the API client. */
   repository?: ServerInfoRepository;
+  organise?: OrganiseRepository;
 };
 
-export function SettingsScreen({ repository = serverInfoRepository }: SettingsScreenProps) {
+export function SettingsScreen({
+  repository = serverInfoRepository,
+  organise = organiseRepository,
+}: SettingsScreenProps) {
   const origin = useAuth((state) => state.server);
   const account = useAuth((state) => state.session?.account ?? null);
   const busy = useAuth((state) => state.busy);
@@ -59,6 +67,24 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
   // Signing out is an access action, so it is a confirm, not a tap (DESIGN.md §2, §6.4). One
   // dialog instance per path: the two consequences differ, and the copy is fixed per scope.
   const [confirming, setConfirming] = useState<'device' | 'all' | null>(null);
+  const [organiseMoves, setOrganiseMoves] = useState<number | null>(null);
+  const [organising, setOrganising] = useState(false);
+  const canOrganise = server.data?.capabilities.includes('library.organise') ?? false;
+
+  async function openOrganise() {
+    const plan = await organise.plan();
+    setOrganiseMoves(plan.moves);
+  }
+
+  async function confirmOrganise() {
+    setOrganising(true);
+    try {
+      await organise.apply();
+    } finally {
+      setOrganising(false);
+      setOrganiseMoves(null);
+    }
+  }
 
   async function confirmSignOut() {
     const allDevices = confirming === 'all';
@@ -98,6 +124,14 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
           onPress={stats.available ? () => router.push('/stats') : undefined}
           testID="settings-stats"
         />
+        {canOrganise ? (
+          <ListRow
+            title={t('settings.organise')}
+            leading={<Icon name="folder" size={theme.size.icon.md} color={toneColor.tertiary} />}
+            onPress={() => void openOrganise()}
+            testID="settings-organise"
+          />
+        ) : null}
         <ListRow
           title={t('downloads.title')}
           leading={<Icon name="hard-drive" size={theme.size.icon.md} color={toneColor.tertiary} />}
@@ -156,6 +190,18 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
         />
       </ScrollView>
 
+      <ConfirmDialog
+        visible={organiseMoves !== null && organiseMoves > 0}
+        title={t('settings.organise')}
+        body={t('settings.organiseBody', { moves: organiseMoves ?? 0 })}
+        cancelLabel={t('common.cancel')}
+        confirmLabel={t('settings.organiseConfirm')}
+        busy={organising}
+        onCancel={() => setOrganiseMoves(null)}
+        onConfirm={() => void confirmOrganise()}
+        testID="settings-organise-dialog"
+        confirmTestID="settings-organise-confirm"
+      />
       <ConfirmDialog
         visible={confirming === 'device'}
         title={t('settings.signOutDeviceTitle')}

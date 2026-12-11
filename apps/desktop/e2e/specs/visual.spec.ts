@@ -56,6 +56,12 @@ test('visual: library and upload drawer at 1280x800 and 1440x900', async () => {
     await signIn(page, state);
     await waitForTracks(page);
 
+    // A8 guard: the bundled Inter face must be loaded before any baseline is compared, or a
+    // host-fontconfig substitution would silently produce a host-bound render.
+    await expect
+      .poll(() => page.evaluate(() => document.fonts.check('16px "Inter"')))
+      .toBe(true);
+
     // Deterministic catalogue: drop everything the earlier journeys created, then import the
     // three fixtures in name order and wait for each job, so the table is the same on every run.
     const token = (await login(state)).accessToken;

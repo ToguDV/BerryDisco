@@ -77,7 +77,10 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
 
     if (degraded) {
       throw errors.unavailable('One or more dependencies are not ready.', {
-        readiness: checks,
+        readiness: {
+          status: 'degraded',
+          checks: { ...checks, jobs: { ...checks.jobs, queued } },
+        },
       });
     }
 

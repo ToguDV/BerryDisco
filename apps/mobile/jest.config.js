@@ -23,6 +23,18 @@ module.exports = {
   ],
   testPathIgnorePatterns: ['/node_modules/', '/dist-web/', '/e2e/'],
   collectCoverageFrom: ['src/**/*.{ts,tsx}', '!src/**/*.test.{ts,tsx}'],
+  // Measured floor (A11, 2026-12-11 full run: domain aggregate ~92 statements / ~82 branches /
+  // ~90 functions / ~93 lines; weakest domain dir: player statements 83.65, playlists branches
+  // 71.42, telemetry functions 72.72). Thresholds sit below the aggregate with headroom, so a
+  // real regression in domain logic fails a coverage run instead of passing silently.
+  coverageThreshold: {
+    'src/features/*/domain/**': {
+      statements: 85,
+      branches: 75,
+      functions: 82,
+      lines: 88,
+    },
+  },
   // The design harness lives in e2e/ and is driven by Playwright, not Jest.
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
   // `jest-expo`'s default pattern does not include every ESM-only package this app imports.

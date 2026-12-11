@@ -51,16 +51,28 @@ describe('codec ids to extensions', () => {
   });
 
   it('is case-insensitive and drops unknown ids instead of inventing an extension', () => {
-    expect(extensionsForCodecs(['FLAC', '  Mp3 ', 'alac', 'wma', 'dsd'])).toEqual(['flac', 'mp3']);
+    expect(extensionsForCodecs(['FLAC', '  Mp3 ', 'unknowncodec'])).toEqual(['flac', 'mp3']);
   });
 
-  it('never offers a codec the worker rejects', () => {
-    expect(extensionsForCodecs(['alac', 'wma', 'ape', 'dsd'])).toEqual([]);
+  it('offers the transcode codecs only when the server advertises them (A18, ADR-0021)', () => {
+    expect(extensionsForCodecs(['alac', 'wma', 'ape', 'dsd'])).toEqual([
+      'alac',
+      'ape',
+      'dff',
+      'dsf',
+      'm4a',
+      'wma',
+    ]);
+    // The reference/fallback set still excludes them: a server without the cache enabled
+    // never advertises wma/ape/dsf, so the picker never offers a known failure then.
+    expect(audioExtensions(DEFAULT_ALLOWED_CODECS)).not.toContain('wma');
+    expect(audioExtensions(DEFAULT_ALLOWED_CODECS)).not.toContain('ape');
+    expect(audioExtensions(DEFAULT_ALLOWED_CODECS)).not.toContain('dsf');
   });
 
   it('falls back to the reference set when the server names nothing usable', () => {
     expect(audioExtensions([])).toEqual(audioExtensions(DEFAULT_ALLOWED_CODECS));
-    expect(audioExtensions(['alac'])).toEqual(audioExtensions(DEFAULT_ALLOWED_CODECS));
+    expect(audioExtensions(['unknowncodec'])).toEqual(audioExtensions(DEFAULT_ALLOWED_CODECS));
   });
 
   it('narrows to what the server actually allows', () => {

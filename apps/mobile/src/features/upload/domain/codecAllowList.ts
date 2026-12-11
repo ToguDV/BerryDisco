@@ -27,8 +27,9 @@ export const fallbackAllowedCodecs: readonly string[] = [
  * Codec id → file extensions. The only table of its kind in this client.
  *
  * `vorbis`, `pcm` and `mp4` are aliases a deployment can put in `ALLOWED_CODECS`; they resolve to
- * the extension the file actually carries. `alac`, `wma`, `ape` and `dsd` are deliberately
- * absent: the worker rejects them, so offering them would only queue a known failure.
+ * the extension the file actually carries. The transcode codecs (`alac`, `wma`, `ape`, `dsd`,
+ * ADR-0021) are offered only when the server advertises them in `allowedCodecs` — which it does
+ * only with the cache enabled — so the fallback set below still excludes them.
  */
 export const codecExtensions: Readonly<Record<string, readonly string[]>> = {
   flac: ['flac'],
@@ -42,6 +43,10 @@ export const codecExtensions: Readonly<Record<string, readonly string[]>> = {
   wav: ['wav'],
   pcm: ['wav'],
   aiff: ['aiff'],
+  alac: ['alac', 'm4a'],
+  wma: ['wma'],
+  ape: ['ape'],
+  dsd: ['dsf', 'dff'],
 };
 
 /**
