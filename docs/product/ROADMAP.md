@@ -214,7 +214,10 @@ web UI.
    benchmark queries — 0 misses. Latency: **not met.** Measured 2026-12-10 at p95 990.9 ms over 139
    requests, 5.0× the target, with Postgres at 102 % of its 1 CPU cap; the cause and the three
    candidate fixes are in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5. The "while 200 files are
-   importing" half is still unmeasured.*
+   importing" half is **met on the load fixture**: measured 2026-12-10 at browse p95 23.5 ms over
+   798 browse requests at 250 ms pace while 200 files imported in 199.7 s (60.1/min), 0 errors,
+   0 × 429, no browse-visible head-of-line blocking — [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md)
+   §7.7, including its caveats (small fixture files, paced enqueues).*
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.

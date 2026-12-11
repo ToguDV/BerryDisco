@@ -1,13 +1,16 @@
 # Reference-host load test
 
-> Status: **Measured** (2026-12-07, re-run 2026-12-10) · Records runs of `scripts/load-test.ts`
+> Status: **Measured** (2026-12-07, re-run 2026-12-10; browse-under-import phase measured
+> 2026-12-10) · Records runs of `scripts/load-test.ts`
 > against a capped stack, not a promise about production. Re-run it; do not cite it as a trend.
 
 Scope: three devices of one account, ten minutes, against `api`, `worker` and `postgres` each
 capped at **1 CPU / 1 GB**. It answers [ROADMAP](../product/ROADMAP.md) M1 exit criterion 8
 (browse p95 < 150 ms at 20k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
 criterion 2 (radio p95 < 300 ms), plus the M2 compose-to-first-play criterion, and it reports where
-the stack bends first. **Search misses its target by 5× on this fixture** — §4.5 and §7.5.
+the stack bends first. **Search misses its target by 5× on this fixture** — §4.5 and §7.5. The
+second half of M3 exit criterion 1 (browse p95 < 250 ms while 200 files are importing) is measured
+by the opt-in browse-under-import phase: **met on this fixture at p95 23.5 ms** — §7.7.
 
 Neighbours: [PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 owns the target definitions,
 [API](../api/API.md) §11 owns the rate limits, [ARCHITECTURE](../ARCHITECTURE.md) §10 owns the
@@ -20,6 +23,7 @@ cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot veri
 | Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
 | Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback (2026-12-07); **5.2 ms** on the re-run | **Met on loopback only**; no LAN hop was involved, so this is a floor |
 | `GET /search` p95 < 200 ms @ 20k tracks | M3 exit 1 | **p95 990.9 ms** over 139 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — 0 empty results, 0 top-3 misses (2026-12-10) | **Missed**: 5.0× over the target. Postgres saturates its 1 CPU cap; §4.5 and §7.5 give the plan and the cause |
+| Browse p95 < 250 ms while 200 files are importing | M3 exit 1 (second half) | **p95 23.5 ms** over 798 browse requests at 250 ms pace; 200/200 files imported in 199.7 s (60.1/min), 0 errors, 0 × 429 (2026-12-10) | **Met on this fixture** — the imported files are the small committed fixtures (§7.7), and enqueues are paced so the shared read window cannot refuse browse reads |
 | Radio p95 < 300 ms, 20 items each with a `reason`, seed excluded | M4 exit 2 | **p95 37.8 ms** over 100 requests at 4 rps; 100/100 returned 20 items, 100/100 labelled every row, 0 seed hits, 0 errors, 0 × `429` (2026-12-10) | **Met** |
 | `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 15 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
 | Import throughput > 40 tracks/min (Pi 5) | PRODUCT_SPEC §10.1 | 7/7 uploads settled during the load, **median 2 032 ms per file** end to end (≈29.5 files/min, serial from one device), 20 files in ≈40 s during seeding (2026-12-10) | **Not comparable**: this host is not a Pi 5 and ran the two containers with `WORKER_CONCURRENCY=2` |
@@ -64,6 +68,16 @@ Five phases run back to back:
    criterion 2.
 5. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
    instead of assuming where it is.
+6. **browse-under-import** (opt-in only: `--browse-under-import`, or
+   `LOADTEST_BROWSE_UNDER_IMPORT=1`; `--browse-under-import-only` runs it alone) — 200 real files
+   (default `LOADTEST_BUI_FILES`) queued through `POST /uploads` → chunk `PUT` → `complete` with
+   no per-file polling by the uploader, while a browse client issues one browse read every
+   250 ms (`LOADTEST_BROWSE_PACE_MS`). Enqueues are paced (`LOADTEST_BUI_ENQUEUE_PER_SECOND`,
+   default 2/s) and the pending count is capped (`LOADTEST_BUI_QUEUE_TARGET`, default 8) so the
+   combined rate — 4 browse reads/s plus 2 files/s × the two windowed upload calls — stays
+   inside the 600/min `auth-read` window and a `429` cannot contaminate the p95. The import
+   window runs from the first enqueue to the last terminal import observed through the batch
+   poll (`GET /imports?ids=`). M3 exit criterion 1, second half — §7.7.
 
 While all five run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
 and the pg-boss/`import_jobs` depths; after the probe, `docker inspect` for `RestartCount` and
@@ -438,6 +452,50 @@ the documented `signal-fallback` row instead of killing the process at link time
 features/essentia-load.test.ts` pins the second half. A deployment that pulled `0.1.1` before this
 commit runs an image whose worker cannot start.
 
+### 7.7 Browse while 200 files are importing (measured 2026-12-10)
+
+**Measured 2026-12-10: browse p95 23.5 ms against the 250 ms in M3 exit criterion 1's second
+half — met on this fixture.** The phase ran alone (`--run --browse-under-import-only`) against
+the §8 capped stack (api, worker and postgres each verified at `NanoCpus=1000000000`,
+`Memory=1073741824` by `docker inspect`), `WORKER_CONCURRENCY=2`, seeded to 20 000 tracks by the
+usual `--seed` (20 real imports + SQL inflation). A 5-file smoke run of the same phase preceded
+it on the same stack, which is why the catalogue held 20 205 tracks at the end; the measured
+window itself imported 200 files.
+
+| Measurement | Result |
+| --- | --- |
+| Files attempted / enqueued / imported | **200 / 200 / 200** (133 `succeeded`, 67 `partial` — the untagged fixture, every third file) |
+| Import window (first enqueue → last terminal import) | **199 651 ms**; enqueue window 192 626 ms |
+| Import throughput | **60.1 files/min** over the window |
+| Per-file settle (enqueue → terminal observed), median | **7 136 ms** (includes queue wait at the pending cap of 8; min 2 079 ms, max 7 691 ms) |
+| Browse requests in the window | **798**, all `200`; 0 errors, **0 × 429** |
+| Browse latency (ok responses) | p50 **6.3 ms**, **p95 23.5 ms**, p99 25.1 ms, max 26.5 ms |
+| Worst browse endpoint | `GET /tracks` p95 **24.1 ms** over 467 requests |
+| Peak pending (script tracker and `import_jobs`/`pgboss.job` sampler) | **8** — the `LOADTEST_BUI_QUEUE_TARGET` cap, reached and held |
+| Container peaks over the window (17 samples) | api CPU max 4.0 %, RSS max 7.9 % of cap; worker CPU max 5.5 %, RSS max 7.6 %; postgres CPU max 10.5 %, RSS max 12.1 % |
+| Postgres / restarts | peak 12 connections, 1 active, 0 lock waits; `RestartCount` 0/0/0, `OOMKilled` false |
+
+**Head-of-line blocking: none visible to the browse client.** Browse stayed at p95 23.5 ms (10.6×
+inside the target) with the import queue pinned at its cap of 8 the whole window, and neither
+container approached its CPU cap — the worker peaked at 5.5 % of its one core. Two honest limits
+on that sentence: the sampler (one `docker stats`/`pg_stat_activity` sample every 10 s) never
+caught an `active`/`running` row, because each small import settles in about 2 s and the queue
+depth, not the running count, is what it recorded; and the imported files are the committed
+fixtures (`02-mp3-track.mp3` 8 686 B, `04-untagged.mp3` 8 586 B, `05-second-track.flac` 24 853 B,
+rotated with a trailer for a unique digest), so per-file worker cost here is far below a
+full-length track's. What is not measured: a client that enqueues 200 files in an unpaced burst
+spends 400 `auth-read` calls in seconds — the pacing above is what keeps this measurement inside
+the documented window, and the burst case will meet `429`s instead.
+
+Reproduce (stack and seed exactly as §8 steps 1–4):
+
+```bash
+export LOADTEST_OUT=/tmp/berrydisco-load/bui-run.json
+pnpm exec tsx scripts/load-test.ts --run --browse-under-import-only
+# then tear the stack down (§8 step 6). The JSON report carries the phase under
+# `browseUnderImport` and its verdict under `verdicts`.
+```
+
 ## 8. Reproducing it
 
 ```bash
@@ -483,7 +541,11 @@ Knobs that change what is measured (all optional, defaults in the script): `LOAD
 `LOADTEST_STREAM_SECONDS`/`_BITRATE_KBPS`/`_CHUNK_MS`, `LOADTEST_UPLOAD_EVERY_MS`,
 `LOADTEST_SEEK_EVERY_MS`, `LOADTEST_PLAYLIST_EVERY_MS`, `LOADTEST_SAMPLE_EVERY_MS`,
 `LOADTEST_MEM_LIMIT_BYTES`, `LOADTEST_DOCKER_PROJECT`, `LOADTEST_SEED` (PRNG seed for seeks and
-permutations). `LOADTEST_FAIL_ON_MISS=1` exits non-zero when a verdict with a `pass` value is
+permutations). The browse-under-import phase is off unless `--browse-under-import`,
+`--browse-under-import-only` or `LOADTEST_BROWSE_UNDER_IMPORT=1` is given; its knobs are
+`LOADTEST_BUI_FILES` (default 200), `LOADTEST_BUI_QUEUE_TARGET` (8),
+`LOADTEST_BUI_ENQUEUE_PER_SECOND` (2), `LOADTEST_BUI_POLL_INTERVAL_MS` (500) and
+`LOADTEST_BUI_TIMEOUT_MS` (900000). `LOADTEST_FAIL_ON_MISS=1` exits non-zero when a verdict with a `pass` value is
 false, so the script can gate rather than only report.
 
 ## 9. What the earlier runs changed in the harness
@@ -523,5 +585,8 @@ because each one exposed a defect in the harness, not in the server:
 - **Not a cover-heavy load.** The library's covers are the two the fixtures carry; `/tracks/{id}/cover`
   was not exercised, so the `sharp` path and the derived cache were idle (SEC-23 remains unwritten
   for the same reason: no cover bomb fixture).
+- **Browse-under-import imports small files, paced.** §7.7's 200 files are 8–25 KB fixtures
+  enqueued at 2/s with at most 8 pending, chosen to stay inside the `auth-read` window; neither
+  a full-length-track import nor an unpaced 200-file burst is measured by that phase.
 - **Not five devices.** Three clients, one account, one access token per login. Nothing here
   exercises two users, because the product has one.

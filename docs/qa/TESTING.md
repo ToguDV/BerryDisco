@@ -491,6 +491,7 @@ documented target each script answers.
 | Desktop cold start < 2 s | ARCHITECTURE §10 | Needs a packaging smoke that records it; none exists (§7.4) | not measured |
 | 50 rps for 60 s | PRODUCT_SPEC §10.1 | **Unreachable by contract**: API §11 caps the single account at 600 authenticated reads/min, so 10 rps is the ceiling and 50 rps is 3 000 requests per window of 429 | 31 % refusals at a deliberate 15 rps probe |
 | `GET /search` p95 < 200 ms @ 20k | ROADMAP M3 exit 1 | `pnpm bench:load --run`, search phase at the contract's 120/min | **990.9 ms p95** (2026-12-10) — missed, `LOAD_TEST.md` §7.5 |
+| Browse p95 < 250 ms while 200 files importing | ROADMAP M3 exit 1 (second half) | `pnpm bench:load --run --browse-under-import-only` (200 paced uploads, browse at 250 ms pace) on the capped stack | **23.5 ms p95** over 798 requests, 200/200 imported in 199.7 s, 0 × 429 (2026-12-10, `LOAD_TEST.md` §7.7) |
 | Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
 | Organise 20k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
 | Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **missed**: 2.1 tracks/min → ≈14.5 % in 24 h (2026-12-10, §6.1) |

@@ -15,6 +15,19 @@ section claims either is tested or signed.
 
 ### Added
 
+- **A browse-under-import phase for the load generator, and the M3 exit criterion 1 half it
+  closes.** `scripts/load-test.ts` gains an opt-in phase (`--browse-under-import`,
+  `--browse-under-import-only`, or `LOADTEST_BROWSE_UNDER_IMPORT=1`; off by default, so existing
+  runs do not change) that queues 200 real files through the upload endpoint at a paced enqueue
+  rate (2/s, at most 8 pending, so the shared 600/min `auth-read` window cannot refuse browse
+  reads) while a browse client keeps its 250 ms cadence. Measured 2026-12-10 on the capped
+  stack (1 CPU / 1 GB for api, worker and postgres) against the 20k catalogue: **browse p95
+  23.5 ms over 798 requests (0 errors, 0 × 429) while 200/200 files imported in 199.7 s
+  (60.1/min)** — the 250 ms half of M3 exit criterion 1 is met on this fixture, with no
+  browse-visible head-of-line blocking. The imported files are the small committed fixtures and
+  the enqueues are paced; both caveats and the full numbers are in `docs/qa/LOAD_TEST.md` §7.7,
+  and `ROADMAP.md`'s M3 exit criterion 1 annotation is updated to match.
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
