@@ -168,6 +168,12 @@ it runs as `pnpm contract:lint`, step 3 of the `verify` chain above.
 
 ## 8. Do not
 
+- **Do not start an emulator, and do not build Android natively here.** No `qemu-system`, no AVD,
+  no `adb` shell loop, no `expo prebuild` followed by `gradlew`. The native build alone ran a
+  2.8 GB Gradle daemon plus 28 `clang++` processes and filled this host's swap on 2026-12-10. No
+  device has run the app ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4), so the result cannot be
+  verified either way: the Android gates are owner-run, and an agent that needs one records it
+  blocked.
 - **Do not map a window on the display.** `pnpm test:e2e:visual`, `launchApp({ window: 'visible' })`
   and a packaged binary started without `BERRYDISCO_E2E_WINDOW=hidden` all open one. The seam in
   [ADR-0020](docs/adr/0020-e2e-without-visible-windows.md) is the only supported mode; `visible` is
