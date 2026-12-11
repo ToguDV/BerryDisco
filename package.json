@@ -61,7 +61,8 @@
     "mobile:test": "pnpm --dir apps/mobile test",
     "mobile:install": "pnpm --dir apps/mobile install",
     "test:e2e:design": "pnpm --dir apps/mobile test:e2e:design",
-    "test:security": "vitest run apps/api/test/security"
+    "test:security": "vitest run apps/api/test/security",
+    "seed:fixtures": "tsx scripts/seed-fixtures.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",

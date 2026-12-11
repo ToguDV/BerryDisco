@@ -741,6 +741,17 @@ Bugs this run found in `backup.sh`, all fixed: it had no restic path at all (hos
 only), `DATA_DIR=/data` from `.env` overwrote the host path so every `cd` failed, and it staged the
 dump in a host file instead of streaming it.
 
+Remote backends, run 2026-12-11 (`feat/second-pass-gaps`), each init → backup (db + library) →
+`restic check` → restore one track → sha256 comparison:
+
+| Backend | Endpoint | Result |
+| --- | --- | --- |
+| `s3:` | Moto scratch endpoint on loopback (MinIO pull denied by this host's mirror) | Restored file sha256 identical (`7914d348…1041`) — §12.3 |
+| `sftp:` | `atmoz/sftp` container, key auth (the entrypoint's pre-existing `backup` user: key installed as `/var/backups/.ssh/authorized_keys`, upload dir `/var/backups/upload`) | `deploy/backup.sh` with `RESTIC_REPOSITORY=sftp:backup@127.0.0.1:/upload`, `RESTIC_DOCKER_NETWORK=host`, `RESTIC_SSH_DIR=<ssh home>`, `RESTIC_RUN_USER=0:0` (backup.sh now passes network/ssh-dir/run-user through to the restic container): 2 snapshots, `restic check` clean; restored `02-mp3-track.mp3` sha256 `b68120c4…aa10`, identical to source |
+
+Both remote backends are therefore exercised with a sha256-matching restore; the §12.8 row
+for `sftp:` is deleted.
+
 ### 12.6 `library.gc`
 
 Enqueued with `docker compose exec api node dist/cli.js gc` (the worker also runs one sweep at
@@ -776,26 +787,45 @@ Postgres at 70 MiB holds 3 tracks and 2 albums: `shared_buffers=256MB` is a ceil
 real traffic, so [`RUNBOOK.md`](RUNBOOK.md) §12's 200–350 MB expectation is not contradicted by this
 row — it is simply a smaller data set than that expectation describes.
 
-Verified on this host 2026-12-11 (`feat/second-pass-gaps`): ownership by a UID other than the
-invoking one — the API image ran `--user 1001:1001` against a data directory owned `1001:1001`,
-created `library`/`inbox`/`derived` owned `1001:1001`, and logged `Server listening`;
-an upgrade across versions — `scripts/upgrade-smoke.sh v0.1.0` applied the v0.1.0 schema
-(5 migrations), seeded a user, applied HEAD (11 migrations total) with the user id unchanged,
-and a second HEAD run was a no-op (`Schema already up to date`); and a restic `s3:` backend —
-init/backup/restore against a scratch S3 endpoint (Moto on loopback; the MinIO image pull was
-denied by this host's registry mirror) with the restored file's sha256 identical
-(`7914d348…1041`).
+Verified on this host 2026-12-11 (`feat/second-pass-gaps`), each run with the image built from
+this tree and a scratch Postgres:
+
+- **PUID/PGID mismatch (the operator default):** a data directory owned `1000:1000` with the
+  container run as `--user 1001:1001` fails at boot — migrations apply, then
+  `Fatal: EACCES: permission denied, mkdir '/data/library'`, exit 1. That is the §11 symptom
+  exactly, and the fix remains §11's (`chown` the data tree to the container uid): the image
+  cannot fix ownership it does not have.
+- **Matched uid end-to-end (A25 closed on this evidence):** a data directory owned `1001:1001`
+  with the container run as `1001:1001` created `library`/`inbox`/`derived` owned `1001:1001`;
+  one fixture uploaded through `POST /uploads` → chunk `PUT` (204) → `complete` (202) →
+  import `succeeded`, the imported file owned `1001:1001`, `GET /tracks/{id}` 200; after
+  restarting both api and worker on the same data directory, `GET /tracks/{id}` still 200.
+  (The earlier same-uid-only `Server listening` observation is superseded by this run; it is
+  not cited as evidence any more.)
+- **Upgrade across versions — partial claim only (A26 stays open in §12.8):**
+  `scripts/upgrade-smoke.sh v0.1.0` replays migrations against one database (v0.1.0 schema,
+  seeded user, HEAD schema, user id unchanged, second run a no-op). It does **not** build or
+  start a v0.1.0 image, import a track, or play a 206, and no workflow runs it. The
+  image-level sequence (build the old version, import, rebuild, upgrade, assert ids and a
+  206) has not been performed; ROADMAP M2 exit 5 still requires it in CI.
+- **restic `s3:` backend:** init/backup/restore against a scratch S3 endpoint (Moto on
+  loopback; the MinIO image pull was denied by this host's registry mirror) with the restored
+  file's sha256 identical (`7914d348…1041`).
+- **restic `sftp:` backend (A27 verified, §12.5):** `deploy/backup.sh` with
+  `RESTIC_REPOSITORY=sftp:backup@127.0.0.1:/upload` against a containerised SFTP server
+  (`atmoz/sftp`, key auth) completed init/db/library/check; restoring the library snapshot
+  reproduced the backed-up track with sha256 identical (`b68120c4…aa10`).
 
 ### 12.8 What this host could not verify
 
 | Not verified | Why |
 | --- | --- |
 | M2 exit criterion 3 as written (a person, a clean VPS, three attempts, first audio frame in a client) | one host, scripted sequence, no client UI; see §12.2 |
+| Upgrade across `BERRYDISCO_TAG` versions, image-level (A26) | `scripts/upgrade-smoke.sh` proves only a migration replay against one database (§12.3); no run has built a v0.1.0 image, imported tracks/a playlist into it, rebuilt as the next 0.x, upgraded in place and asserted unchanged ids plus a 206, and no CI job performs one. ROADMAP M2 exit 5 requires CI to prove an upgrade from the last 0.x snapshot |
 | Registry pulls (`docker pull` of the published image) | the image was built locally |
 | `linux/arm64` (Pi 5, arm NAS) | no ARM host here |
 | Public ACME certificates, DNS, port 80/443 reachability | no public domain; only `tls internal` was exercised |
 | SMB/NFS bind mounts, NAS-managed shares, case-insensitive filesystems (§6) | no such mount on this host |
-| restic `sftp:` backend | scratch `atmoz/sftp` container rejected the injected authorized key (the entrypoint manages its own `authorized_keys`); password auth is not usable from restic's ssh subprocess here. The `s3:` backend is verified above; a real SFTP server with key auth remains to be exercised |
 | Windows/macOS hosts, Kubernetes/Swarm | not supported targets (§1) |
 | Android on a physical device (foreground upload service under Doze, media notification, lock-screen session, the real `expo-sqlite` driver) | **deferred by the owner (2026-12-10)**. The 30-day M2 dogfood is complete and was satisfactory (owner statement, recorded in [`ROADMAP.md`](../product/ROADMAP.md) M2), but no phone has run the app, and the dogfood is not evidence for any of this. Evidence stays at Jest + the web design gate + the merged-manifest assertion ([`TESTING.md`](../qa/TESTING.md) §8.4) |
 | macOS / Windows code signing and notarisation | **deferred by the owner (2026-12-10)** — an acquisition problem (no certificate exists), not an engineering one. Every desktop artefact ships unsigned (`mac.identity: null`, `notarize: false`; [`CI_CD.md`](CI_CD.md) §8.2), so no measurement here or in CI is evidence that a signed or notarised build installs or updates cleanly |

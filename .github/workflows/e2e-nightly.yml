@@ -58,3 +58,96 @@ jobs:
             apps/desktop/test-results
             .e2e/logs
           retention-days: 7
+
+  # Published-image compose smoke (A21): the desktop journeys above run against a locally
+  # built app, so nothing exercised the image an operator pulls. This job pulls the
+  # `sha-<short>` tag `publish-image` pushed for the latest `v*` release tag, brings up
+  # the shipped `deploy/docker-compose.yml` on it (never built locally: `--no-build`),
+  # logs in, imports a committed fixture through the real pipeline, and asserts a 206 on
+  # a Range request. Compose logs upload on failure.
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Resolve the latest published release image (sha tag)
+        run: |
+          TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)
+          test -n "$TAG" || { echo "no v* release tag exists to pull"; exit 1; }
+          VERSION=${TAG#v}
+          SHA=$(git rev-list -n 1 "$TAG" | cut -c1-7)
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "published image: $IMAGE:sha-$SHA (release $TAG)"
+          docker pull "$IMAGE:sha-$SHA"
+          { echo "BERRYDISCO_IMAGE=$IMAGE"; echo "BERRYDISCO_TAG=$VERSION"; } >> "$GITHUB_ENV"
+      - name: Generate the stack environment (CI-only values, never committed)
+        working-directory: deploy
+        run: |
+          umask 077
+          cat > .env <<EOF
+          POSTGRES_PASSWORD=ci-smoke-password-not-a-real-secret
+          JWT_SECRET=$(openssl rand -hex 32)
+          ADMIN_EMAIL=owner@example.test
+          ADMIN_PASSWORD=ci-smoke-admin-password-1
+          PUID=$(id -u)
+          PGID=$(id -g)
+          EOF
+      - name: Start the shipped compose stack on the published image
+        run: |
+          mkdir -p deploy/data
+          docker compose -f deploy/docker-compose.yml pull
+          docker compose -f deploy/docker-compose.yml up -d --no-build --wait
+      - name: Log in and assert readiness with the token
+        id: login
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8080/api/v1/health && break
+            sleep 5
+          done
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/login \
+            -H 'content-type: application/json' \
+            -d '{"email":"owner@example.test","password":"ci-smoke-admin-password-1"}' \
+            -o login.json
+          TOKEN=$(python3 -c "import json;print(json.load(open('login.json'))['accessToken'])")
+          test -n "$TOKEN"
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+          curl -fsS http://127.0.0.1:8080/api/v1/health/ready -H "Authorization: Bearer $TOKEN"
+          echo
+      - name: Seed one fixture through the real upload pipeline
+        run: |
+          pnpm install --frozen-lockfile
+          SEED_BASE_URL=http://127.0.0.1:8080/api/v1 \
+          SEED_EMAIL=owner@example.test SEED_PASSWORD=ci-smoke-admin-password-1 \
+            pnpm exec tsx scripts/seed-fixtures.ts | tee seed.json
+          python3 -c "import json,sys; rows=[json.loads(l) for l in open('seed.json')]; print(rows[0]['trackId'])" > track.id
+      - name: Assert a 206 on a Range request for the seeded track
+        run: |
+          TRACK=$(cat track.id)
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${{ steps.login.outputs.token }}" -H 'Range: bytes=0-1023' "http://127.0.0.1:8080/api/v1/tracks/$TRACK/stream")
+          echo "Range request -> $CODE"
+          test "$CODE" = "206"
+      - name: Dump compose logs on failure
+        if: failure()
+        run: |
+          docker compose -f deploy/docker-compose.yml logs --tail=200 > compose-logs.txt 2>&1 || true
+          cat compose-logs.txt
+      - name: Upload compose logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-smoke-logs
+          path: compose-logs.txt
+          retention-days: 7
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml down -v || true

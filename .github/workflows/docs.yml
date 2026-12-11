@@ -2,7 +2,8 @@ name: docs
 
 # Documentation gates (A22): internal link/anchor checking (`pnpm docs:check`,
 # already in `verify`), external link checking (lychee, `lychee.toml`), and the
-# mermaid fence check (`scripts/check-mermaid.mjs`). PR + push on doc paths.
+# mermaid fence check plus full `mmdc` rendering (`scripts/check-mermaid.mjs --render`,
+# pinned `@mermaid-js/mermaid-cli`). PR + push on doc paths.
 
 on:
   pull_request:
@@ -32,6 +33,8 @@ jobs:
         run: pnpm docs:check
       - name: Mermaid fences are closed and non-empty
         run: node scripts/check-mermaid.mjs
+      - name: Mermaid diagrams render (pinned mmdc)
+        run: node scripts/check-mermaid.mjs --render
       - name: External links (lychee)
         uses: lycheeverse/lychee-action@v2
         with:

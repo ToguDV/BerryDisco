@@ -135,12 +135,12 @@ Target state, not current state. Each row says what is missing:
 
 | Planned job | Missing piece |
 | --- | --- |
-| `docs` (`lychee`, mermaid fence check) — implemented, with limits | `.github/workflows/docs.yml` runs `pnpm docs:check` (links, anchors, ADR index, status lines), `node scripts/check-mermaid.mjs` (closed, non-empty fences; full `mmdc` rendering is deliberately not run — GitHub renders fences itself) and lychee (`lychee.toml`) for external links; Redocly lint (`pnpm contract:lint`, `redocly.yaml`) runs inside `verify`. Still missing: a hosted run observed green, and required-check status — the job is not in `required_status_checks` (§6), so its blocking half remains `docs:check` inside `verify` |
+| `docs` (`lychee`, mermaid fence check) — implemented, with limits | `.github/workflows/docs.yml` runs `pnpm docs:check` (links, anchors, ADR index, status lines), `node scripts/check-mermaid.mjs` (closed, non-empty fences) plus `node scripts/check-mermaid.mjs --render` (every block rendered through the pinned `@mermaid-js/mermaid-cli@11.12.0` `mmdc`, exit 1 on a render error — first local render 2026-12-11: 8/8 blocks, after fixing one real parse error in ARCHITECTURE §5.1) and lychee (`lychee.toml`) for external links; Redocly lint (`pnpm contract:lint`, `redocly.yaml`) runs inside `verify`. Still missing: a hosted run observed green (owner-only O12, §6), and required-check status — the job is not in `required_status_checks` (§6), so its blocking half remains `docs:check` inside `verify` |
 | `lint`, `typecheck`, `unit`, `integration` as separate jobs | They run inside `verify`; splitting them buys parallelism and a second Postgres service, and that trade has not been made |
 | `contract` as a required check (`oasdiff` + a client regeneration diff) | The `contract-breaking` job runs oasdiff on PRs (§4) and the two regeneration diffs run in `verify`; missing is only the branch-protection setting that requires `contract-breaking` by name (§6) |
-| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) — implemented, with limits | The build half exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy is implemented as the standalone weekly `trivy.yml` (locally built image, HIGH/CRITICAL fixable, `.trivyignore.yaml` with no exceptions yet), *not* inline in the tag-only release path between build and sign, and `publish-image` still does not scan the pushed digest — that scan remains the release-checklist step in §7/§11. The `audit-exceptions.json` gate (§4.1) covers npm advisories only |
-| `e2e-nightly` (nightly desktop journeys) — implemented, with limits | `.github/workflows/e2e-nightly.yml` re-runs the packaged desktop journeys nightly with retries. It is not a compose-stack smoke (that seeded-stack shape still does not exist) and no hosted run has been observed yet (TESTING §12.1) |
-| `perf` (weekly capped-stack load) — implemented, with limits | `.github/workflows/perf.yml` runs the existing `scripts/load-test.ts` harness (no k6) against the capped compose overlay weekly with `LOADTEST_FAIL_ON_MISS=1`. Still missing: a hosted run observed, and a Pi 5 measurement (TESTING §12.1) |
+| `build-api-image` (buildx multi-arch, SBOM, provenance, Trivy) — implemented, with limits | The build half exists (`publish-image`, §7: multi-arch, SBOM, provenance, cosign). Trivy now runs in the build path (A24): the `image` job scans the built CI image (HIGH/CRITICAL fixable, exit 1, `.trivyignore.yaml` with no exceptions yet) and `publish-image` re-scans the exact pushed digest before cosign signing — a red scan blocks the release. The standalone weekly `trivy.yml` remains as a schedule-only repeat. First recorded scan: local, 2026-12-11, 55 fixable HIGH/CRITICAL on the local image (SECURITY §9), so the in-path gate is red until those image findings are worked. The `audit-exceptions.json` gate (§4.1) covers npm advisories only |
+| `e2e-nightly` (nightly desktop journeys) — implemented, with limits | `.github/workflows/e2e-nightly.yml` re-runs the packaged desktop journeys nightly with retries, and its `compose-smoke` job (A21) pulls the published `sha-<short>` image for the latest `v*` tag, brings up the shipped `deploy/docker-compose.yml` on it (`--no-build`), logs in, asserts `/health/ready` with the token, imports a fixture via `scripts/seed-fixtures.ts`, asserts `Range: bytes=0-1023` → 206, and uploads compose logs on failure. Still missing: one observed hosted run of either job (owner-only O12, §6) |
+| `perf` (weekly capped-stack load) — implemented, with limits | `.github/workflows/perf.yml` runs the existing `scripts/load-test.ts` harness (no k6) against the capped compose overlay weekly (Mondays 03:00 UTC) with `LOADTEST_FAIL_ON_MISS=1`; the gate's bite is proven locally (deliberate-miss run 2026-12-11, exit 1 — TESTING §6, LOAD_TEST §9). Still missing: a hosted run observed (owner-only O12, §6), and a Pi 5 measurement (TESTING §12.1) |
 | `schemathesis` (nightly) — implemented, with limits | `.github/workflows/schemathesis.yml` boots the shipped compose stack nightly, logs in as the seeded admin and runs the pinned Schemathesis (`scripts/schemathesis-requirements.txt`) against `docs/api/openapi.yaml`. The contract/example defects that deferred it are fixed in the tree and guarded by `pnpm contract:check` (TESTING §5). Still missing: a hosted run observed; `prism mock` remains uninstalled |
 | `audit` (weekly) — exists, blocking via exceptions | `.github/workflows/audit.yml` runs Mondays, on dispatch and on pull requests (root + mobile workspaces) with no `continue-on-error`. `pnpm audit:check` (`scripts/check-audit-exceptions.mjs`) runs `pnpm audit --json` in both workspaces and fails on an unlisted finding, a package/severity/npm-id/dev-flag or version-range mismatch, a stale entry, or a `reviewDate` in the past (advisories with no GHSA id fall back to `npm:<id>`); `pnpm audit:test` unit-tests that matching logic (`node --test`, synthetic reports) and runs in `pnpm verify` on every PR as well as in this workflow. Every accepted advisory lives in [`../../audit-exceptions.json`](../../audit-exceptions.json) with id (GHSA + npm), package, severity, dev flag, workspace, vulnerable/patched ranges, one-line reason, owner and a review date staggered across Jan–Mar 2027 (the 22 root `tar` advisories individually, every three days from 2027-01-14, so no single day expires the set). Measured 2026-12-11: 41 findings — root workspace 32 (8 moderate, 22 high, 2 critical; down from 36 at 2026-12-10 after the `drizzle-orm`/`sharp` upgrades) and `apps/mobile` 9 (8 moderate, 1 high). Fixing a finding means upgrading and deleting its entry in the same commit. What is still missing is a zero-finding run — the exceptions are recorded, not fixed — and required-check status: the job has a `pull_request` trigger and fails that PR's run on an unlisted advisory, but it is not in `required_status_checks` (§6), so branch protection does not by itself block the merge |
 | `release` (Play upload) | The GitHub Release half now exists (`release` job, §8: `.deb`, AppImage, `.apk`, feeds and blockmaps on a `v*` tag). What is still missing is the Play upload of the signed AAB (§9) and any `--publish always` from electron-builder, which `gh release create` made unnecessary |
@@ -247,14 +247,13 @@ independent gate whose bypass actors `enforce_admins` does not govern.
 
 > **Implemented on `v*` tags.** `publish-image` runs after `verify` and `image`, pushes
 > `linux/amd64` and `linux/arm64` to `ghcr.io/<owner>/<repo>` (lower-cased, because a Docker
-> reference cannot carry an owner's capitals) with an SBOM and `provenance: mode=max`, and signs
-> the pushed digest with cosign, keyless over GitHub OIDC. It does **not** run Trivy inline;
-> Trivy runs instead as the standalone weekly `trivy.yml` over a locally built image (§4).
-> Two manual steps remain: confirm the package is anonymously pullable (a public repository's package inherits
-> the repository's visibility — `v0.1.0` was; a private package fails an anonymous
-> `docker compose pull`, and the fix is one setting on the package page), and run Trivy on the
-> pushed digest — a HIGH/CRITICAL finding is a reason to fix and re-tag, and neither job scans
-> that digest.
+> reference cannot carry an owner's capitals) with an SBOM and `provenance: mode=max`, scans
+> the pushed digest with Trivy, and only then signs that digest with cosign (keyless over
+> GitHub OIDC). The `image` job already scanned the same-day CI build, so a HIGH/CRITICAL
+> fixable finding fails before anything is published (A24). One manual step remains: confirm
+> the package is anonymously pullable (a public repository's package inherits the
+> repository's visibility — `v0.1.0` was; a private package fails an anonymous
+> `docker compose pull`, and the fix is one setting on the package page).
 
 One image, two entrypoints ([ADR-0003](../adr/0003-postgres-only-state.md)). Published to
 `ghcr.io/togudv/berrydisco`.
@@ -266,9 +265,16 @@ someone's NAS. The source of truth is the `publish-image` job in
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml); this section states the policy, not
 the YAML.
 
-Scanning comes before signing, because you sign what you scanned. The weekly `trivy` job (§4)
-scans a locally built image on a schedule, outside the tag path; `publish-image` itself does
-not scan, so Trivy on the pushed digest remains the release-checklist step below:
+Scanning comes before signing, because you sign what you scanned (A24): the `image` job
+scans the freshly built CI image, `publish-image` scans the exact pushed digest, and only a
+passing scan reaches cosign. The weekly `trivy` job (§4) repeats the scan on a schedule as a
+second pair of eyes, not as the release gate. First recorded scan, local 2026-12-11
+(`berrydisco:0.1.0`, image id `sha256:91019415…`, Trivy via the ghcr image, HIGH/CRITICAL,
+`--ignore-unfixed`): **55 fixable findings — 54 HIGH, 1 CRITICAL** (16 in the debian base,
+39 in the Node.js tree, largely the npm `tar` chain already listed in
+`audit-exceptions.json`); `.trivyignore.yaml` held no exceptions, so the in-path gate is red
+until the image findings are upgraded away. A hosted first run is owner-only observation
+(O12, §6); SECURITY §9 records the same baseline.
 
 ```bash
 trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ghcr.io/togudv/berrydisco:v0.1.0

@@ -621,6 +621,7 @@ because each one exposed a defect in the harness, not in the server:
 | 1 | — | Stream reported a `bytes received / bytes expected` ratio of 1 058× because "expected" was computed over the *request duration* rather than the pacing budget. Replaced by delivery p50/p95 against `LOADTEST_STREAM_CHUNK_MS` and a realtime speedup factor |
 | 2 | — | Device C's first upload was refused `409 already_exists`: it re-uploaded a digest that run 1 had already imported. Fixed: the upload trailer carries a per-process nonce |
 | 3 | artist-filtered p95 42.1 ms | The seed did not `ANALYZE`; see §5 and §7.2. Fixed in the seed, and `run3` is also why the burst includes the artist-filtered list rather than only the unfiltered ones |
+| deliberate miss (2026-12-11) | browse p95 445.9 ms, search worst-kind p95 470.5 ms, exit 1 | The `LOADTEST_FAIL_ON_MISS=1` gate proven to bite: a 400 ms delay proxy in front of a local stack (seeded via `scripts/seed-fixtures.ts`) pushed every phase over its target; the run printed `MISS: Library browse p95 < 150 ms @ 20k tracks -> worst … p95 = 445.9 ms` and exited 1 (ALL phases otherwise completed). This is the evidence behind `.github/workflows/perf.yml` failing a hosted run on a missed target (TESTING §6) |
 
 ## 10. What this does not prove
 

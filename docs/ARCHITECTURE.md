@@ -195,8 +195,8 @@ sequenceDiagram
   W->>F: move inbox → library/{AlbumArtist}/{Album}/{NN} {Title}.ext
   W->>W: normalise metadata, resolve artist/album/genre, write derived cover
   W->>A: (row in tracks + albums + artists)
-  C->>A: GET /api/v1/imports?ids= (poll 1s, then 5s; up to 100 jobs)
-  A-->>C: {status:"succeeded"|"partial", trackId}
+  C->>A: GET /api/v1/imports?ids= (poll 1s, then 5s, up to 100 jobs)
+  A-->>C: status succeeded or partial, plus trackId
   C->>A: GET /api/v1/tracks/{id}/stream (Range: bytes=0-)
 ```
 
@@ -295,6 +295,19 @@ index/default text is deparsed, so stable per Postgres major) is regenerated wit
 `pnpm schema:snapshot` after every migration that changes a table, column, index or
 primary-key/unique constraint, and compared
 against the live migrated database by `packages/db/src/schema-snapshot.test.ts` in `pnpm test`.
+
+Planner statistics after bulk writes: a bulk path that rewrites thousands of rows in one go
+(`import.scan` of an existing folder, the organise move, the load seeding) leaves the planner
+on pre-import statistics, and `postgres.js` prepared statements can reuse the stale plan for
+the life of a connection — LOAD_TEST §5 measured the artist-filtered track list at p95
+42.1 ms before `ANALYZE` against 6.5 ms after it (LOAD_TEST §7.2). The rule: such a path must
+`ANALYZE` the touched tables once after the batch, not per row. The worker's import does this
+when a scan or organise actually imported or removed rows (`analyzeImportedTables` over
+`tracks, albums, artists, track_artists`, pinned by `apps/worker/src/import-analyze.test.ts`);
+the single-file `import.upload` path inserts one row at a time and is exempt because
+autovacuum/autoanalyze catches up with it. Threshold: any bulk run with at least one row
+moved — the cost of one `ANALYZE` per touched table is trivial against the stale-plan risk,
+and there is no measured smaller threshold worth encoding.
 
 ```mermaid
 erDiagram

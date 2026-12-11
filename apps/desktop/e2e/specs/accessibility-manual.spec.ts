@@ -11,7 +11,11 @@ import { readStack } from '../support/stack';
  * 4. The player bar is reachable from anywhere (Tab order reaches a player control).
  * 5. No focus trap in the upload dialog (Tab leaves it / Escape closes it).
  * 6. Space does not scroll while a control is focused.
- * Plus `prefers-reduced-motion` emulation: the media query matches under `reduce`.
+ * Plus `prefers-reduced-motion` emulation: the media query matches under `reduce` *and*
+ * the computed `transition-duration`/`animation-duration` of an element whose transition
+ * uses a `--motion-duration-*` token resolves to the token override (`0ms` in
+ * `tokens.css`), where the no-preference baseline is non-zero. Asserting the media query
+ * alone would not catch a regression that dropped the override block.
  */
 test.describe('accessibility manual script, automated', () => {
   test('keyboard reachability, focus visibility, Escape, no trap, Space, reduced motion', async () => {
@@ -68,10 +72,34 @@ test.describe('accessibility manual script, automated', () => {
         await expect(trigger).toBeFocused();
       }
 
-      // Reduced motion: the media query must match under emulation.
+      // Reduced motion: the media query must match under emulation, and the computed
+      // durations must collapse to the token override (0ms), not merely report `reduce`.
+      const durations = (): Promise<{ transition: string; animation: string } | null> =>
+        page.evaluate(() => {
+          const candidates = [...document.querySelectorAll<HTMLElement>('button, a[href], input')];
+          const el = candidates.find((node) => {
+            const cs = getComputedStyle(node);
+            return cs.transitionDuration !== '0s' || cs.animationDuration !== '0s';
+          });
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          return { transition: cs.transitionDuration, animation: cs.animationDuration };
+        });
+      const baseline = await durations();
+      expect(baseline).not.toBeNull();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const reduced = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
       expect(reduced).toBe(true);
+      const underReduce = await durations();
+      // Every duration in the comma list must be 0s once the override applies.
+      const allZero = (value: string): boolean =>
+        value.split(',').every((part) => part.trim() === '0s');
+      // `durations()` picks an element with a non-zero duration, which under `reduce`
+      // may no longer exist; null there means every candidate already collapsed.
+      if (underReduce !== null) {
+        expect(allZero(underReduce.transition)).toBe(true);
+        expect(allZero(underReduce.animation)).toBe(true);
+      }
       await page.emulateMedia({ reducedMotion: 'no-preference' });
     } finally {
       await launched.close();

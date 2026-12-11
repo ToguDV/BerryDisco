@@ -15,6 +15,22 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Second-pass debt findings closed or honestly re-stated (2026-12-11).** The register in
+  TESTING §12.1 no longer labels unrun work closed: the audit row splits into a closed gate
+  half and an open findings half naming the five upgrade groups (41 advisories remain);
+  the image-level upgrade (A26) and the 20 000-track analysis sweep (A2) are recorded open
+  with the exact missing runs, while PUID/PGID mismatch + matched-uid upload/restart (A25)
+  and restic `sftp:` backup/restore with a sha256-matching restore (A27) are now evidenced
+  in DEPLOYMENT §12.3/§12.5. New gates: Trivy in the `image` job and on the pushed digest
+  before signing (A24; first local baseline 55 fixable HIGH/CRITICAL, SECURITY §9), a
+  nightly published-image compose smoke (A21), full `mmdc` rendering in the docs job
+  (A22, which caught and fixed one diagram parse error), and a deterministic
+  `scripts/seed-fixtures.ts` whose first local Schemathesis run is recorded in TESTING §5
+  (exit 1, 20 unique failures to triage — not a green claim, A23). Mobile accessibility
+  now asserts all three guidelines with negative controls (A10), the desktop
+  reduced-motion assertion checks computed durations (A13), and TESTING §8.2/§8.4 describe
+  the shipped upload foreground service instead of a seam (A17).
+
 - **`domain/rules.ts` reaches the ADR-0010 100 % branch floor.**
   `apps/api/src/domain/rules.test.ts` (38 cases) drives every field, operator, artist branch
   and compiler fallback through `rulesCondition`, asserting the rendered SQL and the bound
