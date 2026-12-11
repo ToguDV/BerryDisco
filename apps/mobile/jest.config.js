@@ -1,6 +1,14 @@
 /** @type {import('jest').Config} */
 module.exports = {
   preset: 'jest-expo',
+  // Jest defaults to one worker per core, and this suite's resident set scales with the worker
+  // count: measured on a 12-core host on 2026-12-10 (RSS summed over the process tree every
+  // 100 ms, `docs/qa/TESTING.md` §3.2), default ~12 workers peaked at 2 767 MiB / 643 % CPU;
+  // 6 at 2 435 MiB / 528 %; 4 at 1 993 MiB / 396 %; 2 at 1 413 MiB / 226 % for 8.33 s of wall
+  // against 6.04 s. Two workers is the default because this suite runs beside the API and
+  // desktop suites on a workstation, where the peak is what swaps the machine; a dedicated CI
+  // runner may override it with `--maxWorkers=100%`.
+  maxWorkers: 2,
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
   // `app/` is a route tree, and `expo-router` bundles every file inside it (`require.context`), so
