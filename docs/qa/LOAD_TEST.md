@@ -83,7 +83,9 @@ The phases run back to back in execution order; five run by default and the fift
    combined rate — 4 browse reads/s plus 2 files/s × the two windowed upload calls — stays
    inside the 600/min `auth-read` window and a `429` cannot contaminate the p95. The import
    window runs from the first enqueue to the last terminal import observed through the batch
-   poll (`GET /imports?ids=`). M3 exit criterion 1, second half — §7.7. Its `headOfLine`
+   poll (`GET /imports?ids=`). Browse samples are counted only when issued inside that window
+   — at or after the first enqueue and at or before the last terminal import; samples issued
+   outside it are excluded from the probe. M3 exit criterion 1, second half — §7.7. Its `headOfLine`
    evidence in the JSON report is window-scoped: the sampler's sample counts are snapshotted at
    the phase boundary and the `window*` maxima cover only samples taken inside the window, so a
    combined `--run --browse-under-import` run does not attribute the devices/search/radio phases
@@ -504,7 +506,12 @@ commit runs an image whose worker cannot start.
 half — met on this fixture. Run7 (2026-12-10, the combined `--run --browse-under-import` re-run of
 §7.5) re-measured it in the same run as search: browse p95 25.0 ms (p50 6.6 ms, p99 27.7 ms, max
 30.6 ms) over 801 browse requests, all ok, 0 errors, 0 × 429, while 200/200 files imported in a
-200 342 ms window (59.9/min, median settle 7 146 ms, peak pending 8) — also met.** The phase ran alone (`--run --browse-under-import-only`) against
+200 342 ms window (59.9/min, median settle 7 146 ms, peak pending 8) — also met.** Neither run
+overlapped the browse burst: the phases run sequentially, so in run7 browse-under-import ran
+after the devices/burst/search/radio phases with its single browse client at 250 ms pace
+(~4 reads/s) and no other household clients active — the 250 ms number was taken without the
+browse burst running, and browse-under-import concurrent with the 8 rps burst is not measured
+by run6 or run7. The phase ran alone (`--run --browse-under-import-only`) against
 the §8 capped stack (api, worker and postgres each verified at `NanoCpus=1000000000`,
 `Memory=1073741824` by `docker inspect`), `WORKER_CONCURRENCY=2`, seeded to 20 000 tracks by the
 usual `--seed` (20 real imports + SQL inflation). A 5-file smoke run of the same phase preceded

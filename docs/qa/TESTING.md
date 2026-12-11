@@ -27,10 +27,13 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        20 files        contracts, fs policy, auth, tag writers, cover cap, queue wiring, desktop main + renderer
 ```
 
-Counts are from `pnpm test` at 2026-12-10: **80 files, 655 cases**, all green, 117 s wall
+Counts are from `pnpm test` at 2026-12-11: **80 files, 656 cases**, all green, 120 s wall
 clock with Postgres on `127.0.0.1:55432`; `pnpm coverage` runs the same suite instrumented.
 The 80th file is `scripts/load-test.test.ts`, which pins the browse-under-import verdict
-(`browseUnderImportPass`): a run in which no file imports is a miss, never a pass.
+(`browseUnderImportPass`): a run in which no file imports is a miss, never a pass, and so is a
+run whose deadline expires with fewer files attempted than requested (a dead worker starves
+the enqueue loop at the pending cap of 8, so only 8 of the default 200 files are attempted) —
+`null` (inconclusive) is reserved for a run in which no browse request ran.
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
 security suite, the desktop renderer and the mobile app all contribute files), so treat the
@@ -71,7 +74,7 @@ in §2's Target column carry a date and are re-taken by `pnpm coverage` (§3.1).
 
 | Layer | Tool | Scope | Runs where | Blocking | Target |
 | --- | --- | --- | --- | --- | --- |
-| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 158 files / 18 833 lines: global lines 56.36–56.48 %, branches 74.19–74.27 %, functions 80.49 %, statements = lines, floors 56/74/80/56. Per-glob floors: `apps/api/src/domain/**` 82/71/100/82 (measured aggregate 82.31/71.21/100/82.31 over `rules.ts` plus `recommendations.ts`), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 83.39 % (86.42 % excluding `cli.ts`, 161 lines at 0 %), `domain/rules.ts` branches 64.81 % |
+| Unit (server/packages) | Vitest, node env, root `vitest.config.ts` | `packages/contracts`, `packages/fs`, `packages/auth`, `packages/test-utils` (the layering guard), `apps/worker/src/tags` (tag writers over temp files), `apps/worker/src/runtime.ts` (queue wiring), the cover cap, and the desktop's main-process modules. 20 files | Every PR, `pnpm test` | Yes | **Measured 2026-12-10, not a target.** `pnpm coverage` (`coverage.thresholds` in `vitest.config.ts`) gates 158 files / 19 136 lines: global lines 57.26 %, branches 75.53–75.56 %, functions 80.86 % (measured 2026-12-11), statements = lines, floors 56/74/80/56. Per-glob floors: `apps/api/src/domain/**` 82/71/100/82 (measured aggregate 82.31/71.21/100/82.31 over `rules.ts` plus `recommendations.ts`), `apps/api/src/routes/stream.ts` 86/87/100/86 (measured 2026-12-10: 86.47/87.50/100/86.47 over 207 lines / 64 branches) and `apps/api/src/lib/ranges.ts` 100/100/100/100 (measured 100 % on every axis over 24 lines / 34 branches, the ADR-0010 floor, met). ADR-0010's requested floors are **not** met: api lines 83.39 % (86.42 % excluding `cli.ts`, 161 lines at 0 %), `domain/rules.ts` branches 64.81 % |
 | Integration (server) | Vitest + Postgres 16 (service container or `pnpm test:db`) | `apps/api/test/integration/**` (19 files, 138 cases: auth, library, playlists, playlist mutations, playlists lock, playback, tags, track deletion, upload edges, upload throughput, batch import status, organise, metrics, search, **search_doc writers**, **search branch caps**, stats/resume, recommendations, transcode, contract) and `apps/worker/test/integration/**` (3 files, 20 cases: batch runner and the artist link, `import.upload` over real pg-boss, the worker process (SIGTERM), `features.analyze`, the `tags.write` reaper). 22 files, 158 cases | Every PR, `pnpm test` (or `pnpm test:integration` for the API half only) | Yes | Every MVP route: 1 happy path, 1 auth failure, 1 validation failure. Integration-only coverage measured 2026-12-07 (11 files / 66 cases, before `tracks-delete.test.ts`): api 66.95 % lines / 65.22 % branches, worker 58.00 % / 61.77 % |
 | Security | Vitest, `apps/api/test/security/**` | 15 files, 99 cases on 2026-12-07: `auth-tokens`, `cors`, `cover-bomb`, `deploy-artifacts`, `fs-streaming`, `idempotency`, `login-lockout`, `login-timing`, `log-redaction`, `paths-property`, `protected-routes`, `rate-limits`, `refresh-sessions`, `single-user`, `uploads-security`, plus `support.ts`. Every SEC id in §4 names a case file | Part of `pnpm test` | Yes | All 27 IDs green, every case file named in §4, and §4.1 empty. `deploy-artifacts.test.ts` also parses `deploy/Caddyfile`, `deploy/docker-compose.yml` and `deploy/backup.sh`, because nothing did and a Caddyfile that could not start reached the tree |
 | Contract | `pnpm contract:check` + `apps/api/test/integration/contract.test.ts` | The document resolves, every operation has an id and a row in `API.md`, committed types are current, and the Fastify route table equals the documented operations | Every PR, inside `pnpm verify` | Yes | 0 undocumented routes, 0 stale generated types |
@@ -130,9 +133,8 @@ per-file schema, no transaction rollback and no migration step in a global hook.
 **Coverage is v8** (`@vitest/coverage-v8` 3.2.4), off unless asked for: a plain `pnpm test`
 instruments nothing and writes no `coverage/`. `pnpm coverage` (`vitest run --coverage`) writes
 `coverage/` (text, json-summary, lcov; gitignored) and enforces the thresholds above. The floors
-are the measurement, rounded down: on 2026-12-10 the suite covered 158 files / 18 833 lines at
-56.36–56.48 % lines and 74.19–74.27 % branches across two runs (the higher figure on a freshly
-created test database, the lower on a reused one), 80.49 % functions. `apps/api/src/server.ts`
+are the measurement, rounded down: on 2026-12-11 the suite covered 158 files / 19 136 lines at
+57.26 % lines, 75.53–75.56 % branches and 80.86 % functions. `apps/api/src/server.ts`
 is the only source exclusion (50 lines of `listen()`/signal boot, exercised indirectly through
 `createHarness()`); `apps/mobile` is a separate Jest workspace and is not in this map. The
 `lib/ranges.ts` per-glob floor is ADR-0010's requested 100 %, met in full since the parser was
@@ -494,7 +496,7 @@ documented target each script answers.
 | Desktop cold start < 2 s | ARCHITECTURE §10 | Needs a packaging smoke that records it; none exists (§7.4) | not measured |
 | 50 rps for 60 s | PRODUCT_SPEC §10.1 | **Unreachable by contract**: API §11 caps the single account at 600 authenticated reads/min, so 10 rps is the ceiling and 50 rps is 3 000 requests per window of 429 | 31 % refusals at a deliberate 15 rps probe |
 | `GET /search` p95 < 200 ms @ 20k | ROADMAP M3 exit 1 | `pnpm bench:load --run`, search phase at the contract's 120/min | **63.7 ms p95** over 229 requests, worst kind 68.6 ms, 0 empty/0 misses (2026-12-10, run7) — met, `LOAD_TEST.md` §7.5 (run5 measured 990.9 ms before the fix) |
-| Browse p95 < 250 ms while 200 files importing | ROADMAP M3 exit 1 (second half) | `pnpm bench:load --run --browse-under-import-only` (200 paced uploads, browse at 250 ms pace) on the capped stack | **23.5 ms p95** over 798 requests, 200/200 imported in 199.7 s, 0 × 429 (2026-12-10, `LOAD_TEST.md` §7.7) |
+| Browse p95 < 250 ms while 200 files importing | ROADMAP M3 exit 1 (second half) | `pnpm bench:load --run --browse-under-import-only` (200 paced uploads, browse at 250 ms pace) on the capped stack; the phase is opt-in, runs sequentially after the burst/search/radio phases rather than concurrently with the 8 rps burst, with its single browse client alone at 250 ms pace | **23.5 ms p95** over 798 requests, 200/200 imported in 199.7 s, 0 × 429 (2026-12-10, `LOAD_TEST.md` §7.7) |
 | Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
 | Organise 20k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
 | Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **missed**: 2.1 tracks/min → ≈14.5 % in 24 h (2026-12-10, §6.1) |

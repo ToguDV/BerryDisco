@@ -1604,8 +1604,12 @@ interface BrowseUnderImportProbe {
  * `failed`), and the import window must be non-zero. Only then does the
  * latency half apply (`browseP95Ms < 250`, nothing refused, no errors),
  * mirroring the search and radio verdicts' `errors === 0` guard. An
- * incomplete attempt (the phase never got through every file) is
- * inconclusive (`null`), as it is for the other phases when no request ran.
+ * incomplete attempt (the phase never got through every file — e.g. a dead
+ * worker starves the enqueue loop at the pending cap, so only
+ * `BUI_QUEUE_TARGET` files are ever attempted) is a miss (`false`), not
+ * inconclusive: the deadline expiring with `filesAttempted < filesRequested`
+ * means the workload itself was not proven. `null` is reserved for "no
+ * browse request ran" (`browseOk === 0`), as for the other phases.
  * Exported so `scripts/load-test.test.ts` pins a worker-less run to a miss.
  */
 export function browseUnderImportPass(
@@ -1622,12 +1626,14 @@ export function browseUnderImportPass(
     | 'browseErrors'
   >,
 ): boolean | null {
-  if (
-    !(bui.browseOk > 0 &&
-      bui.filesAttempted === bui.filesRequested &&
-      bui.succeeded + bui.failed === bui.filesAttempted)
-  ) {
+  if (!(bui.browseOk > 0)) {
     return null;
+  }
+  if (
+    bui.filesAttempted !== bui.filesRequested ||
+    bui.succeeded + bui.failed !== bui.filesAttempted
+  ) {
+    return false;
   }
   return (
     bui.succeeded === bui.filesRequested &&
@@ -1672,6 +1678,7 @@ async function browseUnderImportPhase(
   const albumId = seedFile.albumIds[0] ?? '';
 
   let importWindowStart: number | null = null;
+  let lastTerminalAt: number | null = null;
   let stopBrowse = false;
   let browseRequests = 0;
   let browseOk = 0;
@@ -1685,7 +1692,11 @@ async function browseUnderImportPhase(
       const issuedAt = Date.now();
       const path = step % 8 === 7 && albumId ? `/albums/${albumId}` : paths[step % paths.length]!;
       const response = await browseClient.call(`GET ${path.split('?')[0] ?? path}`, path);
-      if (importWindowStart !== null && issuedAt >= importWindowStart) {
+      if (
+        importWindowStart !== null &&
+        issuedAt >= importWindowStart &&
+        (lastTerminalAt === null || issuedAt <= lastTerminalAt)
+      ) {
         browseRequests += 1;
         allDurations.push(response.totalMs);
         if (response.status === 200) {
@@ -1714,7 +1725,6 @@ async function browseUnderImportPhase(
   let peakPending = 0;
   let firstEnqueuedAt: number | null = null;
   let lastEnqueuedAt: number | null = null;
-  let lastTerminalAt: number | null = null;
   let nextEnqueueAt = Date.now();
 
   const enqueueOne = async (): Promise<void> => {

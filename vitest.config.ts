@@ -66,21 +66,20 @@ export default defineConfig({
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
-      // Floors, not aspirations. Every number below is the value measured on 2026-12-10 with
-      // `vitest run --coverage` on this host (Postgres 16 on 127.0.0.1:55432, an isolated
-      // `berrydisco_cov_gates` database so the shared test database could not skew the run),
-      // on the settled HEAD tree, superseding the earlier figures quoted here (126 files /
-      // 15 316 lines), which no longer match the tree: the `include` glob now matches 158
-      // files / 18 833 lines. Two consecutive runs measured 56.48 lines on a freshly created
-      // database and 56.36 on the reused one (branches 74.27 and 74.19; functions 80.49 on
-      // both), so each global floor sits just under the lower run rather than at a single
-      // run's peak: a floor the gate itself cannot pass twice is not a floor, it is noise.
+      // Floors, not aspirations. Every number below is the settled-HEAD value last measured
+      // on 2026-12-11 with `vitest run --coverage` on this host (Postgres 16 on
+      // 127.0.0.1:55432, an isolated `berrydisco_lane_gates` database so the shared test
+      // database could not skew the run): the `include` glob matches 158 files / 19 136
+      // lines, measured at 57.26 % lines, 75.53–75.56 % branches and 80.86 % functions. Each global
+      // floor sits just under the
+      // measured value rather than at a single run's peak: a floor the gate itself cannot
+      // pass twice is not a floor, it is noise.
       // If a change raises coverage, raise the number in the same commit; if it lowers it, the
       // change needs a test or the reduction is argued for in the PR. Never lower a number here
       // to land a change (AGENTS.md §8).
       thresholds: {
-        // Measured global over the 158 files matched by `include` (18 833 lines):
-        //   lines 56.36-56.48%  branches 74.19-74.27%  functions 80.49%  statements = lines
+        // Measured global over the 158 files matched by `include` (19 136 lines, 2026-12-11):
+        //   lines 57.26%  branches 75.53–75.56%  functions 80.86%  statements = lines
         // The low global is honest, not a harness fault: `apps/desktop` is most of those
         // files (76 of 158) at 28.27% lines, because its renderer and Electron main process
         // are exercised by the Playwright journeys (§7.3), which run outside this coverage

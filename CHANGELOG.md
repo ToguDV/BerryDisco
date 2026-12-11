@@ -299,6 +299,20 @@ section claims either is tested or signed.
 
 ### Fixed
 
+- **A starved browse-under-import phase is a miss, not inconclusive (review findings F1–F4).**
+  `browseUnderImportPass` returned `null` whenever fewer files were attempted than requested,
+  so with the default 200 files and a dead worker — where the pending cap of 8 is never drained
+  and only 8 files are ever attempted — `LOADTEST_FAIL_ON_MISS=1` exited 0 while TESTING.md
+  claimed "a run in which no file imports is a miss, never a pass". An incomplete attempt (or a
+  zero import window) now returns `false`; `null` is reserved for a run in which no browse
+  request ran, and `scripts/load-test.test.ts` pins the 8-of-200 starvation case. The browse
+  loop now also excludes samples issued after the last terminal import, as its docstring and
+  LOAD_TEST §2 claimed. LOAD_TEST §7.7, ROADMAP M3 exit 1 and TESTING §6 now state that the
+  250 ms browse-under-import number was taken sequentially after the burst (opt-in phase, single
+  browse client at 250 ms pace), not concurrent with the 8 rps burst. Coverage figures in
+  TESTING.md §2/§3.1 and `vitest.config.ts` were re-measured 2026-12-11 (158 files / 19 136
+  lines; lines 57.26 %, branches 75.53–75.56 %, functions 80.86 %; floors unchanged at 56/74/80).
+
 - **The browse-under-import phase's `headOfLine` evidence is now scoped to its own window.**
   It mixed the phase-local pending peak with the sampler's run-wide maxima, so in a combined
   `--run --browse-under-import` run the devices/search/radio phases' CPU and queue peaks were

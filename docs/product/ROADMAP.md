@@ -221,7 +221,9 @@ web UI.
    0 × 429, no browse-visible head-of-line blocking (run6), and re-measured on the combined run7 at
    p95 25.0 ms over 801 browse requests while 200 files imported in 200.3 s (59.9/min) —
    [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.7, including its caveats (small fixture files,
-   paced enqueues).*
+   paced enqueues, and phases run sequentially — the 250 ms number was taken without the browse
+   burst running, its single browse client alone at 250 ms pace, not concurrent with the 8 rps
+   burst).*
 2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
    produces exactly one server state, with no duplicates after a second replay attempt
    (idempotency proven by test); a create and a rename are online-only by design.
