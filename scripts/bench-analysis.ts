@@ -9,7 +9,7 @@
  * either (a pure tone is not music), and the report says so.
  *
  *   pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 12   # pre-window behaviour
- *   pnpm exec tsx scripts/bench-analysis.ts --window 60  --count 12   # the amendment default
+ *   pnpm exec tsx scripts/bench-analysis.ts --window 20  --count 12   # the amendment default
  *   pnpm exec tsx scripts/bench-analysis.ts --window 300 --count 1 --sample-rate 22050
  *     # re-runs the rejected 22 050 Hz probe (ADR-0012 amendment): essentia's wrappers assume
  *     # 44.1 kHz, so the per-track `bpm=` line is the evidence, not just the timing.
