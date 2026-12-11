@@ -118,6 +118,8 @@ async function seedTrack(title: string): Promise<string> {
 
 interface FeatureRow {
   status: string;
+  scale: string | null;
+  analyzer_version: string;
   bpm: number | null;
   key: string | null;
   energy: number | null;
@@ -132,7 +134,7 @@ interface FeatureRow {
 
 async function featureRow(trackId: string): Promise<FeatureRow | undefined> {
   const rows = await sql<FeatureRow[]>`
-    SELECT status, bpm, key, energy, valence, loudness, danceability, embedding, source, attempts, error
+    SELECT status, scale, analyzer_version, bpm, key, energy, valence, loudness, danceability, embedding, source, attempts, error
     FROM track_features WHERE track_id = ${trackId}
   `;
   return rows[0];
@@ -262,6 +264,45 @@ describe('features.analyze', () => {
     const after = recordingSender();
     await enqueueMissingFeatures(after.sender, rewindowedCtx);
     expect(after.sent).not.toContain(trackId);
+  });
+
+  it('clears the previous features and source when a re-analysis exhausts (F2)', async () => {
+    const trackId = await seedTrack('Fail After Done Track');
+    const first = await analyzeTrack(ctx, trackId, 0, 3, {
+      analyze: async (samples) => fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE),
+    });
+    expect(first.outcome).toBe('done');
+    const done = await featureRow(trackId);
+    expect(done?.source).toBe('signal-fallback');
+    expect(done?.analyzer_version).toContain('+window60s');
+    expect(done?.bpm).not.toBeNull();
+    expect(done?.embedding).toHaveLength(512);
+
+    // Re-analysis under a different window exhausts its retries: the terminal
+    // `failed` upsert must not keep the old window's features, source or version.
+    const rewindowedCtx: WorkerContext = {
+      ...ctx,
+      config: { ...ctx.config, analysisWindowSeconds: 30, ANALYSIS_WINDOW_SECONDS: 30 },
+    };
+    const outcome = await analyzeTrack(rewindowedCtx, trackId, 99, 3, {
+      decode: async () => {
+        throw new Error('synthetic decode failure');
+      },
+    });
+    expect(outcome.outcome).toBe('failed');
+    const row = await featureRow(trackId);
+    expect(row?.status).toBe('failed');
+    expect(row?.source).toBe('none');
+    expect(row?.analyzer_version).toBe('none');
+    expect(row?.bpm).toBeNull();
+    expect(row?.key).toBeNull();
+    expect(row?.scale).toBeNull();
+    expect(row?.energy).toBeNull();
+    expect(row?.valence).toBeNull();
+    expect(row?.loudness).toBeNull();
+    expect(row?.danceability).toBeNull();
+    expect(row?.embedding).toBeNull();
+    expect(row?.error).toContain('synthetic decode failure');
   });
 
   it('enqueues pending tracks at low priority and stops at exhausted attempts', async () => {

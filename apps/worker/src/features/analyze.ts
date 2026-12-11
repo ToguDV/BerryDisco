@@ -176,7 +176,10 @@ export async function analyzeTrack(
           ${message.slice(0, 2_000)}, ${attempts}, now(), now()
         )
         ON CONFLICT (track_id) DO UPDATE SET
-          status = 'failed', error = EXCLUDED.error, attempts = EXCLUDED.attempts,
+          status = 'failed', bpm = NULL, key = NULL, scale = NULL, energy = NULL,
+          valence = NULL, loudness = NULL, danceability = NULL, embedding = NULL,
+          source = EXCLUDED.source, analyzer_version = EXCLUDED.analyzer_version,
+          error = EXCLUDED.error, attempts = EXCLUDED.attempts,
           analyzed_at = now(), updated_at = now()
         WHERE track_features.status <> 'done'
            OR NOT (COALESCE(track_features.analyzer_version, '') LIKE ${'%' + windowSuffix(windowSeconds)})
