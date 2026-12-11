@@ -499,7 +499,7 @@ documented target each script answers.
 | Browse p95 < 250 ms while 200 files importing | ROADMAP M3 exit 1 (second half) | `pnpm bench:load --run --browse-under-import-only` (200 paced uploads, browse at 250 ms pace) on the capped stack; the phase is opt-in, runs sequentially after the burst/search/radio phases rather than concurrently with the 8 rps burst, with its single browse client alone at 250 ms pace | **23.5 ms p95** over 798 requests, 200/200 imported in 199.7 s, 0 × 429 (2026-12-10, `LOAD_TEST.md` §7.7) |
 | Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
 | Organise 20k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
-| Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **missed**: 2.1 tracks/min → ≈14.5 % in 24 h (2026-12-10, §6.1) |
+| Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **missed**: 2.1 tracks/min → ≈14.5 % in 24 h (2026-12-10, §6.1); loudest-60 s window bench 13.10 tracks/min host-uncapped, criterion not re-measured at 20k capped (§6.1) |
 
 The wall on a 1 CPU / 1 GB container is not CPU or memory (api peaked at 16.4 % of one core and
 7.0 % of the cap): it is the account-wide read window, which every device of the single user
@@ -554,6 +554,29 @@ VPS buys nothing. An analysis window (the first 60 s of the file instead of all 
 analysis sample rate (22 050) are the two engineering candidates; both change what the row means
 and need `ADR-0012` amended first. A longer fixture would be slower still, so these numbers are
 optimistic for a real library.
+
+**After the amendment (2026-12-10): loudest-window analysis, host bench.** ADR-0012 is amended
+(measured budget, window definition, comparability) and the window is implemented behind
+`ANALYSIS_WINDOW_SECONDS` (default 60, range 10–300; 300 = whole-decode). `pnpm bench:analysis`
+(`scripts/bench-analysis.ts`) runs the functions `analyzeTrack` composes — decode →
+`selectAnalysisWindow` → `essentiaFeatures` → `buildEmbedding` — over 12 hard-linked copies of
+the same generated 180 s MP3, one core pinned (`taskset -c 0`), no CPU quota. A pure tone is
+not music, so the feature values are meaningless; the cost is per-sample and carries over.
+
+| Window | Command result (12 tracks) | Rate |
+| --- | --- | --- |
+| 300 s (pre-amendment behaviour) | 139.0 s total, 11.58 s/track average; decode 9.3 s of it | **5.18 tracks/min** host-uncapped |
+| 60 s (new default) | 54.9 s total, 4.58 s/track average (4.46 s steady-state excluding track 1, which carries the WASM load); decode 9.1 s | **13.10 tracks/min** host-uncapped (2.53×) |
+| 30 s (available, not the default) | 34.3 s total, 2.86 s/track average | 21.00 tracks/min host-uncapped |
+
+Commands: `BENCH_ANALYSIS_DIR=<dir> BENCH_ANALYSIS_AFFINITY=taskset-c0 taskset -c 0 pnpm exec tsx scripts/bench-analysis.ts --window <300\|60\|30> --count 12`.
+
+**Criterion 1 is still not claimed met.** No 20 000-track capped sweep was re-run. The criterion
+needs 13.19 tracks/min under the 1 CPU cap; extrapolating the capped/host ratio above
+(28.9 s capped vs ≈11.6 s host whole-decode) onto the 4.46 s steady-state window-60 track gives
+≈11 s/track capped ≈ 5.4 tracks/min ≈ 39 % in 24 h — a labelled extrapolation, not a
+measurement. The 22 050 Hz candidate was rejected in the amendment (essentia's wrappers assume
+44.1 kHz; the probe read 74.9 BPM against 112.0 BPM at 44.1 kHz).
 
 ## 7. Desktop testing
 

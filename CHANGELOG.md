@@ -41,6 +41,16 @@ section claims either is tested or signed.
   the enqueues are paced; both caveats and the full numbers are in `docs/qa/LOAD_TEST.md` §7.7,
   and `ROADMAP.md`'s M3 exit criterion 1 annotation is updated to match.
 
+- **Windowed audio analysis behind `ANALYSIS_WINDOW_SECONDS` (default 60), and the ADR-0012
+  budget corrected with the measured cost.** `essentia.js` over a whole 180 s track costs
+  11.58 s on the measuring host (28.9 s through the 1 CPU-capped pipeline, 2.1 tracks/min),
+  not the 1–3 s ADR-0012 budgeted. The analyser now summarises the loudest window of the
+  decoded signal (`selectAnalysisWindow`, 1 s candidate steps, decode cap unchanged at
+  300 s): on a 12-track host bench (`pnpm bench:analysis`) window 60 runs at 13.10 tracks/min
+  against 5.18 whole-decode. Stored rows carry a `+window<N>s` suffix in `analyzer_version`;
+  pre-window rows are whole-decode semantics and are not comparable with windowed ones.
+  ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h) is **not** claimed met: the capped 20k
+  sweep was not re-run (TESTING.md §6.1).
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the

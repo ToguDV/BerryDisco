@@ -129,3 +129,60 @@ surface ranks on the stored embedding yet. The backfill populates `track_feature
 still orders `similar_to` by metadata (album, album artist, genre, year ±10). Making the ranking
 read the embedding is additive work under this ADR — it changes the order inside `similar_to`,
 not the response shape — and until it lands, "sounds like" is not a claim any surface makes.
+
+## Amendment (2026-12-10) — the analysis budget was wrong; analysis is windowed
+
+Status stays **Accepted** and the decision above is unchanged. This amendment corrects the
+budget in "Negative / accepted costs" (≈1–3 s per track) and records the windowing it forced.
+
+**Measured cost.** Through the capped pipeline a 180 s track cost 28.9 s (2.1 tracks/min);
+`essentiaFeatures` alone on an uncapped host cost 10–12 s ([`../qa/TESTING.md`](../qa/TESTING.md)
+§6.1). On this host, 2026-12-10 (`pnpm bench:analysis`, 12 hard-linked copies of the
+`seed-real-library` 180 s MP3, one core pinned with `taskset -c 0`, no CPU quota; decode +
+essentia + embedding, the functions `analyzeTrack` composes): whole-decode (window 300)
+11.58 s/track average, **5.18 tracks/min**. The 1–3 s budget does not hold at 44.1 kHz over a
+whole file, on either host.
+
+**Candidate rejected: a 22 050 Hz analysis rate.** Halving the rate on the same 180 s probe
+(essentia only, this host) took 5.04 s against 11.45 s at 44.1 kHz — but essentia.js's
+wrappers assume 44.1 kHz, so the downsampled signal read 74.9 BPM where the same signal at
+44.1 kHz read 112.0 BPM, and its Danceability DFA taus mis-scale at the lower rate
+(`apps/worker/src/features/signal.ts`). Stored numbers at 22 050 would not mean what the
+44.1 kHz rows mean, and nothing in the wrappers lets the caller pass a sample rate. Rejected.
+
+**Chosen: the loudest window, behind `ANALYSIS_WINDOW_SECONDS` (default 60, range 10–300).**
+The decoder still returns at most the first 300 s; `selectAnalysisWindow` then picks the
+highest-energy window (candidate starts every 1 s plus the end-aligned start, earliest wins
+ties). Measured on the same bench: window 60 → 4.58 s/track average (4.46 s steady-state,
+after the first track's WASM load), **13.10 tracks/min host-uncapped, 2.53× the whole-decode
+rate**; window 30 → 21.00 tracks/min, available by configuration but not the default, because
+a 30 s loudest excerpt is a single chorus or drop and no feature-quality measurement in this
+repository says it summarises a track as well as 60 s does. Window 300 reproduces the
+pre-amendment behaviour.
+
+**What the stored numbers now mean.** `bpm`, `key`, `scale`, `energy`, `valence`, `loudness`,
+`danceability` and the embedding all describe the selected window, not the whole track:
+loudness and energy read higher than whole-track values on tracks with quiet passages, and
+the embedding's 16 time segments tile the window. Rows analysed under the window carry a
+`+window<N>s` suffix in `analyzer_version` (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window60s`);
+rows without the suffix are whole-decode rows and are **not comparable** with windowed ones,
+and `done` rows are still never recomputed, so a library analysed across this change is mixed
+until its `track_features` rows are cleared and re-analysed. All windowed rows share one
+definition, so cosine similarity and the feature envelope compare like with like among them.
+
+**Quiet intros.** The loudest-window search is the mitigation: an intro quieter than the
+music after it is skipped, up to the 300 s decode cap. The accepted cost is the remainder —
+with the 60 s default, an intro longer than 240 s still occupies the head of every candidate
+window the search can reach, and such a track is summarised by its best 60 s window inside
+the first 300 s, intro included. A track that is quiet throughout is summarised as-is
+(earliest window on ties, which for uniform energy is the first).
+
+**Exit criterion 1 is not claimed met.** ≥95 % of 20 000 tracks in 24 h needs 13.19 tracks/min
+under the 1 CPU cap. The bench above is a 12-track host run, not that sweep, and no 20 000-track
+capped sweep was re-run for this amendment. Extrapolating the §6.1 capped/host ratio
+(28.9 s capped against ≈11.6 s host whole-decode) onto the 4.46 s steady-state window-60
+track gives ≈11 s/track capped, ≈5.4 tracks/min, ≈39 % in 24 h — an extrapolation from
+measured ratios, not a measurement, and still short of the criterion (TESTING.md §6.1,
+ROADMAP M4 exit criterion 1). Closing the rest needs a measured step this amendment does not
+take: a shorter default window with a feature-quality evaluation, parallel analysis
+(`features.analyze` is `batchSize: 1`), or a cheaper analyser.

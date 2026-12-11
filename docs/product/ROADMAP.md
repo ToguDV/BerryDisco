@@ -252,6 +252,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   **Measured 2026-12-10: 10–12 s per 180 s track on an uncapped host and 28.9 s through the
   pipeline under the 1 CPU cap** — 2.1 tracks/min, not 20–60. The 1–3 s budget is not what
   `essentia.js` costs at 44.1 kHz on a whole file ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).
+  *Amended 2026-12-10 ([ADR-0012](../adr/0012-recommendations-approach.md)): the budget above is
+  replaced by the measured cost, and analysis now summarises the loudest 60 s window
+  (`ANALYSIS_WINDOW_SECONDS`, default 60) — 13.10 tracks/min host-uncapped on a 12-track bench
+  against 5.18 whole-decode, measured in TESTING.md §6.1. The capped 20k sweep was not re-run,
+  so exit criterion 1 below is not claimed met.*
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
   or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces
   the `media.derivative` queue and its consumer together — M1 ships neither.
@@ -272,7 +277,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through
    the pipeline under the 1 CPU cap (28.9 s per 180 s track, worker saturated): ≈2 900 tracks in
    24 h = **14.5 %** of 20 000, against 95 % → roughly 161 h for the library
-   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1).*
+   ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Window amendment 2026-12-10: loudest-60 s
+   analysis measured at 13.10 tracks/min host-uncapped (12 × 180 s, `pnpm bench:analysis`);
+   the capped 20k sweep was not re-run, so coverage in 24 h under the cap remains **not met
+   as measured** — an extrapolation from the capped/host ratio gives ≈39 %, which is not a
+   measurement and is not claimed here as one.*
 2. A "Start radio" request returns 20 items, each with a `reason`, excludes the seed track, and
    the endpoint p95 < 300 ms. *Measured 2026-12-10: p95 37.8 ms over 100 requests at 4 rps, 20
    items on 100/100, a `reason` on every row, the seed track absent, 0 errors, 0 × `429`

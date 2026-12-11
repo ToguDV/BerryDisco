@@ -225,7 +225,9 @@ boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`fa
 `TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, passed to
 ffmpeg) and `FFMPEG_PATH` (empty = the `ffmpeg` in the image; parsed into `config.ffmpegPath`,
 default `ffmpeg` when empty — the worker's binary for M4 analysis decoding and any other ffmpeg
-work; leave empty to use the image's binary). Turning `TRANSCODE_ENABLED` on also
+work; leave empty to use the image's binary), `ANALYSIS_WINDOW_SECONDS` (`60`, range 10–300:
+the loudest window the M4 analyser summarises per track, ADR-0012 amendment 2026-12-10;
+`300` is whole-decode). Turning `TRANSCODE_ENABLED` on also
 adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
 `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
 mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
