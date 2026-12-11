@@ -314,10 +314,14 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    the capped pipeline** over 40 real 180 s files (143.8 s first→last `analyzed_at`, 40/40
    `done`), ≈23 400 tracks in 24 h against 19 000 needed — coverage in 24 h is **met at
    fixture scale** (one generated sine fixture; the full 20 000-track capped sweep, ≈20 h,
-   was not run, and content-dependent cost on music is unmeasured at scale. First quality
-   check 2026-12-11: window-20 vs whole-file BPM on three real music files agreed within
-   0.2 on two and disagreed by 54.9 on the third — the 20 s default is measured on three
-   tracks, not established as quality-equivalent on a library; TESTING §12.1).* Commands:
+   was not run — registered owner-only in [PRODUCT_SPEC §6.1](PRODUCT_SPEC.md) with the
+   missing artefact named, one completed capped sweep record. Quality check widened
+   2026-12-11 from three tracks to a stated sample of 12 real MP3s: on the 11 music
+   tracks median |ΔBPM| window-20 vs whole-file is 0.2, 8/11 within 1.0 BPM, largest
+   disagreement 2.8 BPM, plus one ambient control at 16.4 BPM — a stated-sample result,
+   not library-wide quality equivalence, and content-dependent cost on music is measured
+   on that sample (host-uncapped) rather than at 20k scale under the cap; TESTING §6.1,
+   §12.1).* Commands:
    `pnpm bench:analysis --window <N> --count 6` for the per-window rates; the
    capped-pipeline sweep is the TESTING §6.1 method (`pnpm seed:real` +
    `deploy/loadtest` overlay, sweep triggered by a worker restart).

@@ -2,8 +2,9 @@ name: trivy
 
 # Container image scan (A24): builds the image locally and scans it for HIGH/CRITICAL
 # fixable advisories, failing the run on a finding. Dated exceptions live in
-# `.trivyignore.yaml` (currently none). Scheduled and manual; the PR image job in
-# ci.yml only builds/smoke-runs the image.
+# `.trivyignore.yaml` (currently none). Scheduled and manual only — a weekly repeat:
+# the same scan already runs in the PR path (`image` job in ci.yml, before
+# `publish-image`) and inline in `publish-image` on the pushed digest.
 
 on:
   schedule:

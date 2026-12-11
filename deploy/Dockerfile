@@ -37,6 +37,7 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@11.15.1 --activate \
   && apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
+  && apt-get upgrade -y \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -51,9 +52,17 @@ COPY packages/db/package.json packages/db/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/fs/package.json packages/fs/
 COPY packages/test-utils/package.json packages/test-utils/
+# The runtime image ships no package manager. Nothing at runtime spawns npm, npx or pnpm
+# (entrypoints are `node dist/*.js`, the healthcheck is `node -e`; the build stage keeps the
+# toolchain), and Node's bundled npm carried its own HIGH/CRITICAL advisories (tar, pacote,
+# sigstore, cross-spawn, …) into every Trivy scan of the shipped image (A24). The pnpm store
+# is hard-linked into node_modules, so removing /pnpm after install removes no library bytes.
 RUN pnpm install --prod --frozen-lockfile \
   && pnpm store prune \
-  && rm -rf /root/.cache /root/.local/share/pnpm/store
+  && rm -rf /root/.cache /root/.local/share/pnpm/store /pnpm \
+    /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v1.22.22 \
+  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/pnpm /usr/local/bin/pnpx \
+    /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/packages/db/migrations ./migrations

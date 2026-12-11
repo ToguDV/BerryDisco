@@ -18,11 +18,15 @@ section claims either is tested or signed.
 - **Second-pass debt findings closed or honestly re-stated (2026-12-11).** The register in
   TESTING §12.1 no longer labels unrun work closed: the audit row splits into a closed gate
   half and an open findings half naming the five upgrade groups (41 advisories remain);
-  the image-level upgrade (A26) and the 20 000-track analysis sweep (A2) are recorded open
-  with the exact missing runs, while PUID/PGID mismatch + matched-uid upload/restart (A25)
+  the image-level upgrade (A26) is recorded open with the exact missing run and the
+  20 000-track analysis sweep (A2) is registered owner-only (PRODUCT_SPEC §6.1: one
+  completed capped sweep record; its quality half is closed at a stated 12-track sample,
+  TESTING §6.1), while PUID/PGID mismatch + matched-uid upload/restart (A25)
   and restic `sftp:` backup/restore with a sha256-matching restore (A27) are now evidenced
   in DEPLOYMENT §12.3/§12.5. New gates: Trivy in the `image` job and on the pushed digest
-  before signing (A24; first local baseline 55 fixable HIGH/CRITICAL, SECURITY §9), a
+  before signing (A24; first local baseline 55 fixable HIGH/CRITICAL worked to 0 on the
+  rebuilt image 2026-12-11 by upgrading the Debian base packages and removing Node's
+  bundled npm toolchain from the shipped image, SECURITY §9), a
   nightly published-image compose smoke (A21), full `mmdc` rendering in the docs job
   (A22, which caught and fixed one diagram parse error), and a deterministic
   `scripts/seed-fixtures.ts` whose first local Schemathesis run is recorded in TESTING §5
