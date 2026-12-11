@@ -174,6 +174,12 @@ it runs as `pnpm contract:lint`, step 3 of the `verify` chain above.
   an escape hatch for a human debugging on their own display, never for an agent or an unattended
   run. An agent that needs a screenshot or a visual baseline records it **blocked**, with the reason
   that a compositing window is forbidden here, instead of opening one.
+- **Do not change the workstation's audio state.** `pactl set-sink-mute`, `amixer`, `wpctl` and
+  their friends belong to the person at the keyboard: an agent that silences the machine to quiet
+  a test is breaking the same rule as one that maps a window. The only permitted silence is the
+  application's own `--mute-audio` in `apps/desktop/e2e/support/packaging.js`, which mutes the
+  test's stream and nothing else. A run that cannot be silenced that way is reported, not fixed by
+  muting the host.
 - Do not scaffold application code while a milestone is explicitly documentation-only (M0).
 - Do not add a feature to the MVP by editing only the roadmap; the product spec, the API
   contract, and the design screen inventory must agree.
