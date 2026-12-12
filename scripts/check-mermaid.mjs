@@ -63,15 +63,24 @@ if (problems.length > 0) {
 
 if (render) {
   const dir = mkdtempSync(join(tmpdir(), 'berrydisco-mermaid-'));
+  // CI runners cannot set up Chromium's setuid sandbox (the docs job failed with
+  // "No usable sandbox!" on every diagram), so puppeteer launches with
+  // --no-sandbox there too. Local runs pass the same config harmlessly.
+  const puppeteerConfig = join(dir, 'puppeteer-config.json');
+  writeFileSync(puppeteerConfig, JSON.stringify({ args: ['--no-sandbox', '--disable-setuid-sandbox'] }));
   try {
     blocks.forEach((block, index) => {
       const input = join(dir, `diagram-${index}.mmd`);
       const output = join(dir, `diagram-${index}.svg`);
       writeFileSync(input, block.source);
-      const result = spawnSync('npx', ['-y', MMDC_PACKAGE, '-i', input, '-o', output], {
-        encoding: 'utf8',
-        timeout: 180_000,
-      });
+      const result = spawnSync(
+        'npx',
+        ['-y', MMDC_PACKAGE, '-i', input, '-o', output, '-p', puppeteerConfig],
+        {
+          encoding: 'utf8',
+          timeout: 180_000,
+        },
+      );
       if (result.status !== 0) {
         problems.push(
           `${block.file}:${block.line}: mmdc failed to render: ${(result.stderr || result.stdout || '').trim().slice(0, 500)}`,
