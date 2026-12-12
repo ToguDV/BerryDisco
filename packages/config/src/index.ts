@@ -29,7 +29,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  TRUST_PROXY: bool.default('false'),
+  TRUST_PROXY: bool.prefault('false'),
   PUBLIC_BASE_URL: z.string().url().optional(),
   CORS_ORIGINS: z.string().default(''),
   SERVER_NAME: z.string().min(1).max(100).default('BerryDisco'),
@@ -42,8 +42,8 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(3600).default(2_592_000),
   ADMIN_EMAIL: z.string().email(),
   ADMIN_PASSWORD: z.string().default(''),
-  ALLOW_SIGNUP: bool.default('false'),
-  BERRYDISCO_CLI_DISABLED: bool.default('false'),
+  ALLOW_SIGNUP: bool.prefault('false'),
+  BERRYDISCO_CLI_DISABLED: bool.prefault('false'),
 
   DATA_DIR: z.string().default('./data'),
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(2048).default(2048),
@@ -53,7 +53,7 @@ const envSchema = z.object({
 
   // Transcode cache (ADR-0021). Off by default: `false` is the v1 server, which rejects
   // ALAC/APE/WMA/DSD at import with `unsupported_codec` (AC-21).
-  TRANSCODE_ENABLED: bool.default('false'),
+  TRANSCODE_ENABLED: bool.prefault('false'),
   TRANSCODE_CACHE_MAX_MB: z.coerce.number().int().min(64).max(1_048_576).default(4096),
   MEDIA_THREADS: z.coerce.number().int().min(1).max(16).default(1),
   FFMPEG_PATH: z.string().default(''),
@@ -74,7 +74,7 @@ const envSchema = z.object({
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
 
   MIGRATIONS_DIR: z.string().optional(),
-  METRICS_ENABLED: bool.default('false'),
+  METRICS_ENABLED: bool.prefault('false'),
   // Empty in `.env.example` and optional in development; required (and ≥ 32
   // bytes) the moment METRICS_ENABLED is true. SECURITY.md §10.
   METRICS_TOKEN: z.preprocess(

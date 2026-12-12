@@ -59,7 +59,16 @@ jobs:
           done
           docker compose -p berrydisco-load logs api | tail -100
           exit 1
-      - name: Seed and run the load test (fail on a missed target)
+      - name: Seed the load test
+        env:
+          LOADTEST_BASE_URL: http://127.0.0.1:18181/api/v1
+          LOADTEST_EMAIL: owner@example.test
+          LOADTEST_PASSWORD: ci-perf-admin-password-1
+          LOADTEST_DATABASE_URL: postgres://berrydisco:ci-perf-password-not-a-real-secret@127.0.0.1:18182/berrydisco
+          LOADTEST_DURATION_MS: '120000'
+          LOADTEST_OUT: perf-report.json
+        run: pnpm bench:load -- --seed
+      - name: Run the load test (fail on a missed target)
         env:
           LOADTEST_FAIL_ON_MISS: '1'
           LOADTEST_BASE_URL: http://127.0.0.1:18181/api/v1
@@ -69,9 +78,15 @@ jobs:
           LOADTEST_DURATION_MS: '120000'
           LOADTEST_OUT: perf-report.json
         run: |
-          pnpm bench:load -- --seed
           pnpm bench:load -- --run
           cat perf-report.json
+      - name: Upload load report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-report
+          path: perf-report.json
+          if-no-files-found: ignore
       - name: Tear down
         if: always()
         run: |

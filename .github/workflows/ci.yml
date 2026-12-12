@@ -390,7 +390,7 @@ jobs:
         run: pnpm typecheck
       - name: Unit, screen and design-invariant tests
         working-directory: apps/mobile
-        run: pnpm exec jest --ci --runInBand --coverage
+        run: pnpm test:coverage
       - name: Web build for the design gate
         working-directory: apps/mobile
         run: pnpm exec expo export --platform web --output-dir dist-web

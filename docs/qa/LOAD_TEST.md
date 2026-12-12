@@ -331,16 +331,19 @@ Either the target's definition or the limit has to move. Options, for the owner 
 - make the read window a configuration value and state the reference-host run's value, so the
   target can be measured at 50 rps without touching the shipped default.
 
-### 7.2 A bulk import leaves statistics stale
+### 7.2 A bulk import leaves statistics stale (closed)
 
 `import.upload` inserts one row at a time, so autovacuum/autoanalyze catches up on its own
 schedule. A path that inserts thousands of rows in one transaction (`import.scan` of an existing
 folder, a future "organise library", the seeding above) leaves the planner on pre-import
-statistics, and §5 shows what that costs (42 ms vs 6.5 ms on the filtered track list). The worker
-now `ANALYZE`s the bulk-touched tables once at the end of a bulk import (`import.scan` when it
-imported or removed a row; `library.organise` when `moved > 0`; rule in ARCHITECTURE §6), proven
-by the unit statement-spy in `apps/worker/src/import-analyze.test.ts`. Still open (A16, TESTING
-§12.1): an integration case through a real scan, and a `pnpm bench:load` browse-p95 re-run.
+statistics, and §5 shows what that costs (42 ms vs 6.5 ms on the filtered track list). Closed:
+the worker `ANALYZE`s the bulk-touched tables once at the end of a bulk import (`import.scan`
+when it imported or removed a row; `library.organise` when `moved > 0`; rule in ARCHITECTURE
+§6). Evidence: the unit statement-spy in `apps/worker/src/import-analyze.test.ts` and, since
+2026-12-12, the integration case in `apps/worker/test/integration/import-analyze.test.ts` running
+a real `import.scan` through a recording client against Postgres — exactly one `ANALYZE` per
+bulk table on import, none on a no-op rescan. A capped-stack `pnpm bench:load` browse-p95
+re-run was not re-taken in that pass and is recorded blocked in TESTING §12.1 (A16), not claimed.
 
 ### 7.3 The overlay needs Postgres on a non-internal network
 

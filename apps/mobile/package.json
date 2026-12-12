@@ -13,6 +13,7 @@
     "web:serve": "node scripts/serve-web.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest",
+    "test:coverage": "jest --ci --runInBand --coverage",
     "test:e2e:design": "expo export --platform web --output-dir dist-web && playwright test --config e2e/playwright.config.ts",
     "prebuild:android": "node scripts/no-local-emulator.mjs",
     "test:e2e:reference": "playwright test --config e2e/playwright.config.ts reference.spec.ts",
@@ -45,7 +46,7 @@
     "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.2",
     "react-native-web": "~0.21.4",
-    "zod": "^3.25.76",
+    "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

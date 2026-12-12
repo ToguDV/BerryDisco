@@ -131,7 +131,7 @@ paths:
                 checks:
                   database: {status: up, latencyMs: 4}
                   jobs: {status: up, queued: 0}
-                  storage: {status: up, writable: true}
+                  storage: {status: up}
         "401":
           $ref: '#/components/responses/Unauthorized'
         "429":
@@ -852,7 +852,7 @@ paths:
                     addedAt: "2026-10-01T09:15:00Z"
                     updatedAt: "2026-10-01T09:15:00Z"
                     hasCover: true
-                nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
+                nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ
         "304":
           $ref: '#/components/responses/NotModified'
         "400":
@@ -1090,6 +1090,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         "422":
           $ref: '#/components/responses/ValidationFailed'
+        "409":
+          $ref: '#/components/responses/Conflict'
         "429":
           $ref: '#/components/responses/RateLimited'
         "500":
@@ -2244,6 +2246,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthorized'
+        "409":
+          $ref: '#/components/responses/Conflict'
         "422":
           $ref: '#/components/responses/ValidationFailed'
         "429":
@@ -2478,6 +2482,8 @@ paths:
                       updatedAt: "2026-10-01T09:15:00Z"
                       hasCover: true
                 nextCursor: null
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "304":
           $ref: '#/components/responses/NotModified'
         "401":
@@ -2793,6 +2799,8 @@ paths:
                 nextCursor: null
         "304":
           $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "429":
@@ -3016,6 +3024,8 @@ paths:
                 status: queued
                 jobId: 0194d3f2-9b6d-7c3e-8f1a-2a4f5c8e1a31
                 queuedAt: "2026-12-10T09:13:02Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
         "401":
           $ref: '#/components/responses/Unauthorized'
         "422":
@@ -3245,7 +3255,7 @@ paths:
               example:
                 query: aphex
                 nextCursors:
-                  tracks: eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiN2YzYzlhMjFiODRkMGU1ZiJ9
+                  tracks: eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiNGRiYTNhOTk3MWM4MTFkMSJ9
                   albums: null
                   artists: null
                 tracks:
@@ -4077,9 +4087,9 @@ components:
                 readiness:
                   status: degraded
                   checks:
-                    database: {status: down, latencyMs: 0}
+                    database: {status: down, detail: database unreachable}
                     jobs: {status: up, queued: 12}
-                    storage: {status: up, writable: true}
+                    storage: {status: up}
               requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a17
     NotModified:
       description: The cached representation is still valid; no body is returned.
@@ -4189,7 +4199,7 @@ components:
         the last row's sort key and id; clients must pass it back unchanged and must not parse
         it. It is bound to the query that produced it.
       pattern: '^[A-Za-z0-9_-]{8,512}$'
-      example: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
+      example: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ
     Error:
       type: object
       description: >-
@@ -4221,6 +4231,7 @@ components:
                 - internal_error
                 - service_unavailable
                 - import_failed
+                - method_not_allowed
               description: Stable machine-readable error code.
             message:
               type: string
@@ -4771,6 +4782,13 @@ components:
       description: >-
         Create a manual playlist or, with `isSmart: true` plus `rules`, a smart one. Sending
         `rules` with `isSmart: false` is rejected with `validation_failed`.
+      # Cross-field rule the server enforces (contracts superRefine): rules may only be
+      # sent when isSmart is true; the `not` keeps generated requests schema-honest.
+      not:
+        type: object
+        required: [rules]
+        properties:
+          isSmart: {enum: [false]}
       properties:
         name: {type: string, minLength: 1, maxLength: 200}
         description:
@@ -6019,10 +6037,10 @@ components:
                 queued: {type: integer, minimum: 0, description: Pending jobs in the import queue.}
             storage:
               type: object
-              required: [status, writable]
+              required: [status]
               properties:
                 status: {type: string, enum: [up, down]}
-                writable: {type: boolean, description: Whether the data directory accepted a probe write.}
+                detail: {type: string, description: Present only when status is down.}
       example:
         status: ready
         version: 0.1.1
@@ -6030,7 +6048,7 @@ components:
         checks:
           database: {status: up, latencyMs: 4}
           jobs: {status: up, queued: 0}
-          storage: {status: up, writable: true}
+          storage: {status: up}
     Paginated_track:
       type: object
       description: >-
@@ -6049,7 +6067,7 @@ components:
           description: Cursor for the next page, or null on the last page.
       example:
         items: []
-        nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
+        nextCursor: eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ
     Paginated_album:
       type: object
       description: Cursor page of albums, with a cheap total.

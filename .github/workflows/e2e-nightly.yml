@@ -151,3 +151,32 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose -f deploy/docker-compose.yml down -v || true
+
+  # Image-level upgrade across BERRYDISCO_TAG (A26): boot the previous release image,
+  # import fixtures + a playlist, upgrade in place to the latest release image, and
+  # assert ids unchanged, migrations applied once across an api restart, Range 206.
+  # The sequence is `scripts/upgrade-smoke.sh --image <from> <to>` (same command run
+  # locally 2026-12-12, 0.1.0 -> 0.1.1 green).
+  upgrade-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build both release images and run the image-level upgrade
+        run: |
+          TO=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)
+          FROM=$(git tag --list 'v[0-9]*' --sort=-v:refname | sed -n '2p')
+          test -n "$TO" -a -n "$FROM" || { echo "need two release tags"; exit 1; }
+          git checkout "$TO"
+          pnpm install --frozen-lockfile
+          bash scripts/upgrade-smoke.sh --image "${FROM#v}" "${TO#v}"

@@ -39,6 +39,20 @@ describe('health endpoints', () => {
     expect(res.body.checks.database.status).toBe('up');
     expect(res.body.checks.jobs).toMatchObject({ status: 'up', queued: expect.any(Number) });
     expect(res.body.checks.storage.status).toBe('up');
+    // Exact keys (A6): the ServiceUnavailable/readiness example must not invent
+    // latencyMs on a down database or writable on storage.
+    expect(Object.keys(res.body).sort()).toEqual(['checks', 'status', 'time', 'version']);
+    expect(Object.keys(res.body.checks).sort()).toEqual(['database', 'jobs', 'storage']);
+    expect(Object.keys(res.body.checks.database).sort()).toEqual(['latencyMs', 'status']);
+    expect(Object.keys(res.body.checks.jobs).sort()).toEqual(['queued', 'status']);
+    expect(Object.keys(res.body.checks.storage)).toEqual(['status']);
+  });
+
+  it('answers 405 method_not_allowed for a method outside the known set (A23/ST204)', async () => {
+    const res = await fetch(`${h.baseUrl}/health`, { method: 'QUERY' });
+    expect(res.status).toBe(405);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('method_not_allowed');
   });
 
   it('answers 503 with details.readiness {status, checks.jobs.queued} when a dependency is down', async () => {
@@ -56,6 +70,10 @@ describe('health endpoints', () => {
       expect(readiness.checks.database.status).toBe('up');
       expect(readiness.checks.jobs).toMatchObject({ queued: expect.any(Number) });
       expect(readiness.checks.storage.status).toBe('down');
+      expect(Object.keys(readiness).sort()).toEqual(['checks', 'status']);
+      expect(Object.keys(readiness.checks.database).sort()).toEqual(['latencyMs', 'status']);
+      expect(Object.keys(readiness.checks.jobs).sort()).toEqual(['queued', 'status']);
+      expect(Object.keys(readiness.checks.storage).sort()).toEqual(['detail', 'status']);
     } finally {
       await chmod(h.dataDir, 0o700);
     }

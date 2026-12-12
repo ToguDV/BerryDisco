@@ -1,11 +1,17 @@
 /* BerryDisco desktop shell. Every visual value comes from tokens.css. */
 
-/* Bundled Inter variable face (A8): served under font-src 'self'. The tokens stack
- * (`--font-sans`: Bricolage Grotesque, Inter, system-ui, ...) still puts Bricolage Grotesque
- * first and that face is not bundled, so a host that has it installed renders differently:
- * baselines are portable only where the stack resolves to this face. The visual spec asserts
- * that resolution (loaded @font-face plus a canvas probe against the computed stack) before
- * comparing any baseline, so a Bricolage host fails the gate instead of diffing silently. */
+/* Bundled faces (A8): Bricolage Grotesque (first in the tokens stack, OFL, license beside
+ * the file) and the Inter variable face, both served under font-src 'self'. Bundling the
+ * first face makes the stack resolve identically on every host; the visual spec asserts
+ * that resolution (loaded @font-face plus a canvas probe against the computed stack)
+ * before comparing any baseline. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('./assets/fonts/BricolageGrotesque.ttf') format('truetype');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
 @font-face {
   font-family: 'Inter';
   src: url('./assets/fonts/InterVariable.woff2') format('woff2');

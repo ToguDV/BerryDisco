@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -81,8 +82,27 @@ for (const [where, text] of [['docs/api/openapi.yaml', specText], ['docs/api/API
     }
     if (typeof parsed !== 'object' || parsed === null || !('k' in parsed) || !('id' in parsed)) continue;
     const payload = parsed as Record<string, unknown>;
-    if (typeof payload.q !== 'string' || payload.q === '') {
-      problems.push(`${where}: cursor example ${match[0]} has no string q fingerprint (decodeCursor would reject it)`);
+    if (typeof payload.q !== 'string' || !/^[0-9a-f]{16}$/.test(payload.q)) {
+      problems.push(`${where}: cursor example ${match[0]} has no 16-hex q fingerprint (decodeCursor would reject it)`);
+      continue;
+    }
+    // Cursor examples illustrate two documented queries: GET /tracks with its
+    // defaults (string k; sort=title, all filters absent — tracks.ts) and
+    // GET /search?q=aphex with the documented default limit=10, page=tracks
+    // (numeric score k; search.ts fingerprintOf). q must equal the recomputed
+    // queryFingerprint of the matching documented query.
+    const fingerprintOf = (input: unknown): string =>
+      createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16);
+    const expectedQ =
+      typeof payload.k === 'number'
+        ? fingerprintOf({ q: 'aphex', limit: 10, page: 'tracks' })
+        : fingerprintOf({
+            sort: 'title', albumId: null, artistId: null, albumArtistId: null,
+            genreId: null, codec: null, metadataConfidence: null, year: null,
+            fromYear: null, toYear: null, addedAfter: null, addedBefore: null, rules: null,
+          });
+    if (payload.q !== expectedQ) {
+      problems.push(`${where}: cursor example ${match[0]} q=${payload.q} does not equal queryFingerprint of its documented query (${expectedQ})`);
     }
   }
 }

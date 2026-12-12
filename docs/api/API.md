@@ -185,7 +185,7 @@ base64url token from `nextCursor`; never construct, decode or reuse it with a di
 filter set, which returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`).
 
 ```json
-{"items":[],"nextCursor":"eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ"}
+{"items":[],"nextCursor":"eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ"}
 ```
 
 `total` appears **only** on albums, artists and playlists, where counting is cheap. Tracks,

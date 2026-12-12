@@ -162,6 +162,9 @@ export type SmartRuleValue = string | number | boolean | (string | number)[];
 
 const uuid = z.string().uuid();
 const isoUtc = z.string().datetime({ offset: false });
+/** RFC 3339 with an offset (documented `format: date-time`); used only where the
+ * client clock may report `+00:00` instead of `Z` (playback `startedAt`). */
+const isoOffset = z.string().datetime({ offset: true });
 
 const smartRuleValue = z.union([
   z.string(),
@@ -440,7 +443,7 @@ export const playbackEventSchema = z
     eventId: uuid,
     deviceId: uuid,
     trackId: uuid,
-    startedAt: isoUtc,
+    startedAt: isoOffset,
     msPlayed: z.number().int().min(0).max(14_400_000),
     positionMs: z.number().int().min(0).max(14_400_000).optional(),
     completed: z.boolean(),

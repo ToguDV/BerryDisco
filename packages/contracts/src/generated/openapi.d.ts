@@ -1011,7 +1011,7 @@ export interface components {
         };
         /**
          * @description Opaque pagination token produced by the server and returned in `nextCursor`. It encodes the last row's sort key and id; clients must pass it back unchanged and must not parse it. It is bound to the query that produced it.
-         * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ
+         * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ
          */
         Cursor: string;
         /**
@@ -1034,7 +1034,7 @@ export interface components {
                  * @description Stable machine-readable error code.
                  * @enum {string}
                  */
-                code: "invalid_request" | "validation_failed" | "unauthorized" | "token_expired" | "invalid_credentials" | "invalid_grant" | "forbidden" | "not_found" | "conflict" | "duplicate_track" | "payload_too_large" | "unsupported_codec" | "rate_limited" | "internal_error" | "service_unavailable" | "import_failed";
+                code: "invalid_request" | "validation_failed" | "unauthorized" | "token_expired" | "invalid_credentials" | "invalid_grant" | "forbidden" | "not_found" | "conflict" | "duplicate_track" | "payload_too_large" | "unsupported_codec" | "rate_limited" | "internal_error" | "service_unavailable" | "import_failed" | "method_not_allowed";
                 /** @description Human-readable explanation, safe to display after localisation review. */
                 message: string;
                 /** @description Structured error context; shape depends on `code`. */
@@ -2903,8 +2903,7 @@ export interface components {
          *           "queued": 0
          *         },
          *         "storage": {
-         *           "status": "up",
-         *           "writable": true
+         *           "status": "up"
          *         }
          *       }
          *     }
@@ -2934,8 +2933,8 @@ export interface components {
                 storage: {
                     /** @enum {string} */
                     status: "up" | "down";
-                    /** @description Whether the data directory accepted a probe write. */
-                    writable: boolean;
+                    /** @description Present only when status is down. */
+                    detail?: string;
                 };
             };
         };
@@ -2943,7 +2942,7 @@ export interface components {
          * @description Cursor page of tracks. `total` is absent by design because counting a filtered track set is not cheap; use `GET /server/stats` for library-wide totals.
          * @example {
          *       "items": [],
-         *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ"
+         *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ"
          *     }
          */
         Paginated_track: {
@@ -3304,15 +3303,14 @@ export interface components {
                  *             "checks": {
                  *               "database": {
                  *                 "status": "down",
-                 *                 "latencyMs": 0
+                 *                 "detail": "database unreachable"
                  *               },
                  *               "jobs": {
                  *                 "status": "up",
                  *                 "queued": 12
                  *               },
                  *               "storage": {
-                 *                 "status": "up",
-                 *                 "writable": true
+                 *                 "status": "up"
                  *               }
                  *             }
                  *           }
@@ -3694,8 +3692,7 @@ export interface operations {
                      *           "queued": 0
                      *         },
                      *         "storage": {
-                     *           "status": "up",
-                     *           "writable": true
+                     *           "status": "up"
                      *         }
                      *       }
                      *     }
@@ -4603,7 +4600,7 @@ export interface operations {
                      *           "hasCover": true
                      *         }
                      *       ],
-                     *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6IjhkNzNjZDY2N2Q4YmY1NGQifQ"
+                     *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ"
                      *     }
                      */
                     "application/json": components["schemas"]["Paginated_track"];
@@ -4854,6 +4851,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6083,6 +6081,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6353,6 +6352,7 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
@@ -6712,6 +6712,7 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6967,6 +6968,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrganiseApplyAccepted"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
@@ -7160,7 +7162,7 @@ export interface operations {
                      * @example {
                      *       "query": "aphex",
                      *       "nextCursors": {
-                     *         "tracks": "eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiN2YzYzlhMjFiODRkMGU1ZiJ9",
+                     *         "tracks": "eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiNGRiYTNhOTk3MWM4MTFkMSJ9",
                      *         "albums": null,
                      *         "artists": null
                      *       },
