@@ -162,13 +162,15 @@ multi-library or folder watching.
    available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
    [`../qa/TESTING.md`](../qa/TESTING.md) §8.4.*
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
-   `0.x` snapshot against a copy of the dogfood database. *Measured so far (migration replay
-   only, 2026-12-11): `scripts/upgrade-smoke.sh v0.1.0` applies the HEAD schema over a v0.1.0
-   database with the user id unchanged and a second run a no-op ([DEPLOYMENT §12.3](../ops/DEPLOYMENT.md)).
-   **Not met (A26, open):** no run has built a v0.1.0 image, imported tracks/a playlist, rebuilt
-   as the next 0.x, upgraded in place and asserted unchanged ids plus a `Range` 206, and no CI
-   job performs one. Command when built: `scripts/upgrade-smoke.sh --image` (mode does not exist
-   yet); the dogfood-database half additionally needs the owner's database copy.*
+   `0.x` snapshot against a copy of the dogfood database. ***Met except the dogfood copy
+   (A26, 2026-12-12):** `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` ran locally green —
+   the v0.1.0 image boots, three fixtures and a playlist are imported, the stack upgrades in
+   place to the next image with ids unchanged, migrations 5 → 11 stable across an api restart,
+   and a `Range` request answers 206 ([DEPLOYMENT §12.3](../ops/DEPLOYMENT.md)); the nightly
+   `upgrade-smoke` job in `e2e-nightly.yml` runs the same command across the latest two tags
+   from the workflow's own checkout. The remaining halves are owner-only: the upgrade against a
+   copy of the dogfood database (needs the owner's copy) and O3, a real installed upgrade
+   rolled back and played from. The tag itself is the owner's release decision (O10).*
 6. The playlist flow from AC-26/AC-27 is demonstrated on both clients against the production
    image: create, add 10 tracks, reorder, define rules, restart the stack, order and membership
    unchanged.

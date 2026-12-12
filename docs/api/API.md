@@ -175,9 +175,15 @@ structured context, never a stack trace; `requestId` matches `X-Request-Id`.
 | `internal_error` | 500 | Unhandled server error. | Retry once with backoff; report `requestId`. |
 | `service_unavailable` | 503 | Dependency down, shutting down, or not ready. | Retry after `Retry-After`. |
 | `import_failed` | 422 | Synchronous import rejection on `POST /imports`; async failures use `ImportJob.error`. | Show the reason. |
+| `method_not_allowed` | 405 | Method not declared for this resource; `Allow` names the declared ones. | Do not retry; treat as a client bug. |
 
 A 416 carries no JSON body: it returns `Content-Range: bytes */<size>` so media players recover.
 A 304 has no body either.
+
+A known method a path does not declare answers `405` with the `method_not_allowed` envelope and an
+`Allow` header naming the declared methods; an unknown method answers the same. `OPTIONS` on any
+path answers `200` with that `Allow` header and no body — this is the automatic preflight answer,
+with or without an `Origin` header, before authentication.
 ## 6. Pagination, sorting and filtering
 
 Cursor pagination only. `?limit=` defaults to 50 and is capped at 200; `?cursor=` is an opaque

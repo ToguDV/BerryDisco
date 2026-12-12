@@ -53,7 +53,7 @@ still equal to the placeholder. Both `sed` lines above are mandatory, not a sugg
 the failed checks inside the error envelope — the exact body, captured from a live stack:
 
 ```json
-{"error":{"code":"service_unavailable","message":"One or more dependencies are not ready.","details":{"readiness":{"database":{"status":"up","latencyMs":0},"storage":{"status":"down","detail":"data directory is not writable"},"jobs":{"status":"up"}}},"requestId":"01a25298-4f6f-7f18-bc88-d99fe6de6c90"}}
+{"error":{"code":"service_unavailable","message":"One or more dependencies are not ready.","details":{"readiness":{"status":"degraded","checks":{"database":{"status":"up","latencyMs":0},"storage":{"status":"down","detail":"data directory is not writable"},"jobs":{"status":"up","queued":0}}},"requestId":"01a25298-4f6f-7f18-bc88-d99fe6de6c90"}}
 ```
 
 `storage.status: "down"` means the `chown` did not cover `data/library` and `data/inbox`.
@@ -802,12 +802,17 @@ this tree and a scratch Postgres:
   restarting both api and worker on the same data directory, `GET /tracks/{id}` still 200.
   (The earlier same-uid-only `Server listening` observation is superseded by this run; it is
   not cited as evidence any more.)
-- **Upgrade across versions — partial claim only (A26 stays open in §12.8):**
-  `scripts/upgrade-smoke.sh v0.1.0` replays migrations against one database (v0.1.0 schema,
-  seeded user, HEAD schema, user id unchanged, second run a no-op). It does **not** build or
-  start a v0.1.0 image, import a track, or play a 206, and no workflow runs it. The
-  image-level sequence (build the old version, import, rebuild, upgrade, assert ids and a
-  206) has not been performed; ROADMAP M2 exit 5 still requires it in CI.
+- **Upgrade across versions — image-level, closed except the dogfood copy (A26, §12.8):**
+  `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` run locally green on 2026-12-12: the
+  v0.1.0 image boots, three fixtures and a playlist are imported into it, the stack is
+  upgraded in place to the v0.1.1 image, track and playlist ids are unchanged, migrations
+  go 5 → 11 and are stable across an api restart, and a `Range` request answers 206. The
+  migration-replay mode (`scripts/upgrade-smoke.sh v0.1.0`, one database, user id unchanged,
+  second run a no-op) also stands. The nightly `upgrade-smoke` job in `e2e-nightly.yml` runs
+  the same command across the latest two release tags from the workflow's own checkout
+  (the script builds the from-image from a `v$FROM` worktree; it is not run from a tag tree,
+  where the `--image` mode does not exist). The only remainder is ROADMAP M2 exit 5's
+  dogfood-database copy and the O3 real-install rollback, both owner-only (§12.8).
 - **restic `s3:` backend:** init/backup/restore against a scratch S3 endpoint (Moto on
   loopback; the MinIO image pull was denied by this host's registry mirror) with the restored
   file's sha256 identical (`7914d348…1041`).
@@ -821,7 +826,7 @@ this tree and a scratch Postgres:
 | Not verified | Why |
 | --- | --- |
 | M2 exit criterion 3 as written (a person, a clean VPS, three attempts, first audio frame in a client) | one host, scripted sequence, no client UI; see §12.2 |
-| Upgrade across `BERRYDISCO_TAG` versions, image-level (A26) | `scripts/upgrade-smoke.sh` proves only a migration replay against one database (§12.3); no run has built a v0.1.0 image, imported tracks/a playlist into it, rebuilt as the next 0.x, upgraded in place and asserted unchanged ids plus a 206, and no CI job performs one. ROADMAP M2 exit 5 requires CI to prove an upgrade from the last 0.x snapshot |
+| Upgrade across `BERRYDISCO_TAG` versions, image-level (A26) | **Closed except the dogfood copy.** `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` ran locally green 2026-12-12 (v0.1.0 image boot, fixtures + playlist imported, in-place upgrade, ids unchanged, migrations 5 → 11 stable across an api restart, `Range` 206; §12.3), and the nightly `upgrade-smoke` job in `e2e-nightly.yml` runs the same command across the latest two tags. Open remainders, both owner-only: ROADMAP M2 exit 5's upgrade against a copy of the dogfood database, and O3 (a real installed upgrade rolled back and played from, PRODUCT_SPEC §6.1) |
 | Registry pulls (`docker pull` of the published image) | the image was built locally |
 | `linux/arm64` (Pi 5, arm NAS) | no ARM host here |
 | Public ACME certificates, DNS, port 80/443 reachability | no public domain; only `tls internal` was exercised |

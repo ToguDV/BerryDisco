@@ -21,41 +21,74 @@ section claims either is tested or signed.
   One bullet per concern follows; no sweep-rejected claim below is labelled closed.
 - **A2 (analysis) — open.** The 20 000-track capped sweep was not run (≈20 h at the measured
   16.27 tracks/min); registered Open, not owner-only, in PRODUCT_SPEC §6.1/ROADMAP M4 exit 1.
-  Its quality half stays closed at the stated 12-track sample (TESTING §6.1).
-- **A15 (audit findings) — open.** The gate half is closed (weekly/PR-blocking `audit:check`);
-  the 41 listed findings remain, by five named upgrade groups (TESTING §12.1).
+  Its quality half stays closed at the stated 12-track sample (TESTING §6.1). The final
+  debt-fix commit on this branch does not close it and claims no closed register.
+- **A15 (audit findings) — closed 2026-12-12.** All five upgrade groups landed (tar/glob/
+  minimatch overrides, Vitest 4, css-what override, Zod 4) and `pnpm audit:check` reports
+  root 0 / mobile 0 findings; the 41 exceptions were deleted (TESTING §12.1).
 - **A14 (CI job table) — closed 2026-12-12.** TESTING §9 gained the missing `publish-image`
   row, verified against `ci.yml`'s job list.
-- **A20 (perf gate) — open.** `LOADTEST_FAIL_ON_MISS=1` must be scoped to the run step (the
-  seed step carries no verdicts) and `perf-report.json` uploaded on failure (TESTING §12.1).
-- **A21 (compose smoke) — open.** The nightly published-image `compose-smoke` job is defined;
-  its exact sequence has no recorded run on this tree (ready+token, seed 3 fixtures, Range 206).
+- **A20 (perf gate) — closed 2026-12-12.** `LOADTEST_FAIL_ON_MISS=1` is scoped to the run
+  step (the seed step split out, no flag) and `perf-report.json` is uploaded on failure;
+  deliberate-miss re-recorded on the fixed shape exits 1 (TESTING §12.1).
+- **A21 (compose smoke) — closed (local half) 2026-12-12.** The nightly `compose-smoke`
+  sequence ran locally against a locally built image on the shipped compose file: ready with
+  the login token, the three fixtures seeded, `Range` answered 206. Pulling the published
+  image and observing the hosted job stay owner-only (O9/O12, TESTING §12.1).
 - **A22 (docs rendering) — closed locally 2026-12-12.** `node scripts/check-mermaid.mjs --render`:
   8 blocks rendered with `@mermaid-js/mermaid-cli@11.12.0`, exit 0. Hosted observation stays O12.
-- **A23 (schemathesis) — open.** `scripts/seed-fixtures.ts`'s first local run is recorded in
-  TESTING §5 (exit 1, 20 unique failures to triage — not a green claim).
-- **A24 (Trivy) — open.** Trivy runs in the `image` job and on the pushed digest before signing;
-  the local baseline (55 fixable HIGH/CRITICAL worked to 0 on the rebuilt image, 2026-12-11,
-  SECURITY §9) is local evidence only — no hosted run observed yet.
-- **A26 (image upgrade) — open.** `scripts/upgrade-smoke.sh` proves a migration replay only;
-  the image-level cross-tag upgrade (old image → import → upgrade → ids unchanged + 206) and
-  its CI job are the exact missing steps (DEPLOYMENT §12.8, ROADMAP M2 exit 5).
-- **A6/A7 (contract examples) — open.** The readiness-503 example still invents
-  `storage.writable`; the cursor `q` gate accepts any non-empty string, not the recomputed
-  16-hex `queryFingerprint` (TESTING §12.1).
-- **A16 (ANALYZE proof) — open.** The mechanism and ARCHITECTURE §6 rule shipped; the
-  integration case through a real scan and the `bench:load` re-run are missing.
+- **A23 (schemathesis) — closed (local half) 2026-12-12, re-earned on two seeds.** Fresh
+  compose stacks from a HEAD-built image, pinned schemathesis 4.35.3: seed 101 exit 0
+  (86,728 cases passed) and seed 202 exit 0 (84,604 passed), 55/55 operations, four warnings
+  on both runs (TESTING §5/§12.1). The earlier single-seed green claim did not reproduce
+  independently (ST302 on DELETE /playlists) and is superseded by these two runs; the 404 is
+  documented behaviour with a per-operation allowance. Hosted observation stays owner-only O12.
+- **A24 (Trivy) — owner-only.** Trivy runs in the `image` job and on the pushed digest before
+  signing; the local baseline (55 fixable HIGH/CRITICAL worked to 0 on the rebuilt image,
+  2026-12-11, SECURITY §9) is local evidence only — the missing thing is one observed hosted
+  `image` run and one `publish-image` run, registered as O12 (TESTING §12.1).
+- **A26 (image upgrade) — closed (local half + nightly job) 2026-12-12.**
+  `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` ran locally green (ids unchanged,
+  migrations 5 → 11 stable across an api restart, Range 206); the nightly `upgrade-smoke`
+  job runs the same command across the latest two tags from its own checkout (the exact job
+  body re-run on this host, exit 0). ROADMAP M2 exit 5 is met except the dogfood-database
+  copy; that and the O3 real-install rollback are owner-only (DEPLOYMENT §12.8).
+- **A6/A7 (contract examples) — closed 2026-12-12.** The readiness-503 example matches the
+  shipped nested body and `ReadinessStatus` now describes both check states (database down
+  carries `detail`, no `latencyMs`; `detail` declared on jobs too); the cursor `q` gate
+  recomputes the 16-hex `queryFingerprint` (TESTING §12.1).
+- **A16 (ANALYZE proof) — closed 2026-12-12, browse-p95 re-run blocked.** The integration
+  case runs a real `import.scan` through a recording client (exactly one `ANALYZE` per bulk
+  table, none on a no-op rescan); a capped-stack `bench:load` re-run was not taken in this
+  pass and is recorded blocked, not claimed (TESTING §12.1).
 - **A28 (load-test overlay trap) — closed 2026-12-12.** DEPLOYMENT §11 names
   `deploy/loadtest/docker-compose.load.yml`; LOAD_TEST §7.3 points back.
-- **A8/A9/A13 (desktop visual/axe/reduced-motion) — open.** Baselines need re-taking from one
-  settled run (A8); a full 19/19 `pnpm test:e2e:desktop` recorded run is missing (A9, A13).
-- **A10/A11 (mobile accessibility/coverage) — open.** Guidelines are component-level, not
-  per-screen (A10); no `test:coverage` script makes the documented gate spelling reachable (A11).
+- **A8/A9/A13 (desktop visual/axe/reduced-motion) — A9/A13 closed 2026-12-12, A8 owner-only.**
+  A full `pnpm test:e2e:desktop` recorded run is 19/19 green (hidden window, accessibility-
+  manual included). A8 steps (2)–(3) stay owner-only: both faces are bundled and the guard
+  probes the bundled Bricolage, but the four baselines (taken while the stack resolved to
+  Inter) need re-taking on the bundled faces — until then `pnpm test:e2e:visual` is expected
+  to diff (TESTING §12.1).
+- **A10/A11 (mobile accessibility/coverage) — closed 2026-12-12.** A10: the per-screen
+  `assertTargetsAndContrast` pass in the design gate scans all 22 rendered screens (23
+  passed) beside the component-level Jest negative controls, and caught the album-card
+  `PlayButton` at 44 dp (now 48 dp). A11: `apps/mobile` carries `test:coverage` and the CI
+  `mobile` job runs it (TESTING §12.1).
 - **A17/A25/A27 — owner-only, not attempted in the sweeps.** Registered once in PRODUCT_SPEC
   §6.1 with the exact missing thing: on-device foreground-service pass (A17), PUID/PGID +
   matched-uid run on the production data directory (A25), restic `sftp:` restore against the
   owner's target (A27). The 2026-12-11 local/scratch evidence in DEPLOYMENT §12.3/§12.5 and
   TESTING §8.2 is the local half only and is no longer labelled closed for these three.
+- **Behaviour changes from the schemathesis triage (2026-12-12).** Undeclared methods answer
+  405 `method_not_allowed` with an `Allow` header (the code is in the contract's `Error.code`
+  enum and in API.md §5, with a desktop UI line); `OPTIONS` answers 200 + `Allow`
+  automatically before authentication. Two operations gained documented 409 responses and
+  others documented 400s; a non-multipart body on a multipart endpoint answers 415;
+  Postgres 22021 maps to 422 `validation_failed` (documented on `GET /search`); `startedAt`
+  accepts RFC 3339 offsets. Boundary limits: request headers capped at 64 KiB (431 beyond
+  it, SECURITY §7.5) and path-parameter length at 2048, so over-long ids answer the
+  documented 400 instead of a router 414. Tooling: Zod 4 and Vitest 4 in both workspaces
+  (A15 upgrade groups; behaviour unchanged beyond these lines).
 
 - **`domain/rules.ts` reaches the ADR-0010 100 % branch floor.**
   `apps/api/src/domain/rules.test.ts` (38 cases) drives every field, operator, artist branch

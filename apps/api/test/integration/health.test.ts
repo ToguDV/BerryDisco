@@ -5,9 +5,9 @@ import { call, createHarness, login, type Harness } from '../helpers.js';
 type ReadinessBody = {
   status: string;
   checks: {
-    database: { status: string; latencyMs?: number };
-    jobs: { status: string; queued?: number };
-    storage: { status: string };
+    database: { status: string; latencyMs?: number; detail?: string };
+    jobs: { status: string; queued?: number; detail?: string };
+    storage: { status: string; detail?: string };
   };
 };
 
@@ -46,6 +46,44 @@ describe('health endpoints', () => {
     expect(Object.keys(res.body.checks.database).sort()).toEqual(['latencyMs', 'status']);
     expect(Object.keys(res.body.checks.jobs).sort()).toEqual(['queued', 'status']);
     expect(Object.keys(res.body.checks.storage)).toEqual(['status']);
+  });
+
+  it('answers 503 with a down database carrying detail and no latencyMs (B2)', async () => {
+    // A separate harness whose pool is ended before the probe: the database and
+    // jobs checks both fail, storage stays up. Exact keys pin the schema states.
+    const h2 = await createHarness();
+    try {
+      const token2 = (await login(h2.baseUrl)).accessToken;
+      await h2.sql.end({ timeout: 5 });
+      const res = await call<{ error: { code: string; details: { readiness: ReadinessBody } } }>(
+        h2.baseUrl,
+        'GET',
+        '/health/ready',
+        { token: token2 },
+      );
+      expect(res.status).toBe(503);
+      const readiness = res.body.error.details.readiness;
+      expect(readiness.status).toBe('degraded');
+      expect(readiness.checks.database).toEqual({
+        status: 'down',
+        detail: 'database unreachable',
+      });
+      expect(readiness.checks.jobs).toEqual({
+        status: 'down',
+        detail: 'job table unreachable',
+        queued: 0,
+      });
+      expect(Object.keys(readiness.checks.storage)).toEqual(['status']);
+    } finally {
+      await h2.close().catch(() => undefined);
+    }
+  });
+
+  it('refuses a header block over the 64 KiB cap with 431 before routing (N3)', async () => {
+    const res = await fetch(`${h.baseUrl}/health`, {
+      headers: { 'x-pad': 'a'.repeat(70 * 1024) },
+    });
+    expect(res.status).toBe(431);
   });
 
   it('answers 405 method_not_allowed for a method outside the known set (A23/ST204)', async () => {

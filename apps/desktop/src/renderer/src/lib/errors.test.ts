@@ -36,6 +36,7 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['upload_already_completed', 'That upload already completed.'],
   ['server_unconfigured', 'No server is configured.'],
   ['forbidden', 'That action is not allowed.'],
+  ['method_not_allowed', 'That action is not allowed.'],
   ['some_code_the_client_has_not_met', 'The request did not complete.'],
 ];
 

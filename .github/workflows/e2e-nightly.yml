@@ -156,7 +156,10 @@ jobs:
   # import fixtures + a playlist, upgrade in place to the latest release image, and
   # assert ids unchanged, migrations applied once across an api restart, Range 206.
   # The sequence is `scripts/upgrade-smoke.sh --image <from> <to>` (same command run
-  # locally 2026-12-12, 0.1.0 -> 0.1.1 green).
+  # locally 2026-12-12, 0.1.0 -> 0.1.1 green). The script runs from this workflow's own
+  # checkout, never from a release tag: it builds the from-image from a `v$FROM` git
+  # worktree and the to-image from this tree, and the `--image` mode does not exist in
+  # the v0.1.0/v0.1.1 tag trees, so checking out `$TO` first would exit 127.
   upgrade-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -177,6 +180,4 @@ jobs:
           TO=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)
           FROM=$(git tag --list 'v[0-9]*' --sort=-v:refname | sed -n '2p')
           test -n "$TO" -a -n "$FROM" || { echo "need two release tags"; exit 1; }
-          git checkout "$TO"
-          pnpm install --frozen-lockfile
           bash scripts/upgrade-smoke.sh --image "${FROM#v}" "${TO#v}"

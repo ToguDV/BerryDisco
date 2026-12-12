@@ -2922,13 +2922,18 @@ export interface components {
                 database: {
                     /** @enum {string} */
                     status: "up" | "down";
-                    latencyMs: number;
+                    /** @description Present only when status is up. */
+                    latencyMs?: number;
+                    /** @description Present only when status is down. */
+                    detail?: string;
                 };
                 jobs: {
                     /** @enum {string} */
                     status: "up" | "down";
                     /** @description Pending jobs in the import queue. */
                     queued: number;
+                    /** @description Present only when status is down. */
+                    detail?: string;
                 };
                 storage: {
                     /** @enum {string} */
@@ -7243,6 +7248,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };

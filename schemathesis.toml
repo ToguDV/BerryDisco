@@ -44,7 +44,9 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "400", "401",
 
 [[operations]]
 include-name = "GET /search"
-checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "400", "401", "403", "404", "409", "429", "5xx"]
+# 422 is documented on the operation: a `q` Postgres cannot store (e.g. NUL)
+# maps to validation_failed, never a 500 (reproduced 2026-12-12, seed 101).
+checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "400", "401", "403", "404", "409", "422", "429", "5xx"]
 
 [[operations]]
 include-name = "PATCH /tracks/{trackId}"
@@ -61,6 +63,10 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "400", "401",
 [[operations]]
 include-name = "POST /playlists"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403", "404", "409", "422", "429", "5xx"]
+# The shipped rate limit legitimately answers 429 before the idempotency
+# check under fuzz volume (seed 101 rerun, 2026-12-12); without the header
+# the answer would be the documented 400.
+checks.missing_required_header.expected-statuses = ["400", "401", "403", "406", "415", "422", "428", "429"]
 
 [[operations]]
 include-name = "POST /auth/login"
@@ -93,6 +99,7 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403",
 [[operations]]
 include-name = "POST /uploads"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403", "404", "409", "415", "429", "5xx"]
+checks.missing_required_header.expected-statuses = ["400", "401", "403", "406", "415", "422", "428", "429"]
 
 [[operations]]
 include-name = "PATCH /playlists/{playlistId}"
@@ -125,6 +132,18 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403",
 [[operations]]
 include-name = "POST /uploads/{uploadId}/complete"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+# DELETE /playlists/{id} on a playlist that no longer exists answers the
+# documented 404 (openapi.yaml deletePlaylist). A stateful sequence can
+# legitimately reach that state — create, delete, then delete again, or an
+# idempotent create replaying the stored 201 for an already-deleted playlist
+# (API.md §4.4) — so ST302 "created resource not found" is documented
+# behaviour for this operation, reproduced independently 2026-12-12
+# (POST /playlists 201, DELETE answers 404 not_found). The check stays on
+# for every other operation.
+[[operations]]
+include-name = "DELETE /playlists/{playlistId}"
+checks.ensure_resource_availability.enabled = false
 
 # DELETE /uploads/{id} cancels (tombstone): the row stays readable with
 # status=cancelled by design (API.md §5), so use-after-free does not apply.

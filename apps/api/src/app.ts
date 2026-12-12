@@ -101,12 +101,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     genReqId: (req) => genRequestId(req.headers),
     requestIdHeader: 'x-request-id',
     bodyLimit: 1024 * 1024,
+    // Router guard against absurd path segments (SECURITY §7.5). 2048 keeps the
+    // bound while letting the handlers' own UUID validation answer the documented
+    // 400 for over-long fuzzed ids instead of Fastify's undocumented 414.
+    routerOptions: { maxParamLength: 2048 },
     exposeHeadRoutes: false,
   });
-  // Node's default 16 KiB header cap answers oversized `?ids=` lists with a bare
-  // 431 before routing (schemathesis ST201/ST103). Raise it so the app's own
-  // validation (400/422 envelope) is what answers instead.
-  (app.server as unknown as { maxHeaderSize: number }).maxHeaderSize = 8 * 1024 * 1024;
+  // Node's default 16 KiB header cap is below the largest documented request:
+  // a 200-id delete batch URL is ~8 KB on its own. 64 KiB covers every
+  // documented request with room to spare while still bounding per-connection
+  // header buffering (SECURITY §7.5). Larger requests answer 431 before routing;
+  // contract-sized oversized lists (101 ids) still answer the app's 400 envelope.
+  (app.server as unknown as { maxHeaderSize: number }).maxHeaderSize = 64 * 1024;
 
   app.decorate('berryRoutes', [] as { method: string; url: string }[]);
   app.addHook('onRoute', (route) => {

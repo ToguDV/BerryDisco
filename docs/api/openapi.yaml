@@ -3316,6 +3316,8 @@ paths:
                   message: Search is not available on this server.
                   details: {reason: search_not_implemented, milestone: M3}
                   requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0f
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
         "429":
           $ref: '#/components/responses/RateLimited'
         "500":
@@ -6025,16 +6027,18 @@ components:
           properties:
             database:
               type: object
-              required: [status, latencyMs]
+              required: [status]
               properties:
                 status: {type: string, enum: [up, down]}
-                latencyMs: {type: integer, minimum: 0}
+                latencyMs: {type: integer, minimum: 0, description: Present only when status is up.}
+                detail: {type: string, description: Present only when status is down.}
             jobs:
               type: object
               required: [status, queued]
               properties:
                 status: {type: string, enum: [up, down]}
                 queued: {type: integer, minimum: 0, description: Pending jobs in the import queue.}
+                detail: {type: string, description: Present only when status is down.}
             storage:
               type: object
               required: [status]
