@@ -162,7 +162,13 @@ multi-library or folder watching.
    available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
    [`../qa/TESTING.md`](../qa/TESTING.md) §8.4.*
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
-   `0.x` snapshot against a copy of the dogfood database.
+   `0.x` snapshot against a copy of the dogfood database. *Measured so far (migration replay
+   only, 2026-12-11): `scripts/upgrade-smoke.sh v0.1.0` applies the HEAD schema over a v0.1.0
+   database with the user id unchanged and a second run a no-op ([DEPLOYMENT §12.3](../ops/DEPLOYMENT.md)).
+   **Not met (A26, open):** no run has built a v0.1.0 image, imported tracks/a playlist, rebuilt
+   as the next 0.x, upgraded in place and asserted unchanged ids plus a `Range` 206, and no CI
+   job performs one. Command when built: `scripts/upgrade-smoke.sh --image` (mode does not exist
+   yet); the dogfood-database half additionally needs the owner's database copy.*
 6. The playlist flow from AC-26/AC-27 is demonstrated on both clients against the production
    image: create, add 10 tracks, reorder, define rules, restart the stack, order and membership
    unchanged.
@@ -281,9 +287,12 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   (`ANALYSIS_WINDOW_SECONDS`, default 20 — the longest window measured above exit criterion
   1's 13.19 tracks/min under the cap: 16.26 tracks/min capped bench, 16.27 tracks/min through
   the capped pipeline; window 30 measured 12.00 and window 60 6.56 tracks/min capped). The
-  22 050 Hz candidate was rejected (probe BPM 74.9 vs 112.0 at 44.1 kHz). Feature quality is
-  unmeasured for every window length, so the default rests on the criterion's rate, not on
-  summarisation quality (TESTING.md §6.1).*
+  22 050 Hz candidate was rejected (probe BPM 74.9 vs 112.0 at 44.1 kHz). Feature quality at the
+  20 s default was then measured on a stated sample (2026-12-11, TESTING §6.1): 12 real MP3s
+  (11 music + 1 ambient control), median |ΔBPM| window-20 vs whole-file 0.2 on the music
+  tracks, 8/11 within 1.0 BPM, largest music disagreement 2.8 BPM (ambient control 16.4 BPM);
+  commands `pnpm bench:analysis --source <mp3> --count 1 --window 20` and `--window 300` per
+  track. Library-wide quality equivalence is not claimed.*
 - Transcode cache: `derived/transcode/{sha256}/{profile}.{ext}` for ALAC, APE, WMA, DSD; API serves
   or redirects; cache eviction by least-recently-used with a size cap. This milestone introduces
   the `media.derivative` queue and its consumer together — M1 ships neither.
@@ -314,8 +323,10 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    the capped pipeline** over 40 real 180 s files (143.8 s first→last `analyzed_at`, 40/40
    `done`), ≈23 400 tracks in 24 h against 19 000 needed — coverage in 24 h is **met at
    fixture scale** (one generated sine fixture; the full 20 000-track capped sweep, ≈20 h,
-   was not run — registered owner-only in [PRODUCT_SPEC §6.1](PRODUCT_SPEC.md) with the
-   missing artefact named, one completed capped sweep record. Quality check widened
+   was not run — registered **open (A2)** in [PRODUCT_SPEC §6.1](PRODUCT_SPEC.md) with the
+   missing artefact named, one completed capped sweep record (≈20 h wall-clock at
+   16.27 tracks/min: `pnpm seed:real` at `SEED_COUNT=20000` under the `deploy/loadtest`
+   overlay, sweep triggered by a worker restart; TESTING §6.1). Quality check widened
    2026-12-11 from three tracks to a stated sample of 12 real MP3s: on the 11 music
    tracks median |ΔBPM| window-20 vs whole-file is 0.2, 8/11 within 1.0 BPM, largest
    disagreement 2.8 BPM, plus one ambient control at 16.4 BPM — a stated-sample result,

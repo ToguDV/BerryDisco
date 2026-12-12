@@ -337,7 +337,10 @@ Either the target's definition or the limit has to move. Options, for the owner 
 schedule. A path that inserts thousands of rows in one transaction (`import.scan` of an existing
 folder, a future "organise library", the seeding above) leaves the planner on pre-import
 statistics, and §5 shows what that costs (42 ms vs 6.5 ms on the filtered track list). The worker
-should `ANALYZE` the affected tables at the end of a bulk import.
+now `ANALYZE`s the bulk-touched tables once at the end of a bulk import (`import.scan` when it
+imported or removed a row; `library.organise` when `moved > 0`; rule in ARCHITECTURE §6), proven
+by the unit statement-spy in `apps/worker/src/import-analyze.test.ts`. Still open (A16, TESTING
+§12.1): an integration case through a real scan, and a `pnpm bench:load` browse-p95 re-run.
 
 ### 7.3 The overlay needs Postgres on a non-internal network
 
@@ -346,7 +349,9 @@ container attached only to an internal network is never programmed — Docker ke
 `HostConfig` but `docker port` printed nothing and `127.0.0.1:18182` refused connections. The
 overlay attaches Postgres to `app` as well for the run. This is a property of the shipped compose
 file that anyone trying to expose Postgres for a load test or a `psql` session will hit; the
-production file is deliberately left alone.
+production file is deliberately left alone. The operator trap row for this symptom is
+[DEPLOYMENT §11](../ops/DEPLOYMENT.md) (closed 2026-12-12, A28: that row now names
+`deploy/loadtest/docker-compose.load.yml` as the override to copy).
 
 ### 7.4 A command for the root `package.json` (closed)
 

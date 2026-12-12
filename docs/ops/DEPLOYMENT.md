@@ -615,7 +615,7 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | API restart-loops, log says `Fatal: password authentication failed for user "berrydisco"` | `pgdata` was initialised with a different `POSTGRES_PASSWORD`. Postgres reads that variable only on first init; editing `.env` afterwards does not change the role's password | Fresh install (no data worth keeping): `docker compose down -v`, then `up -d` again. Existing database: `docker compose exec postgres psql -U berrydisco -d postgres -c "ALTER USER berrydisco WITH PASSWORD '…'"` with the value from `.env` |
 | `caddy` fails to start: `failed to bind host port 0.0.0.0:80/tcp: address already in use` | something else on the host owns port 80 or 443 | stop it, or publish Caddy on other ports and front it from whatever already owns 80/443 (§5) |
 | Worker up, imports never start, API log shows no `migrations applied` | API is crash-looping on a config error, so `worker` waits on `service_healthy` forever | `docker compose logs api \| head -20`, fix `.env` |
-| Published Postgres port refuses connections (`docker port` empty, `127.0.0.1:<port>` refused) while `docker ps` shows the container up | `dbnet` is `internal: true`: a published port on a container attached only to an internal network is never programmed by Docker (the binding stays in `HostConfig`, nothing listens) | Attach Postgres to a non-internal network for the session that needs the port — a compose override adding `app` to the `postgres` service's networks (the workaround in [`LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.3) — or use `docker compose exec postgres psql`. The shipped `internal: true` wiring is deliberate: the DB gets no route off the host |
+| Published Postgres port refuses connections (`docker port` empty, `127.0.0.1:<port>` refused) while `docker ps` shows the container up | `dbnet` is `internal: true`: a published port on a container attached only to an internal network is never programmed by Docker (the binding stays in `HostConfig`, nothing listens) | Attach Postgres to a non-internal network for the session that needs the port — copy `deploy/loadtest/docker-compose.load.yml` as the override (it adds `app` to the `postgres` service's networks; the worked example is [`LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.3) — or use `docker compose exec postgres psql`. The shipped `internal: true` wiring is deliberate: the DB gets no route off the host |
 
 ## 12. What has been verified, and with which numbers
 
@@ -795,7 +795,7 @@ this tree and a scratch Postgres:
   `Fatal: EACCES: permission denied, mkdir '/data/library'`, exit 1. That is the §11 symptom
   exactly, and the fix remains §11's (`chown` the data tree to the container uid): the image
   cannot fix ownership it does not have.
-- **Matched uid end-to-end (A25 closed on this evidence):** a data directory owned `1001:1001`
+- **Matched uid end-to-end (A25 local half; the production run is owner-only, PRODUCT_SPEC §6.1):** a data directory owned `1001:1001`
   with the container run as `1001:1001` created `library`/`inbox`/`derived` owned `1001:1001`;
   one fixture uploaded through `POST /uploads` → chunk `PUT` (204) → `complete` (202) →
   import `succeeded`, the imported file owned `1001:1001`, `GET /tracks/{id}` 200; after
@@ -811,7 +811,7 @@ this tree and a scratch Postgres:
 - **restic `s3:` backend:** init/backup/restore against a scratch S3 endpoint (Moto on
   loopback; the MinIO image pull was denied by this host's registry mirror) with the restored
   file's sha256 identical (`7914d348…1041`).
-- **restic `sftp:` backend (A27 verified, §12.5):** `deploy/backup.sh` with
+- **restic `sftp:` backend (A27 local half, §12.5; the owner's-target run is owner-only, PRODUCT_SPEC §6.1):** `deploy/backup.sh` with
   `RESTIC_REPOSITORY=sftp:backup@127.0.0.1:/upload` against a containerised SFTP server
   (`atmoz/sftp`, key auth) completed init/db/library/check; restoring the library snapshot
   reproduced the backed-up track with sha256 identical (`b68120c4…aa10`).

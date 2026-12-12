@@ -15,25 +15,47 @@ section claims either is tested or signed.
 
 ### Added
 
-- **Second-pass debt findings closed or honestly re-stated (2026-12-11).** The register in
-  TESTING §12.1 no longer labels unrun work closed: the audit row splits into a closed gate
-  half and an open findings half naming the five upgrade groups (41 advisories remain);
-  the image-level upgrade (A26) is recorded open with the exact missing run and the
-  20 000-track analysis sweep (A2) is registered owner-only (PRODUCT_SPEC §6.1: one
-  completed capped sweep record; its quality half is closed at a stated 12-track sample,
-  TESTING §6.1), while PUID/PGID mismatch + matched-uid upload/restart (A25)
-  and restic `sftp:` backup/restore with a sha256-matching restore (A27) are now evidenced
-  in DEPLOYMENT §12.3/§12.5. New gates: Trivy in the `image` job and on the pushed digest
-  before signing (A24; first local baseline 55 fixable HIGH/CRITICAL worked to 0 on the
-  rebuilt image 2026-12-11 by upgrading the Debian base packages and removing Node's
-  bundled npm toolchain from the shipped image, SECURITY §9), a
-  nightly published-image compose smoke (A21), full `mmdc` rendering in the docs job
-  (A22, which caught and fixed one diagram parse error), and a deterministic
-  `scripts/seed-fixtures.ts` whose first local Schemathesis run is recorded in TESTING §5
-  (exit 1, 20 unique failures to triage — not a green claim, A23). Mobile accessibility
-  now asserts all three guidelines with negative controls (A10), the desktop
-  reduced-motion assertion checks computed durations (A13), and TESTING §8.2/§8.4 describe
-  the shipped upload foreground service instead of a seam (A17).
+- **Register re-stated after the second-pass sweeps (2026-12-12).** TESTING §12.1 now carries
+  one row per A-number in one unambiguous state (Closed with date, evidence and command;
+  Owner-only, registered once in PRODUCT_SPEC §6.1; or Open with the exact missing step).
+  One bullet per concern follows; no sweep-rejected claim below is labelled closed.
+- **A2 (analysis) — open.** The 20 000-track capped sweep was not run (≈20 h at the measured
+  16.27 tracks/min); registered Open, not owner-only, in PRODUCT_SPEC §6.1/ROADMAP M4 exit 1.
+  Its quality half stays closed at the stated 12-track sample (TESTING §6.1).
+- **A15 (audit findings) — open.** The gate half is closed (weekly/PR-blocking `audit:check`);
+  the 41 listed findings remain, by five named upgrade groups (TESTING §12.1).
+- **A14 (CI job table) — closed 2026-12-12.** TESTING §9 gained the missing `publish-image`
+  row, verified against `ci.yml`'s job list.
+- **A20 (perf gate) — open.** `LOADTEST_FAIL_ON_MISS=1` must be scoped to the run step (the
+  seed step carries no verdicts) and `perf-report.json` uploaded on failure (TESTING §12.1).
+- **A21 (compose smoke) — open.** The nightly published-image `compose-smoke` job is defined;
+  its exact sequence has no recorded run on this tree (ready+token, seed 3 fixtures, Range 206).
+- **A22 (docs rendering) — closed locally 2026-12-12.** `node scripts/check-mermaid.mjs --render`:
+  8 blocks rendered with `@mermaid-js/mermaid-cli@11.12.0`, exit 0. Hosted observation stays O12.
+- **A23 (schemathesis) — open.** `scripts/seed-fixtures.ts`'s first local run is recorded in
+  TESTING §5 (exit 1, 20 unique failures to triage — not a green claim).
+- **A24 (Trivy) — open.** Trivy runs in the `image` job and on the pushed digest before signing;
+  the local baseline (55 fixable HIGH/CRITICAL worked to 0 on the rebuilt image, 2026-12-11,
+  SECURITY §9) is local evidence only — no hosted run observed yet.
+- **A26 (image upgrade) — open.** `scripts/upgrade-smoke.sh` proves a migration replay only;
+  the image-level cross-tag upgrade (old image → import → upgrade → ids unchanged + 206) and
+  its CI job are the exact missing steps (DEPLOYMENT §12.8, ROADMAP M2 exit 5).
+- **A6/A7 (contract examples) — open.** The readiness-503 example still invents
+  `storage.writable`; the cursor `q` gate accepts any non-empty string, not the recomputed
+  16-hex `queryFingerprint` (TESTING §12.1).
+- **A16 (ANALYZE proof) — open.** The mechanism and ARCHITECTURE §6 rule shipped; the
+  integration case through a real scan and the `bench:load` re-run are missing.
+- **A28 (load-test overlay trap) — closed 2026-12-12.** DEPLOYMENT §11 names
+  `deploy/loadtest/docker-compose.load.yml`; LOAD_TEST §7.3 points back.
+- **A8/A9/A13 (desktop visual/axe/reduced-motion) — open.** Baselines need re-taking from one
+  settled run (A8); a full 19/19 `pnpm test:e2e:desktop` recorded run is missing (A9, A13).
+- **A10/A11 (mobile accessibility/coverage) — open.** Guidelines are component-level, not
+  per-screen (A10); no `test:coverage` script makes the documented gate spelling reachable (A11).
+- **A17/A25/A27 — owner-only, not attempted in the sweeps.** Registered once in PRODUCT_SPEC
+  §6.1 with the exact missing thing: on-device foreground-service pass (A17), PUID/PGID +
+  matched-uid run on the production data directory (A25), restic `sftp:` restore against the
+  owner's target (A27). The 2026-12-11 local/scratch evidence in DEPLOYMENT §12.3/§12.5 and
+  TESTING §8.2 is the local half only and is no longer labelled closed for these three.
 
 - **`domain/rules.ts` reaches the ADR-0010 100 % branch floor.**
   `apps/api/src/domain/rules.test.ts` (38 cases) drives every field, operator, artist branch
