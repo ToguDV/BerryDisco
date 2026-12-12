@@ -570,6 +570,17 @@ section claims either is tested or signed.
 
 ### Fixed
 
+- **The `apk`/`apk-release` pair no longer serialises ~39 min of CI wall clock (2026-12-12).**
+  Investigation of a job that looked stuck on the PR #30 run: `apk-release` was never hung, it is
+  green and simply slow — 20m11s, of which 20m09s is `assembleRelease` (48 CMake tasks compiling
+  six native modules for four ABIs, plus 97 s of R8). Chained after `apk` (17m50s, the same six
+  modules in debug), the two cost ~39 min per PR touching the client. They are independent build
+  types and neither consumes the other's artefact, so `apk-release` now needs `mobile` and runs
+  concurrently; an unchanged client still skips both, because a skipped need skips its dependent.
+  The 4-ABI build is deliberate: narrowing `-PreactNativeArchitectures` would be ~4x faster and
+  stop gating 32-bit ARM and x86 breakage, which then only the tag-only `android-package` would
+  catch (CI_CD §4 table, TESTING §2/§9). CI_CD §6's list of producible check names also gains the
+  missing `apk`.
 - **PR #30's three red CI checks resolved (2026-12-12).** (1) `contract-breaking`: the
   `method_not_allowed` response-enum widening is waived finding-by-finding in
   `scripts/oasdiff-err-ignore.txt` (260 findings, rationale in its header; a new enum value

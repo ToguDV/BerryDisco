@@ -511,11 +511,16 @@ jobs:
   # The release compile is the only step that runs R8/resource shrinking, so it catches a
   # keep-rule mistake that the debug APK cannot. It stays advisory (continue-on-error) because it
   # is not the shipping artefact: the signed release APK is built by `android-package` below on
-  # a tag or dispatch, and the Play upload is still manual (docs/ops/CI_CD.md §9). Depends on
-  # `apk`, so it is skipped, not failed, when the client is unchanged.
+  # a tag or dispatch, and the Play upload is still manual (docs/ops/CI_CD.md §9).
+  #
+  # `needs: mobile`, not `needs: apk`: the two are independent build types of the same generated
+  # project, and neither consumes the other's artefact. Chaining them made the pair serial and
+  # cost ~39 min of wall clock per PR touching the client (measured 2026-12-12: apk 17m50s then
+  # apk-release 20m11s, almost all of it six native modules compiled for four ABIs; with an
+  # unchanged client both are still skipped, because a skipped need skips the dependent job).
   apk-release:
     runs-on: ubuntu-latest
-    needs: apk
+    needs: mobile
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
