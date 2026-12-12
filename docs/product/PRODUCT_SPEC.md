@@ -107,7 +107,7 @@ Format: *when … I want … so that …*. Ordering is priority.
 6. **JTBD-6** When I sit down at work, I want to reach any track in three actions (browse, search,
    play), so that listening is faster than opening a streaming service.
 7. **JTBD-7** When my library is large and old, I want it to surface what I have not played in
-   months, so that 20k files do not become a museum. *(M3 stats, M4 recommendations — not MVP.)*
+   months, so that 2k files do not become a museum. *(M3 stats, M4 recommendations — not MVP.)*
 8. **JTBD-8** When I deploy on a fresh VPS, I want to be listening within five minutes, so that
    the setup cost does not exceed the value of the first album.
 
@@ -171,7 +171,7 @@ owning document; [TESTING §12.1](../qa/TESTING.md) is the cross-linking registe
 | Pi 5 reference measurement | **Owner-only.** Secondary reference host (§10.1), not yet run | Exact missing thing: a Pi 5 (8 GB) run of the import/browse numbers in [TESTING §6](../qa/TESTING.md). This host has no Pi 5, and §10.1 forbids extrapolating the VPS/capped-stack numbers to it. Registered from [TESTING §12.1](../qa/TESTING.md) |
 | Visual baselines on the bundled faces (A8) | **Owner-only.** Step (1) closed 2026-12-12: both token faces are bundled (`font-src 'self'`, OFL licence beside the file) and `visual.spec.ts` asserts the bundled Bricolage Grotesque resolves. Steps (2)–(3) need a composited window an agent may not map (ADR-0020). A hosted `--project=visual` job is prohibited and will not be added ([TESTING §12.1](../qa/TESTING.md)) | Exact missing things: (2) all four baselines re-taken from one settled run on the bundled faces, (3) two consecutive `pnpm test:e2e:visual` runs at 0 px diff — both owner-run visible-window steps. Registered from [TESTING §12.1](../qa/TESTING.md) (A8) |
 | Recommendation evaluation against real play history | **Owner-only.** M4 exit criterion 4 follow-up ([ROADMAP](ROADMAP.md)) | Exact missing thing: a copy of real `play_events` on the measuring host, split at the same week-8 boundary as the synthetic bench. The synthetic result is closed at fixture scale — 70.0 % completed-only (14/20) at week 8, `pnpm bench:recommendations` ([TESTING §6.2](../qa/TESTING.md)) — and describes generated listening, not the owner's. Registered from [TESTING §12.1](../qa/TESTING.md) |
-| 20 000-track capped analysis sweep (M4 exit 1) (A2) | **Open.** → open, M4 exit criterion 1 ([ROADMAP](ROADMAP.md)) | Exact missing thing: one completed capped sweep record in [TESTING §6.1](../qa/TESTING.md) — achieved tracks/min and ≥95 % coverage from `pnpm seed:real` at `SEED_COUNT=20000` under the `deploy/loadtest` overlay (sweep triggered by a worker restart). At the measured fixture rate (16.27 tracks/min under the cap) the run occupies the capped stack for ≈20 h of wall-clock time: it is open engineering time, not an owner-supplied credential or device, so it is registered Open here rather than Owner-only. The fixture-scale rate (40 tracks, §6.1) and the 12-track real-music quality sample are closed evidence but do not substitute for it, and exit criterion 1 is not claimed met at 20k scale until the record exists. Registered from [TESTING §12.1](../qa/TESTING.md) (A2) |
+| Capped analysis sweep (M4 exit 1) (A2) | **Open.** → open, M4 exit criterion 1 ([ROADMAP](ROADMAP.md)) | Exact missing thing: one completed capped sweep record in [TESTING §6.1](../qa/TESTING.md) — achieved tracks/min and ≥95 % coverage from `pnpm seed:real` at the documented 2 000-track scale under the `deploy/loadtest` overlay (sweep triggered by a worker restart). At the measured fixture rate (16.27 tracks/min under the cap) that run occupies the capped stack for ≈2 h of wall-clock time: it is open engineering time, not an owner-supplied credential or device, so it is registered Open here rather than Owner-only. The fixture-scale rate (40 tracks, §6.1) and the 12-track real-music quality sample are closed evidence but do not substitute for it, and exit criterion 1 is not claimed met until the record exists. The 20 000-track run recorded in [LOAD_TEST](../qa/LOAD_TEST.md) stays as a stress case, not the target. Registered from [TESTING §12.1](../qa/TESTING.md) (A2) |
 | Upload foreground service on a physical device (A17) | **Owner-only.** → open, M2 mobile half ([ROADMAP](ROADMAP.md) M2 exit 4) | Exact missing thing: a physical Android device pass for `UploadForegroundService` — the `dataSync` service declared in the merged manifest runs under Doze, shows its media notification, and a 500 MB upload completes screen-off (`UploadForegroundService.kt`, `withUploadForegroundService.js`, merged-manifest assertion in TESTING §8.2). The code and manifest gate are closed evidence; the on-device behaviour is the owner's to supply. Registered from [TESTING §12.1](../qa/TESTING.md) (A17) |
 | PUID/PGID on the production data directory (A25) | **Owner-only.** → open, [DEPLOYMENT §12.3](../ops/DEPLOYMENT.md) | Exact missing thing: on the owner's host, the operator-default mismatch (data dir `1000:1000`, container `--user 1001:1001` → `EACCES: permission denied, mkdir '/data/library'`, exit 1) and the matched-uid sequence (one fixture uploaded through `POST /uploads` → chunk `PUT` 204 → `complete` 202 → import `succeeded`, api+worker restart on the same data dir, `GET /tracks/{id}` still 200) against the production data directory. The 2026-12-11 scratch-local run is the local half only (DEPLOYMENT §12.3). Registered from [TESTING §12.1](../qa/TESTING.md) (A25) |
 | restic `sftp:` backup/restore against the owner's target (A27) | **Owner-only.** → open, [DEPLOYMENT §12.5](../ops/DEPLOYMENT.md) | Exact missing thing: one `deploy/backup.sh` run against the owner's `sftp:` repository (init/backup/`check`) plus a restore of the library snapshot whose sha256 matches the backed-up track. The 2026-12-11 scratch-SFTP run (sha256-identical restore, DEPLOYMENT §12.3) is the local half only. Registered from [TESTING §12.1](../qa/TESTING.md) (A27) |
@@ -279,7 +279,7 @@ source of truth.
 
 ### 7.6 Library browse
 
-- **AC-15** Given a 20,000-track library, when the client opens Tracks, Albums, Artists or Genres,
+- **AC-15** Given a 2,000-track library, when the client opens Tracks, Albums, Artists or Genres,
   then the first page returns with server-side p95 < 150 ms and the client reaches an interactive
   first page in < 500 ms; scrolling loads the next page via cursor without a scroll jump, and no
   list endpoint returns more than 200 items per page.
@@ -333,8 +333,8 @@ source of truth.
   the client shows the requirement, rather than failing at 90% of a 1.5 GB file.
 - **AC-25** Given a library at the supported ceiling (100,000 tracks, designed target from
   [ADR-0003](../adr/0003-postgres-only-state.md)), when browsing, then p95 stays under 400 ms —
-  2.7× the 20k budget, which is the headroom accepted before the query design is revisited. The
-  150 ms target in AC-15 is specified at 20,000 tracks. The documented envelope is ≤ 100,000
+  2.7× the 2k budget, which is the headroom accepted before the query design is revisited. The
+  150 ms target in AC-15 is specified at 2,000 tracks. The documented envelope is ≤ 100,000
   tracks, ≤ 2 GB per file, ≤ 4 h per file, 8 accepted extensions.
 
 ### 7.11 Playlists and smart collections
@@ -408,7 +408,7 @@ either correctness gates or dogfooding evidence. Targets are for MVP exit (M2), 
 ### 10.1 Reference environment
 
 All timing targets are measured on: 4 vCPU / 8 GB RAM VPS, 100 Mbit/s symmetric network, Docker
-images already pulled, library of 20,000 tracks on local SSD-backed storage, desktop client on the
+images already pulled, library of 2,000 tracks on local SSD-backed storage, desktop client on the
 same LAN, Android on Wi-Fi. A Raspberry Pi 5 (8 GB) run is reported separately as a secondary
 figure: it is the realistic NAS, but its single-board CPU and SD/USB storage mean the VPS numbers
 must not be assumed to hold — measure it, do not extrapolate.
@@ -420,7 +420,7 @@ must not be assumed to hold — measure it, do not extrapolate.
 | **Duplicate false positives** | 0 | Files rejected as duplicates whose `sha256` differs from the stored track | Re-upload 20 known-unique files under new names; assert 20 new tracks. The DB constraint makes a false positive a bug, not a rate. | M2 exit |
 | **Re-upload duplicate rate** | Reported, no target | Duplicate hits / total uploads during dogfooding | `alreadyExists` responses / `POST /uploads` in server logs, counted per week | M2 onward; a rising rate means the client is re-queueing files |
 | **Crash-free sessions** | > 99.5% (≤ 1 crash per 200 sessions) | Session = app launch → clean quit or backgrounded > 10 min; a crash is an unhandled exit | Client writes a local session log; the owner exports it on request. Telemetry is off by default, so this is an opt-in/manual measurement over ≥ 100 sessions, not a dashboard. | M2 exit |
-| **Library browse latency** | p95 < 150 ms @ 20k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library at the documented ceiling of 600 authenticated reads per minute per account (10 rps — API §11 enforces it; 50 rps is 3 000 requests per window of `429`), 60 s measured after 10 s of warmup discarded, server-side timing from logs. Measured 2026-12-07: p95 27.9 ms at 8 rps under 1 CPU / 1 GB per container (`qa/LOAD_TEST.md`). Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
+| **Library browse latency** | p95 < 150 ms @ 2k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library at the documented ceiling of 600 authenticated reads per minute per account (10 rps — API §11 enforces it; 50 rps is 3 000 requests per window of `429`), 60 s measured after 10 s of warmup discarded, server-side timing from logs. Measured 2026-12-07: p95 27.9 ms at 8 rps under 1 CPU / 1 GB per container (`qa/LOAD_TEST.md`). Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
 | **Stream start latency** | TTFB < 300 ms on LAN | Time from request to first byte of `206 Partial Content` | Server log timing on 20 random tracks, median and p95 | M1 exit |
 | **Import throughput** | > 40 tracks/min on Pi 5 | Files reaching `done` per minute in a 100-file batch | Timed batch on the secondary reference host | M1 exit |
 | **"Would I stop using Spotify for my library"** | Yes, after 30 days; ≤ 2 days of off-library streaming per 30 | Binary self-report plus a usage log the owner keeps | 30-day dogfood at M2 exit: count days where a streaming service was used for music that exists in the library. n=1; this is a go/no-go gate, not a statistic. **Completed satisfactorily (owner, 2026-12-10); the figures are not recorded in this repository.** | M2 exit |

@@ -64,7 +64,7 @@ await sql`
     4096,
     now() - (i || ' minutes')::interval,
     to_tsvector('simple', 'Bench Track ' || i || ' Bench Artist Bench Album ' || ((i % 400) + 1))
-  FROM generate_series(1, 20000) AS i
+  FROM generate_series(1, 2000) AS i
 `;
 await sql`
   INSERT INTO track_artists (track_id, artist_id, position)

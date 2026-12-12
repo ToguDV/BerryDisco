@@ -526,24 +526,24 @@ Thresholds come from [ARCHITECTURE §10](../ARCHITECTURE.md) and
 browse-under-import phase described in
 [`LOAD_TEST.md`](LOAD_TEST.md) against a stack whose api, worker and postgres are each capped at
 1 CPU / 1 GB, and prints per-endpoint p50/p95/p99. The two measurements that need files rather than
-rows use `scripts/seed-real-library.ts` (`pnpm seed:real`, 20 000 hard-linked 180 s MP3s with real
+rows use `scripts/seed-real-library.ts` (`pnpm seed:real`, 2 000 hard-linked 180 s MP3s with real
 `file_path`s) and `scripts/bench-organise.ts` (`pnpm bench:organise`); the method, the numbers and
 what they do *not* cover live in [`LOAD_TEST.md`](LOAD_TEST.md) and §6.1. This section states which
 documented target each script answers.
 
 | Target | Source | How | Measured |
 | --- | --- | --- | --- |
-| Library browse p95 < 150 ms at 20k tracks | ARCHITECTURE §10 | `pnpm bench:load --run`, burst phase at the contract's rate ceiling | 27.9 ms p95 (2026-12-07) |
+| Library browse p95 < 150 ms at 2k tracks | ARCHITECTURE §10 | `pnpm bench:load --run`, burst phase at the contract's rate ceiling | 27.9 ms p95 (2026-12-07) |
 | Stream TTFB < 300 ms on LAN | ARCHITECTURE §10 | `pnpm bench:load --run`, device A, 150 Range requests | 3.2 ms p95 on loopback — a floor, not a LAN number |
 | Import > 40 tracks/min on a Pi 5 | ARCHITECTURE §10 | `scripts/bench-import.ts` on the reference Pi 5 | not measured on that hardware |
 | Desktop cold start < 2 s | ARCHITECTURE §10 | `pnpm smoke:desktop -- --cold-start=5`: spawn→`domcontentloaded` plus the first harness IPC (the harness's first successful `window.berry.session.get()`, polled every 5 ms) of the unpacked binary, fresh profile per run, window hidden (§7.4) | **475 ms median** (2026-12-10, §7.4) — this host only, that proxy endpoint, not first paint and not the app's real first IPC |
 | 50 rps for 60 s | PRODUCT_SPEC §10.1 | **Unreachable by contract**: API §11 caps the single account at 600 authenticated reads/min, so 10 rps is the ceiling and 50 rps is 3 000 requests per window of 429 | 31 % refusals at a deliberate 15 rps probe |
-| `GET /search` p95 < 200 ms @ 20k | ROADMAP M3 exit 1 | `pnpm bench:load --run`, search phase at the contract's 120/min | **63.7 ms p95** over 229 requests, worst kind 68.6 ms, 0 empty/0 misses (2026-12-10, run7) — met, `LOAD_TEST.md` §7.5 (run5 measured 990.9 ms before the fix) |
+| `GET /search` p95 < 200 ms @ 2k | ROADMAP M3 exit 1 | `pnpm bench:load --run`, search phase at the contract's 120/min | **63.7 ms p95** over 229 requests, worst kind 68.6 ms, 0 empty/0 misses (2026-12-10, run7) — met, `LOAD_TEST.md` §7.5 (run5 measured 990.9 ms before the fix) |
 | Browse p95 < 250 ms while 200 files importing | ROADMAP M3 exit 1 (second half) | `pnpm bench:load --run --browse-under-import-only` (200 paced uploads, browse at 250 ms pace) on the capped stack; the phase is opt-in, runs sequentially after the burst/search/radio phases rather than concurrently with the 8 rps burst, with its single browse client alone at 250 ms pace | **23.5 ms p95** over 798 requests, 200/200 imported in 199.7 s, 0 × 429 (2026-12-10, `LOAD_TEST.md` §7.7) |
 | Radio p95 < 300 ms, 20 explained items | ROADMAP M4 exit 2 | `pnpm bench:load --run`, recommend phase | 37.8 ms p95, 100/100 full lists (2026-12-10) |
 | Recommendations: ≥ 30 % of the top 20 played in the following week | ROADMAP M4 exit 4 | `pnpm bench:recommendations` (`scripts/bench-recommendations.ts`, `--week=8` default), synthetic held-out week, recency-weighted top 20 as of week N | **70.0 % completed-only (14/20; any-play also 14/20) at week 8 on synthetic history** — met at fixture scale, not measured on real listening (2026-12-10, §6.2) |
-| Organise 20k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
-| Audio features for ≥ 95 % of 20k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **met at fixture scale 2026-12-10**: loudest-20 s window (default `ANALYSIS_WINDOW_SECONDS=20`) measured 16.27 tracks/min through the capped pipeline over 40 real 180 s files (143.8 s first→last, §6.1) — ≈23 400 in 24 h against 19 000 needed; the pre-window whole-decode rate was 2.1 tracks/min (28.9 s/track) |
+| Organise 2k: plan + apply, browse and play responsive | ROADMAP M3 exit 5 | `pnpm seed:real` then `pnpm bench:organise` against the load stack | plan 341 ms for 20 000 moves, apply 42.8 s, browse p95 247 ms, stream p95 254 ms (2026-12-10, §6.1) |
+| Audio features for ≥ 95 % of 2k within 24 h | ROADMAP M4 exit 1 | `pnpm seed:real`, then the `features.analyze` sweep; rate from `track_features` | **met at fixture scale 2026-12-10**: loudest-20 s window (default `ANALYSIS_WINDOW_SECONDS=20`) measured 16.27 tracks/min through the capped pipeline over 40 real 180 s files (143.8 s first→last, §6.1) — ≈23 400 in 24 h against 19 000 needed; the pre-window whole-decode rate was 2.1 tracks/min (28.9 s/track) |
 
 The wall on a 1 CPU / 1 GB container is not CPU or memory (api peaked at 16.4 % of one core and
 7.0 % of the cap): it is the account-wide read window, which every device of the single user

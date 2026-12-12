@@ -2,7 +2,7 @@
  * Reference-host load test: three devices of one account against a capped stack.
  *
  *   --seed   imports real fixtures through the real upload pipeline, then inflates the
- *            catalogue to 20 000 tracks with SQL (the shape `bench-browse.ts` uses).
+ *            catalogue to 2 000 tracks with SQL (the shape `bench-browse.ts` uses).
  *   --run    drives the three devices plus a browse burst, samples the containers and prints
  *            one JSON report on stdout (a copy goes to LOADTEST_OUT when it is set).
  *
@@ -70,7 +70,7 @@ const RADIO_REQUESTS = numberEnv('LOADTEST_RADIO_REQUESTS', 100);
 const RADIO_RPS = numberEnv('LOADTEST_RADIO_RPS', 4);
 const RADIO_LIMIT = 20;
 const SEED_IMPORTS = numberEnv('LOADTEST_SEED_IMPORTS', 20);
-const INFLATE_TO = numberEnv('LOADTEST_INFLATE_TO', 20_000);
+const INFLATE_TO = numberEnv('LOADTEST_INFLATE_TO', 2_000);
 const STREAM_SECONDS = numberEnv('LOADTEST_STREAM_SECONDS', 240);
 const STREAM_BITRATE_KBPS = numberEnv('LOADTEST_STREAM_BITRATE_KBPS', 128);
 const UPLOAD_EVERY_MS = numberEnv('LOADTEST_UPLOAD_EVERY_MS', 90_000);

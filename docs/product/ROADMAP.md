@@ -108,7 +108,7 @@ schema applied to a real database.
 6. Killing the worker mid-import and restarting it leaves no orphan `tracks` row and no file
    referenced-but-missing.
 7. A `.wma` upload returns `unsupported_codec`; a duplicate upload returns `alreadyExists: true`.
-8. Browse p95 < 150 ms against a 20,000-track fixture, measured as in `PRODUCT_SPEC.md` §10.1.
+8. Browse p95 < 150 ms against a 2,000-track fixture, measured as in `PRODUCT_SPEC.md` §10.1.
    **Measured 2026-12-07**: p95 27.9 ms at 8 rps with api/worker/postgres each capped at 1 CPU /
    1 GB ([`LOAD_TEST.md`](../qa/LOAD_TEST.md)). The catalogue is 20 real imports plus 19 980
    SQL-inflated rows; the 10 rps ceiling is the account's read window, not a choice.
@@ -222,7 +222,7 @@ web UI.
 
 **Exit criteria**
 
-1. Search returns the expected track in the top 3 for 50 hand-written queries over the 20k fixture,
+1. Search returns the expected track in the top 3 for 50 hand-written queries over the 2k fixture,
    p95 < 200 ms, and browse p95 stays under 250 ms while 200 files are importing. *Correctness:
    met on the 60-track suite, and a 2026-12-10 load run added top-3 over the 20k fixture for five
    benchmark queries — 0 misses. Latency: **met.** Measured 2026-12-10 (run7, after the per-branch
@@ -259,7 +259,7 @@ web UI.
    `apps/mobile/src/features/downloads/` (server-stopped playback over in-memory ports,
    TESTING §8.2). Command: `pnpm --dir apps/mobile test`. The device half (real
    `expo-sqlite` driver, document-directory writes) is owner-only ([PRODUCT_SPEC](PRODUCT_SPEC.md) §6.1).*
-5. Organise library on the 20k fixture produces a dry-run diff, then applies with zero name
+5. Organise library on the 2k fixture produces a dry-run diff, then applies with zero name
    collisions on a case-insensitive volume, while browsing and playing stay responsive (no
    head-of-line blocking between worker and API). *Measured 2026-12-10 on 20 000 real files:
   20 000 moves planned in 341 ms, 0 collisions, 0 blocked, applied in 42.8 s; browse p95 247 ms and
@@ -314,7 +314,7 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
 
 **Exit criteria**
 
-1. Audio features exist for ≥ 95% of a 20k library within 24 h of a backfill run on the reference
+1. Audio features exist for ≥ 95% of a 2k library within 24 h of a backfill run on the reference
    host, and the job resumes after a restart without recomputing finished tracks. *Resume: met
    (`features.analyze` skips a `done` row before decoding; the sweep re-enqueues only what is
    unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through

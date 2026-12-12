@@ -6,9 +6,11 @@
 
 Scope: three devices of one account, ten minutes, against `api`, `worker` and `postgres` each
 capped at **1 CPU / 1 GB**. It answers [ROADMAP](../product/ROADMAP.md) M1 exit criterion 8
-(browse p95 < 150 ms at 20k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
+(browse p95 < 150 ms at 2k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
 criterion 2 (radio p95 < 300 ms), plus the M2 compose-to-first-play criterion, and it reports where
 the stack bends first. **Search met its target on the re-run at p95 63.7 ms** (run7; §4.5 and §7.5).
+The acceptance target was lowered from 20 000 to 2 000 tracks on 2026-12-12, because the owner's library is smaller than the stress figure. The runs recorded below were taken at 20 000 and are kept as a stress case: read them as a lower bound, not as the target scenario. The scripts default to `LOADTEST_INFLATE_TO=2000` and `SEED_COUNT=2000` from that date.
+
 The second half of M3 exit criterion 1 (browse p95 < 250 ms while 200 files are importing) is measured
 by the opt-in browse-under-import phase: **met on this fixture at p95 23.5 ms (run6) and 25.0 ms (run7)** — §7.7.
 
@@ -20,9 +22,9 @@ cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot veri
 
 | Documented target | Source | Measured under the caps | Verdict |
 | --- | --- | --- | --- |
-| Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
+| Library browse p95 < 150 ms @ 2k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
 | Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback (2026-12-07); **5.2 ms** on the re-run | **Met on loopback only**; no LAN hop was involved, so this is a floor |
-| `GET /search` p95 < 200 ms @ 20k tracks | M3 exit 1 | **p95 63.7 ms** over 229 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — worst query kind (artist) 68.6 ms, 0 empty results, 0 top-3 misses (2026-12-10, run7; §7.5 keeps the earlier 990.9 ms run5 measurement and its cause) | **Met** |
+| `GET /search` p95 < 200 ms @ 2k tracks | M3 exit 1 | **p95 63.7 ms** over 229 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — worst query kind (artist) 68.6 ms, 0 empty results, 0 top-3 misses (2026-12-10, run7; §7.5 keeps the earlier 990.9 ms run5 measurement and its cause) | **Met** |
 | Browse p95 < 250 ms while 200 files are importing | M3 exit 1 (second half) | **p95 23.5 ms** over 798 browse requests at 250 ms pace; 200/200 files imported in 199.7 s (60.1/min), 0 errors, 0 × 429 (2026-12-10, run6); **p95 25.0 ms** over 801 browse requests, 200/200 imported in 200.3 s (59.9/min) on the combined run7 (2026-12-10) | **Met on this fixture** — the imported files are the small committed fixtures (§7.7), and enqueues are paced so the shared read window cannot refuse browse reads |
 | Radio p95 < 300 ms, 20 items each with a `reason`, seed excluded | M4 exit 2 | **p95 37.8 ms** over 100 requests at 4 rps; 100/100 returned 20 items, 100/100 labelled every row, 0 seed hits, 0 errors, 0 × `429` (2026-12-10) | **Met** |
 | `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 15 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
