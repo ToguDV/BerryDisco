@@ -137,6 +137,51 @@ describe('library', () => {
     const bytes = Buffer.from(await response.arrayBuffer());
     expect(bytes.length).toBeGreaterThan(0);
     expect(bytes.subarray(0, 2).toString('hex')).toBe('ffd8');
+
+    const notModified = await fetch(`${h.baseUrl}/tracks/${trackId}/cover`, {
+      headers: { authorization: `Bearer ${token}`, 'if-none-match': response.headers.get('etag')! },
+    });
+    expect(notModified.status).toBe(304);
+    expect((await notModified.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it('answers no_cover for a stored cover digest that is not a sha256', async () => {
+    const rows = await h.sql<Array<{ albumId: string; coverSha256: string | null }>>`SELECT album_id AS "albumId", (SELECT cover_sha256 FROM albums WHERE id = tracks.album_id) AS "coverSha256" FROM tracks WHERE id = ${trackId}`;
+    const { albumId, coverSha256 } = rows[0]!;
+    try {
+      await h.sql`UPDATE albums SET cover_sha256 = 'not-a-sha256' WHERE id = ${albumId}`;
+      const response = await fetch(`${h.baseUrl}/tracks/${trackId}/cover`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(response.status).toBe(404);
+      const body = (await response.json()) as {
+        error: { code: string; details?: { reason?: string } };
+      };
+      expect(body.error.code).toBe('not_found');
+      expect(body.error.details?.reason).toBe('no_cover');
+    } finally {
+      await h.sql`UPDATE albums SET cover_sha256 = ${coverSha256} WHERE id = ${albumId}`;
+    }
+  });
+
+  it('answers no_cover when the derived cover file is missing', async () => {
+    const rows = await h.sql<Array<{ albumId: string; coverSha256: string | null }>>`SELECT album_id AS "albumId", (SELECT cover_sha256 FROM albums WHERE id = tracks.album_id) AS "coverSha256" FROM tracks WHERE id = ${trackId}`;
+    const { albumId, coverSha256 } = rows[0]!;
+    try {
+      // Well-formed digest, but no file exists at derived/cover/00/<digest>.jpg.
+      await h.sql`UPDATE albums SET cover_sha256 = ${'0'.repeat(64)} WHERE id = ${albumId}`;
+      const response = await fetch(`${h.baseUrl}/tracks/${trackId}/cover`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(response.status).toBe(404);
+      const body = (await response.json()) as {
+        error: { code: string; details?: { reason?: string } };
+      };
+      expect(body.error.code).toBe('not_found');
+      expect(body.error.details?.reason).toBe('no_cover');
+    } finally {
+      await h.sql`UPDATE albums SET cover_sha256 = ${coverSha256} WHERE id = ${albumId}`;
+    }
   });
 
   it('rejects an ALAC import with unsupported_codec', async () => {
