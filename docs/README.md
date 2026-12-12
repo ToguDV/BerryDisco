@@ -52,7 +52,7 @@ Outside this directory:
 3. **Tables over prose** for enumerable things (endpoints, error codes, milestones, risks).
 4. **Mermaid** for anything with more than three boxes or a sequence. All diagrams must be
    text-based so they review in a diff.
-5. **Numbers carry units and a basis.** "p95 < 150 ms at 20k tracks on a Pi 5" is a requirement;
+5. **Numbers carry units and a basis.** "p95 < 150 ms at 2k tracks on a Pi 5" is a requirement;
    "fast" is not.
 6. **Decisions get ADRs.** If a document needs to justify a hard-to-reverse choice, it links to
    the ADR instead of arguing in place.

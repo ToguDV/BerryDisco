@@ -1,8 +1,11 @@
 /**
  * Builds a *real-file* library for the two measurements the SQL-inflated catalogue cannot answer:
- * ROADMAP M3 exit criterion 5 (`organise library` on 20k tracks) and M4 exit criterion 1 (audio
- * features on ≥ 95 % of 20k within 24 h). `scripts/load-test.ts --seed` fills the index with rows
- * whose `file_path` does not exist, which is right for browse and streaming numbers and useless
+ * ROADMAP M3 exit criterion 5 (`organise library` on the 2k fixture) and M4 exit criterion 1
+ * (audio features on ≥ 95 % of a 2k library within 24 h). Both criteria are stated at the
+ * 2 000-track reference library of PRODUCT_SPEC §10.1, which is the default `SEED_COUNT`; the
+ * 20 000-file runs recorded in TESTING §6.1 were stress runs and need `SEED_COUNT=20000`.
+ * `scripts/load-test.ts --seed` fills the index with rows whose `file_path` does not exist,
+ * which is right for browse and streaming numbers and useless
  * here: the organiser renames files and the analyser decodes them.
  *
  * One source MP3 is generated with the runtime image's ffmpeg and hard-linked `--count` times, so

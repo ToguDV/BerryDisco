@@ -4,6 +4,11 @@
  *
  *   createdb berrydisco_bench
  *   BENCH_DATABASE_URL=postgres://.../berrydisco_bench pnpm tsx scripts/bench-browse.ts
+ *
+ * This is the narrow stress sweep: the documented acceptance target is p95 < 150 ms at the
+ * 2 000-track reference library (PRODUCT_SPEC §10.1), which `scripts/load-test.ts` measures at
+ * `LOADTEST_INFLATE_TO=2000`. The 20 000 here is the size at which a browse p95 stops being a
+ * formality.
  */
 import { buildApp } from '../apps/api/src/app.js';
 import { login } from '../apps/api/test/helpers.js';

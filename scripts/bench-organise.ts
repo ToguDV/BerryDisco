@@ -1,7 +1,9 @@
 /**
- * Measures ROADMAP M3 exit criterion 5 against a real-file library: the dry-run plan on 20k
- * tracks, then the apply, while a browse loop runs to answer the second half of the criterion
+ * Measures ROADMAP M3 exit criterion 5 against a real-file library: the dry-run plan on the
+ * whole catalogue, then the apply, while a browse loop runs to answer the second half of the criterion
  * ("browsing and playing stay responsive — no head-of-line blocking between worker and API").
+ * The criterion is stated at the 2 000-track reference library of PRODUCT_SPEC §10.1, which is
+ * `SEED_COUNT`'s default; the 20 000-track numbers in TESTING §6.1 were a stress run.
  *
  *   ORGANISE_EMAIL=… ORGANISE_PASSWORD=… pnpm exec tsx scripts/bench-organise.ts
  *

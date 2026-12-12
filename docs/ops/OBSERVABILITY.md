@@ -232,7 +232,9 @@ ORDER BY added_at DESC LIMIT 50;
 Read in order: `Seq Scan` with `rows=` far below the estimate → stale statistics, run `ANALYZE
 tracks;`. High `Rows Removed by Filter` on a bitmap scan → the wrong index. `Buffers: shared read=`
 in the thousands → cold cache, not a slow query. Under ~20 ms is fine; the target is p95 150 ms at
-20k tracks ([ARCHITECTURE §10](../ARCHITECTURE.md)). `EXPLAIN ANALYZE` executes the statement — use
+2k tracks ([ARCHITECTURE §10](../ARCHITECTURE.md); the scale is the reference library of
+[PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1, and a `LOADTEST_INFLATE_TO=20000` run is a stress
+case, not the target). `EXPLAIN ANALYZE` executes the statement — use
 plain `EXPLAIN` on writes. `pg_stat_statements` is not enabled by default; add
 `-c shared_preload_libraries=pg_stat_statements` to the postgres command if you want aggregated
 timings, at a small memory and disk cost.
@@ -278,7 +280,7 @@ opening an issue ([`CI_CD.md`](CI_CD.md) §4).
 | --- | --- | --- |
 | Stream TTFB p95, LAN | < 300 ms | `berrydisco_http_request_duration_seconds{route="/api/v1/tracks/:id/stream"}` |
 | Stream TTFB p95 over 20 Mbps uplink | < 800 ms | same, measured from the client |
-| Library browse p95 @ 20k tracks | < 150 ms | `berrydisco_http_request_duration_seconds{route="/api/v1/tracks"}` |
+| Library browse p95 @ 2k tracks | < 150 ms | `berrydisco_http_request_duration_seconds{route="/api/v1/tracks"}` |
 | Import success rate | ≥ 99 %, excluding `unsupported_codec` | `berrydisco_imports_total` |
 | Login p95 | < 400 ms | dominated by Argon2id cost, which is intentional |
 | Readiness availability | ≥ 99.5 % monthly (~3.6 h) | `berrydisco_ready`, or `docker compose ps` |

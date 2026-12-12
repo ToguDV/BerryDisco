@@ -19,8 +19,9 @@ section claims either is tested or signed.
   one row per A-number in one unambiguous state (Closed with date, evidence and command;
   Owner-only, registered once in PRODUCT_SPEC §6.1; or Open with the exact missing step).
   One bullet per concern follows; no sweep-rejected claim below is labelled closed.
-- **A2 (analysis) — open.** The 20 000-track capped sweep was not run (≈20 h at the measured
-  16.27 tracks/min); registered Open, not owner-only, in PRODUCT_SPEC §6.1/ROADMAP M4 exit 1.
+- **A2 (analysis) — open.** The 2 000-track capped sweep was not run (≈2 h at the measured
+  16.27 tracks/min; the 20 000-track stress figure would be ≈20 h); registered Open, not
+  owner-only, in PRODUCT_SPEC §6.1/ROADMAP M4 exit 1.
   Its quality half stays closed at the stated 12-track sample (TESTING §6.1). The final
   debt-fix commit on this branch does not close it and claims no closed register.
 - **A15 (audit findings) — closed 2026-12-12.** All five upgrade groups landed (tar/glob/
@@ -444,6 +445,19 @@ section claims either is tested or signed.
 
 ### Changed
 
+### Changed
+
+- **Every stated target now carries the 2 000-track reference scale the documents define.** The
+  acceptance library was lowered from 20 000 to 2 000 tracks on 2026-12-12 (LOAD_TEST §1), but
+  the scale survived where a document states a target rather than records a run: the SLO table
+  and the `EXPLAIN` note in OBSERVABILITY §7.4/§9, ROADMAP M4 exit 1's missing-sweep artefact
+  (`SEED_COUNT=20000`, ≈20 h) against PRODUCT_SPEC §6.1's 2 000-track scale (≈2 h), TESTING §6,
+  §6.1 and the A2 row, PRODUCT_SPEC §6's scope table, the `ANALYSIS_WINDOW_SECONDS`
+  comment in `packages/config`, and three script headers. `scripts/load-test.ts` now prints its
+  target lines from `LOADTEST_INFLATE_TO` instead of a literal `20k`, so a report cannot claim a
+  scale it did not measure. The 20 000-track *measurements* stay exactly as recorded and are
+  labelled the stress case they were; no measured number and no verdict was restated, and A2
+  stays Open until the 2 000-track capped sweep has a record. `pnpm docs:check` is the gate.
 - **The register is re-counted and its mixed rows split after the salvage merges.** TESTING
   §12.1 rows that mixed states now name who can do each step: the visual-snapshot row splits
   an Owner-only visible-window run on a host without Bricolage Grotesque (new register row in

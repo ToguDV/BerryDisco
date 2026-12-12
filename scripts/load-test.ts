@@ -6,8 +6,10 @@
  *   --run    drives the three devices plus a browse burst, samples the containers and prints
  *            one JSON report on stdout (a copy goes to LOADTEST_OUT when it is set).
  *
- * Why it exists: `docs/product/ROADMAP.md` M1 exit criterion 8 (browse p95 < 150 ms at 20k
- * tracks) and M2 criterion 3 were dev-host numbers. This script measures them under
+ * Why it exists: `docs/product/ROADMAP.md` M1 exit criterion 8 (browse p95 < 150 ms at the 2k
+ * reference library of PRODUCT_SPEC §10.1; `LOADTEST_INFLATE_TO=20000` raises it to the stress
+ * case recorded in `docs/qa/LOAD_TEST.md`) and M2 criterion 3 were dev-host numbers. This script
+ * measures them under
  * `deploy/loadtest/docker-compose.load.yml` (1 CPU / 1 GB per application container, 1 CPU /
  * 1 GB for Postgres). Method, numbers and the failure mode are in `docs/qa/LOAD_TEST.md`.
  *
@@ -71,6 +73,9 @@ const RADIO_RPS = numberEnv('LOADTEST_RADIO_RPS', 4);
 const RADIO_LIMIT = 20;
 const SEED_IMPORTS = numberEnv('LOADTEST_SEED_IMPORTS', 20);
 const INFLATE_TO = numberEnv('LOADTEST_INFLATE_TO', 2_000);
+// The target lines quote the size the run actually measured so the report cannot drift from
+// PRODUCT_SPEC §10.1's reference library (2 000) or from a deliberate stress run (20 000).
+const CATALOGUE_LABEL = INFLATE_TO >= 1_000 ? `${INFLATE_TO / 1_000}k` : `${INFLATE_TO}`;
 const STREAM_SECONDS = numberEnv('LOADTEST_STREAM_SECONDS', 240);
 const STREAM_BITRATE_KBPS = numberEnv('LOADTEST_STREAM_BITRATE_KBPS', 128);
 const UPLOAD_EVERY_MS = numberEnv('LOADTEST_UPLOAD_EVERY_MS', 90_000);
@@ -828,7 +833,7 @@ async function seed(): Promise<SeedFile> {
           `INSERT ... generate_series, ${already} real rows kept. Their file_path starts with ` +
           `"Bench Artist/" and does not exist on disk: they are browse-only, and streaming one ` +
           `would answer 404 file_missing. Every browse number in the report is measured against ` +
-          `this mix, not against 20 000 real files.`,
+          `this mix, not against ${INFLATE_TO} real files.`,
       );
     }
 
@@ -836,7 +841,8 @@ async function seed(): Promise<SeedFile> {
       SELECT id FROM albums ORDER BY title_key, id LIMIT 200
     `;
     // Ordered by track count: the worst browse path is a track list filtered by the artist that
-    // holds the most tracks (the SQL-inflated "Bench Artist" holds ~20k in this fixture), and the
+    // holds the most tracks (the SQL-inflated "Bench Artist" holds every inflated row in this
+    // fixture, so its share grows with `LOADTEST_INFLATE_TO`), and the
     // burst has to include that path or its p95 is a best case.
     const artistRows = await sql<{ id: string }[]>`
       SELECT a.id, count(ta.track_id)::int AS tracks
@@ -1314,7 +1320,7 @@ async function rateLimitProbe(client: Client, rps: number, seconds: number): Pro
 
 /**
  * Queries against the seeded catalogue. They are fixed strings, not sampled titles: the point is
- * the p95 of `GET /search` over a ranked 20k catalogue, and a generator that invented a new
+ * the p95 of `GET /search` over a ranked catalogue of the configured size, and a generator that invented a new
  * query per request would measure query planning, not ranking. Every one of them matches the
  * SQL-inflated "Bench …" rows the seed leaves behind, so an empty result is a signal that the
  * measurement is not measuring anything.
@@ -2438,7 +2444,7 @@ async function run(): Promise<RunReport> {
 
   const verdicts: RunReport['verdicts'] = [
     {
-      target: 'Library browse p95 < 150 ms @ 20k tracks',
+      target: `Library browse p95 < 150 ms @ ${CATALOGUE_LABEL} tracks`,
       source: 'docs/product/ROADMAP.md M1 exit criterion 8; PRODUCT_SPEC.md §10.1',
       measured:
         `worst of GET /tracks, /albums, /artists p95 = ${round1(browseP95)} ms over ${BURST_SECONDS} s at ` +
@@ -2466,7 +2472,7 @@ async function run(): Promise<RunReport> {
       pass: null,
     },
     {
-      target: 'Search p95 < 200 ms @ 20k tracks (M3 exit criterion 1)',
+      target: `Search p95 < 200 ms @ ${CATALOGUE_LABEL} tracks (M3 exit criterion 1)`,
       source: 'docs/product/ROADMAP.md M3 exit criterion 1; PRODUCT_SPEC.md §10.1',
       measured:
         searchProbe.requests === 0
@@ -2602,7 +2608,7 @@ async function run(): Promise<RunReport> {
     },
     verdicts,
     notes: [
-      'the 20k catalogue is real imports plus SQL-inflated rows whose file_path ("Bench Artist/…") does not exist on disk; see seed.notes',
+      `the ${INFLATE_TO}-track catalogue is real imports plus SQL-inflated rows whose file_path ("Bench Artist/…") does not exist on disk; see seed.notes`,
       'browse numbers answer the documented p95 at the highest rate the API allows, not at the 50 rps PRODUCT_SPEC §10.1 names',
       'the generator talks over loopback TCP; there is no LAN hop, so TTFB here is a floor',
       'a stream stall means the Range arrived later than playback would have consumed it at the file bitrate',

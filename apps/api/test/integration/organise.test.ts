@@ -7,11 +7,12 @@ import { organiseLibrary } from '../../../worker/src/organise.js';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
 /**
- * A reduced stand-in for the 20k-track fixture of the M3 exit criterion
+ * A reduced stand-in for the 2k-track fixture of the M3 exit criterion
  * (ROADMAP.md). The planner is O(n log n) over rows; the expensive parts of the
- * real run (20k `rename`s, 2k `readdir`s) are exercised by the same code path
+ * real run (one `rename` per move, one `readdir` per album directory) are exercised by the same code path
  * here with 300 tracks. What is *not* proven on this host is measured wall
- * clock against 20k — that is recorded in docs/qa/TESTING.md, not claimed.
+ * clock at the 2 000-track reference scale (and, as a stress run, at 20 000) —
+ * that is recorded in docs/qa/TESTING.md, not claimed.
  */
 const ARTISTS = 10;
 const ALBUMS_PER_ARTIST = 2;

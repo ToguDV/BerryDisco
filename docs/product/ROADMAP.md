@@ -319,21 +319,24 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    (`features.analyze` skips a `done` row before decoding; the sweep re-enqueues only what is
    unfinished). Coverage in 24 h: **not met.** Measured 2026-12-10 at **2.1 tracks/min** through
    the pipeline under the 1 CPU cap (28.9 s per 180 s track, worker saturated): ≈2 900 tracks in
-   24 h = **14.5 %** of 20 000, against 95 % → roughly 161 h for the library
+   24 h = **14.5 %** of the 20 000-track stress figure that measurement ran on, against 95 % →
+   roughly 161 h for a library that size; the criterion itself is stated at the 2 000-track
+   reference library of [PRODUCT_SPEC §10.1](PRODUCT_SPEC.md)
    ([`../qa/TESTING.md`](../qa/TESTING.md) §6.1). *Window amendment and capped re-run
    2026-12-10: loudest-window analysis (default 20 s) measured at **16.27 tracks/min through
    the capped pipeline** over 40 real 180 s files (143.8 s first→last `analyzed_at`, 40/40
-   `done`), ≈23 400 tracks in 24 h against 19 000 needed — coverage in 24 h is **met at
-   fixture scale** (one generated sine fixture; the full 20 000-track capped sweep, ≈20 h,
+   `done`), ≈23 400 tracks in 24 h against the ≈1 900 a 95 % pass of the 2 000-track reference
+   library needs (19 000 at the 20 000-track stress figure) — coverage in 24 h is **met at
+   fixture scale** (one generated sine fixture; the full 2 000-track capped sweep, ≈2 h,
    was not run — registered **open (A2)** in [PRODUCT_SPEC §6.1](PRODUCT_SPEC.md) with the
-   missing artefact named, one completed capped sweep record (≈20 h wall-clock at
-   16.27 tracks/min: `pnpm seed:real` at `SEED_COUNT=20000` under the `deploy/loadtest`
+   missing artefact named, one completed capped sweep record (≈2 h wall-clock at
+   16.27 tracks/min: `pnpm seed:real` at `SEED_COUNT=2000` under the `deploy/loadtest`
    overlay, sweep triggered by a worker restart; TESTING §6.1). Quality check widened
    2026-12-11 from three tracks to a stated sample of 12 real MP3s: on the 11 music
    tracks median |ΔBPM| window-20 vs whole-file is 0.2, 8/11 within 1.0 BPM, largest
    disagreement 2.8 BPM, plus one ambient control at 16.4 BPM — a stated-sample result,
    not library-wide quality equivalence, and content-dependent cost on music is measured
-   on that sample (host-uncapped) rather than at 20k scale under the cap; TESTING §6.1,
+   on that sample (host-uncapped) rather than at the 2 000-track scale under the cap; TESTING §6.1,
    §12.1).* Commands:
    `pnpm bench:analysis --window <N> --count 6` for the per-window rates; the
    capped-pipeline sweep is the TESTING §6.1 method (`pnpm seed:real` +

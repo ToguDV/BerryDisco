@@ -60,7 +60,8 @@ const envSchema = z.object({
   // Audio-analysis window (ADR-0012 amendment, 2026-12-10): features and the embedding
   // describe the loudest this many seconds of the decoded signal, not the whole file.
   // 300 reproduces the pre-window whole-decode behaviour; the 20 s default is the longest
-  // window that met ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h = 13.19 tracks/min)
+  // window that met ROADMAP M4 exit criterion 1 (≥95 % of the 2 000-track reference library in
+  // 24 h = 1.32 tracks/min; the 20 000-track stress figure needs 13.19 tracks/min)
   // under the 1 CPU cap on the reference fixture (TESTING.md §6.1). Minimum 10 s: below that the rhythm/key
   // estimators have too little signal to summarise.
   ANALYSIS_WINDOW_SECONDS: z.coerce

@@ -452,7 +452,8 @@ Non-obvious choices:
   candidate set; candidate generation can still grow with the catalogue (every branch
   fetches an index-ordered margin of at most four times its cap — the exact branch ranks
   `ts_rank` only inside a lowest-id margin, and a trigram margin's boundary tie is
-  completed by id — rather than ranking its whole match set), measured at 20k/60k tracks in
+  completed by id — rather than ranking its whole match set), measured at 20k/60k tracks (the
+  stress scale; the target is PRODUCT_SPEC §10.1's 2 000-track library) in
   docs/qa/LOAD_TEST.md section 7.5.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
