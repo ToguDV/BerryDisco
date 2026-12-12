@@ -1,8 +1,12 @@
 node_modules/
 .expo/
 dist-web/
-android/
-ios/
+# Root-anchored: only the generated app projects are ignored. A bare `android/` would also
+# swallow the committed sources of local Expo modules (`modules/*/android/src`); their
+# build output is ignored by the `modules/**/android/build/` rule below.
+/android/
+/ios/
+modules/**/android/build/
 *.log
 .DS_Store
 e2e/screens/

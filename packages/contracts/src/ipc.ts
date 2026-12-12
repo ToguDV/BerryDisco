@@ -58,7 +58,7 @@ export const apiErrorEnvelopeSchema = z.object({
     .object({
       code: z.string(),
       message: z.string().optional(),
-      details: z.record(z.unknown()).optional(),
+      details: z.record(z.string(), z.unknown()).optional(),
       requestId: z.string().optional(),
     })
     .passthrough(),

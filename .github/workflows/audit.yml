@@ -7,17 +7,31 @@ name: audit
 # that workflow every Monday, which buys nothing. Here the schedule fires
 # only this job.
 #
-# Non-blocking by design (`continue-on-error` at job level): at the time of
-# writing `pnpm audit` reports known vulnerabilities in transitive
-# devDependencies (measured 2026-12-10: 8 moderate, 26 high, 2 critical in
-# the root workspace), and a weekly cron that can never go green teaches
-# everyone to ignore a red check. The job's job is a visible, dated record
-# that a human triages; it becomes a gate only when the count reaches zero
-# or an exceptions file exists (CI_CD.md §4.1). The mobile workspace is a
-# separate pnpm install with its own lockfile (ADR-0018), so it is audited
-# under its own install, in its own step.
+# Blocking since the exceptions file landed, and honest about why: the
+# findings are not gone (measured 2026-12-11: 32 in the root workspace —
+# 8 moderate, 22 high, 2 critical — and 9 in apps/mobile), but every one of
+# them is accepted in audit-exceptions.json with a reason, an owner and a
+# review date staggered by package across Jan-Mar 2027. scripts/check-audit-exceptions.mjs runs `pnpm audit --json`
+# for both workspaces (apps/mobile is a separate pnpm install with its own
+# lockfile, ADR-0018) and fails when a finding is not listed, when an
+# entry's package/severity/npm id or vulnerable/patched range no longer
+# matches the advisory, when an entry is stale, or when its reviewDate
+# has passed. Advisories with no GHSA id fall back to `npm:<id>`. There is
+# deliberately no `continue-on-error`: a red run now means "triage me", not
+# "ignore me". The job runs Mondays, on dispatch and on pull requests
+# (see `on:` below), so an unlisted advisory fails the PR that introduces
+# it; it is still not a required status check (CI_CD.md §6), so branch
+# protection does not merge-gate on it. The checker's own matching logic is unit-tested first
+# (`pnpm audit:test`, node:test over synthetic audit reports; it also runs
+# in `pnpm verify` on every PR).
+#
+# To close an exception: upgrade the dependency (or its parent), delete
+# the entry in the same commit, and this job goes green again.
 
 on:
+  # A15: also on pull requests, so a new unlisted advisory fails the PR that introduces it,
+  # not only the Monday run. Known findings stay accepted via audit-exceptions.json.
+  pull_request:
   schedule:
     - cron: '0 7 * * 1' # Mondays 07:00 UTC
   workflow_dispatch:
@@ -28,7 +42,6 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -39,9 +52,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Audit the root workspace
-        run: pnpm audit --audit-level high
       - name: Install the mobile workspace (its own lockfile, ADR-0018)
         run: pnpm --dir apps/mobile install --frozen-lockfile
-      - name: Audit the mobile workspace
-        run: pnpm --dir apps/mobile audit --audit-level high
+      - name: Test the audit gate's matching logic
+        run: pnpm audit:test
+      - name: Audit both workspaces against audit-exceptions.json
+        run: pnpm audit:check

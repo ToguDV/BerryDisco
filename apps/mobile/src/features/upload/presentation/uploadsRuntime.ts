@@ -6,7 +6,7 @@ import { uuidv7 } from '@/core/uuid';
 import { ApiUploadGateway } from '../data/apiUploadGateway';
 import { DocumentPickerAudioPicker } from '../data/documentPicker';
 import { IoUploadFileSource } from '../data/ioUploadFileSource';
-import { NoopUploadKeepAlive } from '../data/noopKeepAlive';
+import { NativeUploadKeepAlive } from '../data/nativeKeepAlive';
 import { SqliteUploadQueue } from '../data/sqliteUploadQueue';
 import { CodecAllowList } from '../domain/codecAllowList';
 import { isServerCode, UploadEngine } from '../domain/uploadEngine';
@@ -40,8 +40,9 @@ export function uploadsController(): UploadsController {
     }),
     queue: new SqliteUploadQueue(),
     files: new IoUploadFileSource(),
-    // No foreground service in this build; see `data/noopKeepAlive.ts` for what that costs.
-    keepAlive: new NoopUploadKeepAlive(),
+    // Android foreground service (`modules/upload-keepalive`); no-op off Android. The queue
+    // stays durable in SQLite either way — see `data/nativeKeepAlive.ts`.
+    keepAlive: new NativeUploadKeepAlive(),
     now: () => Date.now(),
     newId: () => uuidv7(),
     onFailure: (code) => {

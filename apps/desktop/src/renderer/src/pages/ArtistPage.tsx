@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ListPlus, Mic2, Play } from 'lucide-react';
+import { ChevronLeft, ListPlus, Mic2, Play, Radio } from 'lucide-react';
 import type { Album, Artist } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { formatCount, plural } from '../lib/format';
 import { usePlayer } from '../store/player';
 import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
+import { hasRecommendations } from '../lib/recommendations';
+import { useSessionState } from '../lib/session';
+import { useRadio } from '../hooks/useRadio';
 import { AlbumArtwork } from '../components/Artwork';
 import { TrackTable } from '../components/TrackTable';
 import { Button, EmptyState, ErrorBanner, SkeletonRows } from '../components/ui';
@@ -17,6 +20,8 @@ export function ArtistPage(): ReactNode {
   const navigate = useNavigate();
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
+  const session = useSessionState();
+  const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
 
   const artist = useQuery({
     queryKey: ['artist', artistId],
@@ -40,6 +45,8 @@ export function ArtistPage(): ReactNode {
   const tracks = useTrackFeed({ artistId, limit: 100 }, Boolean(artistId));
   const items = flattenTracks(tracks.data);
   const albumItems = albums.data?.pages.flatMap((page) => page.items) ?? [];
+
+  const radio = useRadio({ type: 'artist', id: artistId }, artist.data?.name ?? 'Radio');
 
   if (artist.isPending) return <SkeletonRows count={8} />;
   if (artist.error || !artist.data) {
@@ -78,6 +85,16 @@ export function ArtistPage(): ReactNode {
             >
               Play artist
             </Button>
+            {showRadio ? (
+              <Button
+                variant="secondary"
+                icon={<Radio className="icon" aria-hidden />}
+                loading={radio.isPending}
+                onClick={() => radio.mutate()}
+              >
+                Play radio
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               icon={<ListPlus className="icon" aria-hidden />}
@@ -92,6 +109,12 @@ export function ArtistPage(): ReactNode {
         </div>
       </header>
 
+      {radio.error ? (
+        <ErrorBanner
+          message={errorMessage(radio.error instanceof Error ? radio.error.message : null)}
+          onRetry={() => radio.mutate()}
+        />
+      ) : null}
       {albums.error || tracks.error ? (
         <ErrorBanner
           message={errorMessage(

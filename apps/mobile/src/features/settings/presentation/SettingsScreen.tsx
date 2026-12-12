@@ -15,15 +15,21 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/core/services';
+import { failureMessage, failureOf, type ApiFailure } from '@/core/errors/apiFailure';
 import { useMutationReplayRuntime } from '@/features/playlists/presentation/mutationReplayRuntime';
 import {
   AppBar,
   BerryText,
+  Button,
+  DialogFrame,
+  EmptyState,
+  ErrorBanner,
   Icon,
   ListRow,
   Screen,
   SectionHeader,
   Skeleton,
+  TextField,
   theme,
   toneColor,
 } from '@/design/components';
@@ -34,16 +40,28 @@ import {
   serverInfoRepository,
   type ServerInfoRepository,
 } from '../data/serverInfoRepository';
+import {
+  organiseRepository,
+  type OrganisePlanSummary,
+  type OrganiseRepository,
+} from '../data/organiseRepository';
 import { serverDescriptionLine } from '../domain/serverDescription';
 import { useCapability } from './useCapability';
 import { useServerInfo } from './useServerInfo';
 
+/** The dialog names the move count and shows the first moves of the capped plan, as paths. */
+const ORGANISE_DIALOG_ENTRY_LIMIT = 10;
+
 export type SettingsScreenProps = {
   /** Injected by tests; the app passes the singleton wired to the API client. */
   repository?: ServerInfoRepository;
+  organise?: OrganiseRepository;
 };
 
-export function SettingsScreen({ repository = serverInfoRepository }: SettingsScreenProps) {
+export function SettingsScreen({
+  repository = serverInfoRepository,
+  organise = organiseRepository,
+}: SettingsScreenProps) {
   const origin = useAuth((state) => state.server);
   const account = useAuth((state) => state.session?.account ?? null);
   const busy = useAuth((state) => state.busy);
@@ -59,6 +77,53 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
   // Signing out is an access action, so it is a confirm, not a tap (DESIGN.md §2, §6.4). One
   // dialog instance per path: the two consequences differ, and the copy is fixed per scope.
   const [confirming, setConfirming] = useState<'device' | 'all' | null>(null);
+  const [organisePlan, setOrganisePlan] = useState<OrganisePlanSummary | null>(null);
+  const [organiseError, setOrganiseError] = useState<ApiFailure | null>(null);
+  const [organisedEmpty, setOrganisedEmpty] = useState(false);
+  const [organiseTyped, setOrganiseTyped] = useState('');
+  const [organising, setOrganising] = useState(false);
+  // Apply moves the user's files (AGENTS.md §2.6), so it sits behind the same typed gate as the
+  // desktop (`DESIGN.md` §6): one tap on a confirm is not enough to rename a library.
+  const organiseConfirmed =
+    organiseTyped.trim().toUpperCase() === t('settings.organiseConfirmWord');
+  const canOrganise = server.data?.capabilities.includes('library.organise') ?? false;
+
+  function closeOrganise() {
+    setOrganisePlan(null);
+    setOrganiseTyped('');
+    setOrganiseError(null);
+  }
+
+  async function openOrganise() {
+    setOrganiseError(null);
+    setOrganisedEmpty(false);
+    try {
+      const plan = await organise.plan();
+      if (plan.moves === 0) {
+        setOrganisedEmpty(true);
+      } else {
+        setOrganisePlan(plan);
+      }
+    } catch (error) {
+      setOrganiseError(failureOf(error));
+    }
+  }
+
+  async function confirmOrganise() {
+    if (!organiseConfirmed || organising) return;
+    setOrganising(true);
+    setOrganiseError(null);
+    try {
+      await organise.apply();
+      closeOrganise();
+    } catch (error) {
+      // The dialog stays open on failure: nothing moved, and the user is told so here,
+      // with the typed word still in place for the Retry.
+      setOrganiseError(failureOf(error));
+    } finally {
+      setOrganising(false);
+    }
+  }
 
   async function confirmSignOut() {
     const allDevices = confirming === 'all';
@@ -98,6 +163,23 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
           onPress={stats.available ? () => router.push('/stats') : undefined}
           testID="settings-stats"
         />
+        {canOrganise ? (
+          <ListRow
+            title={t('settings.organise')}
+            leading={<Icon name="folder" size={theme.size.icon.md} color={toneColor.tertiary} />}
+            onPress={() => void openOrganise()}
+            testID="settings-organise"
+          />
+        ) : null}
+        {organiseError && !organisePlan ? (
+          <ErrorBanner
+            message={failureMessage(organiseError)}
+            onRetry={() => void openOrganise()}
+          />
+        ) : null}
+        {organisedEmpty ? (
+          <EmptyState icon="folder" title={t('settings.organised')} />
+        ) : null}
         <ListRow
           title={t('downloads.title')}
           leading={<Icon name="hard-drive" size={theme.size.icon.md} color={toneColor.tertiary} />}
@@ -156,6 +238,63 @@ export function SettingsScreen({ repository = serverInfoRepository }: SettingsSc
         />
       </ScrollView>
 
+      <DialogFrame
+        visible={organisePlan !== null && organisePlan.moves > 0}
+        title={t('settings.organise')}
+        busy={organising}
+        onCancel={closeOrganise}
+        testID="settings-organise-dialog"
+      >
+        <BerryText variant="bodyMd" tone="secondary" style={styles.dialogBody}>
+          {t('settings.organiseBody', { moves: organisePlan?.moves ?? 0 })}
+        </BerryText>
+        <View style={styles.organiseEntries} testID="settings-organise-entries">
+          {organisePlan?.entries.slice(0, ORGANISE_DIALOG_ENTRY_LIMIT).map((entry) => (
+            <View key={entry.trackId} style={styles.organiseEntry}>
+              <BerryText variant="numericMd" tone="tertiary" numberOfLines={2}>
+                {entry.from}
+              </BerryText>
+              <BerryText variant="numericMd" numberOfLines={2}>
+                {entry.to}
+              </BerryText>
+            </View>
+          ))}
+        </View>
+        {organiseError ? (
+          <ErrorBanner
+            message={failureMessage(organiseError)}
+            onRetry={() => void confirmOrganise()}
+          />
+        ) : null}
+        <TextField
+          label={t('settings.organiseTypeLabel')}
+          value={organiseTyped}
+          onChangeText={setOrganiseTyped}
+          placeholder={t('settings.organiseConfirmWord')}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect={false}
+          testID="settings-organise-input"
+        />
+        <View style={styles.dialogActions}>
+          <Button
+            label={t('common.cancel')}
+            variant="ghost"
+            size="md"
+            onPress={closeOrganise}
+            disabled={organising}
+          />
+          <Button
+            label={t('settings.organiseConfirm')}
+            variant="destructive"
+            size="md"
+            busy={organising}
+            onPress={() => void confirmOrganise()}
+            disabled={!organiseConfirmed}
+            testID="settings-organise-confirm"
+          />
+        </View>
+      </DialogFrame>
       <ConfirmDialog
         visible={confirming === 'device'}
         title={t('settings.signOutDeviceTitle')}
@@ -232,4 +371,13 @@ const styles = StyleSheet.create({
   },
   leading: { width: theme.size.artwork.row, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, minWidth: 0, gap: theme.space[1] },
+  dialogBody: { marginTop: theme.space[2] },
+  organiseEntries: { gap: theme.space[3] },
+  organiseEntry: { gap: theme.space[1] },
+  dialogActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: theme.space[2],
+  },
 });

@@ -66,6 +66,32 @@ function repositoryWith(overrides: Partial<StatsRepository> = {}): StatsReposito
         playedTrackCount: 13,
       },
     ],
+    yearInReview: async () => ({
+      year: 2026,
+      playCount: 120,
+      totalMsPlayed: 3_600_000,
+      completedCount: 100,
+      uniqueTrackCount: 40,
+      uniqueAlbumCount: 10,
+      uniqueArtistCount: 8,
+      byMonth: [
+        { month: 1, playCount: 120, totalMsPlayed: 3_600_000 },
+        { month: 2, playCount: 0, totalMsPlayed: 0 },
+      ],
+      topTracks: [
+        {
+          trackId: 't1',
+          title: 'Xtal',
+          albumId: 'a1',
+          albumTitle: 'SAW 85-92',
+          albumArtistName: 'Aphex Twin',
+          playCount: 40,
+          lastPlayedAt: null,
+          totalMsPlayed: 1_000,
+          completedCount: 40,
+        },
+      ],
+    }),
     ...overrides,
   };
 }
@@ -103,6 +129,77 @@ describe('the capability gate', () => {
     expect(view.getByText('Stats unavailable')).toBeTruthy();
     expect(view.queryByTestId('stats-screen')).toBeNull();
     expect(tracks).not.toHaveBeenCalled();
+  });
+});
+
+describe('the year in review', () => {
+  it('renders the totals, the month buckets and the top tracks, and opens the track', async () => {
+    const view = await renderStats(repositoryWith());
+
+    expect(view.getByText('Year in review · 2026')).toBeTruthy();
+    expect(view.getByTestId('stats-year-fact-plays')).toBeTruthy();
+    expect(view.getByText('120')).toBeTruthy();
+    expect(view.getByTestId('stats-year-month-1')).toBeTruthy();
+    expect(view.getByText('Jan')).toBeTruthy();
+    expect(view.queryByTestId('stats-year-month-2')).toBeNull();
+    expect(view.getByTestId('stats-year-track-t1')).toBeTruthy();
+
+    await fireEvent.press(view.getByTestId('stats-year-track-t1'));
+    expect(mockPush).toHaveBeenCalledWith('/library/track/t1');
+  });
+
+  it('says "Not enough plays yet" for a year with no plays, and keeps its own failure separate', async () => {
+    const quiet = await renderStats(
+      repositoryWith({
+        yearInReview: async () => ({
+          year: 2026,
+          playCount: 0,
+          totalMsPlayed: 0,
+          completedCount: 0,
+          uniqueTrackCount: 0,
+          uniqueAlbumCount: 0,
+          uniqueArtistCount: 0,
+          byMonth: [],
+          topTracks: [],
+        }),
+      }),
+    );
+    expect(quiet.getByText('Year in review · 2026')).toBeTruthy();
+    expect(quiet.getByText('Not enough plays yet')).toBeTruthy();
+    expect(quiet.queryByTestId('stats-year-fact-plays')).toBeNull();
+    expect(quiet.getByTestId('stats-track-t1')).toBeTruthy();
+
+    const failing = await renderStats(
+      repositoryWith({
+        yearInReview: async () => {
+          throw serverFailure(500, 'internal_error');
+        },
+      }),
+    );
+    expect(failing.getByText(failureMessage(serverFailure(500, 'internal_error')))).toBeTruthy();
+    expect(failing.getByTestId('stats-track-t1')).toBeTruthy();
+  });
+  it('applies the thirty-play floor to the year section, like the rankings', async () => {
+    const view = await renderStats(
+      repositoryWith({
+        yearInReview: async () => ({
+          year: 2026,
+          playCount: 12,
+          totalMsPlayed: 720_000,
+          completedCount: 5,
+          uniqueTrackCount: 4,
+          uniqueAlbumCount: 2,
+          uniqueArtistCount: 1,
+          byMonth: [{ month: 1, playCount: 12, totalMsPlayed: 720_000 }],
+          topTracks: [],
+        }),
+      }),
+    );
+
+    expect(view.getByText('Year in review · 2026')).toBeTruthy();
+    expect(view.getByText('Not enough plays yet')).toBeTruthy();
+    expect(view.queryByTestId('stats-year-fact-plays')).toBeNull();
+    expect(view.queryByTestId('stats-year-month-1')).toBeNull();
   });
 });
 

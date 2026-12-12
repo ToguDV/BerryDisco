@@ -118,6 +118,8 @@ async function seedTrack(title: string): Promise<string> {
 
 interface FeatureRow {
   status: string;
+  scale: string | null;
+  analyzer_version: string;
   bpm: number | null;
   key: string | null;
   energy: number | null;
@@ -132,7 +134,7 @@ interface FeatureRow {
 
 async function featureRow(trackId: string): Promise<FeatureRow | undefined> {
   const rows = await sql<FeatureRow[]>`
-    SELECT status, bpm, key, energy, valence, loudness, danceability, embedding, source, attempts, error
+    SELECT status, scale, analyzer_version, bpm, key, energy, valence, loudness, danceability, embedding, source, attempts, error
     FROM track_features WHERE track_id = ${trackId}
   `;
   return rows[0];
@@ -173,6 +175,26 @@ describe('features.analyze', () => {
     expect(outcome).toEqual({ outcome: 'done', source: 'essentia' });
   });
 
+  it('analyses only the configured window of the decoded signal, and records it in the version', async () => {
+    const trackId = await seedTrack('Window Track');
+    let analysedLength = 0;
+    // 120 s decoded; the default configured window is 20 s (ANALYSIS_WINDOW_SECONDS).
+    const decoded = new Float32Array(120 * ANALYSIS_SAMPLE_RATE).fill(0.1);
+    const outcome = await analyzeTrack(ctx, trackId, 0, 3, {
+      decode: async () => decoded,
+      analyze: async (samples) => {
+        analysedLength = samples.length;
+        return fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
+      },
+    });
+    expect(outcome.outcome).toBe('done');
+    expect(analysedLength).toBe(20 * ANALYSIS_SAMPLE_RATE);
+    const versions = await sql<{ analyzer_version: string }[]>`
+      SELECT analyzer_version FROM track_features WHERE track_id = ${trackId}
+    `;
+    expect(versions[0]?.analyzer_version).toContain('+window20s');
+  });
+
   it('resumes after a restart without recomputing finished tracks', async () => {
     const trackId = await seedTrack('Resume Track');
     let calls = 0;
@@ -196,6 +218,91 @@ describe('features.analyze', () => {
     const sweep = await enqueueMissingFeatures(sender, ctx);
     expect(sweep.enqueued).toBe(0);
     expect(sent).not.toContain(trackId);
+  });
+
+  it('re-analyses a done row summarised under a different window, via sweep and consumer', async () => {
+    const trackId = await seedTrack('Rewindow Track');
+    let calls = 0;
+    const counting = {
+      analyze: async (samples: Float32Array) => {
+        calls += 1;
+        return fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE);
+      },
+    };
+    const first = await analyzeTrack(ctx, trackId, 0, 3, counting);
+    expect(first.outcome).toBe('done');
+    expect(calls).toBe(1);
+
+    // Same configured window (20 s): the sweep stays away and the consumer no-ops.
+    const sameSender = recordingSender();
+    await enqueueMissingFeatures(sameSender.sender, ctx);
+    expect(sameSender.sent).not.toContain(trackId);
+    expect((await analyzeTrack(ctx, trackId, 0, 3, counting)).outcome).toBe('skipped-done');
+    expect(calls).toBe(1);
+
+    // A different configured window: the sweep re-enqueues the mismatched done row and the
+    // consumer recomputes it instead of skipping on `done` (ADR-0012 amendment, F3).
+    const rewindowedCtx: WorkerContext = {
+      ...ctx,
+      config: { ...ctx.config, analysisWindowSeconds: 30, ANALYSIS_WINDOW_SECONDS: 30 },
+    };
+    const rewindowed = recordingSender();
+    const sweep = await enqueueMissingFeatures(rewindowed.sender, rewindowedCtx);
+    expect(rewindowed.sent).toContain(trackId);
+    expect(sweep.enqueued).toBe(1);
+
+    const second = await analyzeTrack(rewindowedCtx, trackId, 0, 3, counting);
+    expect(second.outcome).toBe('done');
+    expect(calls).toBe(2);
+    const versions = await sql<{ analyzer_version: string }[]>`
+      SELECT analyzer_version FROM track_features WHERE track_id = ${trackId}
+    `;
+    expect(versions[0]?.analyzer_version).toContain('+window30s');
+    expect(versions[0]?.analyzer_version).not.toContain('+window20s');
+
+    // And once re-analysed at 30 s, a 30 s sweep no longer re-enqueues it.
+    const after = recordingSender();
+    await enqueueMissingFeatures(after.sender, rewindowedCtx);
+    expect(after.sent).not.toContain(trackId);
+  });
+
+  it('clears the previous features and source when a re-analysis exhausts (F2)', async () => {
+    const trackId = await seedTrack('Fail After Done Track');
+    const first = await analyzeTrack(ctx, trackId, 0, 3, {
+      analyze: async (samples) => fallbackFeatures(samples, ANALYSIS_SAMPLE_RATE),
+    });
+    expect(first.outcome).toBe('done');
+    const done = await featureRow(trackId);
+    expect(done?.source).toBe('signal-fallback');
+    expect(done?.analyzer_version).toContain('+window20s');
+    expect(done?.bpm).not.toBeNull();
+    expect(done?.embedding).toHaveLength(512);
+
+    // Re-analysis under a different window exhausts its retries: the terminal
+    // `failed` upsert must not keep the old window's features, source or version.
+    const rewindowedCtx: WorkerContext = {
+      ...ctx,
+      config: { ...ctx.config, analysisWindowSeconds: 30, ANALYSIS_WINDOW_SECONDS: 30 },
+    };
+    const outcome = await analyzeTrack(rewindowedCtx, trackId, 99, 3, {
+      decode: async () => {
+        throw new Error('synthetic decode failure');
+      },
+    });
+    expect(outcome.outcome).toBe('failed');
+    const row = await featureRow(trackId);
+    expect(row?.status).toBe('failed');
+    expect(row?.source).toBe('none');
+    expect(row?.analyzer_version).toBe('none');
+    expect(row?.bpm).toBeNull();
+    expect(row?.key).toBeNull();
+    expect(row?.scale).toBeNull();
+    expect(row?.energy).toBeNull();
+    expect(row?.valence).toBeNull();
+    expect(row?.loudness).toBeNull();
+    expect(row?.danceability).toBeNull();
+    expect(row?.embedding).toBeNull();
+    expect(row?.error).toContain('synthetic decode failure');
   });
 
   it('enqueues pending tracks at low priority and stops at exhausted attempts', async () => {

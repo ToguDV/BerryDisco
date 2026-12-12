@@ -687,11 +687,12 @@ everywhere.
 | Setting | Value | Reason |
 | --- | --- | --- |
 | JSON `bodyLimit` | 1 MiB | Largest legitimate body is a few thousand ids in a playlist request (M3) |
+| `maxHeaderSize` | 64 KiB | Node's 16 KiB default is below the largest documented request (a 200-id delete batch URL is ~8 KB); 64 KiB covers every documented request while bounding per-connection header buffering. Requests over the cap answer 431 before routing (`apps/api/src/app.ts`) |
 | Chunk `PUT` | `chunkSizeBytes` (8 MiB) + 1 MiB via a counting stream | `bodyLimit` cannot police a streamed body |
 | `headersTimeout` | 10 s | Slowloris |
 | `requestTimeout` | 30 s (120 s on chunk and scan routes) | Bounded work per request |
 | `keepAliveTimeout` | 72 s | Must exceed Caddy's 60 s upstream idle timeout, or clients see intermittent 502s |
-| `pluginTimeout` / `maxParamLength` | 10 s / 200 | Fail fast on a hung plugin; UUID params |
+| `pluginTimeout` / `maxParamLength` | 10 s / 2048 | Fail fast on a hung plugin; the router bound stays well clear of 36-char UUID params so handler validation answers the documented 400 for over-long ids, not an undocumented 414 |
 | Graceful shutdown | 15 s | pino flush + pg-boss drain |
 | Job timeout | 30 s parse, 120 s ffmpeg, 600 s scan | Dead-letter rather than hang |
 
@@ -767,11 +768,11 @@ leaked too.
 | --- | --- |
 | Lockfiles | `pnpm-lock.yaml` (root) and `apps/mobile/pnpm-lock.yaml` (the client's own workspace, [ADR-0018](adr/0018-react-native-client.md)) committed; every install is `--frozen-lockfile` — in each job of `.github/workflows/ci.yml` that installs, and in both `pnpm install` steps of `deploy/Dockerfile`. There is no `pubspec.lock`: the Dart client is gone |
 | Install scripts | `ignore-scripts=true` in `.npmrc`; the few needing a postinstall are listed in `pnpm.onlyBuiltDependencies` (expected: `argon2`, `sharp`, `esbuild`, `electron`) |
-| Audit | `pnpm audit --audit-level=high` weekly and **non-blocking** (`continue-on-error` in `.github/workflows/audit.yml`, root and mobile workspaces; [CI_CD §4.1](ops/CI_CD.md)). It becomes a gate only at zero findings or with an `audit-exceptions.json`, which does not exist yet. Measured 2026-12-10: 36 findings (8 moderate, 26 high, 2 critical), triaged weekly — no clean bill of health is claimed |
+| Audit | Blocking via `pnpm audit:check` against [`audit-exceptions.json`](../audit-exceptions.json) (root + `apps/mobile`, separate lockfile, [ADR-0018](adr/0018-react-native-client.md)); `.github/workflows/audit.yml` has no `continue-on-error` and fails on an unlisted finding or a stale, expired, severity-, dev-flag- or version-range-mismatched entry ([CI_CD §4.1](ops/CI_CD.md), [TESTING §2](qa/TESTING.md)). Measured 2026-12-11: 41 findings (root 32: 8 moderate, 22 high, 2 critical; mobile 9: 8 moderate, 1 high), review dates staggered Jan–Mar 2027 (the 22 root `tar` advisories individually, every three days from 2027-01-14). Every exception carries a reason, an owner, a dev flag and an expiry, mirroring the `.trivyignore` rule below — no clean bill of health is claimed |
 | Updates | Renovate/Dependabot weekly, grouped; advisories open a PR immediately; major Fastify/Electron/Drizzle upgrades are manual and structural ones need an ADR |
 | Runtime | Node 22 LTS pinned by `.nvmrc`, `engines`, and a digest-pinned base image |
 | Images | Every `FROM` and `image:` pinned by digest (`node:22-bookworm-slim@sha256:…`, `postgres:16-bookworm@sha256:…`, `caddy:2-alpine@sha256:…`); tags only in commit messages |
-| Scanning | Trivy `--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` on the api/worker image; `.trivyignore` entries need a justification and an expiry |
+| Scanning | Trivy `--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1` runs **in the build path** (A24, [CI_CD §7](ops/CI_CD.md)): the `image` job scans the built CI image before `publish-image` can run, and `publish-image` scans the exact pushed digest before cosign signing; the weekly `trivy.yml` repeats it on a schedule. `.trivyignore.yaml` entries need a justification and an expiry (none held any at first recording). First recorded scan, local 2026-12-11: local `berrydisco:0.1.0` image (`sha256:91019415…`) — **55 fixable findings (54 HIGH, 1 CRITICAL)**. Worked the same day: a pre-fix rebuild showed 51 (16 in the Debian base, 35 in Node's bundled npm; the locked application tree was already clean), the runtime stage gained `apt-get upgrade -y` and stopped shipping the package-manager toolchain nothing at runtime spawns (bundled npm/corepack/yarn, the pnpm store), and the rescan of the rebuilt image (`sha256:6a11df5b…`, Trivy 0.65.0, `--ignore-unfixed`, exit 1) found **0 fixable HIGH/CRITICAL** with `.trivyignore.yaml` still empty — the in-path gate is green because the image is clean, at the unchanged exit-1 setting. A hosted first run is owner-only observation (O12, [CI_CD §6](ops/CI_CD.md)) |
 | SBOM | CycloneDX per release, attached to the GitHub release next to the image digest |
 | Runtime flags | `user: "10001:10001"`, `read_only: true`, `tmpfs: /tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `pids_limit: 256`, `mem_limit`, no host network, no socket mount |
 | npm provenance | Not applicable at MVP: every workspace package is `"private": true` and `pnpm publish` is never run. Publishing later requires `--provenance` from GitHub Actions OIDC, in the ADR that makes it public |

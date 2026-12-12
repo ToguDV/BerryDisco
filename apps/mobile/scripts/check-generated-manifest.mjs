@@ -260,6 +260,15 @@ export function checkManifest(document) {
     failures.push('the playback service must be typed mediaPlayback');
   }
 
+  const upload = components.find(
+    (entry) => entry.name === 'expo.modules.uploadkeepalive.UploadForegroundService',
+  );
+  if (!upload) failures.push('the upload keep-alive foreground service must be declared (A17)');
+  else if (upload.exported !== 'false') failures.push('the upload foreground service must not be exported');
+  else if (attr(upload.node, 'android:foregroundServiceType') !== 'dataSync') {
+    failures.push('the upload foreground service must be typed dataSync');
+  }
+
   // --- no deep links, no WebView ------------------------------------------------
   const intentFilters = [];
   for (const entry of asArray(application.activity)) {

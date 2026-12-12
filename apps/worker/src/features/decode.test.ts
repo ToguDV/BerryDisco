@@ -16,10 +16,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { analysisInputFormat } from '@berrydisco/fs';
 import {
   ANALYSIS_DECODE_TIMEOUT_MS,
+  ANALYSIS_MAX_PCM_BYTES,
   ANALYSIS_MAX_SECONDS,
   decodeArgs,
   decodeToPcm,
   DECODE_TIMEOUT_MS,
+  maxPcmBytesForRate,
 } from './decode.js';
 
 const darwinOrLinux = process.platform !== 'win32';
@@ -112,6 +114,20 @@ describe('decodeArgs', () => {
     await expect(
       decodeToPcm('/x.bin', { binary: '/nonexistent/ffmpeg', container: 'zip', codec: 'zip' }),
     ).rejects.toThrow(/no_analysis_demuxer/);
+  });
+
+  it('rejects a sample rate above the analysis rate instead of blaming the file later', async () => {
+    expect(() => decodeArgs('/x.flac', 'flac', 'flac', 48_000)).toThrow(/invalid_sample_rate/);
+    expect(() => decodeArgs('/x.flac', 'flac', 'flac', 22_050.5)).toThrow(/invalid_sample_rate/);
+    await expect(
+      decodeToPcm('/x.flac', { container: 'flac', codec: 'flac', sampleRate: 48_000 }),
+    ).rejects.toThrow(/invalid_sample_rate/);
+  });
+
+  it('scales the PCM ceiling from the effective rate', () => {
+    expect(maxPcmBytesForRate(44_100)).toBe(ANALYSIS_MAX_PCM_BYTES);
+    expect(maxPcmBytesForRate(22_050)).toBe(ANALYSIS_MAX_SECONDS * 22_050 * 4 + 1_048_576);
+    expect(() => maxPcmBytesForRate(96_000)).toThrow(/invalid_sample_rate/);
   });
 
   it('has a timeout that matches SECURITY §6.5 (120 s)', () => {

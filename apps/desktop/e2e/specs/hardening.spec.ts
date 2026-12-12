@@ -72,6 +72,7 @@ test.describe('Electron hardening', () => {
       // page that is in fact still rendered and interactive.
       const text = await page.evaluate(() => document.body.innerText);
       expect(text).toContain('Connect');
+      await expectAccessible(page, 'connect after refused navigation');
       expect(
         await page.evaluate(async () => (await window.berry.session.get()).signedIn),
       ).toBe(false);
@@ -138,6 +139,7 @@ test.describe('Electron hardening', () => {
       ).toHaveLength(1);
       // The anchor never replaced the document either.
       expect(new URL(page.url()).protocol).toBe('app:');
+      await expectAccessible(page, 'connect after refused external link');
     } finally {
       await close();
     }

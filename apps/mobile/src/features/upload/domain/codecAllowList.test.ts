@@ -61,11 +61,23 @@ describe('codec ids to extensions', () => {
   });
 
   it('is case-insensitive and drops unknown ids', () => {
-    expect(extensionsForCodecs(['FLAC', ' Mp3 ', 'alac', 'wma'])).toEqual(['flac', 'mp3']);
+    expect(extensionsForCodecs(['FLAC', ' Mp3 ', 'unknowncodec'])).toEqual(['flac', 'mp3']);
   });
 
-  it('never offers a codec the worker rejects', () => {
-    expect(extensionsForCodecs(['alac', 'wma', 'ape', 'dsd'])).toEqual([]);
+  it('offers the transcode codecs only when the server advertises them (A18, ADR-0021)', () => {
+    // The ids the server actually sends: `alac`/`wma`/`ape` codecs plus the `dsf` container id
+    // from `TRANSCODE_EXTENSIONS` (`packages/config`) — never the contracts `dsd` codec id.
+    expect(audioExtensions(['wma', 'ape', 'dsf', 'alac'])).toEqual([
+      'alac',
+      'ape',
+      'dff',
+      'dsf',
+      'm4a',
+      'wma',
+    ]);
+    expect(audioExtensions(fallbackAllowedCodecs)).not.toContain('wma');
+    expect(audioExtensions(fallbackAllowedCodecs)).not.toContain('ape');
+    expect(audioExtensions(fallbackAllowedCodecs)).not.toContain('dsf');
   });
 
   it('does not offer the mp4 extension the old hard-coded list carried', () => {
@@ -76,7 +88,7 @@ describe('codec ids to extensions', () => {
 
   it('falls back to the reference set when the server names nothing usable', () => {
     expect(audioExtensions([])).toEqual(audioExtensions(fallbackAllowedCodecs));
-    expect(audioExtensions(['alac'])).toEqual(audioExtensions(fallbackAllowedCodecs));
+    expect(audioExtensions(['unknowncodec'])).toEqual(audioExtensions(fallbackAllowedCodecs));
   });
 
   it('narrows to what the server actually allows', () => {

@@ -1,0 +1,6 @@
+# Trivy exceptions for the in-path image scans (A24), dated 2026-12-11.
+# Empty on purpose: no image advisory is accepted. Add an entry only with a CVE id,
+# a reason, and a review date; the scan fails on every unlisted HIGH/CRITICAL fixable finding.
+# First scan found 55 fixable findings; worked to 0 (Debian `apt-get upgrade` in the runtime
+# stage, no package-manager toolchain shipped), rescan of `sha256:6a11df5b…` found none.
+vulnerabilities: []

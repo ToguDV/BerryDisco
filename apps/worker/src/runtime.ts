@@ -7,7 +7,7 @@ import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
 import { analyzeTrack, enqueueMissingFeatures } from './features/analyze.js';
 import { runGc } from './gc.js';
-import { importUpload, scanLibrary, type WorkerContext } from './import.js';
+import { analyzeImportedTables, importUpload, scanLibrary, type WorkerContext } from './import.js';
 import { organiseLibrary } from './organise.js';
 import { reapTagWrites, TAG_WRITE_REAP_INTERVAL_MS, writeTrackTags } from './tag-write.js';
 import { runDerivativeJob } from './transcode.js';
@@ -94,6 +94,7 @@ export async function registerQueues(
     for (const job of jobs) {
       logger.info({ jobId: job.id }, 'library.organise');
       const outcome = await organiseLibrary(ctx);
+      if (outcome.moved > 0) await analyzeImportedTables(ctx.sql);
       logger.info({ jobId: job.id, ...outcome }, 'library.organise finished');
     }
   });

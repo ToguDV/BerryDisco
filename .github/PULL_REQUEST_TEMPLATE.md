@@ -10,7 +10,7 @@
 - [ ] A hard-to-reverse decision gets an ADR in `docs/adr/` (indexed in `adr/README.md` and `ARCHITECTURE.md` §13)
 - [ ] Contract change: `docs/api/openapi.yaml` first, then `pnpm contract:types`, `docs/api/API.md`, `CHANGELOG.md`
 - [ ] Visual change: `design/tokens.json`, `pnpm tokens`, `design/DESIGN_SYSTEM.md`
-- [ ] Data-model change: `packages/db` schema + migration, `docs/ARCHITECTURE.md` §6, affected OpenAPI schemas
+- [ ] Data-model change: `packages/db` schema + migration, `packages/db/src/schema-snapshot.json` via `pnpm schema:snapshot`, `docs/ARCHITECTURE.md` §6, affected OpenAPI schemas
 - [ ] Deployment change: `deploy/`, `.env.example`, `docs/ops/DEPLOYMENT.md`
 - [ ] A test that fails without the change and passes with it
 - [ ] No secrets, no real tokens, no copyrighted audio in fixtures

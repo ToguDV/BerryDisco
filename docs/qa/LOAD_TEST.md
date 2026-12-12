@@ -1,13 +1,18 @@
 # Reference-host load test
 
-> Status: **Measured** (2026-12-07, re-run 2026-12-10) · Records runs of `scripts/load-test.ts`
+> Status: **Measured** (2026-12-07, re-run 2026-12-10; browse-under-import phase measured
+> 2026-12-10) · Records runs of `scripts/load-test.ts`
 > against a capped stack, not a promise about production. Re-run it; do not cite it as a trend.
 
 Scope: three devices of one account, ten minutes, against `api`, `worker` and `postgres` each
 capped at **1 CPU / 1 GB**. It answers [ROADMAP](../product/ROADMAP.md) M1 exit criterion 8
-(browse p95 < 150 ms at 20k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
+(browse p95 < 150 ms at 2k tracks), M3 exit criterion 1 (`GET /search` p95 < 200 ms) and M4 exit
 criterion 2 (radio p95 < 300 ms), plus the M2 compose-to-first-play criterion, and it reports where
-the stack bends first. **Search misses its target by 5× on this fixture** — §4.5 and §7.5.
+the stack bends first. **Search met its target on the re-run at p95 63.7 ms** (run7; §4.5 and §7.5).
+The acceptance target was lowered from 20 000 to 2 000 tracks on 2026-12-12, because the owner's library is smaller than the stress figure. The runs recorded below were taken at 20 000 and are kept as a stress case: read them as a lower bound, not as the target scenario. The scripts default to `LOADTEST_INFLATE_TO=2000` and `SEED_COUNT=2000` from that date.
+
+The second half of M3 exit criterion 1 (browse p95 < 250 ms while 200 files are importing) is measured
+by the opt-in browse-under-import phase: **met on this fixture at p95 23.5 ms (run6) and 25.0 ms (run7)** — §7.7.
 
 Neighbours: [PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 owns the target definitions,
 [API](../api/API.md) §11 owns the rate limits, [ARCHITECTURE](../ARCHITECTURE.md) §10 owns the
@@ -17,19 +22,28 @@ cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot veri
 
 | Documented target | Source | Measured under the caps | Verdict |
 | --- | --- | --- | --- |
-| Library browse p95 < 150 ms @ 20k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
+| Library browse p95 < 150 ms @ 2k tracks | M1 exit 8, PRODUCT_SPEC §10.1 | **p95 27.9 ms** on `GET /tracks` (worst of the browse set), 60 s at 8 rps after a 10 s warmup (2026-12-07); **29.6 ms** on the re-run (2026-12-10) | **Met** — but see §7.1: the 50 rps the spec names cannot be issued |
 | Stream start TTFB p95 < 300 ms on LAN | M1 exit 4, PRODUCT_SPEC §10.1 | **p95 3.2 ms** TTFB over 150 Range requests, loopback (2026-12-07); **5.2 ms** on the re-run | **Met on loopback only**; no LAN hop was involved, so this is a floor |
-| `GET /search` p95 < 200 ms @ 20k tracks | M3 exit 1 | **p95 990.9 ms** over 139 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — 0 empty results, 0 top-3 misses (2026-12-10) | **Missed**: 5.0× over the target. Postgres saturates its 1 CPU cap; §4.5 and §7.5 give the plan and the cause |
+| `GET /search` p95 < 200 ms @ 2k tracks | M3 exit 1 | **p95 63.7 ms** over 229 requests, 120 s at 1.9 rps — the contract's 120/min ceiling — worst query kind (artist) 68.6 ms, 0 empty results, 0 top-3 misses (2026-12-10, run7; §7.5 keeps the earlier 990.9 ms run5 measurement and its cause) | **Met** |
+| Browse p95 < 250 ms while 200 files are importing | M3 exit 1 (second half) | **p95 23.5 ms** over 798 browse requests at 250 ms pace; 200/200 files imported in 199.7 s (60.1/min), 0 errors, 0 × 429 (2026-12-10, run6); **p95 25.0 ms** over 801 browse requests, 200/200 imported in 200.3 s (59.9/min) on the combined run7 (2026-12-10) | **Met on this fixture** — the imported files are the small committed fixtures (§7.7), and enqueues are paced so the shared read window cannot refuse browse reads |
 | Radio p95 < 300 ms, 20 items each with a `reason`, seed excluded | M4 exit 2 | **p95 37.8 ms** over 100 requests at 4 rps; 100/100 returned 20 items, 100/100 labelled every row, 0 seed hits, 0 errors, 0 × `429` (2026-12-10) | **Met** |
 | `docker compose up` → first play < 5 min | M2 exit 3 | **12 s** from `up -d` to `GET /health` 200 with volumes empty and the image pulled; the first streamed byte arrived 15 ms after the load run began (its login and its 3.8 MB upload+import happened during seeding, before the run) | **Not the documented procedure** (a person following only DEPLOYMENT.md §2, three attempts, median, first frame in the desktop client). The stack starts far inside 5 minutes; that is all this shows |
 | Import throughput > 40 tracks/min (Pi 5) | PRODUCT_SPEC §10.1 | 7/7 uploads settled during the load, **median 2 032 ms per file** end to end (≈29.5 files/min, serial from one device), 20 files in ≈40 s during seeding (2026-12-10) | **Not comparable**: this host is not a Pi 5 and ran the two containers with `WORKER_CONCURRENCY=2` |
 | Upload success rate > 99 % | PRODUCT_SPEC §10.1 | 20/20 during seeding, 7/7 during the load, 0 failed | Met, on clean small fixtures, n = 27 |
 
-One documented target was missed: `GET /search`. Nothing below restates the target to make it fit
-— the number stands and §7.5 names the cause and the options.
+No documented target was missed on run7. Nothing below restates a target to make it fit — the run5
+search number stands in §4.5 and §7.5 as the measurement that prompted the fix, and §7.5 records
+the re-run that closes it.
 
 The browse, TTFB and compose numbers are `run4` (2026-12-07); the search and radio numbers are
-`run5` (2026-12-10), the first run that had those two phases. Three earlier runs are described in
+`run5` (2026-12-10), the first run that had those two phases. The browse-under-import numbers in
+§7.7 are `run6` (2026-12-10), the first run of the opt-in `--browse-under-import-only` phase: a
+5-file smoke run of the same phase preceded it on the same stack
+(`LOADTEST_BUI_FILES=5 pnpm bench:load --run --browse-under-import-only`, every other knob at its
+default), which is why run6's catalogue held 20 205 tracks at the end (20 000 seeded + 5 smoke +
+200 measured). Run7 (2026-12-10) is the combined `--run --browse-under-import` re-run against the
+search fix: 20 000 seeded tracks, 20 207 at the end, with the search numbers in §4.5/§7.5 and the
+browse-under-import numbers in §7.7. Three earlier runs are described in
 §9 because they are how two harness bugs were found, not because their numbers mean anything.
 
 ## 2. What was measured, exactly
@@ -47,7 +61,7 @@ Every request records status, rate-limit headers and wall time per **endpoint an
 `429` from the deliberate probe cannot leak into a browse p95. Percentiles are nearest-rank over
 the recorded durations; `p95` is the value at `floor(0.95 × n)`.
 
-Five phases run back to back:
+The phases run back to back in execution order; five run by default and the fifth is opt-in:
 
 1. **devices** — 600 s, the three clients above. This is the "normal-but-slightly-aggressive
    household" load.
@@ -62,10 +76,28 @@ Five phases run back to back:
    album seeds with `limit=20`. Every response is checked for the criterion's three properties
    beside latency: twenty items, a `reason` on every row, and the seed track absent. M4 exit
    criterion 2.
-5. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
-   instead of assuming where it is.
+5. **browse-under-import** (opt-in only: `--browse-under-import`, or
+   `LOADTEST_BROWSE_UNDER_IMPORT=1`; `--browse-under-import-only` runs it alone) — 200 real files
+   (default `LOADTEST_BUI_FILES`) queued through `POST /uploads` → chunk `PUT` → `complete` with
+   no per-file polling by the uploader, while a browse client issues one browse read every
+   250 ms (`LOADTEST_BROWSE_PACE_MS`). Enqueues are paced (`LOADTEST_BUI_ENQUEUE_PER_SECOND`,
+   default 2/s) and the pending count is capped (`LOADTEST_BUI_QUEUE_TARGET`, default 8) so the
+   combined rate — 4 browse reads/s plus 2 files/s × the two windowed upload calls — stays
+   inside the 600/min `auth-read` window and a `429` cannot contaminate the p95. The import
+   window runs from the first enqueue to the last terminal import observed through the batch
+   poll (`GET /imports?ids=`). Browse samples are counted only when issued inside that window
+   — at or after the first enqueue and at or before the last terminal import; samples issued
+   outside it are excluded from the probe. M3 exit criterion 1, second half — §7.7. Its `headOfLine`
+   evidence in the JSON report is window-scoped: the sampler's sample counts are snapshotted at
+   the phase boundary and the `window*` maxima cover only samples taken inside the window, so a
+   combined `--run --browse-under-import` run does not attribute the devices/search/radio phases
+   to the import window.
+6. **probe** — 15 rps for 75 s, which is *over* the documented limit on purpose, to find the wall
+   instead of assuming where it is. It runs last — after browse-under-import when that phase is
+   enabled, matching `scripts/load-test.ts` — because it deliberately spends the shared
+   `auth-read` window.
 
-While all five run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
+While the phases run, a sampler records `docker stats` (`--no-stream`, ~10 s apart), `pg_stat_activity`
 and the pg-boss/`import_jobs` depths; after the probe, `docker inspect` for `RestartCount` and
 `OOMKilled`.
 
@@ -209,6 +241,25 @@ what fails is latency, not relevance. Radio returned **20 items on 100 of 100 re
 every row on 100 of 100, never included the seed track, and stayed at 37.8 ms p95 — 7.9× inside the
 300 ms target.
 
+Run7 (2026-12-10, combined `--run --browse-under-import`, §8 steps 1–6) after the §7.5 fix:
+
+| Phase | Endpoint | n | p50 ms | p95 ms | p99 ms | max ms | errors | 429 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| search | `GET /search` | 229 | 49.2 | **63.7** | 74.8 | 98.7 | 0 | 0 |
+| recommend | `GET /recommendations/radio` | 100 | 30.3 | **39.0** | 45.8 | 45.8 | 0 | 0 |
+
+Search on run7, by query kind (46 requests each except the last, 45):
+
+| Kind | Query | p95 ms | Empty | Top-3 misses |
+| --- | --- | --- | --- | --- |
+| title | `Bench Track 12345` | 63.2 | 0 | 0 |
+| artist | `Bench Artist` | 68.6 | 0 | 0 |
+| album | `Bench Album 42` | 52.4 | 0 | 0 |
+| misspelling | `Bench Trak 12345` | 55.3 | 0 | 0 |
+| two words | `bench track 999` | 52.5 | 0 | 0 |
+
+Radio on run7 returned 20 items on 100 of 100 requests, labelled every row, with 0 seed hits.
+
 ## 5. Where it bends first
 
 **The account-wide read window, not CPU and not memory.** `apps/api/src/app.ts` spends
@@ -227,9 +278,10 @@ Measured consequences:
   tripling it would be refused.
 - Outside the search phase the caps that this test was built to probe were never reached: 17.4 %
   CPU and 8.1 % RSS for the API, 2.5 % / 5.6 % for the worker, queue depth 1. Under a 1 CPU / 1 GB
-  ceiling, the fixed rate window binds an order of magnitude before the hardware does. Search is
-  the exception and it is the reason §7.5 exists: one query class sent Postgres to 102 % of its
-  core (§4.4), so for `GET /search` the hardware binds first, at a rate the limiter allows.
+  ceiling, the fixed rate window binds an order of magnitude before the hardware does. Search was
+  the exception in run5 and is the reason §7.5 exists: one query class sent Postgres to 102 % of its
+  core (§4.4), so for `GET /search` the hardware bound first, at a rate the limiter allows. After
+  the §7.5 fix, run7's Postgres CPU p95 over the whole run was 12.6 % of its one core.
 
 Second, and softer: **browse latency on a filtered track list depends on plan choice.** In `run4`
 the artist-filtered page costs p95 6.5 ms, with Postgres choosing a nested loop over
@@ -281,13 +333,19 @@ Either the target's definition or the limit has to move. Options, for the owner 
 - make the read window a configuration value and state the reference-host run's value, so the
   target can be measured at 50 rps without touching the shipped default.
 
-### 7.2 A bulk import leaves statistics stale
+### 7.2 A bulk import leaves statistics stale (closed)
 
 `import.upload` inserts one row at a time, so autovacuum/autoanalyze catches up on its own
 schedule. A path that inserts thousands of rows in one transaction (`import.scan` of an existing
 folder, a future "organise library", the seeding above) leaves the planner on pre-import
-statistics, and §5 shows what that costs (42 ms vs 6.5 ms on the filtered track list). The worker
-should `ANALYZE` the affected tables at the end of a bulk import.
+statistics, and §5 shows what that costs (42 ms vs 6.5 ms on the filtered track list). Closed:
+the worker `ANALYZE`s the bulk-touched tables once at the end of a bulk import (`import.scan`
+when it imported or removed a row; `library.organise` when `moved > 0`; rule in ARCHITECTURE
+§6). Evidence: the unit statement-spy in `apps/worker/src/import-analyze.test.ts` and, since
+2026-12-12, the integration case in `apps/worker/test/integration/import-analyze.test.ts` running
+a real `import.scan` through a recording client against Postgres — exactly one `ANALYZE` per
+bulk table on import, none on a no-op rescan. A capped-stack `pnpm bench:load` browse-p95
+re-run was not re-taken in that pass and is recorded blocked in TESTING §12.1 (A16), not claimed.
 
 ### 7.3 The overlay needs Postgres on a non-internal network
 
@@ -296,7 +354,9 @@ container attached only to an internal network is never programmed — Docker ke
 `HostConfig` but `docker port` printed nothing and `127.0.0.1:18182` refused connections. The
 overlay attaches Postgres to `app` as well for the run. This is a property of the shipped compose
 file that anyone trying to expose Postgres for a load test or a `psql` session will hit; the
-production file is deliberately left alone.
+production file is deliberately left alone. The operator trap row for this symptom is
+[DEPLOYMENT §11](../ops/DEPLOYMENT.md) (closed 2026-12-12, A28: that row now names
+`deploy/loadtest/docker-compose.load.yml` as the override to copy).
 
 ### 7.4 A command for the root `package.json` (closed)
 
@@ -306,8 +366,18 @@ environment the command needs.
 
 ### 7.5 Search misses its target at 20k tracks
 
-**Measured 2026-12-10: p95 990.9 ms against the 200 ms in M3 exit criterion 1.** Nothing in this
+**Measured 2026-12-10 (run5): p95 990.9 ms against the 200 ms in M3 exit criterion 1.** Nothing in this
 document has been reworded to make that fit; the number is a finding, not a harness defect.
+
+**Closed 2026-12-10 (run7): p95 63.7 ms over 229 `GET /search` requests at 1.9 rps for 120 s — worst
+query kind (artist) 68.6 ms, p50 49.2 ms, max 98.7 ms, 0 empty results, 0 top-3 misses, 0 errors,
+0 × 429 — against the 200 ms target, on the capped stack (api, worker and postgres each at
+1 CPU / 1 GB) with the 20 000-track catalogue.** Command, after §8 steps 1–3 (build, throwaway
+`.env`, capped stack up): §8 step 4 seed, then
+`pnpm exec tsx scripts/load-test.ts --run --browse-under-import` (§8 step 5 with the opt-in phase
+of §7.7), then §8 step 6 teardown. The ranking assertions in `apps/api/test/integration/search.test.ts`
+hold (including the deterministic-retention cases: exact branch ranked by `ts_rank` inside a
+lowest-id margin, trigram margins tie-completed by id, ties broken on id per API.md §6).
 
 Where it goes, from `EXPLAIN (ANALYZE, BUFFERS)` of the tracks group for `Bench Track 12345` on
 the seeded catalogue (963.6 ms total):
@@ -340,8 +410,92 @@ Three ways out, none of them a document edit, and each with a different cost:
    changes the score of artists whose similarity is below the 0.3 threshold (at most 0.15 of the
    score, which can still reorder ties).
 
-Whatever is chosen needs the ranking assertions in `apps/api/test/integration/search.test.ts` to
-hold, and a re-run of this phase to prove the number. Until then the criterion is **not met**.
+**Chosen on `feat/search-latency` (implemented and re-measured on the capped stack in run7 above): options 2
+and 3 together, in the stronger form the plans allowed.** Each tracks-group branch is capped —
+exact by `ts_rank` (with an `id` tiebreak), the trigram branches by `<->` distance through new
+GiST indexes (migration `0008_search_gist_indexes.sql`) — at 500 rows per branch (100 albums,
+20 artists; the artist branch then keeps the 500 lowest track ids of each matched artist and
+the 1 000 lowest track ids across them, so tracks beyond those ids can never appear for that
+artist however relevant they are), and album/artist similarity is computed only for candidate
+rows, so scores for retained rows are exactly the old scores. The trigram branches fetch four
+times the cap through the GiST KNN scan and re-sort by `(distance, id)`: ordering the GiST
+scan by `(distance, id)` directly loses the ordered scan (measured locally as a sequential
+scan plus top-N sort of every `%` match, ~120 ms on the 20k catalogue). Retention is
+deterministic in every branch, margin included:
+
+- Trigram branches complete the boundary tie. The GiST scan returns equal-distance rows in
+  index order, so a flat margin cut keeps a plan-dependent set whenever a distance tie
+  straddles it (measured locally with 3 000 identical `title_key`s: the retained 500 had
+  md5 `faf1034481ebe650c47c3c268088dc94` under the GiST plan and
+  `362b483067e1828d97249d0e68692182` under a sequential-scan plan). Each branch now reads
+  the boundary distance — the cap-th row of the margin in `(distance, id)` order — and,
+  only when the margin's last distance equals it, fetches the cap lowest-id rows at
+  exactly that distance through a primary-key-ordered scan before keeping its cap best by
+  `(distance, id)`. After the fix both plans above return
+  `362b483067e1828d97249d0e68692182`, the md5 of the 500 lowest ids. When no tie straddles
+  the cut the tie fetch is limited to zero rows.
+- The exact branch ranks a bounded margin, not its whole match set. It first takes the
+  2 000 lowest-id matches, then keeps the best 500 of those by `ts_rank` with an `id`
+  tiebreak, so `ts_rank` is computed at most 2 000 times per search. For `Bench Artist`
+  (20 000 matches, every `ts_rank` tied) the old form was a parallel sequential scan plus
+  a top-N heapsort over all matches (**72.162 ms**, `EXPLAIN (ANALYZE, BUFFERS)` on a
+  synthetic 23 000-row catalogue: the 20 000-row bench shape plus 3 000 identical-title
+  rows); the margin form is a primary-key index scan that stops after 2 000 matches
+  (**12.689 ms**, same catalogue and query). A match set of at most 2 000 rows keeps
+  exactly the old retention; beyond the margin, a high-`ts_rank` row with a high id can
+  now be cut before scoring, extending the disclosed tie case above. The planner picks
+  the margin fetch per query (primary-key scan when matches are dense, GIN bitmap scan
+  plus a top-N sort by id when they are sparse), and through `searchLibrary` on the same
+  23 000-row catalogue (medians of five calls, before → after): `Bench Track 12345`
+  47 → 60 ms, `Bench Artist` 105 → 62 ms, `Bench Album 42` 47 → 48 ms, `Bench Trak 12345`
+  49 → 52 ms. The identical-title misspelling above costs 26 → 91 ms locally: its tie
+  fetch scans in id order and this fixture's tied ids cluster after all 20 000 bench ids,
+  the worst case for that fetch; a normal query pays no tie fetch at all. Local measurement (not the capped stack): on an uncapped local
+Postgres with a synthetic 20 000-row catalogue inflated the way §6 describes, `EXPLAIN (ANALYZE,
+BUFFERS)` of the tracks-group query through its `page` CTE (the final `SELECT_TRACK`
+projection omitted, the same truncation before and after) for `Bench Track 12345`, three runs
+each: before (main) **total cost 6697.70, execution 316.0 / 319.2 / 324.4 ms**; after (this
+branch) **total cost 4541.47, execution 39.6 / 40.7 / 40.5 ms**, with the title branch moving
+from a GIN bitmap scan returning 19 980 rows to an ordered GiST scan stopping at its 2 000-row
+margin. These are local plan costs and execution times on a synthetic catalogue, **not** a
+capped-stack p95; the capped-stack closure is run7 above. The ranking change, stated plainly:
+rows outside every branch cap cannot appear, so for misspellings a row whose final score
+would have won through its album/artist components can now be cut before scoring (the closest
+title neighbours are kept, and the fixture's `Bench Trak 12345` still returns
+`Bench Track 12345` first locally); deep cursor paging ends when the capped candidate set is
+exhausted.
+
+Review fix (F1) on the same branch: an earlier version of this paragraph claimed the work
+"scales with the candidate set only" and was "bounded work". Its own plan contradicted that:
+`scored` was a hash join whose build side was a sequential scan of all 20 000 `tracks`
+rows (Hash 3595 kB), and `track_artist_sim` hashed a sequential scan of all 20 000
+`track_artists` rows, so per-search cost grew with the catalogue (medians through
+`searchLibrary`: `Bench Track 12345` 63.7 ms at 20k rows, 89.0 ms at 60k; `Bench Artist`
+59.6 ms, 114.0 ms). The scoring joins are now candidate-driven: `scored` restricts
+`tracks` with `t.id IN (SELECT id FROM candidate)` (Index Scan on `tracks_pkey`,
+loops = 975, the candidate count) and looks its album up by primary key through a
+`LATERAL`; `track_artist_sim` restricts `track_artists.track_id IN (SELECT id FROM
+candidate)` (Index Only Scan on `track_artists_pkey`, loops = 975); and the exact branch
+takes its `tsquery` as a direct parameter, keeping its GIN bitmap scan (0.4 ms for the
+selective query above, where the through-CTE form seq-scanned `tracks` in the full
+statement). Similarity is still computed only for candidate rows. What does **not** follow
+is that per-search work is now independent of catalogue size. Measured with the real
+`searchLibrary` (bind parameters, full query, medians of five calls, same synthetic
+catalogue inflated to 60 000 tracks): `Bench Track 12345` 43.4 ms at 20k, 66.7 ms at 60k;
+`Bench Artist` 99.6 ms, 259.5 ms; `Bench Album 42` 44.3 ms, 99.9 ms. The remaining growth
+is in candidate generation, not scoring: the GiST margin traversal deepens with the
+index, the album branch scans the tracks of its matched albums, and a dense exact match
+set is fetched up to its 2 000-row margin (then ranked only inside it, per the exact-margin
+fix above). "Bounded" in this section therefore means: scoring work scales
+with the capped candidate set (at most 500 rows per exact/title/album branch, 1 000 for
+the artist branch); it does not mean a query over a larger catalogue costs the same.
+Local synthetic-catalogue numbers only, **not** the capped-stack p95; the capped-stack
+closure is run7 above.
+
+The ranking assertions in `apps/api/test/integration/search.test.ts` hold, and the run7 re-run
+above proves the number on the capped stack. The criterion is **met** on this fixture; the
+paragraphs above keep the run5 cause and the local (uncapped) plan measurements that motivated
+the fix, including the disclosed recall decision: rows outside every branch cap cannot appear.
 
 ### 7.6 The image's worker could not start (fixed 2026-12-10)
 
@@ -355,6 +509,64 @@ specifier from `/app/dist/worker.js`. Two changes fixed it: `publicHoistPattern:
 the documented `signal-fallback` row instead of killing the process at link time. `apps/worker/src/
 features/essentia-load.test.ts` pins the second half. A deployment that pulled `0.1.1` before this
 commit runs an image whose worker cannot start.
+
+### 7.7 Browse while 200 files are importing (measured 2026-12-10)
+
+**Measured 2026-12-10 (`run6`): browse p95 23.5 ms against the 250 ms in M3 exit criterion 1's second
+half — met on this fixture. Run7 (2026-12-10, the combined `--run --browse-under-import` re-run of
+§7.5) re-measured it in the same run as search: browse p95 25.0 ms (p50 6.6 ms, p99 27.7 ms, max
+30.6 ms) over 801 browse requests, all ok, 0 errors, 0 × 429, while 200/200 files imported in a
+200 342 ms window (59.9/min, median settle 7 146 ms, peak pending 8) — also met.** Neither run
+overlapped the browse burst: the phases run sequentially, so in run7 browse-under-import ran
+after the devices/burst/search/radio phases with its single browse client at 250 ms pace
+(~4 reads/s) and no other household clients active — the 250 ms number was taken without the
+browse burst running, and browse-under-import concurrent with the 8 rps burst is not measured
+by run6 or run7. The phase ran alone (`--run --browse-under-import-only`) against
+the §8 capped stack (api, worker and postgres each verified at `NanoCpus=1000000000`,
+`Memory=1073741824` by `docker inspect`), `WORKER_CONCURRENCY=2`, seeded to 20 000 tracks by the
+usual `--seed` (20 real imports + SQL inflation). A 5-file smoke run of the same phase preceded
+it on the same stack, which is why the catalogue held 20 205 tracks at the end; the measured
+window itself imported 200 files.
+
+| Measurement | Result |
+| --- | --- |
+| Files attempted / enqueued / imported | **200 / 200 / 200** (133 `succeeded`, 67 `partial` — the untagged fixture, every third file) |
+| Import window (first enqueue → last terminal import) | **199 651 ms**; enqueue window 192 626 ms |
+| Import throughput | **60.1 files/min** over the window |
+| Per-file settle (enqueue → terminal observed), median | **7 136 ms** (includes queue wait at the pending cap of 8; min 2 079 ms, max 7 691 ms) |
+| Browse requests in the window | **798**, all `200`; 0 errors, **0 × 429** |
+| Browse latency (ok responses) | p50 **6.3 ms**, **p95 23.5 ms**, p99 25.1 ms, max 26.5 ms |
+| Worst browse endpoint | `GET /tracks` p95 **24.1 ms** over 467 requests |
+| Peak pending (script tracker and `import_jobs`/`pgboss.job` sampler) | **8** — the `LOADTEST_BUI_QUEUE_TARGET` cap, reached and held |
+| Container peaks over the window (17 samples) | api CPU max 4.0 %, RSS max 7.9 % of cap; worker CPU max 5.5 %, RSS max 7.6 %; postgres CPU max 10.5 %, RSS max 12.1 % |
+| Postgres / restarts | peak 12 connections, 1 active (`pg_stat_activity`), 0 lock waits; `RestartCount` 0/0/0, `OOMKilled` false |
+| Queue sampler peaks (17 samples, ~10 s apart) | `import_jobs` queued and pg-boss `created` peaked at 8; `running`/`active` peaked at 0 in run6 (see the sampling caveat below) |
+
+**Head-of-line blocking: none visible to the browse client.** Browse stayed at p95 23.5 ms (10.6×
+inside the target) with the import queue pinned at its cap of 8 the whole window, and neither
+container approached its CPU cap — the worker peaked at 5.5 % of its one core. Two honest limits
+on that sentence: the sampler (one `docker stats`/`pg_stat_activity` sample every 10 s) caught no
+`import_jobs` row in `running` and no pg-boss job `active` in run6's 17 samples — its
+`headOfLine` peaks for both were 0 (run6 ran the phase alone, so run-wide and window peaks
+coincided; the fields are now window-scoped `windowPeakImportJobsRunning`/`windowPeakPgBossActive`,
+§2) — because each small import settles in about 2 s against a 10 s cadence, so a 0 there is a
+sampling artefact, not evidence the two worker slots were idle: the queue pinned at 8 and the
+7 136 ms median settle (queue wait included) are the evidence they were not. The table's '1 active'
+is a different counter, `pg_stat_activity`, which also never waited on a lock (0). And the
+imported files are the committed fixtures (`02-mp3-track.mp3` 8 686 B, `04-untagged.mp3` 8 586 B, `05-second-track.flac` 24 853 B,
+rotated with a trailer for a unique digest), so per-file worker cost here is far below a
+full-length track's. What is not measured: a client that enqueues 200 files in an unpaced burst
+spends 400 `auth-read` calls in seconds — the pacing above is what keeps this measurement inside
+the documented window, and the burst case will meet `429`s instead.
+
+Reproduce (stack and seed exactly as §8 steps 1–4):
+
+```bash
+export LOADTEST_OUT=/tmp/berrydisco-load/bui-run.json
+pnpm exec tsx scripts/load-test.ts --run --browse-under-import-only
+# then tear the stack down (§8 step 6). The JSON report carries the phase under
+# `browseUnderImport` and its verdict under `verdicts`.
+```
 
 ## 8. Reproducing it
 
@@ -401,7 +613,11 @@ Knobs that change what is measured (all optional, defaults in the script): `LOAD
 `LOADTEST_STREAM_SECONDS`/`_BITRATE_KBPS`/`_CHUNK_MS`, `LOADTEST_UPLOAD_EVERY_MS`,
 `LOADTEST_SEEK_EVERY_MS`, `LOADTEST_PLAYLIST_EVERY_MS`, `LOADTEST_SAMPLE_EVERY_MS`,
 `LOADTEST_MEM_LIMIT_BYTES`, `LOADTEST_DOCKER_PROJECT`, `LOADTEST_SEED` (PRNG seed for seeks and
-permutations). `LOADTEST_FAIL_ON_MISS=1` exits non-zero when a verdict with a `pass` value is
+permutations). The browse-under-import phase is off unless `--browse-under-import`,
+`--browse-under-import-only` or `LOADTEST_BROWSE_UNDER_IMPORT=1` is given; its knobs are
+`LOADTEST_BUI_FILES` (default 200), `LOADTEST_BUI_QUEUE_TARGET` (8),
+`LOADTEST_BUI_ENQUEUE_PER_SECOND` (2), `LOADTEST_BUI_POLL_INTERVAL_MS` (500) and
+`LOADTEST_BUI_TIMEOUT_MS` (900000). `LOADTEST_FAIL_ON_MISS=1` exits non-zero when a verdict with a `pass` value is
 false, so the script can gate rather than only report.
 
 ## 9. What the earlier runs changed in the harness
@@ -415,6 +631,7 @@ because each one exposed a defect in the harness, not in the server:
 | 1 | — | Stream reported a `bytes received / bytes expected` ratio of 1 058× because "expected" was computed over the *request duration* rather than the pacing budget. Replaced by delivery p50/p95 against `LOADTEST_STREAM_CHUNK_MS` and a realtime speedup factor |
 | 2 | — | Device C's first upload was refused `409 already_exists`: it re-uploaded a digest that run 1 had already imported. Fixed: the upload trailer carries a per-process nonce |
 | 3 | artist-filtered p95 42.1 ms | The seed did not `ANALYZE`; see §5 and §7.2. Fixed in the seed, and `run3` is also why the burst includes the artist-filtered list rather than only the unfiltered ones |
+| deliberate miss (2026-12-11) | browse p95 445.9 ms, search worst-kind p95 470.5 ms, exit 1 | The `LOADTEST_FAIL_ON_MISS=1` gate proven to bite: a 400 ms delay proxy in front of a local stack (seeded via `scripts/seed-fixtures.ts`) pushed every phase over its target; the run printed `MISS: Library browse p95 < 150 ms @ 20k tracks -> worst … p95 = 445.9 ms` and exited 1 (ALL phases otherwise completed). This is the evidence behind `.github/workflows/perf.yml` failing a hosted run on a missed target (TESTING §6) |
 
 ## 10. What this does not prove
 
@@ -432,14 +649,18 @@ because each one exposed a defect in the harness, not in the server:
   a request per keystroke would be refused long before 20 rps, so the 200 ms target is a statement
   about the query, not about a type-ahead. Radio was measured at 4 rps, which is inside the shared
   `auth-read` window, not at its ceiling.
-- **The search failure is one fixture, not a survey.** §7.5 attributes it to a query that matches
-  19 980 of 20 000 rows; a library where no query matches more than a few hundred rows may well be
-  inside 200 ms, and that case was not measured. The 20k catalogue is the one the criterion names.
+- **The search numbers are one fixture, not a survey.** §7.5 attributes the run5 failure to a query
+  that matches 19 980 of 20 000 rows; run7 met 200 ms on that same fixture. A library where no
+  query matches more than a few hundred rows may behave differently, and that case was not
+  measured. The 20k catalogue is the one the criterion names.
 - **Not a durability test.** Ten minutes with 28 imports, a few hundred play events and 3 reorders
   says nothing about a month of use, about disk growth, about `library.gc`, or about what happens
   when Postgres restarts mid-import.
 - **Not a cover-heavy load.** The library's covers are the two the fixtures carry; `/tracks/{id}/cover`
-  was not exercised, so the `sharp` path and the derived cache were idle (SEC-23 remains unwritten
-  for the same reason: no cover bomb fixture).
+  was not exercised, so the `sharp` path and the derived cache were idle in this run (SEC-23
+  itself is covered by `apps/api/test/security/cover-bomb.test.ts`).
+- **Browse-under-import imports small files, paced.** §7.7's 200 files are 8–25 KB fixtures
+  enqueued at 2/s with at most 8 pending, chosen to stay inside the `auth-read` window; neither
+  a full-length-track import nor an unpaced 200-file burst is measured by that phase.
 - **Not five devices.** Three clients, one account, one access token per login. Nothing here
   exercises two users, because the product has one.

@@ -244,6 +244,71 @@ function estimateTempo(envelope: Float32Array, framesPerSecond: number): { bpm: 
 }
 
 /**
+ * The analysis window: the highest-energy `windowSeconds` of the decoded signal (sum of
+ * squares, candidate starts every 1 s plus the final start that ends at the last sample;
+ * ties keep the earliest start, so silence deterministically yields the first window).
+ *
+ * Why loudest, not first: a track with a long quiet intro would otherwise be summarised by
+ * its intro — near-silence energy/loudness and whatever tempo the intro implies. The loudest
+ * window costs one rolling-sum pass over the decoded samples (O(1) extra memory: one
+ * accumulator pair advanced by `step`, no prefix array beside the decoded buffer; the decode
+ * itself is unchanged and stays capped at `ANALYSIS_MAX_SECONDS`), and it defines every stored
+ * field alike:
+ * energy and loudness describe the window, not the whole track, so they read higher than
+ * whole-track values on tracks with quiet passages. The search only reaches as far as the
+ * decode cap, so an intro longer than the cap minus the window still wins over the music
+ * after it — that remainder is the accepted cost, stated in the ADR-0012 amendment.
+ *
+ * A signal no longer than the window is returned unchanged (the same array), so short tracks
+ * and a 300 s window keep whole-track semantics. Pure and deterministic.
+ *
+ * The configured length itself is not decided here: the single source of the default is
+ * `DEFAULT_ANALYSIS_WINDOW_SECONDS` in `@berrydisco/config`, applied where the operator value
+ * is parsed (`ANALYSIS_WINDOW_SECONDS`, bounded there by the decode cap). This module only
+ * consumes the configured number. Measured 2026-12-10 (TESTING.md §6.1): essentia over a
+ * whole 180 s track costs 10.28 s steady-state on this host; the ADR-0012 amendment records the windowed
+ * cost against the original 1–3 s budget, which whole-file analysis never met (see the amendment).
+ */
+export function selectAnalysisWindow(
+  samples: Float32Array,
+  sampleRate: number,
+  windowSeconds: number,
+): Float32Array {
+  const windowSamples = Math.round(windowSeconds * sampleRate);
+  if (windowSamples <= 0 || windowSamples >= samples.length) return samples;
+  const step = Math.max(1, sampleRate);
+  const lastStart = samples.length - windowSamples;
+  // Rolling window energy: seed with the first window, then advance by `step` (add the
+  // incoming `step` samples, subtract the outgoing ones). O(1) memory — a prefix-sum array
+  // would hold a Float64 per decoded sample (~106 MB at the 300 s cap) beside the signal.
+  let energy = 0;
+  for (let i = 0; i < windowSamples; i += 1) {
+    const value = samples[i]!;
+    energy += value * value;
+  }
+  let bestStart = 0;
+  let bestEnergy = energy;
+  let currentStart = 0;
+  const advance = (to: number): void => {
+    const delta = to - currentStart;
+    if (delta <= 0) return;
+    for (let i = 0; i < delta; i += 1) {
+      const outgoing = samples[currentStart + i]!;
+      const incoming = samples[currentStart + windowSamples + i]!;
+      energy += incoming * incoming - outgoing * outgoing;
+    }
+    currentStart = to;
+    if (energy > bestEnergy) {
+      bestEnergy = energy;
+      bestStart = to;
+    }
+  };
+  for (let start = step; start <= lastStart; start += step) advance(start);
+  advance(lastStart);
+  return samples.slice(bestStart, bestStart + windowSamples);
+}
+
+/**
  * The deterministic fallback: inter-onset tempo and regularity, chroma-template key,
  * and a BS.1770-style loudness estimate from mean square. Real estimators over the signal —
  * crude next to essentia, and labelled as such in every row it produces.

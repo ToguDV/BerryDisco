@@ -67,7 +67,10 @@ restic_run() {
   # The cache lives in a tmpfs: a fixed host cache directory would have to match
   # the container's uid, and the cost of a cold cache is re-reading the index once
   # per run, not re-reading the library.
-  local args=(--rm -i --user "$(id -u):$(id -g)" -e RESTIC_CACHE_DIR=/tmp/restic-cache --tmpfs /tmp)
+  # RESTIC_RUN_USER overrides the container user (default: the invoking uid).
+  # Some images' ssh dies with "No user exists for uid" when the uid has no
+  # passwd entry; `0:0` is the entry every image ships.
+  local args=(--rm -i --user "${RESTIC_RUN_USER:-$(id -u):$(id -g)}" -e RESTIC_CACHE_DIR=/tmp/restic-cache -e USER="$(id -un)" --tmpfs /tmp)
   # The library keeps its absolute host path inside the container so a snapshot
   # can be restored to the exact path tracks.file_path records.
   args+=(-v "$LIBRARY_DIR:$LIBRARY_DIR:ro")
@@ -87,6 +90,23 @@ restic_run() {
   if [ -n "${RESTIC_PASSWORD_FILE:-}" ]; then
     args+=(-v "$RESTIC_PASSWORD_FILE:$RESTIC_PASSWORD_FILE:ro")
     args+=(-e RESTIC_PASSWORD_FILE)
+  fi
+  # An sftp: repository is reached by the ssh subprocess restic spawns inside
+  # the container, so it needs a network and a key: RESTIC_DOCKER_NETWORK picks
+  # the container network (host included) and RESTIC_SSH_DIR is a host directory
+  # holding .ssh/config + the identity file, mounted read-only as the
+  # container's HOME. Both are inert for local/s3: repositories when unset.
+  if [ -n "${RESTIC_DOCKER_NETWORK:-}" ]; then
+    args+=(--network "$RESTIC_DOCKER_NETWORK")
+  fi
+  if [ -n "${RESTIC_SSH_DIR:-}" ]; then
+    args+=(-v "$RESTIC_SSH_DIR:/ssh:ro" -e HOME=/ssh)
+    # OpenSSH reads the user config from the passwd home, not $HOME; when the
+    # container runs as root (RESTIC_RUN_USER=0:0, the uid whose entry every
+    # image ships) that home is /root, so mount the .ssh directory there too.
+    if [ "${RESTIC_RUN_USER:-}" = "0:0" ]; then
+      args+=(-v "$RESTIC_SSH_DIR/.ssh:/root/.ssh:ro")
+    fi
   fi
   args+=(-e RESTIC_REPOSITORY -e RESTIC_PASSWORD)
   # Cloud backends authenticate with these; pass them through when they are set.

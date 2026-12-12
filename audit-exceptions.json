@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "No accepted advisories: all five upgrade groups (tar/glob/minimatch overrides, tinypool+Vitest 4, css-what override, Zod 4) landed and `pnpm audit:check` reports zero findings in both workspaces (2026-12-12). New findings fail the weekly audit until upgraded and this file re-populated with a reason, owner and review date per entry.",
+  "exceptions": []
+}

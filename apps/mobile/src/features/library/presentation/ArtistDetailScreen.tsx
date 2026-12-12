@@ -2,11 +2,13 @@ import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { failureOf } from '@/core/errors/apiFailure';
+import { type CapabilityGate } from '@/core/capabilities';
 import { useFailureSurface } from '@/core/errors/failureSurface';
 import { playFrom } from '@/features/player/presentation/playback';
 import {
   AppBar,
   BerryText,
+  Button,
   EmptyState,
   Screen,
   PlayButton,
@@ -34,12 +36,15 @@ const idOfAlbum = (album: { id: string }): string => album.id;
 export type ArtistDetailScreenProps = {
   artistId: string;
   repository?: LibraryRepository;
+  /** The `recommendations` gate for the radio action; required and fail-closed, see `AlbumDetailScreen`. */
+  radioCapability: CapabilityGate;
 };
 
 /** Artist detail: counted header, the artist's albums as a rail, then its tracks. */
 export function ArtistDetailScreen({
   artistId,
   repository = libraryRepository,
+  radioCapability,
 }: ArtistDetailScreenProps) {
   const router = useRouter();
   const artist = useEntityQuery(libraryKeys.artist(artistId), () =>
@@ -79,6 +84,14 @@ export function ArtistDetailScreen({
                     ? () => playFrom([...tracks.items], 0, artist.data?.name ?? '')
                     : undefined
                 }
+                onRadio={
+                  !radioCapability.loading && radioCapability.available && artist.data
+                    ? () =>
+                        router.push(
+                          `/recommendations/radio?seedType=artist&seedId=${artist.data?.id ?? ''}&title=${encodeURIComponent(artist.data?.name ?? '')}`,
+                        )
+                    : undefined
+                }
               />
               <SectionHeader title={t('library.sections.albums')} />
               <ArtistAlbumsRail artistId={artistId} repository={repository} />
@@ -102,7 +115,15 @@ export function ArtistDetailScreen({
   );
 }
 
-function ArtistHeader({ artist, onPlay }: { artist: Artist; onPlay?: (() => void) | undefined }) {
+function ArtistHeader({
+  artist,
+  onPlay,
+  onRadio,
+}: {
+  artist: Artist;
+  onPlay?: (() => void) | undefined;
+  onRadio?: (() => void) | undefined;
+}) {
   return (
     <View style={styles.header}>
       <BerryText variant="titleLg" numberOfLines={2}>
@@ -113,6 +134,15 @@ function ArtistHeader({ artist, onPlay }: { artist: Artist; onPlay?: (() => void
       </BerryText>
       {onPlay ? (
         <PlayButton label={t('library.playArtist')} onPress={onPlay} style={styles.play} />
+      ) : null}
+      {onRadio ? (
+        <Button
+          label={t('recommendations.radio')}
+          variant="secondary"
+          onPress={onRadio}
+          testID="artist-radio"
+          style={styles.radioButton}
+        />
       ) : null}
     </View>
   );
@@ -182,6 +212,7 @@ const styles = StyleSheet.create({
   },
   meta: { marginTop: theme.space.px },
   play: { marginTop: theme.space[4], alignSelf: 'center' },
+  radioButton: { marginTop: theme.space[3], alignSelf: 'center' },
   railWindow: { height: albumCardHeight(theme.size.artwork.card, 1) },
   rail: {
     gap: theme.space[3],

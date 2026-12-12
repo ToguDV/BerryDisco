@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
 
 import { DEMO_ORIGIN, installMockApi, seedSession, type MockOptions } from './mockApi';
-import { color } from '../src/design/tokens.g';
+import { color, size } from '../src/design/tokens.g';
 
 /**
  * The design gate. Each test renders one screen at the Android viewport with a deterministic
@@ -61,9 +61,63 @@ async function assertCanvasCoversViewport(page: Page): Promise<void> {
   expect(covers, 'a color.surface.canvas surface must cover the viewport').toBe(true);
 }
 
+/**
+ * Per-screen accessibility pass (A10): every visible interactive element on the rendered
+ * screen carries an accessible name and meets the 48 dp token floor on its larger axis
+ * (the same max-axis rule `touchTargetGuideline.test.tsx` applies to component props;
+ * hitSlop has no web rendering, so this pass sees the painted box), and every visible text
+ * node meets WCAG AA contrast (4.5:1, or 3:1 at large sizes) against its effective
+ * background. Failures are collected and reported together so one run names every offender.
+ */
+async function assertTargetsAndContrast(page: Page): Promise<void> {
+  const failures = await page.evaluate((floor) => {
+    const problems: string[] = [];
+    const visible = (el: Element): boolean => {
+      const style = getComputedStyle(el);
+      const box = el.getBoundingClientRect();
+      return style.display !== 'none' && style.visibility !== 'hidden' && box.width > 0 && box.height > 0;
+    };
+    const describe = (el: Element): string =>
+      `${el.tagName.toLowerCase()}${el.getAttribute('role') ? `[role=${el.getAttribute('role')}]` : ''} "${(el.getAttribute('aria-label') ?? '').trim() || (el.textContent ?? '').trim().slice(0, 40)}"`;
+    for (const el of document.querySelectorAll('button, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], input, textarea, select, a[href]')) {
+      if (!visible(el)) continue;
+      const box = el.getBoundingClientRect();
+      const name = (el.getAttribute('aria-label') ?? '').trim() || (el.textContent ?? '').trim() || (el as HTMLInputElement).value || (el as HTMLInputElement).placeholder || '';
+      if (!name) problems.push(`unlabelled target: ${describe(el)}`);
+      if (Math.max(box.width, box.height) < floor - 1) problems.push(`target below ${floor}dp (${Math.round(box.width)}x${Math.round(box.height)}): ${describe(el)}`);
+    }
+    const luminance = (rgb: string): number | null => {
+      const parts = rgb.match(/[\d.]+/g)?.map(Number);
+      if (!parts || parts.length < 3) return null;
+      const channel = (v: number): number => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * channel(parts[0]!) + 0.7152 * channel(parts[1]!) + 0.0722 * channel(parts[2]!);
+    };
+    const backgroundOf = (el: Element): string => {
+      let node: Element | null = el;
+      while (node) { const bg = getComputedStyle(node).backgroundColor; if (bg && bg !== 'transparent' && !bg.endsWith('rgba(0, 0, 0, 0)')) return bg; node = node.parentElement; }
+      return 'rgb(255, 255, 255)';
+    };
+    for (const el of document.querySelectorAll('div, span, p, h1, h2, h3, button, a')) {
+      if (!visible(el)) continue;
+      const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim().length > 0);
+      if (!ownText) continue;
+      const style = getComputedStyle(el);
+      const fg = luminance(style.color); const bg = luminance(backgroundOf(el));
+      if (fg === null || bg === null) continue;
+      const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      const size = parseFloat(style.fontSize); const bold = parseInt(style.fontWeight) >= 700;
+      const required = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+      if (ratio < required) problems.push(`contrast ${ratio.toFixed(2)}:1 < ${required}:1: ${describe(el)}`);
+    }
+    return problems;
+  }, size.touchTargetMin);
+  expect(failures, 'rendered-screen targets labelled and >=48dp, text contrast AA').toEqual([]);
+}
+
 async function shoot(page: Page, name: string): Promise<void> {
   await assertCanvasCoversViewport(page);
   await assertNoOverflow(page);
+  await assertTargetsAndContrast(page);
   await page.screenshot({ path: join(__dirname, 'screens', `${name}.png`), fullPage: false });
 }
 

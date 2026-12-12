@@ -5,12 +5,31 @@ const bool = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
 
+/**
+ * Decode cap in seconds for analysis (ADR-0012 amendment): the worker decodes at most this
+ * many seconds, and the analysis window cannot exceed it — a window above the cap would
+ * silently degrade to whole-decode instead of being rejected. Single source: the env schema
+ * below bounds `ANALYSIS_WINDOW_SECONDS` by it, and `apps/worker/src/features/decode.ts`
+ * imports it (re-exported there as `ANALYSIS_MAX_SECONDS` for existing callers).
+ */
+export const ANALYSIS_MAX_SECONDS = 300;
+
+/**
+ * Default analysis window in seconds (ADR-0012 amendment): the single source of the default.
+ * Consumed by the env schema below, `makeTestConfig`, and the analysis bench; the literal in
+ * `.env.example` is the operator-facing copy of this value.
+ */
+export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 20;
+
+/** Minimum analysis window in seconds; below this the rhythm/key estimators have too little signal. */
+export const ANALYSIS_WINDOW_MIN_SECONDS = 10;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  TRUST_PROXY: bool.default('false'),
+  TRUST_PROXY: bool.prefault('false'),
   PUBLIC_BASE_URL: z.string().url().optional(),
   CORS_ORIGINS: z.string().default(''),
   SERVER_NAME: z.string().min(1).max(100).default('BerryDisco'),
@@ -23,8 +42,8 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(3600).default(2_592_000),
   ADMIN_EMAIL: z.string().email(),
   ADMIN_PASSWORD: z.string().default(''),
-  ALLOW_SIGNUP: bool.default('false'),
-  BERRYDISCO_CLI_DISABLED: bool.default('false'),
+  ALLOW_SIGNUP: bool.prefault('false'),
+  BERRYDISCO_CLI_DISABLED: bool.prefault('false'),
 
   DATA_DIR: z.string().default('./data'),
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(2048).default(2048),
@@ -34,16 +53,28 @@ const envSchema = z.object({
 
   // Transcode cache (ADR-0021). Off by default: `false` is the v1 server, which rejects
   // ALAC/APE/WMA/DSD at import with `unsupported_codec` (AC-21).
-  TRANSCODE_ENABLED: bool.default('false'),
+  TRANSCODE_ENABLED: bool.prefault('false'),
   TRANSCODE_CACHE_MAX_MB: z.coerce.number().int().min(64).max(1_048_576).default(4096),
   MEDIA_THREADS: z.coerce.number().int().min(1).max(16).default(1),
   FFMPEG_PATH: z.string().default(''),
+  // Audio-analysis window (ADR-0012 amendment, 2026-12-10): features and the embedding
+  // describe the loudest this many seconds of the decoded signal, not the whole file.
+  // 300 reproduces the pre-window whole-decode behaviour; the 20 s default is the longest
+  // window that met ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h = 13.19 tracks/min)
+  // under the 1 CPU cap on the reference fixture (TESTING.md §6.1). Minimum 10 s: below that the rhythm/key
+  // estimators have too little signal to summarise.
+  ANALYSIS_WINDOW_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(ANALYSIS_WINDOW_MIN_SECONDS)
+    .max(ANALYSIS_MAX_SECONDS)
+    .default(DEFAULT_ANALYSIS_WINDOW_SECONDS),
 
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
   JOB_RETENTION_HOURS: z.coerce.number().int().min(1).default(72),
 
   MIGRATIONS_DIR: z.string().optional(),
-  METRICS_ENABLED: bool.default('false'),
+  METRICS_ENABLED: bool.prefault('false'),
   // Empty in `.env.example` and optional in development; required (and ≥ 32
   // bytes) the moment METRICS_ENABLED is true. SECURITY.md §10.
   METRICS_TOKEN: z.preprocess(
@@ -64,6 +95,8 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   maxTrackDurationSec: number;
   /** Binary the worker spawns for ffmpeg work (`media.derivative`, M4 decoding); `ffmpeg` when `FFMPEG_PATH` is empty. */
   ffmpegPath: string;
+  /** Loudest-window length in seconds the analyser summarises per track (`ANALYSIS_WINDOW_SECONDS`). */
+  analysisWindowSeconds: number;
   transcodeCacheMaxBytes: number;
   isProduction: boolean;
 }
@@ -144,6 +177,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxUploadBytes: raw.MAX_UPLOAD_MB * 1024 * 1024,
     maxTrackDurationSec: raw.MAX_TRACK_DURATION_SEC,
     ffmpegPath: raw.FFMPEG_PATH.trim() || 'ffmpeg',
+    analysisWindowSeconds: raw.ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: raw.TRANSCODE_CACHE_MAX_MB * 1024 * 1024,
     isProduction: raw.NODE_ENV === 'production',
   };

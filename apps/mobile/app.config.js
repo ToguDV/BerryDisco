@@ -82,6 +82,9 @@ const config = {
     'expo-audio',
     'expo-sqlite',
     'expo-document-picker',
+    // Local plugin: declares the upload foreground service (`modules/upload-keepalive`) in the
+    // generated manifest, typed dataSync and unexported (A17).
+    './plugins/withUploadForegroundService',
     // `expo-screen-capture` is autolinked and has no config plugin; the login screen calls
     // `preventScreenCaptureAsync()` (SECURITY.md §4.2 M8).
     'expo-system-ui',

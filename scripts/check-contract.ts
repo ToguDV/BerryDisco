@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -65,6 +66,45 @@ if (!fields.includes('metadataConfidence')) {
 }
 if (!fields.includes('durationMs') || !fields.includes('playCount')) {
   problems.push('SmartRule.field is missing documented fields');
+}
+
+// Every cursor-shaped example token (a base64url JSON object carrying `k` and `id`) must also
+// carry the `q` query fingerprint `decodeCursor` requires; a `q`-less example is a documented
+// request the shipped server rejects with `invalid_cursor` (TESTING.md §12.1, A6/A7).
+const specText = readFileSync(specPath, 'utf8');
+for (const [where, text] of [['docs/api/openapi.yaml', specText], ['docs/api/API.md', readFileSync(apiDocPath, 'utf8')]] as const) {
+  for (const match of text.matchAll(/eyJ[A-Za-z0-9_-]{10,}/g)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(Buffer.from(match[0], 'base64url').toString('utf8'));
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== 'object' || parsed === null || !('k' in parsed) || !('id' in parsed)) continue;
+    const payload = parsed as Record<string, unknown>;
+    if (typeof payload.q !== 'string' || !/^[0-9a-f]{16}$/.test(payload.q)) {
+      problems.push(`${where}: cursor example ${match[0]} has no 16-hex q fingerprint (decodeCursor would reject it)`);
+      continue;
+    }
+    // Cursor examples illustrate two documented queries: GET /tracks with its
+    // defaults (string k; sort=title, all filters absent — tracks.ts) and
+    // GET /search?q=aphex with the documented default limit=10, page=tracks
+    // (numeric score k; search.ts fingerprintOf). q must equal the recomputed
+    // queryFingerprint of the matching documented query.
+    const fingerprintOf = (input: unknown): string =>
+      createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16);
+    const expectedQ =
+      typeof payload.k === 'number'
+        ? fingerprintOf({ q: 'aphex', limit: 10, page: 'tracks' })
+        : fingerprintOf({
+            sort: 'title', albumId: null, artistId: null, albumArtistId: null,
+            genreId: null, codec: null, metadataConfidence: null, year: null,
+            fromYear: null, toYear: null, addedAfter: null, addedBefore: null, rules: null,
+          });
+    if (payload.q !== expectedQ) {
+      problems.push(`${where}: cursor example ${match[0]} q=${payload.q} does not equal queryFingerprint of its documented query (${expectedQ})`);
+    }
+  }
 }
 
 const apiDoc = readFileSync(apiDocPath, 'utf8');

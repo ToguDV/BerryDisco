@@ -55,16 +55,18 @@ them when building a release.
 ## Daily commands
 
 ```bash
-pnpm verify                   # docs + contract (check + lint) + typecheck + lint + tests
+pnpm verify                   # docs + contract (check + lint) + typecheck + lint + audit:test + tests
 pnpm lint                     # eslint
 pnpm typecheck                # tsc --noEmit across backend and desktop
-pnpm test:unit                # fast tests, no database
+pnpm test:unit                # fast tests; packages/db migration/snapshot suites still need Postgres
 pnpm test:integration         # real Postgres + temp filesystem (needs Docker)
 pnpm coverage                 # pnpm test + v8 coverage, then the floors in coverage.thresholds
 pnpm contract:check           # OpenAPI references, API.md coverage, generated-type drift
+pnpm audit:check              # weekly audit gate vs audit-exceptions.json (needs the registry; in .github/workflows/audit.yml)
 pnpm contract:lint            # Redocly lint of docs/api/openapi.yaml (redocly.yaml)
 pnpm contract:types           # regenerate packages/contracts/src/generated/openapi.d.ts
 pnpm tokens                   # regenerate packages/design-tokens/dist from design/tokens.json
+pnpm schema:snapshot          # regenerate packages/db/src/schema-snapshot.json from the migrated database (TEST_DATABASE_URL set)
 pnpm build                    # bundle dist/{server,worker,cli}.js
 pnpm build:desktop            # electron-vite production bundles
 pnpm --filter @berrydisco/desktop package:linux

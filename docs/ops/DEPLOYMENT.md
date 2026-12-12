@@ -53,7 +53,7 @@ still equal to the placeholder. Both `sed` lines above are mandatory, not a sugg
 the failed checks inside the error envelope — the exact body, captured from a live stack:
 
 ```json
-{"error":{"code":"service_unavailable","message":"One or more dependencies are not ready.","details":{"readiness":{"database":{"status":"up","latencyMs":0},"storage":{"status":"down","detail":"data directory is not writable"},"jobs":{"status":"up"}}},"requestId":"01a25298-4f6f-7f18-bc88-d99fe6de6c90"}}
+{"error":{"code":"service_unavailable","message":"One or more dependencies are not ready.","details":{"readiness":{"status":"degraded","checks":{"database":{"status":"up","latencyMs":0},"storage":{"status":"down","detail":"data directory is not writable"},"jobs":{"status":"up","queued":0}}},"requestId":"01a25298-4f6f-7f18-bc88-d99fe6de6c90"}}
 ```
 
 `storage.status: "down"` means the `chown` did not cover `data/library` and `data/inbox`.
@@ -225,7 +225,11 @@ boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`fa
 `TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, passed to
 ffmpeg) and `FFMPEG_PATH` (empty = the `ffmpeg` in the image; parsed into `config.ffmpegPath`,
 default `ffmpeg` when empty — the worker's binary for M4 analysis decoding and any other ffmpeg
-work; leave empty to use the image's binary). Turning `TRANSCODE_ENABLED` on also
+work; leave empty to use the image's binary), `ANALYSIS_WINDOW_SECONDS` (`20`, range 10–300:
+the loudest window the M4 analyser summarises per track, ADR-0012 amendment 2026-12-10;
+`300` is whole-decode; rows are marked `+window<N>s` in `analyzer_version` and are comparable
+only within the same suffix — changing this value re-analyses the library on the next sweep,
+because `done` rows whose suffix does not match the new value are re-enqueued and recomputed). Turning `TRANSCODE_ENABLED` on also
 adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
 `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
 mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
@@ -611,6 +615,7 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | API restart-loops, log says `Fatal: password authentication failed for user "berrydisco"` | `pgdata` was initialised with a different `POSTGRES_PASSWORD`. Postgres reads that variable only on first init; editing `.env` afterwards does not change the role's password | Fresh install (no data worth keeping): `docker compose down -v`, then `up -d` again. Existing database: `docker compose exec postgres psql -U berrydisco -d postgres -c "ALTER USER berrydisco WITH PASSWORD '…'"` with the value from `.env` |
 | `caddy` fails to start: `failed to bind host port 0.0.0.0:80/tcp: address already in use` | something else on the host owns port 80 or 443 | stop it, or publish Caddy on other ports and front it from whatever already owns 80/443 (§5) |
 | Worker up, imports never start, API log shows no `migrations applied` | API is crash-looping on a config error, so `worker` waits on `service_healthy` forever | `docker compose logs api \| head -20`, fix `.env` |
+| Published Postgres port refuses connections (`docker port` empty, `127.0.0.1:<port>` refused) while `docker ps` shows the container up | `dbnet` is `internal: true`: a published port on a container attached only to an internal network is never programmed by Docker (the binding stays in `HostConfig`, nothing listens) | Attach Postgres to a non-internal network for the session that needs the port — copy `deploy/loadtest/docker-compose.load.yml` as the override (it adds `app` to the `postgres` service's networks; the worked example is [`LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.3) — or use `docker compose exec postgres psql`. The shipped `internal: true` wiring is deliberate: the DB gets no route off the host |
 
 ## 12. What has been verified, and with which numbers
 
@@ -736,6 +741,17 @@ Bugs this run found in `backup.sh`, all fixed: it had no restic path at all (hos
 only), `DATA_DIR=/data` from `.env` overwrote the host path so every `cd` failed, and it staged the
 dump in a host file instead of streaming it.
 
+Remote backends, run 2026-12-11 (`feat/second-pass-gaps`), each init → backup (db + library) →
+`restic check` → restore one track → sha256 comparison:
+
+| Backend | Endpoint | Result |
+| --- | --- | --- |
+| `s3:` | Moto scratch endpoint on loopback (MinIO pull denied by this host's mirror) | Restored file sha256 identical (`7914d348…1041`) — §12.3 |
+| `sftp:` | `atmoz/sftp` container, key auth (the entrypoint's pre-existing `backup` user: key installed as `/var/backups/.ssh/authorized_keys`, upload dir `/var/backups/upload`) | `deploy/backup.sh` with `RESTIC_REPOSITORY=sftp:backup@127.0.0.1:/upload`, `RESTIC_DOCKER_NETWORK=host`, `RESTIC_SSH_DIR=<ssh home>`, `RESTIC_RUN_USER=0:0` (backup.sh now passes network/ssh-dir/run-user through to the restic container): 2 snapshots, `restic check` clean; restored `02-mp3-track.mp3` sha256 `b68120c4…aa10`, identical to source |
+
+Both remote backends are therefore exercised with a sha256-matching restore; the §12.8 row
+for `sftp:` is deleted.
+
 ### 12.6 `library.gc`
 
 Enqueued with `docker compose exec api node dist/cli.js gc` (the worker also runs one sweep at
@@ -771,18 +787,50 @@ Postgres at 70 MiB holds 3 tracks and 2 albums: `shared_buffers=256MB` is a ceil
 real traffic, so [`RUNBOOK.md`](RUNBOOK.md) §12's 200–350 MB expectation is not contradicted by this
 row — it is simply a smaller data set than that expectation describes.
 
+Verified on this host 2026-12-11 (`feat/second-pass-gaps`), each run with the image built from
+this tree and a scratch Postgres:
+
+- **PUID/PGID mismatch (the operator default):** a data directory owned `1000:1000` with the
+  container run as `--user 1001:1001` fails at boot — migrations apply, then
+  `Fatal: EACCES: permission denied, mkdir '/data/library'`, exit 1. That is the §11 symptom
+  exactly, and the fix remains §11's (`chown` the data tree to the container uid): the image
+  cannot fix ownership it does not have.
+- **Matched uid end-to-end (A25 local half; the production run is owner-only, PRODUCT_SPEC §6.1):** a data directory owned `1001:1001`
+  with the container run as `1001:1001` created `library`/`inbox`/`derived` owned `1001:1001`;
+  one fixture uploaded through `POST /uploads` → chunk `PUT` (204) → `complete` (202) →
+  import `succeeded`, the imported file owned `1001:1001`, `GET /tracks/{id}` 200; after
+  restarting both api and worker on the same data directory, `GET /tracks/{id}` still 200.
+  (The earlier same-uid-only `Server listening` observation is superseded by this run; it is
+  not cited as evidence any more.)
+- **Upgrade across versions — image-level, closed except the dogfood copy (A26, §12.8):**
+  `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` run locally green on 2026-12-12: the
+  v0.1.0 image boots, three fixtures and a playlist are imported into it, the stack is
+  upgraded in place to the v0.1.1 image, track and playlist ids are unchanged, migrations
+  go 5 → 11 and are stable across an api restart, and a `Range` request answers 206. The
+  migration-replay mode (`scripts/upgrade-smoke.sh v0.1.0`, one database, user id unchanged,
+  second run a no-op) also stands. The nightly `upgrade-smoke` job in `e2e-nightly.yml` runs
+  the same command across the latest two release tags from the workflow's own checkout
+  (the script builds the from-image from a `v$FROM` worktree; it is not run from a tag tree,
+  where the `--image` mode does not exist). The only remainder is ROADMAP M2 exit 5's
+  dogfood-database copy and the O3 real-install rollback, both owner-only (§12.8).
+- **restic `s3:` backend:** init/backup/restore against a scratch S3 endpoint (Moto on
+  loopback; the MinIO image pull was denied by this host's registry mirror) with the restored
+  file's sha256 identical (`7914d348…1041`).
+- **restic `sftp:` backend (A27 local half, §12.5; the owner's-target run is owner-only, PRODUCT_SPEC §6.1):** `deploy/backup.sh` with
+  `RESTIC_REPOSITORY=sftp:backup@127.0.0.1:/upload` against a containerised SFTP server
+  (`atmoz/sftp`, key auth) completed init/db/library/check; restoring the library snapshot
+  reproduced the backed-up track with sha256 identical (`b68120c4…aa10`).
+
 ### 12.8 What this host could not verify
 
 | Not verified | Why |
 | --- | --- |
 | M2 exit criterion 3 as written (a person, a clean VPS, three attempts, first audio frame in a client) | one host, scripted sequence, no client UI; see §12.2 |
+| Upgrade across `BERRYDISCO_TAG` versions, image-level (A26) | **Closed except the dogfood copy.** `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` ran locally green 2026-12-12 (v0.1.0 image boot, fixtures + playlist imported, in-place upgrade, ids unchanged, migrations 5 → 11 stable across an api restart, `Range` 206; §12.3), and the nightly `upgrade-smoke` job in `e2e-nightly.yml` runs the same command across the latest two tags. Open remainders, both owner-only: ROADMAP M2 exit 5's upgrade against a copy of the dogfood database, and O3 (a real installed upgrade rolled back and played from, PRODUCT_SPEC §6.1) |
 | Registry pulls (`docker pull` of the published image) | the image was built locally |
 | `linux/arm64` (Pi 5, arm NAS) | no ARM host here |
 | Public ACME certificates, DNS, port 80/443 reachability | no public domain; only `tls internal` was exercised |
 | SMB/NFS bind mounts, NAS-managed shares, case-insensitive filesystems (§6) | no such mount on this host |
-| Ownership by a UID other than the invoking one (`PUID`/`PGID`) | the run used the same uid:gid as the files it owns |
-| An upgrade across `BERRYDISCO_TAG` versions (§8) | only a same-image restart was performed |
-| restic `s3:`/`sftp:` backends | local file repository only |
 | Windows/macOS hosts, Kubernetes/Swarm | not supported targets (§1) |
 | Android on a physical device (foreground upload service under Doze, media notification, lock-screen session, the real `expo-sqlite` driver) | **deferred by the owner (2026-12-10)**. The 30-day M2 dogfood is complete and was satisfactory (owner statement, recorded in [`ROADMAP.md`](../product/ROADMAP.md) M2), but no phone has run the app, and the dogfood is not evidence for any of this. Evidence stays at Jest + the web design gate + the merged-manifest assertion ([`TESTING.md`](../qa/TESTING.md) §8.4) |
 | macOS / Windows code signing and notarisation | **deferred by the owner (2026-12-10)** — an acquisition problem (no certificate exists), not an engineering one. Every desktop artefact ships unsigned (`mac.identity: null`, `notarize: false`; [`CI_CD.md`](CI_CD.md) §8.2), so no measurement here or in CI is evidence that a signed or notarised build installs or updates cleanly |

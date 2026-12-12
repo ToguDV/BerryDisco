@@ -306,8 +306,8 @@ one but renders the *labelled* placeholder, never a dead link.
 | 2 | Login | Authenticate against the known server | Sign in | Both | MVP | L: button busy, fields locked · Err: `invalid_credentials` inline under fields |
 | 3 | Tracks | Default home; find and play anything | Play track | Both | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table |
 | 4 | Albums | Visual browse | Open album | Both | MVP | E: "No albums yet" · L: 8 skeleton cards · Err: inline banner |
-| 5 | Album detail | Play or queue a whole album; inspect metadata | Play album | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
-| 6 | Artist detail | See an artist's albums and tracks | Play artist | Both | MVP | E: "No albums under this artist" · L: skeleton header |
+| 5 | Album detail | Play or queue a whole album, or start radio from it; inspect metadata | Play album or Play radio | Both | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
+| 6 | Artist detail | See an artist's albums and tracks; start radio from the artist | Play artist or Play radio | Both | MVP | E: "No albums under this artist" · L: skeleton header |
 | 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | Both | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
 | 8 | Playlist detail | Ordered list, manual or smart | Play playlist | Both | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line; a rejected reorder restores the previous order with one line (AC-28) |
 | 9 | Upload | Acquire music: dropzone, per-file queue | Add files | Both | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
@@ -320,19 +320,20 @@ one but renders the *labelled* placeholder, never a dead link.
 | 16 | Settings → Sessions | Revoke a lost device | Revoke | Both | **M3 — not shipped** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 17 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | Both | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp. Android adds a *Diagnostics* section whose one row is `Pending edits` with a count, shown only while the offline queue is not empty |
 | 18 | Needs review | Tracks with low metadata confidence | Review | Both | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
-| 19 | Stats | Top tracks, albums and artists, read-only | (read-only) | Both | **M3 — shipped** | Desktop gated on `stats.detail`; the nav item and route render nothing without it · Android: three independent sections; a section under 30 plays shows `Not enough plays yet` instead of a list; each section's failure is its own one-line banner with Retry; `Stats unavailable` when the capability is absent |
+| 19 | Stats | Top tracks, albums and artists and the year in review, read-only | (read-only) | Both | **M3 — shipped** | Desktop gated on `stats.detail`; the nav item and route render nothing without it · the year-in-review section shows the year's totals, one monthly row per month with plays (titled by month name; zero months are omitted — a bare month number is neither a name nor a number with a unit, §1.1 R1/R4) and top tracks, and is absent for a year with no plays · the year section covers the server's current calendar year only (no year selector is shipped, so last year's review is not reachable from either client) · Android: the year section and three independent ranking sections under it share the 30-play floor; a section under 30 plays shows `Not enough plays yet` instead of a list; each section's failure is its own one-line banner with Retry; `Stats unavailable` when the capability is absent |
 | 20 | Search | Cross-entity query | Open result | Both | **M3 — shipped** | Desktop gated on the `search` capability (`features.search`); the nav item and route render nothing without it · E: `No results for "<query>"` echoes the query as data · L: 6 skeleton rows · Err: banner with Retry · Android: grouped Tracks/Albums/Artists, `No results` when all three are empty, nothing under two characters |
-| 21 | Recommendations / mood collections | Content-based suggestions (`GET /recommendations/*`, capability `recommendations`) | Play track | Both | **M4 — shipped on both clients** | Every row carries its reason as a badge (`Similar`, `You play`, `Rediscover`), never a sentence · Android: two labelled lists behind the Library's *For you* chip, plus radio from one row · Desktop: a capability-gated `/for-you` route with the two lists and `Play radio` in the track panel · E: `Nothing forgotten` / `No discovery yet` / `Nothing similar` · Err: one line + Retry, never an empty list |
+| 21 | Recommendations / mood collections | Content-based suggestions (`GET /recommendations/*`, capability `recommendations`) | Play track | Both | **M4 — shipped on both clients** | Every row carries its reason as a badge (`Similar`, `You play`, `Rediscover`), never a sentence · Android: two labelled lists behind the Library's *For you* chip, plus `Start radio` from a track, album or artist · Desktop: a capability-gated `/for-you` route with the two lists and `Play radio` in the track panel and on the album and artist pages · E: `Nothing forgotten` / `No discovery yet` / `Nothing similar` · Err: one line + Retry, never an empty list |
 | 22 | Lyrics | Time-synced lyrics in now playing | Seek to line | Android | **M4 — not shipped** | "No lyrics for this track" |
 | 23 | Smart rules | Inspect and edit a playlist's rule tree, as the closed field/operator vocabulary | Save | Android | MVP | E: one starter rule · Err: an invalid field/operator is refused inline, one line, before any request; the count shown is the server's last evaluation (v1 has no dry-run route) |
 | 24 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | Both | MVP | Desktop: right panel · Android: route. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
-| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Desktop implemented, gated on `library.organise`, reached from Settings → Library | **M3 — shipped on desktop** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation; apply requires typing `ORGANISE` and is the only call that moves a file |
+| 25 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | Both clients implemented, gated on `library.organise`: desktop Settings → Library, Android Settings row (`settings-organise`) | **M3 — shipped on desktop and Android** | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. The plan (`from` → `to`) is shown before any confirmation on both clients: on desktop as the page list, on Android as the dialog's first entries above the typed field, under the move-count line. Apply requires typing `ORGANISE` on both clients and is the only call that moves a file; a failed plan or apply renders Err with Retry and keeps the dialog open |
 
 Screens 19–22 exist in the inventory so navigation, spacing and placeholder components are
 designed once. 15 (offline manager), 19 (stats), 20 (search), 21 (recommendations) and 25
 (organise) ship: stats and the offline manager are rows in Settings on Android, search is a tab,
 recommendations are the Library's *For you* chip and the desktop's `/for-you` route, and organise
-is Settings → Library on desktop. 22 (lyrics) stays empty-but-labelled and no other screen may
+is Settings → Library on desktop and the Settings row on Android (typed `ORGANISE` gate on both).
+22 (lyrics) stays empty-but-labelled and no other screen may
 link to it as if complete.
 
 ---
@@ -631,7 +632,7 @@ cannot also show.
 | Revoke a device | Yes | Names the device and its last-seen time. |
 | Cancel an in-flight upload | Yes | States how many bytes already sent will be discarded. |
 | Discard unsaved metadata | Yes | Counts the changed files. |
-| Organise library (apply) | Yes | Names the move count. Typing `ORGANISE` is required before the confirm enables; the dry-run plan alone moves nothing. |
+| Organise library (apply) | Yes | Names the move count and shows the first planned `from` → `to` entries. Typing `ORGANISE` is required before the confirm enables; the dry-run plan alone moves nothing. |
 | Remove an offline download | No | Deletes the local file only; no undo. |
 | Clear the queue | No | Undo toast, 5 s. |
 | Remove one row from the queue | No | Undo toast. |

@@ -935,7 +935,7 @@ export interface paths {
         };
         /**
          * Full-text search
-         * @description Ranked search over the library, grouped by entity. Ranking is Postgres full-text (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm` similarity, so a misspelling or a missing accent still matches; the score itself is not exposed, only the order. Each group is capped by `limit` and paginated independently: the response carries one opaque cursor per requested group, and a cursor is only accepted together with a single value in `types`, because it belongs to that group. Clients must check the `search` capability from `GET /server/info` before calling it; a server built before M3 answers 404.
+         * @description Ranked search over the library, grouped by entity. Ranking is Postgres full-text (`tsvector` over title/album/artist, accent-folded with `unaccent`) plus `pg_trgm` similarity, so a misspelling or a missing accent still matches; the score itself is not exposed, only the order. Each group is capped by `limit` and paginated independently: the response carries one opaque cursor per requested group, and a cursor is only accepted together with a single value in `types`, because it belongs to that group. The tracks group scores a bounded candidate set (at most 500 rows per candidate branch for the exact, title and album branches, and up to 1 000 rows for the artist branch), so a group whose candidate set is exhausted returns `nextCursor: null` even when more rows in the library would match. Retention inside each branch is deterministic: the exact branch ranks by `ts_rank` (ties on id) within its lowest-id 2 000-row margin, and the trigram branches keep by `(distance, id)` with any boundary tie completed by id, so a tie straddling a cap cannot make membership depend on the plan; a row beyond the exact margin can still be cut before scoring. Clients must check the `search` capability from `GET /server/info` before calling it; a server built before M3 answers 404.
          */
         get: operations["searchLibrary"];
         put?: never;
@@ -1011,7 +1011,7 @@ export interface components {
         };
         /**
          * @description Opaque pagination token produced by the server and returned in `nextCursor`. It encodes the last row's sort key and id; clients must pass it back unchanged and must not parse it. It is bound to the query that produced it.
-         * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0
+         * @example eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ
          */
         Cursor: string;
         /**
@@ -1034,7 +1034,7 @@ export interface components {
                  * @description Stable machine-readable error code.
                  * @enum {string}
                  */
-                code: "invalid_request" | "validation_failed" | "unauthorized" | "token_expired" | "invalid_credentials" | "invalid_grant" | "forbidden" | "not_found" | "conflict" | "duplicate_track" | "payload_too_large" | "unsupported_codec" | "rate_limited" | "internal_error" | "service_unavailable" | "import_failed";
+                code: "invalid_request" | "validation_failed" | "unauthorized" | "token_expired" | "invalid_credentials" | "invalid_grant" | "forbidden" | "not_found" | "conflict" | "duplicate_track" | "payload_too_large" | "unsupported_codec" | "rate_limited" | "internal_error" | "service_unavailable" | "import_failed" | "method_not_allowed";
                 /** @description Human-readable explanation, safe to display after localisation review. */
                 message: string;
                 /** @description Structured error context; shape depends on `code`. */
@@ -2835,7 +2835,7 @@ export interface components {
             items: components["schemas"]["RecommendationItem"][];
         };
         /**
-         * @description Grouped search results. Each group is capped by `limit`; `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
+         * @description Grouped search results. Each group is capped by `limit`; the tracks group scores a bounded candidate set, so its `nextCursor` can be null while more rows would match. `tracks` uses the same shape as `GET /tracks`, so clients reuse the existing models. A group not requested in `types` is an empty array.
          * @example {
          *       "query": "aphex",
          *       "nextCursors": {
@@ -2903,8 +2903,7 @@ export interface components {
          *           "queued": 0
          *         },
          *         "storage": {
-         *           "status": "up",
-         *           "writable": true
+         *           "status": "up"
          *         }
          *       }
          *     }
@@ -2923,19 +2922,24 @@ export interface components {
                 database: {
                     /** @enum {string} */
                     status: "up" | "down";
-                    latencyMs: number;
+                    /** @description Present only when status is up. */
+                    latencyMs?: number;
+                    /** @description Present only when status is down. */
+                    detail?: string;
                 };
                 jobs: {
                     /** @enum {string} */
                     status: "up" | "down";
                     /** @description Pending jobs in the import queue. */
                     queued: number;
+                    /** @description Present only when status is down. */
+                    detail?: string;
                 };
                 storage: {
                     /** @enum {string} */
                     status: "up" | "down";
-                    /** @description Whether the data directory accepted a probe write. */
-                    writable: boolean;
+                    /** @description Present only when status is down. */
+                    detail?: string;
                 };
             };
         };
@@ -2943,7 +2947,7 @@ export interface components {
          * @description Cursor page of tracks. `total` is absent by design because counting a filtered track set is not cheap; use `GET /server/stats` for library-wide totals.
          * @example {
          *       "items": [],
-         *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0"
+         *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ"
          *     }
          */
         Paginated_track: {
@@ -3304,15 +3308,14 @@ export interface components {
                  *             "checks": {
                  *               "database": {
                  *                 "status": "down",
-                 *                 "latencyMs": 0
+                 *                 "detail": "database unreachable"
                  *               },
                  *               "jobs": {
                  *                 "status": "up",
                  *                 "queued": 12
                  *               },
                  *               "storage": {
-                 *                 "status": "up",
-                 *                 "writable": true
+                 *                 "status": "up"
                  *               }
                  *             }
                  *           }
@@ -3694,8 +3697,7 @@ export interface operations {
                      *           "queued": 0
                      *         },
                      *         "storage": {
-                     *           "status": "up",
-                     *           "writable": true
+                     *           "status": "up"
                      *         }
                      *       }
                      *     }
@@ -4603,7 +4605,7 @@ export interface operations {
                      *           "hasCover": true
                      *         }
                      *       ],
-                     *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIn0"
+                     *       "nextCursor": "eyJrIjoiMTk5MiIsImlkIjoiMDE5NGQzZjItOGYxYS03YzNlLTliNmQtMmE0ZjVjOGUxYTEyIiwicSI6ImVlYjc2YmUwOWQ5M2U1OTEifQ"
                      *     }
                      */
                     "application/json": components["schemas"]["Paginated_track"];
@@ -4854,6 +4856,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6083,6 +6086,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6353,6 +6357,7 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
@@ -6712,6 +6717,7 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
@@ -6967,6 +6973,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrganiseApplyAccepted"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
@@ -7160,7 +7167,7 @@ export interface operations {
                      * @example {
                      *       "query": "aphex",
                      *       "nextCursors": {
-                     *         "tracks": "eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiN2YzYzlhMjFiODRkMGU1ZiJ9",
+                     *         "tracks": "eyJrIjowLjM0NTY3OCwiaWQiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMTEiLCJxIjoiNGRiYTNhOTk3MWM4MTFkMSJ9",
                      *         "albums": null,
                      *         "artists": null
                      *       },
@@ -7241,6 +7248,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
         };

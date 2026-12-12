@@ -8,7 +8,9 @@ import { call, createHarness, login, type Harness } from '../helpers.js';
  * hand-written queries over the 20k fixture". The 20k performance half is measured by
  * `scripts/load-test.ts` (TESTING §6); the correctness half is this file, on a deterministic
  * catalogue small enough to be read and asserted: 20 albums, 60 tracks, real spellings and
- * accents, and queries that exercise exact, prefix, typo and accent-folded matching.
+ * accents, and queries that exercise exact, prefix, typo and accent-folded matching. The
+ * branch-cap cases insert their own generated rows and delete them in `finally` blocks, so
+ * this shared catalogue keeps that shape for every other case regardless of test order.
  */
 interface CatalogueEntry {
   artist: string;
@@ -149,6 +151,56 @@ async function seedCatalogue(sql: Sql): Promise<void> {
   }
 }
 
+async function removeSeeded(sql: Sql, artistIds: string[], albumIds: string[]): Promise<void> {
+  await sql`
+    DELETE FROM track_artists
+    WHERE artist_id = ANY(${artistIds})
+       OR track_id IN (SELECT id FROM tracks WHERE album_id = ANY(${albumIds}))
+  `;
+  await sql`DELETE FROM tracks WHERE album_id = ANY(${albumIds})`;
+  await sql`DELETE FROM albums WHERE id = ANY(${albumIds})`;
+  await sql`DELETE FROM artists WHERE id = ANY(${artistIds})`;
+}
+
+interface GeneratedTracks {
+  artistId: string;
+  albumId: string;
+  base: number;
+  count: number;
+  /** First generated track number (the `i` in titles/ids/paths); defaults to 1. */
+  from?: number;
+  /** Display title prefix and its lower-cased `title_key` form, e.g. `Zzprefix Track`. */
+  titlePrefix: string;
+  titleKeyPrefix: string;
+  albumTitle: string;
+  artistName: string;
+  dir: string;
+}
+
+async function insertGeneratedTracks(sql: Sql, spec: GeneratedTracks): Promise<void> {
+  const from = spec.from ?? 1;
+  await sql`
+    INSERT INTO tracks (
+      id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+      codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+      metadata_confidence, file_path, sha256, file_size, search_doc
+    )
+    SELECT
+      ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${spec.base} + i)::text, 12, '0'))::uuid,
+      ${spec.albumId}, ${spec.titlePrefix} || ' ' || i, ${spec.titleKeyPrefix} || ' ' || i,
+      i, 1, 180_000, 2024, 'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+      ${spec.dir} || '/' || i || '.flac', md5(${spec.dir} || '-' || i) || md5(${spec.dir} || '-salt-' || i),
+      4096,
+      to_tsvector('simple', unaccent(
+        ${spec.titlePrefix} || ' ' || i || ' ' || ${spec.albumTitle} || ' ' || ${spec.artistName}))
+    FROM generate_series(${from}::int, ${from + spec.count - 1}::int) AS i
+  `;
+  await sql`
+    INSERT INTO track_artists (track_id, artist_id, position)
+    SELECT id, ${spec.artistId}, 0 FROM tracks WHERE album_id = ${spec.albumId}
+  `;
+}
+
 describe('GET /search', () => {
   let h: Harness;
   let token: string;
@@ -168,6 +220,21 @@ describe('GET /search', () => {
     return { status: response.status, body: response.body };
   }
 
+  /** Every track id reachable by paging this query to exhaustion (null cursor). */
+  async function pageAllTracks(q: string): Promise<SearchResponse['tracks']> {
+    const tracks: SearchResponse['tracks'] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 40; page += 1) {
+      const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+      const response = await search(`?types=tracks&limit=50&q=${encodeURIComponent(q)}${suffix}`);
+      expect(response.status).toBe(200);
+      tracks.push(...response.body.tracks);
+      cursor = response.body.nextCursors.tracks ?? null;
+      if (!cursor) break;
+    }
+    return tracks;
+  }
+
   it('keeps stored search docs for albums and artists so candidate generation stays index-driven', async () => {
     // The catalogue seed inserts albums/artists without a vector: the
     // trigger-maintained `search_doc` (migration 0007) must fill them, or the
@@ -184,6 +251,376 @@ describe('GET /search', () => {
     const names = indexes.map((row) => row.indexname);
     expect(names).toContain('albums_search_idx');
     expect(names).toContain('artists_search_idx');
+  });
+
+  it('keeps the GiST trigram indexes the capped tracks branches order by', async () => {
+    // The tracks group's trigram branches are capped by `<->` distance (migration 0008).
+    // Without the GiST indexes the planner falls back to fetching and sorting every
+    // `%`-matching row — correct results, unbounded cost (docs/qa/LOAD_TEST.md section 7.5).
+    const rows = await h.sql<{ indexname: string; indexdef: string }[]>`
+      SELECT indexname, indexdef FROM pg_indexes
+      WHERE tablename IN ('tracks', 'albums', 'artists') AND indexdef ILIKE '%gist%'
+    `;
+    const names = rows.map((row) => row.indexname);
+    expect(names).toContain('tracks_title_trgm_gist_idx');
+    expect(names).toContain('albums_title_trgm_gist_idx');
+    expect(names).toContain('artists_name_trgm_gist_idx');
+  });
+
+  it('still finds the closest title when more rows match than one branch keeps', async () => {
+    // 600 tracks share the `Zzprefix Track` prefix, more than the 500-row per-branch cap
+    // in `searchTracks`. The cap orders by trigram distance, so the closest title to a
+    // misspelling must survive it; an unordered cap could cut it. The artist/album names
+    // are trigram-distant from the query, so for the misspelling only the title branch
+    // contributes and the paged total is exactly that branch's cap.
+    const artistId = uuid(900000);
+    const albumId = uuid(900001);
+    await h.sql`
+      INSERT INTO artists (id, name, name_key, sort_name)
+      VALUES (${artistId}, 'Qqother Person', 'qqother person', 'Qqother Person')
+    `;
+    await h.sql`
+      INSERT INTO albums (id, album_artist_id, title, title_key, year)
+      VALUES (${albumId}, ${artistId}, 'Qqother Album', 'qqother album', 2024)
+    `;
+    await insertGeneratedTracks(h.sql, {
+      artistId, albumId, base: 901000, count: 600,
+      titlePrefix: 'Zzprefix Track', titleKeyPrefix: 'zzprefix track',
+      albumTitle: 'Qqother Album', artistName: 'Qqother Person', dir: 'zzprefix',
+    });
+
+    try {
+      const misspelled = await search('?types=tracks&q=zzprefix%20trak%20600');
+      expect(misspelled.status).toBe(200);
+      expect(misspelled.body.tracks).toHaveLength(10);
+      expect(misspelled.body.tracks.slice(0, 3).map((track) => track.title)).toContain(
+        'Zzprefix Track 600',
+      );
+
+      const exact = await search('?types=tracks&q=zzprefix%20track%20600');
+      expect(exact.status).toBe(200);
+      expect(exact.body.tracks[0]!.title).toBe('Zzprefix Track 600');
+
+      // The title branch keeps 500 rows, so paging the misspelling to exhaustion
+      // (null cursor) yields exactly those 500 and stops.
+      const all = await pageAllTracks('zzprefix trak 600');
+      expect(all).toHaveLength(500);
+      expect(new Set(all.map((track) => track.id)).size).toBe(500);
+      expect(all.map((track) => track.title)).toContain('Zzprefix Track 600');
+    } finally {
+      await removeSeeded(h.sql, [artistId], [albumId]);
+    }
+  });
+
+  it('keeps the artist branch to 500 tracks per artist and 1 000 across artists, by track id', async () => {
+    // Two artists with 600 tracks each. The artist branch keeps each artist's 500 lowest
+    // track ids, then the 1 000 lowest across both; the exact branch (every `ts_rank`
+    // tied, so its 500 lowest ids) is a subset of that set, and the title/album titles
+    // are trigram-distant from the query, so paging `qqartfound` exhausts at exactly
+    // 1 000 rows and the 501st track of each artist is unreachable.
+    const artistA = uuid(910000);
+    const artistB = uuid(910001);
+    const albumA = uuid(910002);
+    const albumB = uuid(910003);
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name) VALUES
+          (${artistA}, 'Qqartfound Alpha', 'qqartfound alpha', 'Qqartfound Alpha'),
+          (${artistB}, 'Qqartfound Beta', 'qqartfound beta', 'Qqartfound Beta')
+      `;
+      await h.sql`
+        INSERT INTO albums (id, album_artist_id, title, title_key, year) VALUES
+          (${albumA}, ${artistA}, 'Mmvault Long Alpha', 'mmvault long alpha', 2024),
+          (${albumB}, ${artistB}, 'Mmvault Long Beta', 'mmvault long beta', 2024)
+      `;
+      await insertGeneratedTracks(h.sql, {
+        artistId: artistA, albumId: albumA, base: 911000, count: 600,
+        titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+        albumTitle: 'Mmvault Long Alpha', artistName: 'Qqartfound Alpha', dir: 'qqartfound-a',
+      });
+      await insertGeneratedTracks(h.sql, {
+        artistId: artistB, albumId: albumB, base: 912000, count: 600,
+        titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+        albumTitle: 'Mmvault Long Beta', artistName: 'Qqartfound Beta', dir: 'qqartfound-b',
+      });
+
+      const ids = (await pageAllTracks('qqartfound')).map((track) => track.id);
+      expect(new Set(ids).size).toBe(1000);
+      expect(ids).toContain(uuid(911500));
+      expect(ids).toContain(uuid(912500));
+      expect(ids).not.toContain(uuid(911501));
+      expect(ids).not.toContain(uuid(912501));
+    } finally {
+      await removeSeeded(h.sql, [artistA, artistB], [albumA, albumB]);
+    }
+  });
+
+  it('keeps the album branch to the 100 closest albums', async () => {
+    // 150 albums share the `Qqalbum Title` prefix, one track each, under one artist whose
+    // name is trigram-distant from the query. The misspelled query matches no vector, so
+    // only the album branch can return rows: it keeps the 100 closest albums, which
+    // includes the closest (`Qqalbum Title 150`).
+    const artistId = uuid(920000);
+    const albumBase = 920100;
+    const trackBase = 921000;
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name)
+        VALUES (${artistId}, 'Mmowner Person', 'mmowner person', 'Mmowner Person')
+      `;
+      for (let i = 1; i <= 150; i += 1) {
+        const albumId = uuid(albumBase + i);
+        await h.sql`
+          INSERT INTO albums (id, album_artist_id, title, title_key, year)
+          VALUES (${albumId}, ${artistId}, ${`Qqalbum Title ${i}`}, ${`qqalbum title ${i}`}, 2024)
+        `;
+        await insertGeneratedTracks(h.sql, {
+          artistId, albumId, base: trackBase, count: 1, from: i,
+          titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+          albumTitle: `Qqalbum Title ${i}`, artistName: 'Mmowner Person', dir: `qqalbum-${i}`,
+        });
+      }
+
+      const titles = (await pageAllTracks('qqalbum titel 150')).map((track) => track.title);
+      expect(titles.length).toBeLessThanOrEqual(100);
+      expect(titles).toContain('Mmvault Tune 150');
+    } finally {
+      const albumIds = Array.from({ length: 150 }, (_, i) => uuid(albumBase + i + 1));
+      await removeSeeded(h.sql, [artistId], albumIds);
+    }
+  });
+
+  it('keeps the artist branch to the 20 closest artists', async () => {
+    // 25 artists share the `Qqartname Alpha` name shape, one track each. The misspelled
+    // query matches no vector and neither track nor album titles are trigram-close to it,
+    // so only the artist branch can return rows: the 20 closest artists, which includes
+    // the closest (`Qqartname Alpha 25`).
+    const base = 930000;
+    try {
+      for (let i = 1; i <= 25; i += 1) {
+        const artistId = uuid(base + i);
+        const albumId = uuid(base + 100 + i);
+        await h.sql`
+          INSERT INTO artists (id, name, name_key, sort_name)
+          VALUES (${artistId}, ${`Qqartname Alpha ${i}`}, ${`qqartname alpha ${i}`}, ${`Qqartname Alpha ${i}`})
+        `;
+        await h.sql`
+          INSERT INTO albums (id, album_artist_id, title, title_key, year)
+          VALUES (${albumId}, ${artistId}, ${`Mmvault Long ${i}`}, ${`mmvault long ${i}`}, 2024)
+        `;
+        await insertGeneratedTracks(h.sql, {
+          artistId, albumId, base: base + 200, count: 1, from: i,
+          titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+          albumTitle: `Mmvault Long ${i}`, artistName: `Qqartname Alpha ${i}`, dir: `qqartname-${i}`,
+        });
+      }
+
+      const titles = (await pageAllTracks('qqartname alfa 25')).map((track) => track.title);
+      expect(titles.length).toBeLessThanOrEqual(20);
+      expect(titles).toContain('Mmvault Tune 25');
+    } finally {
+      const artistIds = Array.from({ length: 25 }, (_, i) => uuid(base + i + 1));
+      const albumIds = Array.from({ length: 25 }, (_, i) => uuid(base + 100 + i + 1));
+      await removeSeeded(h.sql, artistIds, albumIds);
+    }
+  });
+
+  it('keeps the title branch deterministic when a distance tie straddles the margin cut', async () => {
+    // 3 000 tracks share one title_key, so every trigram distance to the misspelled
+    // query ties. The branch fetches a 2 000-row margin through the GiST scan, whose
+    // order among equal distances is index order, not id order, and then keeps 500 by
+    // (distance, id): without tie completion the kept set is whichever 2 000 the scan
+    // returned first. Ids are inserted in permuted order ((i * 7919) mod 3000, coprime
+    // with 3000) so insertion/index order and id order disagree, and the misspelling
+    // matches no vector, so only the title branch can return rows. Deterministic
+    // membership (API.md section 6: ties break on id) is the 500 lowest ids.
+    const artistId = uuid(940000);
+    const albumId = uuid(940001);
+    const base = 941000;
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name)
+        VALUES (${artistId}, 'Qqother Person', 'qqother person', 'Qqother Person')
+      `;
+      await h.sql`
+        INSERT INTO albums (id, album_artist_id, title, title_key, year)
+        VALUES (${albumId}, ${artistId}, 'Qqother Album', 'qqother album', 2024)
+      `;
+      await h.sql`
+        INSERT INTO tracks (
+          id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+          metadata_confidence, file_path, sha256, file_size, search_doc
+        )
+        SELECT
+          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + ((i * 7919) % 3000) + 1)::text, 12, '0'))::uuid,
+          ${albumId}, 'Qqidentical Song', 'qqidentical song', i, 1, 180_000, 2024,
+          'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+          'qqidentical/' || i || '.flac', md5('qqtie-' || i) || md5('qqtie-salt-' || i), 4096,
+          to_tsvector('simple', unaccent('qqidentical song qqother album qqother person'))
+        FROM generate_series(1, 3000) AS i
+      `;
+      await h.sql`
+        INSERT INTO track_artists (track_id, artist_id, position)
+        SELECT id, ${artistId}, 0 FROM tracks WHERE album_id = ${albumId}
+      `;
+
+      // Two pages only: the search rate limit is 120/min per account (API.md section 11)
+      // and this file already spends most of it. The first 100 ids in (score, id) order
+      // are the 100 lowest ids after the fix — all scores tie — and a margin picked by
+      // index order contains almost none of them.
+      const expected = Array.from({ length: 100 }, (_, i) => uuid(base + i + 1));
+      const first = await search('?types=tracks&limit=50&q=qqidentikal%20song');
+      expect(first.status).toBe(200);
+      expect(first.body.tracks.map((track) => track.id)).toEqual(expected.slice(0, 50));
+      const cursor = first.body.nextCursors.tracks;
+      expect(cursor).toBeTruthy();
+      const second = await search(
+        `?types=tracks&limit=50&q=qqidentikal%20song&cursor=${encodeURIComponent(cursor!)}`,
+      );
+      expect(second.status).toBe(200);
+      expect(second.body.tracks.map((track) => track.id)).toEqual(expected.slice(50));
+    } finally {
+      await removeSeeded(h.sql, [artistId], [albumId]);
+    }
+  });
+
+  it('keeps the album branch deterministic when a distance tie straddles the margin cut', async () => {
+    // 600 albums share one title_key (one per artist, because (album_artist_id,
+    // title_key) is unique); the branch fetches a 400-album margin and keeps 100 by
+    // (distance, id), so the same tie-completion rule as the title branch must yield
+    // the 100 lowest album ids. Albums are inserted in decreasing id order so index
+    // order and id order disagree; the misspelling matches no vector, and the
+    // track/artist names are trigram-distant (similarity 0, measured), so only the
+    // album branch returns rows.
+    const artistBase = 950000;
+    const albumBase = 951000;
+    const artistIds: string[] = [];
+    try {
+      for (let i = 600; i >= 1; i -= 1) {
+        const artistId = uuid(artistBase + i);
+        artistIds.push(artistId);
+        await h.sql`
+          INSERT INTO artists (id, name, name_key, sort_name)
+          VALUES (${artistId}, ${`Mmowner Person ${i}`}, ${`mmowner person ${i}`}, ${`Mmowner Person ${i}`})
+        `;
+        await h.sql`
+          INSERT INTO albums (id, album_artist_id, title, title_key, year)
+          VALUES (${uuid(albumBase + i)}, ${artistId}, 'Qqsame Album', 'qqsame album', 2024)
+        `;
+        await insertGeneratedTracks(h.sql, {
+          artistId, albumId: uuid(albumBase + i), base: 952000, count: 1, from: i,
+          titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+          albumTitle: 'Qqsame Album', artistName: `Mmowner Person ${i}`, dir: `qqalbumtie-${i}`,
+        });
+      }
+
+      const titles = (await pageAllTracks('qqsame albun')).map((track) => track.title);
+      const expected = Array.from({ length: 100 }, (_, i) => `Mmvault Tune ${i + 1}`);
+      expect(new Set(titles)).toEqual(new Set(expected));
+      expect(titles).toHaveLength(100);
+    } finally {
+      const albumIds = Array.from({ length: 600 }, (_, i) => uuid(albumBase + i + 1));
+      await removeSeeded(h.sql, artistIds, albumIds);
+    }
+  });
+
+  it('keeps the artist branch deterministic when a distance tie straddles the margin cut', async () => {
+    // 120 artists have distinct name_keys (name_key is unique) at exactly the same
+    // trigram distance (0.4667, measured) from the misspelled query: `qqsame name`
+    // plus a two-letter suffix, which changes only trigrams the query does not share.
+    // The branch fetches an 80-artist margin and keeps 20 by (distance, id). Artists
+    // are inserted in decreasing id order; the misspelling matches no vector and
+    // track/album names are trigram-distant, so only the artist branch returns rows:
+    // the tracks of the 20 lowest artist ids.
+    const base = 960000;
+    const suffix = (n: number): string =>
+      String.fromCharCode(97 + Math.floor(n / 26)) + String.fromCharCode(97 + (n % 26));
+    try {
+      for (let i = 120; i >= 1; i -= 1) {
+        await h.sql`
+          INSERT INTO artists (id, name, name_key, sort_name)
+          VALUES (${uuid(base + i)}, ${`Qqsame Name${suffix(i - 1)}`}, ${`qqsame name${suffix(i - 1)}`}, ${`Qqsame Name${suffix(i - 1)}`})
+        `;
+        await h.sql`
+          INSERT INTO albums (id, album_artist_id, title, title_key, year)
+          VALUES (${uuid(base + 1000 + i)}, ${uuid(base + i)}, ${`Mmvault Long ${i}`}, ${`mmvault long ${i}`}, 2024)
+        `;
+        await insertGeneratedTracks(h.sql, {
+          artistId: uuid(base + i), albumId: uuid(base + 1000 + i), base: base + 2000, count: 1, from: i,
+          titlePrefix: 'Mmvault Tune', titleKeyPrefix: 'mmvault tune',
+          albumTitle: `Mmvault Long ${i}`, artistName: `Qqsame Name${suffix(i - 1)}`, dir: `qqartisttie-${i}`,
+        });
+      }
+
+      const titles = (await pageAllTracks('qqsame nme')).map((track) => track.title);
+      const expected = Array.from({ length: 20 }, (_, i) => `Mmvault Tune ${i + 1}`);
+      expect(new Set(titles)).toEqual(new Set(expected));
+      expect(titles).toHaveLength(20);
+    } finally {
+      const artistIds = Array.from({ length: 120 }, (_, i) => uuid(base + i + 1));
+      const albumIds = Array.from({ length: 120 }, (_, i) => uuid(base + 1000 + i + 1));
+      await removeSeeded(h.sql, artistIds, albumIds);
+    }
+  });
+
+  it('ranks the exact branch by ts_rank inside a lowest-id margin, not over the whole match set', async () => {
+    // 2 600 tracks exact-match `qqexact person` through their artist lexemes; titles and
+    // the album are trigram-distant (verified similarity 0), so only the exact and
+    // artist branches contribute. Two tracks carry ten extra `qqexact` lexemes in their
+    // search_doc (ts_rank 0.502 vs 0.099 for the rest, measured on this fixture shape):
+    // track 1950 sits inside the lowest-id 2 000 margin and must survive the exact
+    // branch's ts_rank cap despite its high id, while track 2450 sits outside the
+    // margin and must not appear at all — the artist branch keeps per-artist track ids
+    // only up to its own 500 lowest, so it cannot carry either boosted track.
+    const artistId = uuid(970000);
+    const albumId = uuid(970001);
+    const base = 971000;
+    try {
+      await h.sql`
+        INSERT INTO artists (id, name, name_key, sort_name)
+        VALUES (${artistId}, 'Qqexact Person', 'qqexact person', 'Qqexact Person')
+      `;
+      await h.sql`
+        INSERT INTO albums (id, album_artist_id, title, title_key, year)
+        VALUES (${albumId}, ${artistId}, 'Mmvault Long', 'mmvault long', 2024)
+      `;
+      await h.sql`
+        INSERT INTO tracks (
+          id, album_id, title, title_key, track_no, disc_no, duration_ms, year,
+          codec, container, bitrate_kbps, bitrate_mode, sample_rate_hz, channels,
+          metadata_confidence, file_path, sha256, file_size, search_doc
+        )
+        SELECT
+          ('0194d3f2-8f1a-7c3e-9b6d-' || lpad((${base} + i)::text, 12, '0'))::uuid,
+          ${albumId}, 'Mmvault Tune ' || i, 'mmvault tune ' || i, i, 1, 180_000, 2024,
+          'flac', 'flac', 900, 'lossless', 44_100, 2, 'high',
+          'qqexact/' || i || '.flac', md5('qqexact-' || i) || md5('qqexact-salt-' || i), 4096,
+          to_tsvector('simple', unaccent(
+            'Mmvault Tune ' || i || ' '
+            || CASE WHEN i IN (1950, 2450)
+                 THEN 'qqexact qqexact qqexact qqexact qqexact qqexact qqexact qqexact qqexact qqexact '
+                 ELSE '' END
+            || 'mmvault long qqexact person'))
+        FROM generate_series(1, 2600) AS i
+      `;
+      await h.sql`
+        INSERT INTO track_artists (track_id, artist_id, position)
+        SELECT id, ${artistId}, 0 FROM tracks WHERE album_id = ${albumId}
+      `;
+
+      // One page only (search rate limit, as above). Under the old unbounded ranking
+      // both boosted tracks rank first; under the margin ranking only track 1950 does,
+      // because track 2450 is outside the lowest-id margin the exact branch ranks.
+      const response = await search('?types=tracks&limit=50&q=qqexact%20person');
+      expect(response.status).toBe(200);
+      const ids = response.body.tracks.map((track) => track.id);
+      expect(ids[0]).toBe(uuid(base + 1950));
+      expect(ids).not.toContain(uuid(base + 2450));
+      expect(ids).toContain(uuid(base + 1));
+    } finally {
+      await removeSeeded(h.sql, [artistId], [albumId]);
+    }
   });
 
   it('returns the expected track in the top 3 for 50 hand-written queries', async () => {

@@ -1,14 +1,12 @@
 import type { UploadKeepAlive } from '../domain/uploadKeepAlive';
 
 /**
- * The keep-alive this build ships: a no-op.
+ * The fallback keep-alive: a no-op.
  *
- * **The native foreground service is the remaining Android-only piece of the upload port.**
- * The Flutter client used `flutter_foreground_task` (a Kotlin service plus an ongoing
- * notification with a Cancel action); React Native has no equivalent in this app, and adding
- * `react-native-background-actions` would be a new native dependency with its own manifest
- * entries — a change that needs an ADR and a device to verify, neither of which this host has
- * (`docs/qa/TESTING.md` §8).
+ * The Android build delegates to `NativeUploadKeepAlive` (`modules/upload-keepalive`, A17:
+ * a `dataSync` foreground service with an ongoing notification, declared by
+ * `plugins/withUploadForegroundService.js`). This class remains for web, tests, and any build
+ * where the native module is absent.
  *
  * What that costs, and what it does not: a backgrounded app may stop transferring chunks when
  * Android freezes it, and there is no notification. It does **not** lose the queue — the rows

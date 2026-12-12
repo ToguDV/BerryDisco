@@ -26,6 +26,7 @@ const codes: ErrorCode[] = [
   'internal_error',
   'service_unavailable',
   'import_failed',
+  'method_not_allowed',
 ];
 
 describe('failure copy', () => {
@@ -42,6 +43,7 @@ describe('failure copy', () => {
     const familyOf = (code: ErrorCode): string => {
       if (['invalid_grant', 'token_expired', 'unauthorized'].includes(code)) return 'session';
       if (['invalid_request', 'validation_failed'].includes(code)) return 'request-shape';
+      if (['forbidden', 'method_not_allowed'].includes(code)) return 'not-allowed';
       return code;
     };
     const seen = new Map<string, string>();

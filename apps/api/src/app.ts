@@ -101,8 +101,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     genReqId: (req) => genRequestId(req.headers),
     requestIdHeader: 'x-request-id',
     bodyLimit: 1024 * 1024,
+    // Router guard against absurd path segments (SECURITY §7.5). 2048 keeps the
+    // bound while letting the handlers' own UUID validation answer the documented
+    // 400 for over-long fuzzed ids instead of Fastify's undocumented 414.
+    routerOptions: { maxParamLength: 2048 },
     exposeHeadRoutes: false,
   });
+  // Node's default 16 KiB header cap is below the largest documented request:
+  // a 200-id delete batch URL is ~8 KB on its own. 64 KiB covers every
+  // documented request with room to spare while still bounding per-connection
+  // header buffering (SECURITY §7.5). Larger requests answer 431 before routing;
+  // contract-sized oversized lists (101 ids) still answer the app's 400 envelope.
+  (app.server as unknown as { maxHeaderSize: number }).maxHeaderSize = 64 * 1024;
 
   app.decorate('berryRoutes', [] as { method: string; url: string }[]);
   app.addHook('onRoute', (route) => {
@@ -203,7 +213,42 @@ function isScopedTransfer(url: string, method: string): boolean {
   return false;
 }
 
+const KNOWN_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+
+/**
+ * Methods declared for this path (for 405/OPTIONS `Allow` headers). Matches the
+ * registered route templates in `berryRoutes`, preferring the template with the
+ * fewest parameters so a static segment (`/playlists/mutations`) wins over a
+ * parameterised one (`/playlists/{playlistId}`) — `findRoute` alone would
+ * advertise the parameterised resource's methods for the static path.
+ */
+function allowedMethods(app: FastifyInstance, url: string): string[] {
+  const path = url.split('?')[0] ?? url;
+  const routes = (app as unknown as { berryRoutes?: { method: string; url: string }[] }).berryRoutes ?? [];
+  const matches = routes.filter((route) =>
+    new RegExp(`^${route.url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path),
+  );
+  if (matches.length === 0) {
+    return [...KNOWN_METHODS].filter((method) => app.findRoute({ method, url: path }) !== null);
+  }
+  const paramCount = (template: string): number => (template.match(/\{/g) ?? []).length;
+  const best = Math.min(...matches.map((route) => paramCount(route.url)));
+  const template = matches.find((route) => paramCount(route.url) === best)?.url;
+  return [...new Set(matches.filter((route) => route.url === template).map((route) => route.method))];
+}
+
 function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthService): void {
+  // Methods outside Fastify's known set never reach routing (the router raises a
+  // 400 parse error). Answer them 405 here, before auth, so an undeclared method
+  // is a method error on every path (schemathesis ST204, A23 triage).
+  app.addHook('onRequest', async (request, reply) => {
+    if (KNOWN_METHODS.has(request.method)) return;
+    await reply
+      .code(405)
+      .header('cache-control', 'no-store')
+      .header('allow', allowedMethods(app, request.url).join(', '))
+      .send(errorEnvelope(request, 'method_not_allowed', 'The method is not allowed for this resource.'));
+  });
   app.addHook('preHandler', async (request, reply) => {
     const routeConfig = request.routeOptions.config as { public?: boolean } | undefined;
     if (request.method === 'OPTIONS') return;
@@ -224,6 +269,24 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
 
 
   app.setNotFoundHandler((request, reply) => {
+    if (request.method === 'OPTIONS') {
+      // Automatic OPTIONS: declare the path's methods and answer 200 (RFC 9110 §15.4.1).
+      return reply
+        .code(200)
+        .header('cache-control', 'no-store')
+        .header('allow', allowedMethods(app, request.url).join(', '))
+        .send('');
+    }
+    // A known method on a path that exists only for other methods is a 405, not a
+    // 404 (RFC 9110 §15.5.6; schemathesis ST204). Unknown paths stay 404.
+    const allowed = allowedMethods(app, request.url);
+    if (allowed.length > 0 && !allowed.includes(request.method)) {
+      return reply
+        .code(405)
+        .header('cache-control', 'no-store')
+        .header('allow', allowed.join(', '))
+        .send(errorEnvelope(request, 'method_not_allowed', 'The method is not allowed for this resource.'));
+    }
     reply
       .code(404)
       .header('cache-control', 'no-store')
@@ -247,6 +310,23 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
     }
 
     const fastifyError = error as FastifyError;
+    // Postgres rejects lone surrogates / NUL in text (22021) and malformed multipart
+    // bodies fail in busboy with a plain Error. Both are client errors the schema
+    // cannot express (schemathesis ST101/ST102), never 500s.
+    if ((error as { code?: string }).code === '22021') {
+      return reply.code(422).send(
+        errorEnvelope(request, 'validation_failed', 'The request failed schema validation.', {
+          fields: [{ path: '', message: 'text contains characters the database cannot store' }],
+        }),
+      );
+    }
+    if (error instanceof Error && error.message.startsWith('Multipart:')) {
+      return reply.code(415).send(
+        errorEnvelope(request, 'invalid_request', 'This endpoint requires a multipart/form-data body with a boundary.', {
+          reason: 'multipart_required',
+        }),
+      );
+    }
     if (fastifyError.code === 'FST_REQ_FILE_TOO_LARGE' || fastifyError.statusCode === 413) {
       return reply
         .code(413)
@@ -255,6 +335,13 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
             maxUploadBytes: config.maxUploadBytes,
           }),
         );
+    }
+    if (fastifyError.statusCode === 405) {
+      // A method the route does not declare (schemathesis ST204): answer 405 with the
+      // envelope rather than folding it into the generic 400 below.
+      return reply
+        .code(405)
+        .send(errorEnvelope(request, 'method_not_allowed', 'The method is not allowed for this resource.'));
     }
     if (fastifyError.statusCode === 404) {
       return reply

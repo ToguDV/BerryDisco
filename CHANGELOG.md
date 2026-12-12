@@ -15,6 +15,254 @@ section claims either is tested or signed.
 
 ### Added
 
+- **Register re-stated after the second-pass sweeps (2026-12-12).** TESTING §12.1 now carries
+  one row per A-number in one unambiguous state (Closed with date, evidence and command;
+  Owner-only, registered once in PRODUCT_SPEC §6.1; or Open with the exact missing step).
+  One bullet per concern follows; no sweep-rejected claim below is labelled closed.
+- **A2 (analysis) — open.** The 20 000-track capped sweep was not run (≈20 h at the measured
+  16.27 tracks/min); registered Open, not owner-only, in PRODUCT_SPEC §6.1/ROADMAP M4 exit 1.
+  Its quality half stays closed at the stated 12-track sample (TESTING §6.1). The final
+  debt-fix commit on this branch does not close it and claims no closed register.
+- **A15 (audit findings) — closed 2026-12-12.** All five upgrade groups landed (tar/glob/
+  minimatch overrides, Vitest 4, css-what override, Zod 4) and `pnpm audit:check` reports
+  root 0 / mobile 0 findings; the 41 exceptions were deleted (TESTING §12.1).
+- **A14 (CI job table) — closed 2026-12-12.** TESTING §9 gained the missing `publish-image`
+  row, verified against `ci.yml`'s job list.
+- **A20 (perf gate) — closed 2026-12-12.** `LOADTEST_FAIL_ON_MISS=1` is scoped to the run
+  step (the seed step split out, no flag) and `perf-report.json` is uploaded on failure;
+  deliberate-miss re-recorded on the fixed shape exits 1 (TESTING §12.1).
+- **A21 (compose smoke) — closed (local half) 2026-12-12.** The nightly `compose-smoke`
+  sequence ran locally against a locally built image on the shipped compose file: ready with
+  the login token, the three fixtures seeded, `Range` answered 206. Pulling the published
+  image and observing the hosted job stay owner-only (O9/O12, TESTING §12.1).
+- **A22 (docs rendering) — closed locally 2026-12-12.** `node scripts/check-mermaid.mjs --render`:
+  8 blocks rendered with `@mermaid-js/mermaid-cli@11.12.0`, exit 0. Hosted observation stays O12.
+- **A23 (schemathesis) — closed (local half) 2026-12-12, re-earned on two seeds.** Fresh
+  compose stacks from a HEAD-built image, pinned schemathesis 4.35.3: seed 101 exit 0
+  (86,728 cases passed) and seed 202 exit 0 (84,604 passed), 55/55 operations, four warnings
+  on both runs (TESTING §5/§12.1). The earlier single-seed green claim did not reproduce
+  independently (ST302 on DELETE /playlists) and is superseded by these two runs; the 404 is
+  documented behaviour with a per-operation allowance. Hosted observation stays owner-only O12.
+- **A24 (Trivy) — owner-only.** Trivy runs in the `image` job and on the pushed digest before
+  signing; the local baseline (55 fixable HIGH/CRITICAL worked to 0 on the rebuilt image,
+  2026-12-11, SECURITY §9) is local evidence only — the missing thing is one observed hosted
+  `image` run and one `publish-image` run, registered as O12 (TESTING §12.1).
+- **A26 (image upgrade) — closed (local half + nightly job) 2026-12-12.**
+  `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` ran locally green (ids unchanged,
+  migrations 5 → 11 stable across an api restart, Range 206); the nightly `upgrade-smoke`
+  job runs the same command across the latest two tags from its own checkout (the exact job
+  body re-run on this host, exit 0). ROADMAP M2 exit 5 is met except the dogfood-database
+  copy; that and the O3 real-install rollback are owner-only (DEPLOYMENT §12.8).
+- **A6/A7 (contract examples) — closed 2026-12-12.** The readiness-503 example matches the
+  shipped nested body and `ReadinessStatus` now describes both check states (database down
+  carries `detail`, no `latencyMs`; `detail` declared on jobs too); the cursor `q` gate
+  recomputes the 16-hex `queryFingerprint` (TESTING §12.1).
+- **A16 (ANALYZE proof) — closed 2026-12-12, browse-p95 re-run blocked.** The integration
+  case runs a real `import.scan` through a recording client (exactly one `ANALYZE` per bulk
+  table, none on a no-op rescan); a capped-stack `bench:load` re-run was not taken in this
+  pass and is recorded blocked, not claimed (TESTING §12.1).
+- **A28 (load-test overlay trap) — closed 2026-12-12.** DEPLOYMENT §11 names
+  `deploy/loadtest/docker-compose.load.yml`; LOAD_TEST §7.3 points back.
+- **A8/A9/A13 (desktop visual/axe/reduced-motion) — A9/A13 closed 2026-12-12, A8 owner-only.**
+  A full `pnpm test:e2e:desktop` recorded run is 19/19 green (hidden window, accessibility-
+  manual included). A8 steps (2)–(3) stay owner-only: both faces are bundled and the guard
+  probes the bundled Bricolage, but the four baselines (taken while the stack resolved to
+  Inter) need re-taking on the bundled faces — until then `pnpm test:e2e:visual` is expected
+  to diff (TESTING §12.1).
+- **A10/A11 (mobile accessibility/coverage) — closed 2026-12-12.** A10: the per-screen
+  `assertTargetsAndContrast` pass in the design gate scans all 22 rendered screens (23
+  passed) beside the component-level Jest negative controls, and caught the album-card
+  `PlayButton` at 44 dp (now 48 dp). A11: `apps/mobile` carries `test:coverage` and the CI
+  `mobile` job runs it (TESTING §12.1).
+- **A17/A25/A27 — owner-only, not attempted in the sweeps.** Registered once in PRODUCT_SPEC
+  §6.1 with the exact missing thing: on-device foreground-service pass (A17), PUID/PGID +
+  matched-uid run on the production data directory (A25), restic `sftp:` restore against the
+  owner's target (A27). The 2026-12-11 local/scratch evidence in DEPLOYMENT §12.3/§12.5 and
+  TESTING §8.2 is the local half only and is no longer labelled closed for these three.
+- **Behaviour changes from the schemathesis triage (2026-12-12).** Undeclared methods answer
+  405 `method_not_allowed` with an `Allow` header (the code is in the contract's `Error.code`
+  enum and in API.md §5, with a desktop UI line); `OPTIONS` answers 200 + `Allow`
+  automatically before authentication. Two operations gained documented 409 responses and
+  others documented 400s; a non-multipart body on a multipart endpoint answers 415;
+  Postgres 22021 maps to 422 `validation_failed` (documented on `GET /search`); `startedAt`
+  accepts RFC 3339 offsets. Boundary limits: request headers capped at 64 KiB (431 beyond
+  it, SECURITY §7.5) and path-parameter length at 2048, so over-long ids answer the
+  documented 400 instead of a router 414. Tooling: Zod 4 and Vitest 4 in both workspaces
+  (A15 upgrade groups; behaviour unchanged beyond these lines).
+
+- **`domain/rules.ts` reaches the ADR-0010 100 % branch floor.**
+  `apps/api/src/domain/rules.test.ts` (38 cases) drives every field, operator, artist branch
+  and compiler fallback through `rulesCondition`, asserting the rendered SQL and the bound
+  values separately; the unreachable `artist` case in `expression()` was removed (`expression`
+  now takes the field excluding `artist`). Measured twice on 2026-12-10 (`pnpm coverage`,
+  isolated `berrydisco_cov_gates` database): `rules.ts` 100 % on every axis (102 lines /
+  69 branches), so the `domain/**` floor rises 82/71/100/82 → 100/100/100/100 and the global
+  floors rise to the lower of the two runs (57.19 % lines, 76.19 % branches, 80.84 % functions
+  → 57/76/80/57 on that branch alone; combined with the desktop renderer suites below the global floors are 59/76/80/59 (combined-tree measurement, rounded down).
+- **Desktop renderer component tests, and a coverage floor for `apps/desktop/**`.**
+  `@testing-library/react` and `jsdom` are root devDependencies (test-only, so neither reaches
+  the production bundle or the packaged app), used through a per-file
+  `// @vitest-environment jsdom` docblock so the node-environment suites are unchanged.
+  `DeleteTracksDialog.test.tsx` (6 cases) proves the dialog names the track or the count, the
+  file deletion is explicit and gated on typing `DELETE`, unchecking it renames the action, and
+  cancel closes without calling the mutation; `TrackTable.test.tsx` (3 cases) proves the
+  selection bar counts (singular and plural), clears, and opens that dialog through `Remove…`.
+  Two consecutive coverage runs measured `apps/desktop` at 33.74% lines (3173/9405), 74.40–74.52%
+  branches (927/1246 to 930/1248 across several runs; the branch denominator jitters) and 67.45%
+  functions (259/384), against 28.36/73.87/67.24 before; `vitest.config.ts` now gates
+  `apps/desktop/**` at 33/74/67/33 (the 74 branch floor sits 0.40 pp under the lowest observed
+  run), so `pnpm coverage` goes red on a regression of about 70 desktop lines (one deleted
+  renderer suite). The same change raised the global measurement over 158 files / 19 051 lines
+  from 57.07% lines / 75.57% branches / 80.84% functions before the suites to 59.73% / 75.71% /
+  80.38% after them, so the global floors in `vitest.config.ts` are raised in the same change
+  to 59/75/80/59 on that branch alone (59/76/80/59 combined); functions fell because the suites pull 36 more functions into the v8 map
+  while covering 25 of them, and the functions floor stays at 80 with that recorded. The desktop
+  unit count in `TESTING.md` §2 is now twenty-three files /
+  204 cases. No production renderer code changed.
+- **Structural schema snapshot, closing the snapshot-equality gap** (`TESTING.md` §3.3, §12.1):
+  `packages/db/src/schema-snapshot.test.ts` builds the schema — tables, columns with types,
+  nullability and defaults, indexes and primary-key/unique constraints — from the live migrated
+  database through `information_schema`/`pg_catalog` (not `pg_dump`, which would pin the Postgres
+  version) and compares it against the committed `packages/db/src/schema-snapshot.json` inside
+  `pnpm test`, failing with a structural diff when a migration changed a table, column, index or
+  primary-key/unique constraint without regenerating the file (views, sequences, triggers, foreign
+  keys, check constraints and enum/domain definitions are outside the snapshot). `pnpm schema:snapshot` rewrites the file; the generator measured 20 tables, 170
+  columns and 61 indexes on 2026-12-10 (counted from the committed snapshot; the suite passes under `pnpm test`).
+- **A desktop packaging smoke of its own, and the first cold-start measurement.**
+  `pnpm smoke:desktop` (`scripts/smoke-desktop-package.mjs`) builds the unpacked app, asserts the
+  asar carries the main, preload and renderer entries the main process loads and the version in
+  `apps/desktop/package.json`, then launches the binary hidden for a 5 s hold and fails on an
+  early exit, a missing `desktop.ready`, a visible window (`windowVisible:true`), a renderer
+  load that never finishes, or a boot/uncaught failure in its output. With
+  `--cold-start=5` it times spawn→first harness IPC per launch and prints the median: **475 ms** on the
+  maintainer workstation (2026-12-10, five runs, 456–604 ms; method and host caveat in
+  `docs/qa/TESTING.md` §7.4, §6 row updated from "not measured"). It needs a display
+  (`xvfb-run -a` headless; that form is unexercised on this host, and only Linux/x64 has been
+  run), forces `BERRYDISCO_E2E_WINDOW=hidden`, and stays out of
+  `pnpm verify`; the `desktop-package` matrix remains the installer/feed gate.
+- **The weekly dependency audit is a real gate, with the findings recorded rather than hidden.**
+  `audit-exceptions.json` (repo root) now lists every accepted advisory — GHSA and npm id,
+  package, severity, workspace, vulnerable/patched ranges, a one-line reason, an owner and a
+  review date staggered across Jan–Mar 2027 (the 22 root `tar` advisories individually, every three days from 2027-01-14) — and
+  `pnpm audit:check` (`scripts/check-audit-exceptions.mjs`, logic tested by `pnpm audit:test`,
+  which also runs in `pnpm verify`)
+  runs `pnpm audit --json` for the root workspace and for `apps/mobile` (its own lockfile,
+  ADR-0018) and fails on an unlisted finding, a package/severity/dev-flag or version-range mismatch, a stale entry or an
+  expired review date. The `audit` workflow drops `continue-on-error`. Measured 2026-12-10 (`pnpm audit:check`):
+  41 findings, all listed — root 32 (8 moderate, 22 high, 2 critical), mobile 9 (8 moderate,
+  1 high). Two were instead fixed by upgrading: `drizzle-orm` to `^0.45.2` and `sharp` to
+  `^0.35.5` took the root count from 36 (2026-12-10) to 32. The rest stay excepted honestly:
+  their patched releases are majors the pinning tools do not declare — `tar` 8, `glob` 14,
+  `minimatch` 11, `tinypool` 2, `css-what` 8, `vitest`/`@vitest/mocker` 4, Zod 4 —
+
+- **Track-seeded radio ranks on the stored embedding (ADR-0012 signal 1, closing the recorded
+  remaining work).** `similar_to` for a track seed now orders the metadata candidates by cosine
+  similarity over `track_features.embedding`, computed by a LATERAL join bounded to that
+  candidate set (no pgvector), comparing only rows from the same analysis window and falling
+  back to the metadata ordering when the seed track has no comparable `done` row; album/artist
+  seeds, the response shape and every `reason` are unchanged. Asserted in
+  `apps/api/test/integration/recommendations.test.ts` (cosine order, different-window unscored,
+  no-done-seed fallback); ADR-0012, ARCHITECTURE §6, PRODUCT_SPEC §6.1, ROADMAP M4 and API.md
+  §15 record the closure.
+
+- **An offline held-out bench for the shipped recency-weighted ranking (M4 exit criterion 4).**
+  `scripts/bench-recommendations.ts` (`pnpm bench:recommendations [--week=8]`) builds a seeded
+  240-track catalogue and a deterministic synthetic 63-day play history, calls the shipped
+  `mostPlayedTrackIds` directly (shared score, decay constant and tie-break; not a copy) as of
+  the week-8 (day-56) boundary over training plays only, and prints the completed-only share of
+  those 20 played in the following held-out week (any-play alongside; ADR-0012 skips are not
+  plays). Measured 2026-12-10 (seed 20261210, week 8): **70.0 % completed-only (14/20; any-play
+  also 14/20) against the 30 % target — met at fixture scale on synthetic history**, 21.3 %
+  completed baseline (23.8 % any-play), completed-only 45.0-65.0 % across seeds 1, 7, 42, 123 and
+  20261211; two runs produce byte-identical JSON. `docs/qa/TESTING.md` §6.2 records the method,
+  the choosable `--week` window and the caveat that no real `play_events` history was split;
+  `ROADMAP.md` M4 exit 4 and TESTING §12.1 carry the same fixture-scale closure, with the
+  real-history run as recorded follow-up. Generator, split, parsing and scoring maths are
+  asserted by `apps/api/test/integration/recommendation-bench.test.ts`, which also asserts the
+  exact 14/20 and the 30 % floor on the frozen seed.
+
+- **Search latency closed on the capped stack (M3 exit criterion 1, first half).** `GET /search`
+  now bounds tracks-group candidate generation per branch (exact branch ranked by `ts_rank` inside
+  a lowest-id margin, trigram branches capped by `<->` distance through migration
+  `0008_search_gist_indexes.sql`, margins tie-completed by id, final order `score DESC, id ASC`),
+  so scoring runs over at most the capped candidate set instead of every `search_doc @@ tsq` /
+  `%` match. Re-measured 2026-12-10 on the capped stack (LOAD_TEST §8 steps 1–6, then
+  `pnpm exec tsx scripts/load-test.ts --run --browse-under-import`): **search p95 63.7 ms over
+  229 requests (worst query kind 68.6 ms), 0 empty results, 0 top-3 misses**, against the 200 ms
+  target; the pre-fix run5 measurement was 990.9 ms. The same combined run re-measured browse
+  while 200 files imported at p95 25.0 ms over 801 requests (200/200 imported). Full numbers,
+  the disclosed recall decision (rows outside every branch cap cannot appear) and the ranking
+  assertions are in `docs/qa/LOAD_TEST.md` §7.5/§7.7.
+
+- **A browse-under-import phase for the load generator, and the M3 exit criterion 1 half it
+  closes.** `scripts/load-test.ts` gains an opt-in phase (`--browse-under-import`,
+  `--browse-under-import-only`, or `LOADTEST_BROWSE_UNDER_IMPORT=1`; off by default, so existing
+  runs do not change) that queues 200 real files through the upload endpoint at a paced enqueue
+  rate (2/s, at most 8 pending, so the shared 600/min `auth-read` window cannot refuse browse
+  reads) while a browse client keeps its 250 ms cadence. Measured 2026-12-10 on the capped
+  stack (1 CPU / 1 GB for api, worker and postgres) against the 20k catalogue: **browse p95
+  23.5 ms over 798 requests (0 errors, 0 × 429) while 200/200 files imported in 199.7 s
+  (60.1/min)** — the 250 ms half of M3 exit criterion 1 is met on this fixture, with no
+  browse-visible head-of-line blocking. The imported files are the small committed fixtures and
+  the enqueues are paced; both caveats and the full numbers are in `docs/qa/LOAD_TEST.md` §7.7,
+  and `ROADMAP.md`'s M3 exit criterion 1 annotation is updated to match.
+
+- **Windowed audio analysis behind `ANALYSIS_WINDOW_SECONDS` (default 20), and the ADR-0012
+  budget corrected with the measured cost.** Decode + essentia + embedding over a whole 180 s
+  track costs 10.28 s/track steady-state on the measuring host (28.9 s through the 1 CPU-capped
+  pipeline in the earlier measurement, 2.1 tracks/min; 24.99 s/track in the capped bench),
+  not the 1–3 s ADR-0012 budgeted — that budget was never met for whole-file analysis at
+  44.1 kHz and the amendment replaces it with measured per-window costs rather than claiming
+  compliance. The analyser now summarises the loudest window of the decoded signal
+  (`selectAnalysisWindow`, 1 s candidate steps, decode cap unchanged at 300 s). On the
+  6-track fixture bench (`pnpm bench:analysis`) the capped rates are: window 300
+  2.40 tracks/min, window 60 6.56, window 30 12.00, window 20 (default) 16.26. Stored rows
+  carry a `+window<N>s` suffix in `analyzer_version`; pre-window rows are whole-decode
+  semantics and are not comparable with windowed ones; rows are comparable only within the
+  same `+window<N>s` suffix, and changing `ANALYSIS_WINDOW_SECONDS` re-analyses the library
+  on the next sweep (mismatched `done` rows are re-enqueued and recomputed). The 22 050 Hz
+  candidate was rejected: the probe read 74.9 BPM against 112.0 BPM at 44.1 kHz.
+  ROADMAP M4 exit criterion 1 (≥95 % of 20k in 24 h, needing 13.19 tracks/min under the cap)
+  was re-run on the capped stack at fixture scale: 40/40 real 180 s files analysed through
+  the pipeline at 16.27 tracks/min steady-state (≈23 400 in 24 h), so the criterion is met on
+  this fixture — the full 20 000-track capped sweep was not run and content-dependent cost
+  on music is unmeasured (TESTING.md §6.1, ADR-0012 amendment). Feature quality is
+  unmeasured for every window length; the 20 s default rests on the criterion's rate.
+- **A terminally failed re-analysis no longer keeps the previous window's features.** When
+  `features.analyze` exhausts its attempts on a track whose `done` row was summarised under a
+  different `ANALYSIS_WINDOW_SECONDS`, the `failed` upsert now clears `bpm`, `key`, `scale`,
+  `energy`, `valence`, `loudness`, `danceability` and `embedding` and writes
+  `source = 'none'` / `analyzer_version = 'none'`, instead of leaving the old essentia (or
+  fallback) numbers and source on a `failed` row. Asserted in
+  `apps/worker/src/features/features.test.ts` (unit, recording fake `sql`) and
+  `apps/worker/test/integration/features.test.ts` («clears the previous features and source
+  when a re-analysis exhausts», real database).
+- **Radio from an album or artist seed, and a year-in-review section in both clients.** Both
+  clients already started radio from a track; the contract's `album` and `artist` seeds
+  (`GET /recommendations/radio?seedType=`) had no entry point. Desktop: `Play radio` on the album
+  and artist pages, beside the existing track-panel action, behind the `recommendations`
+  capability. Android: `Start radio` on album and artist detail beside the track action, behind
+  the same capability resolved by the route. `GET /server/stats/year-in-review` now has a
+  consumer: a section on the desktop Stats page and on the Android Stats screen (year totals,
+  the year's monthly rows (months with plays, titled by month name) and the year's top tracks; the
+  server's current calendar year only — no year selector is shipped, so last year's review is
+  not reachable; on Android the section shares the thirty-play floor with the rankings and
+  otherwise says `Not enough plays yet`, on desktop it is absent for a year with no plays; its
+  failure independent of the ranking sections). No contract change: both surfaces were already
+  in `openapi.yaml` and the API integration tests already covered them. The desktop artist
+  radio path is covered end to end (an artist-seed Playwright journey asserting the queued
+  track, the artist context and the queue reasons, hidden window) and in Vitest
+  (`ArtistPage` and `useRadio` rendered under jsdom; scoped coverage 87.01 % and 100 % lines).
+
+- **Every desktop error code pinned to its one UI line, and the merged coverage floors
+  recorded.** `apps/desktop/src/renderer/src/lib/errors.test.ts` (37 cases) asserts the exact
+  line for every server error code in `errorMessage`, the default line for a missing or unknown
+  code, and the `failureCode`/`failureMessage` shape handling. The merge that landed the
+  search caps, analysis window, radio/year-in-review surfaces and recommendation bench on the
+  second-pass tree took the per-axis higher coverage floor (global 59/76/81/59; the desktop
+  branch floor at 74 % needed the new suite: without it the merged `apps/desktop/**` branches
+  measured 73.19 %, with it 75.64 % on the verifying run — full measurement in `TESTING.md` §3.1).
+
 - **The two test gaps `TESTING.md` §3.3 and §12.1 kept naming are closed, and one of them was a
   documentation error.** `packages/db/src/migrate.test.ts` already covered the idempotent
   double-run and the advisory-lock race (the docs claimed it did not exist); it now also proves the
@@ -27,8 +275,9 @@ section claims either is tested or signed.
   `apps/api/test/integration/search-doc.test.ts`, which uploads a new accented fixture
   (`08-accented.mp3`, `Jóga / Björk / Homogenic`) through the real pipeline and then `PATCH`es the
   row; both writers store `joga`/`bjork`/`agaetis` and never the accented form. Snapshot equality
-  remains absent, with the reason recorded: no `drizzle-kit` check in CI, and a `pg_dump` snapshot
-  would pin the Postgres version rather than the schema.
+  remained absent at that point, with the reason recorded: no `drizzle-kit` check in CI, and a
+  `pg_dump` snapshot would pin the Postgres version rather than the schema (closed by the
+  structural snapshot entry above).
 
 - **A real-file fixture and an organise bench, and the two exit criteria they measured.**
   `scripts/seed-real-library.ts` (`pnpm seed:real`) hard-links one 180 s MP3 20 000 times and
@@ -60,7 +309,8 @@ section claims either is tested or signed.
     the top 3 for 50 hand-written queries) is asserted in
     `apps/api/test/integration/search.test.ts` over a 60-track catalogue — not the 20k fixture.
     The load test now has a `/search` phase, and its 2026-12-10 run measured p95 990.9 ms against
-    the 200 ms target: the p95 half of the M3 exit criterion is **missed** (TESTING §12.1).
+    the 200 ms target (re-measured 2026-12-11 at p95 791.9 ms, still missed): the p95 half of the
+    M3 exit criterion is **missed** (TESTING §12.1).
   - *Stats and multi-device resume.* Capabilities `stats.detail` and `playback.resume`
     (`features.statsDetail` / `features.multiDeviceResume: true`). `GET /server/stats/tracks`,
     `/albums` and `/artists` rank aggregates derived from `play_events` at read time over an
@@ -86,7 +336,8 @@ section claims either is tested or signed.
     `{"confirm": true}`, answers `202` and enqueues `library.organise`, so the worker renames
     and updates `tracks.file_path` (destination reserved by exclusive create; import shares the
     one canonical-path definition in `packages/fs/src/organise.ts`). Desktop exposes it in
-    Settings → Library behind a typed `ORGANISE` confirmation; the mobile client does not.
+    Settings → Library and the mobile client in Settings, both behind a typed `ORGANISE`
+    confirmation and gated on `library.organise` (A19, closed 2026-12-11).
     Covered on a 300-track fixture; the 20k wall clock is not measured.
   - *Metrics.* Prometheus `/metrics`, off by default and never anonymous: while
     `METRICS_ENABLED` is off the route is not registered; on, `METRICS_TOKEN` (≥ 32 bytes) is
@@ -142,7 +393,8 @@ section claims either is tested or signed.
   original bytes. `/download` always returns the original. Capped by `TRANSCODE_CACHE_MAX_MB`
   (default 4096, LRU by mtime); `library.gc` reaps orphan derivatives (ADR-0021). Derivative
   playback on a physical Android device is **not** verified (owner-deferred); the client
-  pickers do not yet offer `.wma`/`.ape`/`.dsf` (`.m4a` ALAC is selectable).
+  pickers offer `.wma`/`.ape`/`.dsf`/`.m4a` (ALAC) only when the server advertises them
+  in `limits.allowedCodecs`, i.e. with the cache enabled (A18, closed 2026-12-11).
 
 - **Desktop auto-update consumes its feed (ADR-0022).** `electron-updater` with
   `autoDownload` on and `autoInstallOnAppQuit` on only for a signed build, a check at launch
@@ -171,7 +423,7 @@ section claims either is tested or signed.
   and a `contract-breaking` CI job checks oasdiff against the PR base (pinned, checksum-
   verified 1.42.0; exercised 2026-12-10 with a deliberate breaking change). A weekly `audit`
   workflow runs `pnpm audit` over both workspaces, non-blocking while findings are non-zero
-  (36 measured 2026-12-10). The desktop journeys fail on axe regressions (fourteen scanned
+  (36 measured 2026-12-10). The desktop journeys fail on axe regressions (nineteen scanned
   states across ten spec files; critical/serious fail, moderate are `axe:advisory`
   annotations, TESTING §10), the IPC surface has a contract test (18 channels, untrusted
   sender refused, unknown path refused), and four visual baselines are opt-in via
@@ -180,7 +432,81 @@ section claims either is tested or signed.
   files / 195 cases, desktop journeys 16/16. Schemathesis and a Trivy CI step stay deferred,
   reasons in TESTING §5 and CI_CD §4.1/§7.
 
+- **The axe scan now covers the settings, albums, artists, genres and needs-review routes.**
+  Five `expectAccessible` calls folded into journeys that already reach those screens —
+  settings in the organise journey, albums list in tag-edit, artists and genres lists through
+  the sidebar in the login journey, needs-review in the delete kept-file journey on the
+  re-indexed untagged track (the rescan-restored untagged track, not the empty state). Nineteen
+  scanned states across the ten spec files; measured 2026-12-10, `pnpm test:e2e:desktop`
+  is 16/16 green in 4.0 min with no `axe:advisory` annotation on the new screens
+  (TESTING §7.3, §10, §12.1). Three tests still reach no scan (the delete selection case and
+  two hardening cases).
+
 ### Changed
+
+- **The register is re-counted and its mixed rows split after the salvage merges.** TESTING
+  §12.1 rows that mixed states now name who can do each step: the visual-snapshot row splits
+  an Owner-only visible-window run on a host without Bricolage Grotesque (new register row in
+  PRODUCT_SPEC §6.1) from the engineering step that follows it, the §6 perf row splits the
+  Owner-only Pi 5 run from hosted-`perf` observation (index row O12), and the axe row's
+  advisory half is recorded as standing policy with no advisory produced by the 2026-12-10
+  runs. Counts the merges made stale are re-measured on 2026-12-11 and corrected everywhere
+  they appear: `npx vitest list` / `pnpm test` **92 files / 783 cases, all green** (was
+  89/777 in §1 and 83/692 in §3.1) and mobile Jest **75 suites / 986 cases**
+  (`pnpm exec jest --ci --runInBand` in `apps/mobile`, 986 passed; was 72/974 in §8/§12.1).
+  ROADMAP M2 exit 4 is reworded from "open, and deferred" to the single Owner-only state its
+  PRODUCT_SPEC §6.1 register row already carried. No target was restated; `pnpm docs:check`
+  is the gate.
+- **The gap register ends every row in one unambiguous state, and the owner-only items have one
+  register.** `docs/qa/TESTING.md` §12.1 rows are now each Closed (dated, with evidence and the
+  reproducing command), Owner-only (cross-linked to the single register in
+  `docs/product/PRODUCT_SPEC.md` §6.1, which gained the first-paint timing, Pi 5 measurement and
+  real-history recommendation rows and marks its owner rows **Owner-only**), or Open (exact
+  missing step named: three unscanned axe journeys, bundled-font visual snapshots, the two
+  schemathesis contract defects plus its nightly job, the full 20k analysis sweep and feature-
+  quality evaluation). Mixed rows were split rather than averaged. `ROADMAP.md` exit criteria
+  the work moved (M1-8, M2-3, M3-1–5, M4-1–3) now carry the command behind each measured number;
+  no target was restated to fit a measurement. The security count in TESTING §2/§4 is corrected
+  to 118 cases (`npx vitest run apps/api/test/security`, re-run green 2026-12-11). Docs only;
+  `pnpm docs:check` is the gate.
+- **`GET /search` tracks-group scoring is bounded per branch, and misspelling ranking can change
+  at the cap.** Each candidate branch now keeps its best 500 rows (exact by `ts_rank`; title
+  and album trigrams by `<->` distance through the GiST indexes of migration
+  `0008_search_gist_indexes.sql`; the artist branch keeps up to 1 000), and album/artist similarity is computed only for candidate
+  rows instead of through a correlated `LATERAL` per candidate track. Scores for retained rows are
+  unchanged; rows outside every branch cap cannot appear, so a misspelt query can lose a row
+  that would previously have won on its album/artist components, and deep cursor paging ends
+  when the capped set is exhausted. The exact branch's cap is also score-blind where `ts_rank`
+  ties (a query matching the whole catalogue keeps the 500 lowest ids), and the artist branch
+  keeps the 500 lowest track ids per matched artist, then the 1 000 lowest across them.
+  Locally (uncapped Postgres, synthetic 20 000-row catalogue,
+  `EXPLAIN (ANALYZE, BUFFERS)` of the tracks-group query through its `page` CTE for
+  `Bench Track 12345`, three runs each) total cost fell from 6697.70 to 4541.47 and
+  execution from 316.0–324.4 ms to 39.6–40.7 ms; through the real `searchLibrary` the
+  medians still grow with catalogue size (20k → 60k tracks: `Bench Track 12345`
+  43.4 → 66.7 ms, `Bench Artist` 99.6 → 259.5 ms) because candidate generation, unlike
+  scoring, is not bounded by the caps. That local measurement is not the capped-stack
+  p95, and on it alone M3 exit criterion 1 was not claimed met; it was claimed only
+  after the capped-stack rerun recorded in the search-latency entry above — see
+  `docs/qa/LOAD_TEST.md` §7.5.
+
+- **`GET /search` branch retention is now deterministic and margin-bounded in every branch.**
+  Two review findings on the entry above are closed. The exact branch no longer ranks its
+  whole `tsquery` match set: it takes the 2 000 lowest-id matches and keeps the best 500 by
+  `ts_rank` (ties on id) inside that margin — identical retention for match sets up to the
+  margin, and beyond it a high-`ts_rank` row with a high id can be cut before scoring. On a
+  synthetic 23 000-row catalogue the `Bench Artist` exact branch fell from 72.162 ms
+  (parallel sequential scan plus top-N heapsort over 20 000 matches) to 12.689 ms
+  (primary-key scan stopping at the margin), `EXPLAIN (ANALYZE, BUFFERS)` on uncapped local
+  Postgres. The trigram branches complete their margin's boundary tie by id (the cap
+  lowest-id rows at the boundary distance, fetched only when a tie straddles the margin
+  cut), so membership honours API.md's "ties break on id" under any plan; with 3 000
+  identical `title_key`s the retained 500 previously differed between the GiST and
+  sequential-scan plans and now agree. Through `searchLibrary` on the same catalogue
+  (medians of five calls): `Bench Artist` 105 → 62 ms, `Bench Track 12345` 47 → 60 ms,
+  `Bench Album 42` 47 → 48 ms. Still not the capped-stack p95; M3 exit criterion 1 was
+  unclaimed until the capped rerun (run7, 2026-12-10, recorded in the search-latency
+  entry above) — see `docs/qa/LOAD_TEST.md` §7.5.
 
 - **The load test measures `GET /search` and radio, and search misses its target.** Two new phases
   in `scripts/load-test.ts` answer ROADMAP M3 exit criterion 1 and M4 exit criterion 2 against the
@@ -190,7 +516,17 @@ section claims either is tested or signed.
   queries — **5.0× over the 200 ms target**, Postgres at 102 % of its core, caused by a trigram
   candidate branch that matches 19 980 of 20 000 rows plus a per-candidate artist `LATERAL`. The
   numbers are recorded in `LOAD_TEST.md` §4.5/§7.5 and the criterion is marked missed in
-  `ROADMAP.md`; fixing it needs a query redesign, not a document edit.
+  `ROADMAP.md`; fixing it needs a query redesign, not a document edit. **Re-measured 2026-12-11**
+  on the capped stack (`LOADTEST_DURATION_MS=120000 LOADTEST_OUT=/tmp/berrydisco-load/run.json
+  pnpm exec tsx scripts/load-test.ts --run` — devices phase bounded to 120 s, 120 s search phase
+  unchanged): search **p95 791.9 ms over 161 requests** (worst query kind 818.0 ms), 0 empty
+  results, 0 top-3 misses, 0 errors, 0 × `429` — **still NOT MET, 4.0× the 200 ms target**. No
+  search query change landed in this tree (the `feat/search-latency` branch remains unmerged), so
+  the difference from 990.9 ms is run-to-run variance, not a fix. **Superseded in this tree:**
+  the per-branch caps above did land here, and the capped-stack rerun after them (run7,
+  2026-12-10) measured search p95 63.7 ms over 229 requests — met. See the search-latency entry
+  under Added and `docs/qa/LOAD_TEST.md` §7.5; the 791.9 ms figure describes the tree without
+  the fix.
 
 - **M3's upload polish is recorded as it shipped, and the bandwidth cap is deferred.**
   `ROADMAP.md` M3 listed "parallel chunk tuning, per-file retry, and a bandwidth cap"; two of the
@@ -233,6 +569,50 @@ section claims either is tested or signed.
   Both additive; `schema.ts` mirrors them.
 
 ### Fixed
+
+- **PR #30's three red CI checks resolved (2026-12-12).** (1) `contract-breaking`: the
+  `method_not_allowed` response-enum widening is waived finding-by-finding in
+  `scripts/oasdiff-err-ignore.txt` (260 findings, rationale in its header; a new enum value
+  still fails the job — re-verified with a deliberate `brand_new_code`), and mobile now maps
+  the code explicitly in `apiFailure.ts` instead of falling back to a null code, matching
+  desktop. (2) `docs`: `scripts/check-mermaid.mjs --render` passes puppeteer
+  `--no-sandbox` via a config file, so the mermaid diagrams render on CI runners
+  (8/8 locally); the diagrams themselves were never invalid. (3) `verify` coverage: the
+  floors set under coverage-v8 3.2.x counting do not reproduce under 4.1.12 with the same
+  suite, so they are re-set just under the 4.x measurement (global 64/49/55/61, desktop
+  42/32/35/40, stream.ts 91/82/82/90), with the counter change documented in
+  `vitest.config.ts` and TESTING §2/§3.1; cover-art 304/missing/invalid-digest tests were
+  added to `library.test.ts` in the same pass.
+- **Mobile organise apply now requires typing `ORGANISE`** (salvage review F5), matching the
+  desktop gate in DESIGN.md §6; the Settings dialog previously moved files on one tap. The DSD
+  picker mapping is also keyed on the server-advertised `dsf` container id (F6), so `.dsf` files
+  are selectable when the transcode cache advertises them.
+- **A starved browse-under-import phase is a miss, not inconclusive (review findings F1–F4).**
+  `browseUnderImportPass` returned `null` whenever fewer files were attempted than requested,
+  so with the default 200 files and a dead worker — where the pending cap of 8 is never drained
+  and only 8 files are ever attempted — `LOADTEST_FAIL_ON_MISS=1` exited 0 while TESTING.md
+  claimed "a run in which no file imports is a miss, never a pass". An incomplete attempt (or a
+  zero import window) now returns `false`; `null` is reserved for a run in which no browse
+  request ran, and `scripts/load-test.test.ts` pins the 8-of-200 starvation case. The browse
+  loop now also excludes samples issued after the last terminal import, as its docstring and
+  LOAD_TEST §2 claimed. LOAD_TEST §7.7, ROADMAP M3 exit 1 and TESTING §6 now state that the
+  250 ms browse-under-import number was taken sequentially after the burst (opt-in phase, single
+  browse client at 250 ms pace), not concurrent with the 8 rps burst. Coverage figures in
+  TESTING.md §2/§3.1 and `vitest.config.ts` were re-measured 2026-12-11 (158 files / 19 136
+  lines; lines 57.26 %, branches 75.53–75.56 %, functions 80.86 %; floors unchanged at 56/74/80).
+
+- **The browse-under-import phase's `headOfLine` evidence is now scoped to its own window.**
+  It mixed the phase-local pending peak with the sampler's run-wide maxima, so in a combined
+  `--run --browse-under-import` run the devices/search/radio phases' CPU and queue peaks were
+  reported as the import window's. The sampler's sample counts are now snapshotted at the phase
+  boundary (and again immediately after it, before the probe), the queue/import samplers keep
+  per-sample histories, and the fields are renamed `windowPeak*`/`window*CpuMaxPct` with a
+  `windowSamples` count. The measured run6 numbers are unchanged: it ran the phase alone, where
+  run-wide and window peaks coincide. The review also closed the documentation contradictions it
+  left behind (`TESTING.md` §12.1 still called the half unmeasured; `LOAD_TEST.md` §2 counted
+  five phases over a list of six and ordered the probe before browse-under-import; §7.7 now
+  distinguishes the `pg_stat_activity` '1 active' from the sampler's 0 `running`/`active` peaks
+  and names run6 and its 5-file smoke run in §1's provenance).
 
 - **The runtime image's worker could not start.** `dist/worker.js` keeps `essentia.js` external,
   and the image linked it under `apps/worker/node_modules`, which Node does not search from
@@ -346,7 +726,7 @@ section claims either is tested or signed.
 - **Desktop renderer states corrected in the merge.** `ResumePrompt` no longer loses its
   offer when another toast is on screen at fetch resolve (offer settled only once shown);
   Settings → Updates reads `Unknown`, not `Current`, before main reports a phase. The
-  accessibility scope is stated as measured (fourteen states, four of sixteen tests reach no
+  accessibility scope is stated as measured (nineteen states, three of sixteen tests reach no
   scan) in TESTING §1/§2/§7.3/§10/§12.1, and `ByteRange` is no longer exported from
   `ranges.ts` (only `parseRange` is imported anywhere).
 

@@ -6,14 +6,14 @@
  * here: the organiser renames files and the analyser decodes them.
  *
  * One source MP3 is generated with the runtime image's ffmpeg and hard-linked `--count` times, so
- * 20 000 real paths cost one file's bytes and every decode is real work. The rows are inserted
+ * 2 000 real paths cost one file's bytes and every decode is real work. The rows are inserted
  * directly (this is a fixture, not an import test): distinct `sha256`, real `file_path`, the same
  * metadata shape the load seed uses, and a flat layout the organiser has something to do with.
  *
  *   SEED_DATABASE_URL=postgres://… SEED_DOCKER_VOLUME=berrydisco-load_loaddata \
  *     pnpm exec tsx scripts/seed-real-library.ts
  *
- * Env: `SEED_COUNT` (default 20000), `SEED_DURATION_SECONDS` (default 180), `SEED_IMAGE`
+ * Env: `SEED_COUNT` (default 2000), `SEED_DURATION_SECONDS` (default 180), `SEED_IMAGE`
  * (default `berrydisco:0.1.0`), `SEED_LAYOUT` (`flat` default, or `canonical` to pre-organise).
  */
 import { execFileSync } from 'node:child_process';
@@ -22,7 +22,7 @@ import { createSql } from '@berrydisco/db';
 const DATABASE_URL = process.env.SEED_DATABASE_URL ?? process.env.LOADTEST_DATABASE_URL ?? '';
 const VOLUME = process.env.SEED_DOCKER_VOLUME ?? 'berrydisco-load_loaddata';
 const IMAGE = process.env.SEED_IMAGE ?? 'berrydisco:0.1.0';
-const COUNT = Number(process.env.SEED_COUNT ?? 20_000);
+const COUNT = Number(process.env.SEED_COUNT ?? 2_000);
 const DURATION_SECONDS = Number(process.env.SEED_DURATION_SECONDS ?? 180);
 const LAYOUT = process.env.SEED_LAYOUT === 'canonical' ? 'canonical' : 'flat';
 

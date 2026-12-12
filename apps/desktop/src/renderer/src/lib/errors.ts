@@ -71,6 +71,7 @@ export function errorMessage(code: string | null | undefined): string {
     case 'server_unconfigured':
       return 'No server is configured.';
     case 'forbidden':
+    case 'method_not_allowed':
       return 'That action is not allowed.';
     default:
       return 'The request did not complete.';

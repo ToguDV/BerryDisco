@@ -10,6 +10,11 @@
 # CI job `contract-breaking` installs a pinned, checksum-verified release
 # (1.42.0) and runs this script; locally, put any oasdiff >= 1.42 on PATH or
 # point OASDIFF_BIN at one.
+#
+# Accepted findings live in `scripts/oasdiff-err-ignore.txt` (one line per
+# finding, with the reason in its header): currently the one-time
+# `method_not_allowed` response-enum widening from PR #30, which oasdiff
+# reports once per operation/status. Everything else still fails the job.
 set -euo pipefail
 
 BASE_REF="${1:-origin/main}"
@@ -22,4 +27,7 @@ if ! command -v "$BIN" >/dev/null 2>&1; then
   exit 127
 fi
 
-exec "$BIN" breaking "${BASE_REF}:${SPEC}" "$SPEC" --fail-on WARN --fetch
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+exec "$BIN" breaking "${BASE_REF}:${SPEC}" "$SPEC" --fail-on WARN --fetch \
+  --err-ignore "${SCRIPT_DIR}/oasdiff-err-ignore.txt"

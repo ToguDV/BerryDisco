@@ -7,7 +7,7 @@ export type PlayButtonProps = {
   /** Required: an icon-only control has no name of its own. */
   label: string;
   onPress: () => void;
-  /** 56 in an album/artist header (`size.control.xl`), 44 on an album card. */
+  /** 56 in an album/artist header (`size.control.xl`), 48 on an album card (the touch-target floor, so the painted box itself meets it). */
   size?: 'md' | 'lg';
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -16,12 +16,13 @@ export type PlayButtonProps = {
 /**
  * The one play affordance: a flat berry circle with the filled play glyph.
  *
- * DESIGN_SYSTEM §7.6 (album card, 44 dp, overlapping the artwork) and DESIGN.md screen 5/6
+ * DESIGN_SYSTEM §7.6 (album card, overlapping the artwork) and DESIGN.md screen 5/6
  * (`Play album` / `Play artist`, 56 dp). The glyph is filled because Lucide's stroke triangle
- * reads light next to the fill (DESIGN_SYSTEM §9, exception 2).
+ * reads light next to the fill (DESIGN_SYSTEM §9, exception 2). The card size paints at the
+ * 48 dp touch-target floor rather than relying on hitSlop to reach it (A10 rendered pass).
  */
 export function PlayButton({ label, onPress, size = 'lg', disabled = false, style }: PlayButtonProps) {
-  const box = size === 'lg' ? theme.size.control.xl : theme.size.control.lg;
+  const box = size === 'lg' ? theme.size.control.xl : theme.size.touchTargetMin;
   return (
     <Pressable
       accessibilityRole="button"

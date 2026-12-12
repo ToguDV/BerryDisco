@@ -195,8 +195,8 @@ sequenceDiagram
   W->>F: move inbox → library/{AlbumArtist}/{Album}/{NN} {Title}.ext
   W->>W: normalise metadata, resolve artist/album/genre, write derived cover
   W->>A: (row in tracks + albums + artists)
-  C->>A: GET /api/v1/imports?ids= (poll 1s, then 5s; up to 100 jobs)
-  A-->>C: {status:"succeeded"|"partial", trackId}
+  C->>A: GET /api/v1/imports?ids= (poll 1s, then 5s, up to 100 jobs)
+  A-->>C: status succeeded or partial, plus trackId
   C->>A: GET /api/v1/tracks/{id}/stream (Range: bytes=0-)
 ```
 
@@ -287,7 +287,27 @@ a given concurrency (`docs/qa/TESTING.md` §3.6).
 
 PostgreSQL 16. UUIDv7 primary keys (sortable by creation). All timestamps `timestamptz` in UTC.
 The DDL lives in `packages/db/migrations/*.sql`; `packages/db/src/schema.ts` mirrors it for the
-queries, and this is the shape.
+queries, and this is the shape. The committed structural snapshot
+`packages/db/src/schema-snapshot.json` (tables, columns, types via `format_type` — precision included —
+nullability, defaults, identity/generated attributes, collations, indexes
+and primary-key/unique constraints, read from `information_schema`/`pg_catalog`, not `pg_dump`;
+index/default text is deparsed, so stable per Postgres major) is regenerated with
+`pnpm schema:snapshot` after every migration that changes a table, column, index or
+primary-key/unique constraint, and compared
+against the live migrated database by `packages/db/src/schema-snapshot.test.ts` in `pnpm test`.
+
+Planner statistics after bulk writes: a bulk path that rewrites thousands of rows in one go
+(`import.scan` of an existing folder, the organise move, the load seeding) leaves the planner
+on pre-import statistics, and `postgres.js` prepared statements can reuse the stale plan for
+the life of a connection — LOAD_TEST §5 measured the artist-filtered track list at p95
+42.1 ms before `ANALYZE` against 6.5 ms after it (LOAD_TEST §7.2). The rule: such a path must
+`ANALYZE` the touched tables once after the batch, not per row. The worker's import does this
+when a scan or organise actually imported or removed rows (`analyzeImportedTables` over
+`tracks, albums, artists, track_artists`, pinned by `apps/worker/src/import-analyze.test.ts`);
+the single-file `import.upload` path inserts one row at a time and is exempt because
+autovacuum/autoanalyze catches up with it. Threshold: any bulk run with at least one row
+moved — the cost of one `ANALYZE` per touched table is trivial against the stale-plan risk,
+and there is no measured smaller threshold worth encoding.
 
 ```mermaid
 erDiagram
@@ -424,7 +444,16 @@ Non-obvious choices:
   stored vector (GIN-indexed) maintained by database triggers (migration
   `0007_search_group_docs.sql`), so no writer can leave a group's candidates
   unindexable. Search candidate generation is a `UNION` of per-index branches
-  (vector match, title/name trigram) over all three tables.
+  (vector match, title/name trigram) over all three tables. The tracks group's branches are
+  capped (500 rows per exact/title/album branch and 1 000 for the artist branch, exact by
+  `ts_rank`, trigrams by `<->` distance through the GiST indexes of migration
+  `0008_search_gist_indexes.sql`) and album/artist similarity is scored only for candidate
+  rows through candidate-driven primary-key joins, so scoring work scales with the capped
+  candidate set; candidate generation can still grow with the catalogue (every branch
+  fetches an index-ordered margin of at most four times its cap — the exact branch ranks
+  `ts_rank` only inside a lowest-id margin, and a trigram margin's boundary tie is
+  completed by id — rather than ranking its whole match set), measured at 20k/60k tracks in
+  docs/qa/LOAD_TEST.md section 7.5.
 - **`play_events` is append-only.** Stats are derived with SQL aggregates; no counter columns to
   fall out of sync. Retention: keep raw events, aggregate on read (single user, small data).
   `position_ms` is nullable and additive (migration `0006_playback_position.sql`): it records the playhead offset a
@@ -433,32 +462,60 @@ Non-obvious choices:
 - **Recommendations read the same rows the same way.** No precomputed table, no nightly batch, no
   state outside Postgres. The three surfaces are bounded queries merged with explicit `reason`
   labels (`recommendations.ts`), so the feature exists before audio analysis and does not change
-  shape when `track_features`/`track_embeddings` are populated.
+  shape when `track_features` are populated. Since 2026-12-10 a track-seeded radio request also
+  reads them: candidates the metadata predicates produce are ordered by cosine similarity over
+  `track_features.embedding` (a LATERAL join keyed on the candidate track — there is no pgvector),
+  restricted to rows from the same analysis window as the seed, with the metadata ordering as the
+  tie-break and the fallback when the seed track has no `done` row. Album- and artist-seeded radio
+  keep the metadata ordering (ADR-0012).
 - **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
 
 - **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
-  decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s), runs essentia.js (WASM) for
-  BPM/key/loudness/danceability, and stores RMS energy, a BerryDisco valence heuristic (core
-  essentia has no valence algorithm and its ML mood models are not bundled), and a 512-dim
-  mel-band embedding computed in the worker. `source` records per row whether the numbers are
+  decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s — the decode cap, unchanged), then
+  `selectAnalysisWindow` (`apps/worker/src/features/signal.ts`) selects the loudest
+  `ANALYSIS_WINDOW_SECONDS` of the decoded signal (default 20 s, range 10–300; candidate starts
+  every 1 s plus the end-aligned start, earliest wins ties; 300 = the whole decode). Essentia.js
+  (WASM) and the fallback estimators run over that window only, and **all seven stored columns
+  (`bpm`, `key`, `scale`, `energy`, `valence`, `loudness`, `danceability`) plus the 512-dim
+  mel-band embedding describe the window**, not the whole track: energy and loudness read higher
+  than whole-track values on tracks with quiet passages, and the embedding's 16 time segments tile
+  the window (ADR-0012 amendment, 2026-12-10). `analyzer_version` carries a `+window<N>s` suffix
+  recording the configured window (e.g. `essentia.js-0.1.3+berrydisco-signal-1+window20s`); rows
+  without the suffix are pre-window whole-decode rows, and rows under different suffixes are not
+  comparable with each other — cosine similarity and the feature envelope are meaningful only
+  among rows sharing the same suffix. Valence is a BerryDisco heuristic over the window (core
+  essentia has no valence algorithm and its ML mood models are not bundled), and the embedding is
+  computed in the worker over the window. `source` records per row whether the numbers are
   `essentia` or the deterministic `signal-fallback` estimators used when the WASM analyser
-  cannot run; fallback rows are never presented as essentia output. A `done` row always
+  cannot run, over the same selected window; fallback rows are never presented as essentia output. A `done` row always
   carries the complete set (enforced by CHECK constraints); a `failed` row records the
-  attempts so far and is `source = 'none'` (no analysis produced it). A `failed` row is
+  attempts so far and is `source = 'none'` with `analyzer_version = 'none'` and every
+  feature/embedding column null (no analysis produced it — a terminally failed re-analysis
+  clears the previous window's numbers rather than keeping them under `failed`). A `failed` row is
   terminal only at `attempts >= 3`: below that the sweep re-enqueues the track and
   `GET /server/stats` counts it as pending, not failed, so `featuresPendingCount` is
   `trackCount - featuresAnalyzedCount - featuresFailedCount` and the three counters always
-  sum to `trackCount`. No row means pending, which is the resumable state of the
-  low-priority `features.analyze` backfill — a restart re-sends exactly the tracks without a
-  `done` row and recomputes none of them. The sweep pages in batches of 500 until the
+  sum to `trackCount`. A `done` row is analysis-current only when its `analyzer_version` ends
+  in the currently configured `+window<N>s` suffix. No row means pending, which is the
+  resumable state of the low-priority `features.analyze` backfill — a restart re-sends the
+  tracks without a `done` row and those whose `done` row's suffix does not match the
+  configured window, and recomputes none of the matching-suffix rows: changing
+  `ANALYSIS_WINDOW_SECONDS` therefore re-analyses the library on the next sweep, and a library
+  analysed before the window existed is repaired the same way. `featuresAnalyzedCount`
+  (`count(*)` of `done` rows) is not suffix-aware: it counts rows whose stored features may
+  still be superseded by the window in flight, so it can report a library as fully analysed
+  while a window-change re-analysis is queued, and `featuresPendingCount` correspondingly
+  understates that re-analysis backlog. The sweep pages in batches of 500 until the
   backlog is enqueued or 10,000 jobs are sent in one run (`FEATURES_SWEEP_MAX_ENQUEUED` in
   `apps/worker/src/features/analyze.ts`), so a 10k-track library drains in one sweep rather
   than 500 tracks per 6-hourly GC. Progress is visible in `GET /server/stats`
   (`featuresAnalyzedCount`, `featuresPendingCount`, `featuresFailedCount`). The embedding is
   a `double precision[]` with a `cardinality = 512` check, not pgvector: the shipped
-  Postgres images carry no vector extension (migration `0006_track_features.sql`).
+  Postgres images carry no vector extension (migration `0006_track_features.sql`). The one reader
+  besides the worker that writes it is track-seeded radio (§6, ADR-0012 signal 1), which orders
+  `similar_to` by cosine similarity over it within the metadata candidate set.
 
 Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
@@ -494,8 +551,10 @@ index, so they state their basis instead of hiding it: every row carries `simila
 200 with fewer (or zero) rows, never an error. Radio is the exception to "never an error": its
 seed id is required input, so a seed the library does not contain is a `404`, and an empty library
 has no seed to offer — Forgotten favourites and Discovery are the two surfaces that answer
-`200 {items: []}` on an empty library (API.md §15). The ranking is metadata-first until ADR-0012's
-audio features land, which is why the same endpoint can ship in M4 before the analysis pass exists.
+`200 {items: []}` on an empty library (API.md §15). Track-seeded radio ranks `similar_to` by embedding cosine similarity when the seed track has a
+comparable `done` row and falls back to the metadata ordering when it does not (2026-12-10,
+ADR-0012 signal 1); the endpoint shipped before the analysis pass existed and kept its shape when
+the ranking started reading the embedding.
 
 ---
 
@@ -675,7 +734,7 @@ capabilities in `/server/info`.
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
-| **Performance targets** | Library browse p95 < 150 ms @ 20k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure and the desktop cold start are still unmeasured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
+| **Performance targets** | Library browse p95 < 150 ms @ 2k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure is still unmeasured; the desktop cold start is measured on one workstation, spawn→first harness IPC (see TESTING §7.4 for why that endpoint, not first paint) 475 ms median, first paint not measured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
 | **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (twelve namespaces, 189 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
 
 ---

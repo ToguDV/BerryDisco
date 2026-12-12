@@ -75,7 +75,7 @@ export function AlbumCard({
     >
       <View style={{ width: artworkSize, height: artworkSize }}>
         <AlbumArtwork album={album} size={artworkSize} />
-        {/* 44 dp, inset 12 dp from the artwork's bottom-right corner (DESIGN_SYSTEM §7.6), and
+        {/* 48 dp touch-target floor, inset 12 dp from the artwork's bottom-right corner (DESIGN_SYSTEM §7.6), and
             its own target so pressing play never opens the album. */}
         <PlayButton label={t('common.play')} size="md" onPress={onPlay} style={styles.play} />
       </View>
