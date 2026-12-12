@@ -26,7 +26,8 @@ export type ErrorCode =
   | 'rate_limited'
   | 'internal_error'
   | 'service_unavailable'
-  | 'import_failed';
+  | 'import_failed'
+  | 'method_not_allowed';
 
 /** Client-side upload failures that never travel on the wire. */
 export type LocalUploadCode = 'file_changed' | 'file_unreadable';
@@ -50,6 +51,7 @@ const SERVER_CODES: readonly ErrorCode[] = [
   'internal_error',
   'service_unavailable',
   'import_failed',
+  'method_not_allowed',
 ] as const;
 
 export function isErrorCode(value: unknown): value is ErrorCode {
@@ -119,6 +121,7 @@ const CODE_COPY: Readonly<Record<ErrorCode, string>> = {
   token_expired: 'Session ended. Sign in again.',
   unauthorized: 'Session ended. Sign in again.',
   forbidden: 'That action is not allowed.',
+  method_not_allowed: 'That action is not allowed.',
   not_found: 'That item is no longer in your library.',
   conflict: 'That change conflicts with the server.',
   duplicate_track: 'Already in your library.',
