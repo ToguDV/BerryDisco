@@ -11,20 +11,31 @@ import { api } from '@/core/services';
 
 type WirePlan = components['schemas']['OrganisePlan'];
 
+export type OrganisePlanEntry = components['schemas']['OrganiseEntry'];
+
+export type OrganisePlanSummary = {
+  moves: number;
+  unchanged: number;
+  collisions: number;
+  /** The capped dry-run diff (`from` → `to` per track), as the server returned it. */
+  entries: OrganisePlanEntry[];
+};
+
 export type OrganiseRepository = {
-  plan(): Promise<{ moves: number; unchanged: number; collisions: number }>;
+  plan(): Promise<OrganisePlanSummary>;
   apply(): Promise<void>;
 };
 
 export class ApiOrganiseRepository implements OrganiseRepository {
   constructor(private readonly client: ApiClient) {}
 
-  async plan(): Promise<{ moves: number; unchanged: number; collisions: number }> {
+  async plan(): Promise<OrganisePlanSummary> {
     const wire = await this.client.request<WirePlan>('/library/organise/plan?limit=100');
     return {
       moves: wire.summary.moves,
       unchanged: wire.summary.unchanged,
       collisions: wire.summary.collisions,
+      entries: wire.entries ?? [],
     };
   }
 

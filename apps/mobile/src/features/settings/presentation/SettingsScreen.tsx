@@ -15,12 +15,15 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/core/services';
+import { failureMessage, failureOf, type ApiFailure } from '@/core/errors/apiFailure';
 import { useMutationReplayRuntime } from '@/features/playlists/presentation/mutationReplayRuntime';
 import {
   AppBar,
   BerryText,
   Button,
   DialogFrame,
+  EmptyState,
+  ErrorBanner,
   Icon,
   ListRow,
   Screen,
@@ -39,11 +42,15 @@ import {
 } from '../data/serverInfoRepository';
 import {
   organiseRepository,
+  type OrganisePlanSummary,
   type OrganiseRepository,
 } from '../data/organiseRepository';
 import { serverDescriptionLine } from '../domain/serverDescription';
 import { useCapability } from './useCapability';
 import { useServerInfo } from './useServerInfo';
+
+/** The dialog names the move count and shows the first moves of the capped plan, as paths. */
+const ORGANISE_DIALOG_ENTRY_LIMIT = 10;
 
 export type SettingsScreenProps = {
   /** Injected by tests; the app passes the singleton wired to the API client. */
@@ -70,7 +77,9 @@ export function SettingsScreen({
   // Signing out is an access action, so it is a confirm, not a tap (DESIGN.md §2, §6.4). One
   // dialog instance per path: the two consequences differ, and the copy is fixed per scope.
   const [confirming, setConfirming] = useState<'device' | 'all' | null>(null);
-  const [organiseMoves, setOrganiseMoves] = useState<number | null>(null);
+  const [organisePlan, setOrganisePlan] = useState<OrganisePlanSummary | null>(null);
+  const [organiseError, setOrganiseError] = useState<ApiFailure | null>(null);
+  const [organisedEmpty, setOrganisedEmpty] = useState(false);
   const [organiseTyped, setOrganiseTyped] = useState('');
   const [organising, setOrganising] = useState(false);
   // Apply moves the user's files (AGENTS.md §2.6), so it sits behind the same typed gate as the
@@ -79,20 +88,40 @@ export function SettingsScreen({
     organiseTyped.trim().toUpperCase() === t('settings.organiseConfirmWord');
   const canOrganise = server.data?.capabilities.includes('library.organise') ?? false;
 
+  function closeOrganise() {
+    setOrganisePlan(null);
+    setOrganiseTyped('');
+    setOrganiseError(null);
+  }
+
   async function openOrganise() {
-    const plan = await organise.plan();
-    setOrganiseMoves(plan.moves);
+    setOrganiseError(null);
+    setOrganisedEmpty(false);
+    try {
+      const plan = await organise.plan();
+      if (plan.moves === 0) {
+        setOrganisedEmpty(true);
+      } else {
+        setOrganisePlan(plan);
+      }
+    } catch (error) {
+      setOrganiseError(failureOf(error));
+    }
   }
 
   async function confirmOrganise() {
     if (!organiseConfirmed || organising) return;
     setOrganising(true);
+    setOrganiseError(null);
     try {
       await organise.apply();
+      closeOrganise();
+    } catch (error) {
+      // The dialog stays open on failure: nothing moved, and the user is told so here,
+      // with the typed word still in place for the Retry.
+      setOrganiseError(failureOf(error));
     } finally {
       setOrganising(false);
-      setOrganiseMoves(null);
-      setOrganiseTyped('');
     }
   }
 
@@ -141,6 +170,15 @@ export function SettingsScreen({
             onPress={() => void openOrganise()}
             testID="settings-organise"
           />
+        ) : null}
+        {organiseError && !organisePlan ? (
+          <ErrorBanner
+            message={failureMessage(organiseError)}
+            onRetry={() => void openOrganise()}
+          />
+        ) : null}
+        {organisedEmpty ? (
+          <EmptyState icon="folder" title={t('settings.organised')} />
         ) : null}
         <ListRow
           title={t('downloads.title')}
@@ -201,18 +239,33 @@ export function SettingsScreen({
       </ScrollView>
 
       <DialogFrame
-        visible={organiseMoves !== null && organiseMoves > 0}
+        visible={organisePlan !== null && organisePlan.moves > 0}
         title={t('settings.organise')}
         busy={organising}
-        onCancel={() => {
-          setOrganiseMoves(null);
-          setOrganiseTyped('');
-        }}
+        onCancel={closeOrganise}
         testID="settings-organise-dialog"
       >
         <BerryText variant="bodyMd" tone="secondary" style={styles.dialogBody}>
-          {t('settings.organiseBody', { moves: organiseMoves ?? 0 })}
+          {t('settings.organiseBody', { moves: organisePlan?.moves ?? 0 })}
         </BerryText>
+        <View style={styles.organiseEntries} testID="settings-organise-entries">
+          {organisePlan?.entries.slice(0, ORGANISE_DIALOG_ENTRY_LIMIT).map((entry) => (
+            <View key={entry.trackId} style={styles.organiseEntry}>
+              <BerryText variant="numericMd" tone="tertiary" numberOfLines={2}>
+                {entry.from}
+              </BerryText>
+              <BerryText variant="numericMd" numberOfLines={2}>
+                {entry.to}
+              </BerryText>
+            </View>
+          ))}
+        </View>
+        {organiseError ? (
+          <ErrorBanner
+            message={failureMessage(organiseError)}
+            onRetry={() => void confirmOrganise()}
+          />
+        ) : null}
         <TextField
           label={t('settings.organiseTypeLabel')}
           value={organiseTyped}
@@ -228,10 +281,7 @@ export function SettingsScreen({
             label={t('common.cancel')}
             variant="ghost"
             size="md"
-            onPress={() => {
-              setOrganiseMoves(null);
-              setOrganiseTyped('');
-            }}
+            onPress={closeOrganise}
             disabled={organising}
           />
           <Button
@@ -322,6 +372,8 @@ const styles = StyleSheet.create({
   leading: { width: theme.size.artwork.row, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, minWidth: 0, gap: theme.space[1] },
   dialogBody: { marginTop: theme.space[2] },
+  organiseEntries: { gap: theme.space[3] },
+  organiseEntry: { gap: theme.space[1] },
   dialogActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

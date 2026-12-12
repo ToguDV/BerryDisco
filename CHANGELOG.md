@@ -281,7 +281,8 @@ section claims either is tested or signed.
     `{"confirm": true}`, answers `202` and enqueues `library.organise`, so the worker renames
     and updates `tracks.file_path` (destination reserved by exclusive create; import shares the
     one canonical-path definition in `packages/fs/src/organise.ts`). Desktop exposes it in
-    Settings → Library behind a typed `ORGANISE` confirmation; the mobile client does not.
+    Settings → Library and the mobile client in Settings, both behind a typed `ORGANISE`
+    confirmation and gated on `library.organise` (A19, closed 2026-12-11).
     Covered on a 300-track fixture; the 20k wall clock is not measured.
   - *Metrics.* Prometheus `/metrics`, off by default and never anonymous: while
     `METRICS_ENABLED` is off the route is not registered; on, `METRICS_TOKEN` (≥ 32 bytes) is
@@ -337,7 +338,8 @@ section claims either is tested or signed.
   original bytes. `/download` always returns the original. Capped by `TRANSCODE_CACHE_MAX_MB`
   (default 4096, LRU by mtime); `library.gc` reaps orphan derivatives (ADR-0021). Derivative
   playback on a physical Android device is **not** verified (owner-deferred); the client
-  pickers do not yet offer `.wma`/`.ape`/`.dsf` (`.m4a` ALAC is selectable).
+  pickers offer `.wma`/`.ape`/`.dsf`/`.m4a` (ALAC) only when the server advertises them
+  in `limits.allowedCodecs`, i.e. with the cache enabled (A18, closed 2026-12-11).
 
 - **Desktop auto-update consumes its feed (ADR-0022).** `electron-updater` with
   `autoDownload` on and `autoInstallOnAppQuit` on only for a signed build, a check at launch
