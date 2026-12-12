@@ -5,8 +5,9 @@ import { call, createHarness, login, type Harness } from '../helpers.js';
 
 /**
  * The M3 exit criterion (ROADMAP §M3, criterion 1) is "the expected track in the top 3 for 50
- * hand-written queries over the 20k fixture". The 20k performance half is measured by
- * `scripts/load-test.ts` (TESTING §6); the correctness half is this file, on a deterministic
+ * hand-written queries over the 2k fixture". The latency half is measured by
+ * `scripts/load-test.ts` (TESTING §6; the recorded numbers come from a 20 000-track stress run,
+ * LOAD_TEST §1); the correctness half is this file, on a deterministic
  * catalogue small enough to be read and asserted: 20 albums, 60 tracks, real spellings and
  * accents, and queries that exercise exact, prefix, typo and accent-folded matching. The
  * branch-cap cases insert their own generated rows and delete them in `finally` blocks, so
