@@ -47,7 +47,7 @@ Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
 | Password hash, `JWT_SECRET`, `POSTGRES_PASSWORD` | confidentiality **critical** | The key mints access tokens, the hash is the account |
 | `refresh_tokens.token_hash` | C/I **critical** | A live token is a 30-day session |
 | `play_events`, playlists, smart-collection rules | C medium, I high | Behavioural data: routine and taste |
-| Device/session inventory | integrity high | Required for "sign out that phone" |
+| Device/session inventory | integrity high | Required to revoke a lost installation |
 | Server availability | availability high | One legitimate client, always the owner |
 | Backups (`pg_dump` + restic) | confidentiality **critical** | Aggregate of everything above; highest-value artefact |
 

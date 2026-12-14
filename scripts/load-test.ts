@@ -1232,7 +1232,7 @@ async function deviceLaptopTwo(
       const created = await client.call('POST /playlists', '/playlists', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() },
-        body: JSON.stringify({ name: `Phone 2 Mix ${new Date().toISOString().slice(11, 19)}` }),
+        body: JSON.stringify({ name: `Laptop 2 Mix ${new Date().toISOString().slice(11, 19)}` }),
       });
       counters.requests += 1;
       if (created.status === 201) {
@@ -1256,7 +1256,7 @@ async function deviceLaptopTwo(
         await client.call('PATCH /playlists/{id}', `/playlists/${playlistId}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ name: `Phone 2 Mix ${new Date().toISOString().slice(11, 19)} edited` }),
+          body: JSON.stringify({ name: `Laptop 2 Mix ${new Date().toISOString().slice(11, 19)} edited` }),
         });
         counters.requests += 1;
       }

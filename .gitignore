@@ -4,11 +4,6 @@
 !.env.example
 *.pem
 *.key
-*.keystore
-*.jks
-keystore.properties
-google-services.json
-GoogleService-Info.plist
 
 # --- Node / JS --------------------------------------------------------------
 node_modules/

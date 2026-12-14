@@ -360,7 +360,7 @@ Set `TRUST_PROXY=true` for a single hop so rate limiting and `http.request` logs
 (§3).
 The failure modes: a buffering proxy makes TTFB equal to download time; one that drops or rewrites
 `Range` produces `416` or playback restarting at zero on every seek; gzip on `audio/flac` produces
-ExoPlayer decode errors.
+decode errors in the desktop player.
 
 ## 6. Volume ownership and permissions
 
@@ -602,7 +602,7 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | Uploads accepted, imports stay `queued` | worker down or crash-looping | `docker compose ps worker`; [`RUNBOOK.md`](RUNBOOK.md) §4 |
 | `413` on a large upload | proxy body limit below `MAX_UPLOAD_MB` | raise `request_body max_size` / `client_max_body_size` / Traefik body middleware |
 | `416` on seek, or seeks restart at 0 | proxy rewrote `Range`/`If-Range`, or a header filter stripped `Accept-Ranges` | §5 |
-| Decode errors in ExoPlayer for FLAC | proxy gzip on `audio/*` | disable compression for audio |
+| Decode errors in the desktop player for FLAC | proxy gzip on `audio/*` | disable compression for audio |
 | One core pinned at 100 % | (M4) transcode cache miss | expected on first play; limit worker CPU or pre-warm |
 | `database files are incompatible with server` | Postgres major changed under `pgdata` | restart old image, then §8.4 |
 | `relation "tracks" does not exist` in worker logs | worker started before the API migrated | §8, upgrade order |

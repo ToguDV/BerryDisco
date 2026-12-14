@@ -235,7 +235,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke a refresh token or every device
-         * @description Revokes the presented refresh token. With `allDevices: true` every refresh token of the account is revoked, which is how a lost phone is signed out from the desktop. The access token keeps working until it expires (at most 900 s). A client that was revoked remotely learns it on its next refresh, which returns 401 `invalid_grant`.
+         * @description Revokes the presented refresh token. With `allDevices: true` every refresh token of the account is revoked, which is how a lost installation is revoked from another one. The access token keeps working until it expires (at most 900 s). A client that was revoked remotely learns it on its next refresh, which returns 401 `invalid_grant`.
          */
         post: operations["logout"];
         delete?: never;
