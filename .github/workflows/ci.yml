@@ -100,7 +100,7 @@ jobs:
       # job, so a red scan never reaches the pushed digest). Exceptions are the
       # dated entries in `.trivyignore.yaml`, governed like audit-exceptions.json.
       - name: Scan the CI image for HIGH/CRITICAL vulnerabilities
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: berrydisco:ci
           format: table
@@ -158,7 +158,7 @@ jobs:
           cache-to: type=gha,mode=max
       # Scan the exact pushed digest before signing it (A24): you sign what you scanned.
       - name: Scan the pushed digest for HIGH/CRITICAL vulnerabilities
-        uses: aquasecurity/trivy-action@v0.35.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           format: table
