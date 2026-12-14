@@ -16,7 +16,7 @@ export default defineConfig({
   },
   test: {
     include: ['apps/**/*.test.{ts,tsx}', 'packages/**/*.test.{ts,tsx}', 'scripts/**/*.test.{ts,tsx}'],
-    exclude: ['**/node_modules/**', '**/dist/**', 'apps/mobile/**'],
+    exclude: ['**/node_modules/**', '**/dist/**'],
     environment: 'node',
     // Integration suites share one Postgres database and truncate between files.
     fileParallelism: false,
@@ -33,8 +33,6 @@ export default defineConfig({
       // write a `coverage/` directory into the tree.
       enabled: false,
       // Measure the shipped source, including files no test imports (`all: true`, the default).
-      // `apps/mobile` is a separate pnpm workspace with its own Jest runner (ADR-0018); its
-      // coverage cannot be collected by this invocation, so it is not counted here.
       include: [
         'apps/api/src/**/*.ts',
         'apps/worker/src/**/*.ts',

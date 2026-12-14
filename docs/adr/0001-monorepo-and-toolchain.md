@@ -1,6 +1,6 @@
 # 0001 — Monorepo layout and toolchain
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-05 (Turborepo) and 2026-12-06 (React Native client)
+- **Status:** Accepted (2026-12-05); amended 2026-12-05 (Turborepo), 2026-12-06 (React Native client) and 2026-12-14 (Android client removed)
 - **Date:** 2026-12-05
 - **Affects:** repository root, `package.json`
 
@@ -21,6 +21,12 @@
 > driven by `pnpm --dir apps/mobile typecheck`, `pnpm --dir apps/mobile test` and
 > `pnpm --dir apps/mobile test:e2e:design`, so one package manager now covers all three
 > deliverables while `apps/mobile` stays outside root `pnpm install`.
+
+> **Amendment (2026-12-14):** **there is one client and one pnpm workspace.**
+> [0023](0023-desktop-only-client.md) removed the Android client, so the third deliverable and its
+> separate workspace, lockfile and `--dir` commands are gone. The root workspace now contains
+> `apps/api`, `apps/desktop`, `apps/worker` and `packages/*`; the layout decision itself (pnpm
+> workspaces driven by root scripts, no task runner) is unchanged.
 
 ## Context
 

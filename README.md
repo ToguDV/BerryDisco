@@ -3,24 +3,24 @@
 [![CI](https://github.com/ToguDV/BerryDisco/actions/workflows/ci.yml/badge.svg)](https://github.com/ToguDV/BerryDisco/actions/workflows/ci.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
-Self-hosted music server with first-class clients. Your library, your server, your files —
-but with the one thing Navidrome makes painful: **you can upload from the client**.
+Self-hosted music server with a first-class desktop client. Your library, your server, your
+files — but with the one thing Navidrome makes painful: **you can upload from the client**.
 
-BerryDisco is a monorepo containing a Docker-deployable backend and two native clients:
+BerryDisco is a monorepo containing a Docker-deployable backend and one desktop client
+([ADR-0023](docs/adr/0023-desktop-only-client.md)):
 
 | Platform | Tech | Status |
 | --- | --- | --- |
 | Server (`apps/api`, `apps/worker`) | Fastify 5 · TypeScript · PostgreSQL · pg-boss | M1 implemented |
 | Desktop (`apps/desktop`) | Electron · React 19 · Vite | M2 core flows plus the M3/M4 desktop surfaces |
-| Android (`apps/mobile`) | React Native · Expo · expo-router · TanStack Query | M2 core flows plus the M3 surfaces and M4 recommendations |
 
 Single-user product. Auth exists to protect the library over the network, not to model tenancy.
 
 ## Documentation first
 
 This repository is intentionally **documentation-first**: the documents below are the contract,
-and the backend plus both clients implement them. When the docs and the code disagree, one of them is a bug —
-fix it in the same pull request.
+and the backend plus the desktop client implement them. When the docs and the code disagree, one of
+them is a bug — fix it in the same pull request.
 
 | Read this | If you want to know |
 | --- | --- |
@@ -28,9 +28,9 @@ fix it in the same pull request.
 | [`docs/product/ROADMAP.md`](docs/product/ROADMAP.md) | Milestones M0–M4 and their exit criteria |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System shape, monorepo layout, data model, request flows |
 | [`docs/adr/`](docs/adr/README.md) | Every significant decision, with the alternatives that were rejected |
-| [`docs/api/API.md`](docs/api/API.md) · [`openapi.yaml`](docs/api/openapi.yaml) | The HTTP contract (source of truth for both clients) |
+| [`docs/api/API.md`](docs/api/API.md) · [`openapi.yaml`](docs/api/openapi.yaml) | The HTTP contract (source of truth for the client) |
 | [`design/DESIGN.md`](design/DESIGN.md) | UX principles, screen inventory, flows, states |
-| [`design/DESIGN_SYSTEM.md`](design/DESIGN_SYSTEM.md) · [`tokens.json`](design/tokens.json) | Visual language shared by desktop and Android |
+| [`design/DESIGN_SYSTEM.md`](design/DESIGN_SYSTEM.md) · [`tokens.json`](design/tokens.json) | Visual language of the desktop client |
 | [`design/mockup.html`](design/mockup.html) | High-fidelity mockup — open it in any browser, no build step |
 | [`docs/qa/TESTING.md`](docs/qa/TESTING.md) | Test pyramid, contract tests, CI gates |
 | [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md) | Docker Compose, volumes, TLS, backups, upgrades |
@@ -54,7 +54,7 @@ Read [`AGENTS.md`](AGENTS.md) (humans and AI agents alike) and
 [`CONTRIBUTING.md`](CONTRIBUTING.md). Report a vulnerability privately through the policy in
 [`SECURITY.md`](SECURITY.md); everything else goes through the issue templates. The short version:
 
-- Node 22+ · pnpm 11+ · Docker. `apps/mobile` installs on its own: `pnpm --dir apps/mobile install`
+- Node 22+ · pnpm 11+ · Docker. One `pnpm install` at the root covers every workspace
 - One PR = one concern. Docs and code move together.
 - Any decision that is hard to reverse gets an ADR in `docs/adr/` **before** the code lands.
 
@@ -85,13 +85,10 @@ success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
 player, playlists, smart rules, metadata review) plus the surfaces it ships from M3/M4: search,
 stats, organise library, shuffle and repeat, cross-device resume, recommendations and auto-update.
-The Android client implements the M2 flows on Expo (connect, login, library, upload with resume,
-player, playlists, smart rules, settings) plus search, stats, offline downloads, shuffle and
-repeat, cross-device resume, the offline playlist-edit queue and the recommendation screens. The
-API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within `/api/v1`
-([`docs/api/API.md`](docs/api/API.md) §12).
-Neither client has been exercised on a physical phone or over the internet yet: what
-is and is not verifiable on a development host is [`docs/qa/TESTING.md`](docs/qa/TESTING.md) §8.4.
+The API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within
+`/api/v1` ([`docs/api/API.md`](docs/api/API.md) §12). The macOS and Windows installers ship
+unsigned — signing and notarisation stay owner-deferred exceptions — and what is and is not
+verifiable on a development host is in [`docs/qa/TESTING.md`](docs/qa/TESTING.md).
 
 ## Desktop client
 
@@ -128,26 +125,25 @@ Full instructions, TLS and backups: [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYME
 
 ```bash
 pnpm install
-pnpm dev:mobile                  # DB + migrations + API + worker, then Metro (Expo Go QR)
-pnpm dev:desktop                 # the same stack, then Electron + Vite
-pnpm dev:stack                   # backend only, prints the local and LAN URLs
-pnpm dev:stop                    # stops the API and worker that dev:mobile/dev:desktop started
-pnpm verify                      # docs + contract (check + lint) + typecheck + lint + tests, then the artefact diffs
+pnpm dev:desktop                 # DB + migrations + API + worker, then Electron + Vite
+pnpm dev:stack                   # backend only, prints the local URL
+pnpm dev:stop                    # stops the API and worker that dev:desktop started
+pnpm verify                      # docs + contract (check + lint) + typecheck + lint + audit + tests, then the artefact diffs
 pnpm build                       # bundles dist/{server,worker,cli}.js
 ```
 
 The `dev:*` commands above are idempotent: they reuse a running Postgres, API or worker, apply
-pending migrations, and leave the backend detached so closing Metro does not stop imports. The
-granular commands stay available when you want watch mode in your own terminal:
+pending migrations, and leave the backend detached so closing the desktop client does not stop
+imports. The granular commands stay available when you want watch mode in your own terminal:
 `pnpm test:db`, `pnpm dev:api`, `pnpm dev:worker`, `pnpm dev:desktop:renderer`.
 
-`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `contract:lint`, `typecheck`, `lint`, `test`,
-then `contract:types` and `tokens` followed by `git diff --exit-code` over the committed outputs,
-so a stale generated file or a broken doc link fails locally as well as in CI. It is not the whole
-of CI, though: the `image`, `desktop-e2e`, `mobile` and `manifest` jobs
-([`docs/ops/CI_CD.md`](docs/ops/CI_CD.md) §4) run only on GitHub, and nothing in `apps/mobile` is
-part of `verify` at all — that app installs on its own and its gates are
-[`apps/mobile/README.md`](apps/mobile/README.md).
+`pnpm verify` is the whole JS/TS gate: `docs:check`, `contract:check`, `contract:lint`, `typecheck`,
+`lint`, `audit:test`, `test:security`, `test`, then `contract:types` and `tokens` followed by
+`git diff --exit-code` over the committed outputs, so a stale generated file or a broken doc link
+fails locally as well as in CI. It is not the whole of CI, though: the image, desktop packaging
+and release jobs ([`docs/ops/CI_CD.md`](docs/ops/CI_CD.md) §4) run only on GitHub, and the desktop
+journeys are outside `verify`: `pnpm test:e2e:desktop` builds the app and runs them, while
+`pnpm smoke:desktop` checks the packaged artefact.
 
 Useful commands:
 
@@ -163,7 +159,7 @@ Fixtures under `test/fixtures/` are synthetic tones generated with ffmpeg.
 
 ## License
 
-AGPL-3.0-only, for the whole repository (server, clients, packages, design tokens and docs).
+AGPL-3.0-only, for the whole repository (server, desktop client, packages, design tokens and docs).
 Copyright (C) 2026 BerryDisco contributors. Full text: [`LICENSE`](LICENSE); rationale and the
 rejected alternatives: [`docs/adr/0013-license.md`](docs/adr/0013-license.md).
 

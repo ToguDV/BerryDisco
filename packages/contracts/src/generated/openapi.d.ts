@@ -235,7 +235,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke a refresh token or every device
-         * @description Revokes the presented refresh token. With `allDevices: true` every refresh token of the account is revoked, which is how a lost phone is signed out from the desktop. The access token keeps working until it expires (at most 900 s). A client that was revoked remotely learns it on its next refresh, which returns 401 `invalid_grant`.
+         * @description Revokes the presented refresh token. With `allDevices: true` every refresh token of the account is revoked, which is how a lost installation is revoked from another one. The access token keeps working until it expires (at most 900 s). A client that was revoked remotely learns it on its next refresh, which returns 401 `invalid_grant`.
          */
         post: operations["logout"];
         delete?: never;
@@ -324,7 +324,7 @@ export interface paths {
         /**
          * Delete many tracks
          * @description Removes every supplied track from the index in one request: its playlist items and play events go with it (foreign keys cascade), and an album that loses its last track loses its row. Ids that are not in the index are reported in `missing` instead of failing the request, because a client cache can be stale (ADR-0007); one unknown id never makes the batch a 404.
-         *     `deleteFiles` defaults to `false`, which leaves the audio files on disk: a later rescan re-indexes them, so use it to clean the index only. `deleteFiles=true` unlinks the audio file and its derived artwork, which is irreversible and why the clients ask for a typed confirmation (`DESIGN.md` §6.4). At most 200 ids per request; both clients cap a single selection at that number and never split one confirmation into two requests.
+         *     `deleteFiles` defaults to `false`, which leaves the audio files on disk: a later rescan re-indexes them, so use it to clean the index only. `deleteFiles=true` unlinks the audio file and its derived artwork, which is irreversible and why the client asks for a typed confirmation (`DESIGN.md` §6.3). At most 200 ids per request; the desktop client caps a single selection at that number and never splits one confirmation into two requests.
          */
         post: operations["deleteTracks"];
         delete?: never;
@@ -366,7 +366,7 @@ export interface paths {
         };
         /**
          * Download the original file
-         * @description Same bytes and Range support as `/stream`, but `Content-Disposition: attachment` with a sanitised filename, so a browser or client saves instead of playing it. Used by the clients' "keep offline" feature to materialise a local copy.
+         * @description Same bytes and Range support as `/stream`, but `Content-Disposition: attachment` with a sanitised filename, so a browser or client saves instead of playing it. A client can use it to keep a local copy of a track.
          */
         get: operations["downloadTrack"];
         put?: never;
@@ -755,8 +755,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Replay a queued batch of playlist mutations
-         * @description The server side of the offline playlist queue (M3, ADR-0007): a client that edited playlists while unreachable sends its queued operations once, in order, and the server applies them exactly once. The batch is atomic: one transaction applies every operation in array order or none, and any failure (unknown playlist or track, smart-playlist mutation, non-permutation reorder) rolls the whole batch back and answers with the failing operation's error. `Idempotency-Key` is required: replaying the same key with the same body returns the original response with `Idempotent-Replay: true` and applies nothing twice; the same key with a different body returns 409 `conflict` (`details.reason: idempotency_key_payload_mismatch`). A `create_playlist` operation may carry a client-generated `clientId`; later operations in the same batch may use that id in place of `playlistId` and the server resolves it to the created playlist. Each result echoes the resolved `playlistId` and, for creates, the `clientId`, so the client can replace its temporary ids. `replace_items` lists server item ids, so it can only reorder items that existed before the batch; items added earlier in the same batch are known to the client only after the replay answers. Clients gate on the `playlists.mutations.replay` capability.
+         * Replay a batch of playlist mutations
+         * @description Applies a batch of playlist edits in order and exactly once per `Idempotency-Key` (ADR-0007). The batch is atomic: one transaction applies every operation in array order or none, and any failure (unknown playlist or track, smart-playlist mutation, non-permutation reorder) rolls the whole batch back and answers with the failing operation's error. `Idempotency-Key` is required: replaying the same key with the same body returns the original response with `Idempotent-Replay: true` and applies nothing twice; the same key with a different body returns 409 `conflict` (`details.reason: idempotency_key_payload_mismatch`). A `create_playlist` operation may carry a client-generated `clientId`; later operations in the same batch may use that id in place of `playlistId` and the server resolves it to the created playlist. Each result echoes the resolved `playlistId` and, for creates, the `clientId`, so the client can replace its temporary ids. `replace_items` lists server item ids, so it can only reorder items that existed before the batch; items added earlier in the same batch are known to the client only after the replay answers. Clients gate on the `playlists.mutations.replay` capability.
          */
         post: operations["replayPlaylistMutations"];
         delete?: never;
@@ -1069,7 +1069,7 @@ export interface components {
              * @description Login identifier.
              */
             email: string;
-            /** @description Name shown in both clients. */
+            /** @description Name shown in the desktop client. */
             displayName: string;
             /**
              * Format: date-time
@@ -1087,8 +1087,8 @@ export interface components {
          *       "email": "owner@example.com",
          *       "password": "correct-horse-battery-staple",
          *       "deviceId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05",
-         *       "deviceName": "Pixel 8",
-         *       "platform": "android"
+         *       "deviceName": "Studio laptop",
+         *       "platform": "desktop"
          *     }
          */
         LoginRequest: {
@@ -1107,7 +1107,7 @@ export interface components {
             /** @description Human-readable device name for the device list. */
             deviceName?: string;
             /**
-             * @description Client platform, stored on the refresh-token row.
+             * @description Client platform, stored on the refresh-token row. `android` is retained for rows created before the Android client was removed (ADR-0023); no supported client sends it.
              * @default unknown
              * @enum {string}
              */
@@ -1138,7 +1138,7 @@ export interface components {
             allDevices: boolean;
         };
         /**
-         * @description Token pair returned by login and refresh. The access token is held in memory only; the refresh token belongs in the platform keystore (Electron `safeStorage`, Android Keystore), never in `localStorage` or a plain file.
+         * @description Token pair returned by login and refresh. The access token is held in memory only; the refresh token belongs in the platform keystore (Electron `safeStorage`), never in `localStorage` or a plain file.
          * @example {
          *       "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMTk0ZDNmMi04ZjFhLTdjM2UtOWI2ZC0yYTRmNWM4ZTFhMDEifQ.signature",
          *       "tokenType": "Bearer",
@@ -1696,7 +1696,7 @@ export interface components {
             items: components["schemas"]["PlaylistItem"][];
         };
         /**
-         * @description Create a playlist queued offline. `clientId` is a client-generated UUIDv7 aliasing the new playlist for later operations in the same batch; the server answers with the real playlist id in the matching result.
+         * @description Create a playlist within a batch replay. `clientId` is a client-generated UUIDv7 aliasing the new playlist for later operations in the same batch; the server answers with the real playlist id in the matching result.
          * @example {
          *       "type": "create_playlist",
          *       "clientId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1b01",
@@ -2290,7 +2290,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is not advertised by any server: metadata enrichment is deferred and no client may wait for it. A server implementing the offline playlist queue also advertises `playlists.mutations.replay`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is not advertised by any server: metadata enrichment is deferred and no client may wait for it. A server implementing batch replay also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -2692,7 +2692,7 @@ export interface components {
          *       "completed": false,
          *       "startedAt": "2026-12-05T09:58:12Z",
          *       "receivedAt": "2026-12-05T09:58:13Z",
-         *       "source": "android"
+         *       "source": "desktop"
          *     }
          */
         PlaybackResume: {
@@ -2715,7 +2715,10 @@ export interface components {
              * @description Server receive time of that event.
              */
             receivedAt: string;
-            /** @enum {string} */
+            /**
+             * @description Client platform that produced the stored event. `android` is retained for events recorded before the Android client was removed (ADR-0023).
+             * @enum {string}
+             */
             source: "desktop" | "android" | "cli" | "unknown";
         };
         /**
@@ -2730,7 +2733,7 @@ export interface components {
          *           "completed": false,
          *           "startedAt": "2026-12-05T09:58:12Z",
          *           "receivedAt": "2026-12-05T09:58:13Z",
-         *           "source": "android"
+         *           "source": "desktop"
          *         }
          *       ],
          *       "generatedAt": "2026-12-05T10:15:00Z"
@@ -2753,7 +2756,7 @@ export interface components {
          *       "startedAt": "2026-12-05T09:58:12Z",
          *       "msPlayed": 293000,
          *       "completed": true,
-         *       "source": "android"
+         *       "source": "desktop"
          *     }
          */
         PlaybackEvent: {
@@ -2784,7 +2787,7 @@ export interface components {
             /** @description True when the track reached its end. */
             completed: boolean;
             /**
-             * @description Client platform that produced the event.
+             * @description Client platform that produced the event. `android` is accepted for events recorded before the Android client was removed (ADR-0023); no supported client sends it.
              * @enum {string}
              */
             source: "desktop" | "android" | "cli" | "unknown";
@@ -2800,7 +2803,7 @@ export interface components {
          *           "startedAt": "2026-12-05T09:58:12Z",
          *           "msPlayed": 293000,
          *           "completed": true,
-         *           "source": "android"
+         *           "source": "desktop"
          *         }
          *       ]
          *     }
@@ -4245,7 +4248,7 @@ export interface operations {
                      *           "completed": false,
                      *           "startedAt": "2026-12-05T09:58:12Z",
                      *           "receivedAt": "2026-12-05T09:58:13Z",
-                     *           "source": "android"
+                     *           "source": "desktop"
                      *         }
                      *       ],
                      *       "generatedAt": "2026-12-05T10:15:00Z"
@@ -4275,8 +4278,8 @@ export interface operations {
                  *       "email": "owner@example.com",
                  *       "password": "correct-horse-battery-staple",
                  *       "deviceId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a05",
-                 *       "deviceName": "Pixel 8",
-                 *       "platform": "android"
+                 *       "deviceName": "Studio laptop",
+                 *       "platform": "desktop"
                  *     }
                  */
                 "application/json": components["schemas"]["LoginRequest"];
@@ -6844,7 +6847,7 @@ export interface operations {
                  *           "startedAt": "2026-12-05T09:58:12Z",
                  *           "msPlayed": 293000,
                  *           "completed": true,
-                 *           "source": "android"
+                 *           "source": "desktop"
                  *         }
                  *       ]
                  *     }

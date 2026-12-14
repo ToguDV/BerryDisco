@@ -9,9 +9,9 @@ are met (first `1.0.0`).
 ## [Unreleased]
 
 No version is tagged here: the tag decision is the owner's. The 30-day M2 dogfood is complete
-and was satisfactory (owner, 2026-12-10); Android on a physical device and macOS/Windows
-signing/notarisation remain **owner-deferred exceptions** (TESTING §12.1) and nothing in this
-section claims either is tested or signed.
+and was satisfactory (owner, 2026-12-10); macOS/Windows signing/notarisation remains an
+**owner-deferred exception** (TESTING §12.1) and nothing in this section claims it is signed. The
+Android physical-device exception is retired with the client (see Removed below).
 
 ### Added
 
@@ -581,6 +581,37 @@ section claims either is tested or signed.
   endpoint filters `started_at`, which no index led with (26 ms for a seven-day window and
   8 ms for `max(started_at)`); `play_events_started_idx` brings those to 0.9 ms and 0.05 ms.
   Both additive; `schema.ts` mirrors them.
+
+### Removed
+
+- **The Android client (`apps/mobile`) is removed; BerryDisco ships one client.** The Electron
+  desktop app in `apps/desktop` is the only client: no React Native, no Expo, no Gradle, no APK and
+  no emulator path ([ADR-0023](docs/adr/0023-desktop-only-client.md)). 320 tracked files leave the
+  tree; the phone-only behaviours (offline downloads, the offline playlist mutation queue, the
+  mobile navigation and the 390 × 844 design gate) are removed, not ported, and their history stays
+  in git and in this changelog.
+- **The second pnpm workspace and its lockfile are gone.** `apps/api`, `apps/desktop`, `apps/worker`
+  and `packages/*` are the whole workspace, installed once by the root `pnpm install`; the audit
+  gate audits one workspace instead of two (ADR-0023).
+- **Five CI jobs are removed:** `mobile`, `manifest`, `apk`, `apk-release` and `android-package`.
+  The Gradle cache, the JDK setup and the merged-manifest assertion go with them (ADR-0023).
+- **Releases no longer publish a `.apk`, and no workflow needs the `ANDROID_KEYSTORE_*` secrets.**
+  A release ships the Linux `.deb` and AppImage, the Windows `.exe` and the macOS `.dmg`, all
+  unsigned; the keystore-presence check and the `apksigner` verification are deleted with the asset.
+- **The React Native design and contract outputs are removed:** the mobile token output
+  (`apps/mobile/src/design/tokens.g.ts`) and the mobile OpenAPI schema
+  (`apps/mobile/src/api/schema.g.ts`). `pnpm tokens` now regenerates `packages/design-tokens/dist`,
+  and `pnpm contract:types` regenerates `packages/contracts/src/generated/openapi.d.ts` and the
+  desktop route table.
+- **The Android-only documents and physical-device deferrals are retired.** The mobile test
+  sections of `docs/qa/TESTING.md`, the Android sections of `docs/ops/CI_CD.md` and
+  `docs/ops/DEPLOYMENT.md`, and the register rows for the foreground service, media notification,
+  background cut-off and `expo-sqlite` round-trip are deleted rather than left unproven; ADR-0023
+  is the record that they were never observed on hardware, and no entry here claims the removal
+  was tested on a device.
+- **`android` remains a legal wire enum value.** `platform` and `source` still accept it because
+  stored play events and refresh-token rows carry it; examples and descriptions name the desktop
+  client, and removing the value would need a data migration and a breaking contract change.
 
 ### Fixed
 
@@ -1346,7 +1377,7 @@ section claims either is tested or signed.
     `SIGTERM`) leaving no `active` job row, no `running` import, no orphan `tracks` row, no
     referenced-but-missing file and no leftover staging directory. 84 tests total.
 
-- **M2 Android client, phase 1 ([`apps/mobile`](apps/mobile), [ADR-0016](docs/adr/0016-dart-client-generation.md)):**
+- **M2 Android client, phase 1 (`apps/mobile`, [ADR-0016](docs/adr/0016-dart-client-generation.md)):**
   Flutter client scaffolded, with auth and library browsing end to end. No emulator on the
   development host, so the evidence is `flutter analyze`, `flutter test` and a debug APK.
   - Structure: `lib/features/<name>/{data,domain,presentation}` for `auth`, `library` and
@@ -1369,7 +1400,7 @@ section claims either is tested or signed.
     writes an error string and no server message is displayed.
 
 - **M2 Android client, phase 2a: uploads, play telemetry and the error surfaces
-  ([`apps/mobile`](apps/mobile)):** the client acquires music and reports plays, both outside the
+  (`apps/mobile`):** the client acquires music and reports plays, both outside the
   UI. The player, playlists and the upload sheet are phase 2b.
   - Upload pipeline: `POST /uploads` → `PUT` only the missing chunk indexes →
     `POST /uploads/{id}/complete` → poll `GET /imports/{id}`, driven by
@@ -1410,7 +1441,7 @@ section claims either is tested or signed.
     fake clock, the code→copy table, and the authenticated cover cache.
 
 - **M2 Android client, phase 2b: player, playlists and collections, upload sheet
-  ([`apps/mobile`](apps/mobile)):** the phone can now play, curate and ingest from the UI.
+  (`apps/mobile`):** the phone can now play, curate and ingest from the UI.
   - Player: `just_audio` 0.10.6 + `audio_service` 0.18.19, with the queue state machine in
     `features/player/domain/player_machine.dart` (no widgets, no plugin) and one instance per
     process, so navigation and rebuilds cannot restart a track. Previous restarts after three

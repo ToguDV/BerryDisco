@@ -1,6 +1,6 @@
 name: audit
 
-# Weekly dependency audit (TESTING.md §2/§9, CI_CD.md §4.1, ADR-0010 follow-up).
+# Weekly dependency audit (TESTING.md §2/§8, CI_CD.md §4.1, ADR-0010 follow-up).
 #
 # This is a separate workflow, not a job in ci.yml, on purpose: a `schedule`
 # trigger on ci.yml would also fire `verify`, `desktop-e2e` and the rest of
@@ -9,14 +9,13 @@ name: audit
 #
 # Blocking since the exceptions file landed, and honest about why: the
 # findings are not gone (measured 2026-12-11: 32 in the root workspace —
-# 8 moderate, 22 high, 2 critical — and 9 in apps/mobile), but every one of
-# them is accepted in audit-exceptions.json with a reason, an owner and a
-# review date staggered by package across Jan-Mar 2027. scripts/check-audit-exceptions.mjs runs `pnpm audit --json`
-# for both workspaces (apps/mobile is a separate pnpm install with its own
-# lockfile, ADR-0018) and fails when a finding is not listed, when an
-# entry's package/severity/npm id or vulnerable/patched range no longer
-# matches the advisory, when an entry is stale, or when its reviewDate
-# has passed. Advisories with no GHSA id fall back to `npm:<id>`. There is
+# 8 moderate, 22 high, 2 critical), but every one of them is accepted in
+# audit-exceptions.json with a reason, an owner and a review date staggered
+# by package across Jan-Mar 2027. scripts/check-audit-exceptions.mjs runs
+# `pnpm audit --json` for the root workspace and fails when a finding is not
+# listed, when an entry's package/severity/npm id or vulnerable/patched
+# range no longer matches the advisory, when an entry is stale, or when its
+# reviewDate has passed. Advisories with no GHSA id fall back to `npm:<id>`. There is
 # deliberately no `continue-on-error`: a red run now means "triage me", not
 # "ignore me". The job runs Mondays, on dispatch and on pull requests
 # (see `on:` below), so an unlisted advisory fails the PR that introduces
@@ -52,9 +51,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Install the mobile workspace (its own lockfile, ADR-0018)
-        run: pnpm --dir apps/mobile install --frozen-lockfile
       - name: Test the audit gate's matching logic
         run: pnpm audit:test
-      - name: Audit both workspaces against audit-exceptions.json
+      - name: Audit the workspace against audit-exceptions.json
         run: pnpm audit:check

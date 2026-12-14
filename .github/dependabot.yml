@@ -3,9 +3,8 @@ version: 2
 # settings; this file does not touch them.
 #
 # **Majors are never adopted automatically.** Every ecosystem ignores
-# `version-update:semver-major`: a major bump of Fastify, Drizzle, Electron, React Native or a base
-# image is a migration with an ADR (AGENTS.md §3), not a diff a bot can propose. Majors are done by
-# hand, which is also why the `mobile-patch` group can afford to be broad.
+# `version-update:semver-major`: a major bump of Fastify, Drizzle, Electron or a base image is a
+# migration with an ADR (AGENTS.md §3), not a diff a bot can propose. Majors are done by hand.
 updates:
   # Root workspace: server, worker, desktop, packages.
   - package-ecosystem: npm
@@ -24,21 +23,6 @@ updates:
         dependency-type: development
       production-minor:
         dependency-type: production
-
-  # apps/mobile is a separate pnpm workspace with its own lockfile (ADR-0018), so it needs its own
-  # entry; the root install never sees it.
-  - package-ecosystem: npm
-    directory: /apps/mobile
-    schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 4
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-    groups:
-      mobile-minor:
-        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /

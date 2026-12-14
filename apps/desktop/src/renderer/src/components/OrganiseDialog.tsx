@@ -9,7 +9,7 @@ import { Button, ErrorBanner, Field, Modal } from './ui';
 
 /**
  * The typed confirmation for the one desktop action that moves the user's files
- * (DESIGN.md §6.4 pattern, as for deleting audio files). Opening this dialog, and
+ * (DESIGN.md §6.3 pattern, as for deleting audio files). Opening this dialog, and
  * showing the dry-run plan behind it, moves nothing: `POST /library/organise/apply`
  * is called only from the confirm button, only with the typed word present.
  */

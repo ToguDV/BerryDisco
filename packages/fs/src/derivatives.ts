@@ -29,8 +29,8 @@ export interface DerivativeProfile {
 }
 
 /**
- * AAC-LC at 160 kbit/s in MP4. Both clients decode it (Chromium's bundled ffmpeg and ExoPlayer),
- * it is seekable without an index rewrite, and it is ~1/8 of DSD64's bitrate. A lossless profile
+ * AAC-LC at 160 kbit/s in MP4. The desktop renderer decodes it through Chromium's bundled
+ * ffmpeg, it is seekable without an index rewrite, and it is ~1/8 of DSD64's bitrate. A lossless profile
  * (`flac-16`) is a second entry in this table when a use case appears; shipping it now would be a
  * profile nothing selects.
  */

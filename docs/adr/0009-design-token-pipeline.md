@@ -1,8 +1,14 @@
 # 0009 — Design token pipeline
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-06 (second token output)
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (second token output) and 2026-12-14 (Android client removed)
 - **Date:** 2026-12-05
-- **Affects:** `packages/design-tokens`, `apps/desktop`, `apps/mobile`, `design/`
+- **Affects:** `packages/design-tokens`, `apps/desktop`, `design/`
+
+> **Amendment (2026-12-14):** **the second artefact is removed with the Android client.**
+> [0023](0023-desktop-only-client.md) deleted `apps/mobile`, so `pnpm tokens` writes only
+> `packages/design-tokens/dist/tokens.css` and `tokens.json`. The pipeline decision — one DTCG
+> source and regenerated, committed artefacts — is unchanged; the 2026-12-06 amendment below is
+> the dated record of the second output while it existed.
 
 > **Amendment (2026-12-06):** **the second artefact is `apps/mobile/src/design/tokens.g.ts`, not
 > `lib/src/tokens.g.dart`.** The Decision, the options table and the Follow-up below name Dart and

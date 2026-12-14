@@ -1,6 +1,6 @@
 /* AUTO-GENERATED from design/tokens.json by packages/design-tokens/scripts/generate-tokens.mjs.
  * Do not edit by hand. Change design/tokens.json and run `pnpm --filter @berrydisco/design-tokens build`.
- * tokens.json version: 1.2.0 · theme: berry-dark */
+ * tokens.json version: 1.3.0 · theme: berry-dark */
 :root {
   --color-base-black: #000000;
   --color-base-white: #FFFFFF;
@@ -196,13 +196,6 @@
   --layout-desktop-row-height-compact: 36px;
   --layout-desktop-queue-panel-width: 360px;
   --layout-desktop-modal-max-width: 560px;
-  --layout-mobile-appbar-height: 56px;
-  --layout-mobile-mini-player-height: 64px;
-  --layout-mobile-bottom-nav-height: 72px;
-  --layout-mobile-sheet-handle-width: 36px;
-  --layout-mobile-sheet-handle-height: 4px;
-  --layout-mobile-screen-gutter: 16px;
-  --layout-mobile-row-height: 64px;
   --component-button-primary-bg: #F0478B;
   --component-button-primary-bg-hover: #FF6FA5;
   --component-button-primary-bg-pressed: #EB6698;
@@ -264,9 +257,6 @@
   --platform-desktop-density: comfortable | compact;
   --platform-desktop-scrollbar: thin, themed, always visible on hover;
   --platform-desktop-navigation: persistent left sidebar + bottom player bar;
-  --platform-mobile-density: comfortable;
-  --platform-mobile-navigation: bottom nav (4 tabs) + mini player + full-screen sheet;
-  --platform-mobile-min-target: 48px;
 }
 
 .t-display-lg {

@@ -251,12 +251,12 @@ If the average rises after a disk or OS change, suspect the whole-file SHA-256 b
 
 ## 8. Client-side observability
 
-**Crash reports are opt-in and off by default in both clients.** There is no ingestion server: a
+**Crash reports are opt-in and off by default in the desktop client.** There is no ingestion server: a
 report is a file the user chooses to attach to a GitHub issue — a direct consequence of §1 item 3 and of
 having no backend to receive one.
 
 When enabled (Settings → Privacy → *Send anonymous crash reports*), a report contains the app
-version, Electron/Android API level, OS and architecture, the last 100 redacted log lines, the server
+version, the Electron version, OS and architecture, the last 100 redacted log lines, the server
 version from `GET /server/info`, the failing request's `requestId`, HTTP status and `errorCode`, and
 a boolean "upload in progress". It contains **no** track titles, artist names, file paths, library
 size, server URL, email or token. The toggle is the only switch — no env var silently re-enables it —
@@ -265,9 +265,8 @@ and it is per device. Turning it off deletes previously written reports on next 
 **Log bundle export** is the feature that gets used, and it works regardless of that toggle. Desktop:
 Help → *Export logs* writes `berrydisco-logs-<ISO-8601>.zip` to Downloads, containing `app.log` (last
 500 lines, main and renderer interleaved by timestamp), `version.json` (app, Electron, OS, server
-version) and `summary.txt` (library size, last error code, uptime). Android: Settings → *Export logs*
-writes the same text bundle and opens the share sheet (`share_plus`), so it can be attached to a mail
-without hunting the filesystem. Both apply the server's redaction rules: tokens `[redacted]`, the
+version) and `summary.txt` (library size, last error code, uptime). The bundle applies the server's
+redaction rules: tokens `[redacted]`, the
 server URL reduced to scheme + host, library paths replaced with `<library>/…`. The bundle is plain
 text on purpose — the user must be able to read what they are about to publish.
 

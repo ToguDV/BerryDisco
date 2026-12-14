@@ -2,9 +2,8 @@
 /**
  * Audit gate: every `pnpm audit` finding must be either fixed or listed
  * in audit-exceptions.json (repo root) with a reason, an owner and a
- * review date. Findings are checked for the root workspace and for
- * apps/mobile, which is a separate pnpm workspace with its own lockfile
- * (ADR-0018), so it is audited under its own install.
+ * review date. Findings are checked for the root workspace, which is the
+ * only pnpm install in the repository.
  *
  * Exit code 1 when any of these holds:
  *   - a finding has no matching exception (workspace + GHSA id + package;
@@ -37,7 +36,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const WORKSPACES = ['root', 'apps/mobile'];
+export const WORKSPACES = ['root'];
 const SEVERITIES = new Set(['info', 'low', 'moderate', 'high', 'critical']);
 const REQUIRED_FIELDS = [
   'id',
@@ -281,10 +280,6 @@ function main() {
   const auditsByWorkspace = {};
   try {
     auditsByWorkspace.root = parseAuditReport('root', JSON.parse(runAudit(['audit', '--json'], root)));
-    auditsByWorkspace['apps/mobile'] = parseAuditReport(
-      'apps/mobile',
-      JSON.parse(runAudit(['--dir', 'apps/mobile', 'audit', '--json'], root)),
-    );
   } catch (error) {
     console.error(`audit-exceptions: ${error.message}`);
     process.exit(1);

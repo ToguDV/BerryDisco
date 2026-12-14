@@ -1,6 +1,6 @@
 /**
  * The two writers behind `tracks.search_doc`, asserted on the stored lexemes rather than by
- * re-reading the same SQL the writers run (the gap `TESTING.md` §12.1 used to record):
+ * re-reading the same SQL the writers run (the gap `TESTING.md` §11.1 used to record):
  *
  *  1. `import.upload` — an accented title/artist/album from a real file's tags lands in the
  *     column already accent-folded, so `bjork` matches a row that says `Björk`;

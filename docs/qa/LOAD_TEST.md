@@ -16,7 +16,7 @@ by the opt-in browse-under-import phase: **met on this fixture at p95 23.5 ms (r
 
 Neighbours: [PRODUCT_SPEC](../product/PRODUCT_SPEC.md) §10.1 owns the target definitions,
 [API](../api/API.md) §11 owns the rate limits, [ARCHITECTURE](../ARCHITECTURE.md) §10 owns the
-cross-cutting numbers, [TESTING](TESTING.md) §8 owns what this host cannot verify.
+cross-cutting numbers, [TESTING](TESTING.md) §11.1 owns what this host cannot verify.
 
 ## 1. Verdicts, in one table
 
@@ -48,14 +48,15 @@ browse-under-import numbers in §7.7. Three earlier runs are described in
 
 ## 2. What was measured, exactly
 
-The generator (`scripts/load-test.ts`, `--run`) starts three clients of the **single** account and
+The generator (`scripts/load-test.ts`, `--run`) starts three clients of the **single** account —
+all three are desktop clients, the only client there is — and
 lets each one behave like a device, all concurrently for 600 s:
 
 | Device | Behaviour | Cadence |
 | --- | --- | --- |
 | A "desktop" | Continuous playback of one imported 4-minute, 128 kbps CBR track over `GET /tracks/{id}/stream`, `Range` requests of 4 s of audio (64 000 bytes), plus an album page (`GET /albums/{id}` and `GET /tracks?albumId=`) | a Range request every ~4 s paced at the file's bitrate, a fresh `Range` seek into a random offset every 30 s, album page every 60 s |
-| B "phone" | Browse loops: `GET /tracks` (cursor pagination, `sort=title` and `sort=-addedAt`), `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /tracks?artistId=`, `GET /genres`, `GET /auth/me`; playlist pull and reorder; one real `POST /auth/refresh` at the midpoint | one request per 250 ms ± 60 ms, playlist pull every 60 s, `PATCH /playlists/{id}/items` every 180 s |
-| C "phone 2" | Upload of a real fixture through `POST /uploads` → chunk `PUT` → `complete` → `import.upload`, batched play telemetry, playlist create/add/reorder/rename | an upload every 90 s, 10 play events every 30 s, playlist work every 5 min |
+| B "laptop" | Browse loops: `GET /tracks` (cursor pagination, `sort=title` and `sort=-addedAt`), `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /tracks?artistId=`, `GET /genres`, `GET /auth/me`; playlist pull and reorder; one real `POST /auth/refresh` at the midpoint | one request per 250 ms ± 60 ms, playlist pull every 60 s, `PATCH /playlists/{id}/items` every 180 s |
+| C "laptop 2" | Upload of a real fixture through `POST /uploads` → chunk `PUT` → `complete` → `import.upload`, batched play telemetry, playlist create/add/reorder/rename | an upload every 90 s, 10 play events every 30 s, playlist work every 5 min |
 
 Every request records status, rate-limit headers and wall time per **endpoint and phase**, so a
 `429` from the deliberate probe cannot leak into a browse p95. Percentiles are nearest-rank over
@@ -264,8 +265,8 @@ Radio on run7 returned 20 items on 100 of 100 requests, labelled every row, with
 
 **The account-wide read window, not CPU and not memory.** `apps/api/src/app.ts` spends
 `auth-read:<userId>` at 600 requests per 60 s on every authenticated request except chunk `PUT`s
-and import polls ([API](../api/API.md) §11). The bucket is **per account**, so a user with a
-desktop and two phones shares one window, and it is a fixed 60 s window: once the 600th read is
+and import polls ([API](../api/API.md) §11). The bucket is **per account**, so the account's
+three desktop clients share one window, and it is a fixed 60 s window: once the 600th read is
 spent, every further read is refused until the window rolls, with `Retry-After` up to ~20 s.
 
 Measured consequences:
@@ -274,7 +275,7 @@ Measured consequences:
   household that browses faster than 10 reads/s in aggregate is refused, and the client is
   expected to honour `Retry-After` and wait — the interface, not the server, pays for it.
 - The measured device mix (§4.1) is 4.81 reads/s = 288 reads/min including the uploads, i.e. 48 % of the
-  window. Doubling it (a second phone browsing like the first) would sit exactly on the limit;
+  window. Doubling it (a second laptop browsing like the first) would sit exactly on the limit;
   tripling it would be refused.
 - Outside the search phase the caps that this test was built to probe were never reached: 17.4 %
   CPU and 8.1 % RSS for the API, 2.5 % / 5.6 % for the worker, queue depth 1. Under a 1 CPU / 1 GB
@@ -345,7 +346,7 @@ when it imported or removed a row; `library.organise` when `moved > 0`; rule in 
 2026-12-12, the integration case in `apps/worker/test/integration/import-analyze.test.ts` running
 a real `import.scan` through a recording client against Postgres — exactly one `ANALYZE` per
 bulk table on import, none on a no-op rescan. A capped-stack `pnpm bench:load` browse-p95
-re-run was not re-taken in that pass and is recorded blocked in TESTING §12.1 (A16), not claimed.
+re-run was not re-taken in that pass and is recorded blocked in TESTING §11.1 (A16), not claimed.
 
 ### 7.3 The overlay needs Postgres on a non-internal network
 
@@ -639,7 +640,7 @@ because each one exposed a defect in the harness, not in the server:
   are floors. There is no Caddy profile in this run, no HSTS, no network latency, no packet loss.
 - **Not the reference VPS or a Pi 5.** The container caps are enforced, but the host CPU is a
   desktop part and the disk is a local SSD.
-- **Not a real client.** No Electron or React Native process was involved: uploads were issued by
+- **Not a real client.** No Electron process was involved: uploads were issued by
   the script, not by the desktop upload engine, and no audio was decoded. What the client costs on
   the wire beyond these requests is unmeasured.
 - **Not M2 criterion 3 as written.** Nobody followed `DEPLOYMENT.md` §2 by hand, there was one

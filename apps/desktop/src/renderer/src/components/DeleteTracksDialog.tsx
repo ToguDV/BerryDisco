@@ -12,7 +12,7 @@ export interface DeleteTracksDialogProps {
 }
 
 /**
- * The confirm dialog of `DESIGN.md` §6.4, for the one action that can destroy bytes.
+ * The confirm dialog of `DESIGN.md` §6.3, for the one action that can destroy bytes.
  *
  * Two things are deliberate. The checkbox is checked by default because removal from the
  * library without the file coming back is what a user pressing Delete in a music player means
@@ -35,7 +35,7 @@ export function DeleteTracksDialog({
     ? `Remove ${trackTitle ? `“${trackTitle}”` : 'this track'}?`
     : `Remove ${count}?`;
 
-  // One sentence that agrees with its count (`DESIGN.md` §6.4): "the audio file stays … adds it
+  // One sentence that agrees with its count (`DESIGN.md` §6.3): "the audio file stays … adds it
   // back" for one row, "the audio files stay … adds them back" for several. A plural sentence with
   // a singular subject reads as a bug, which is what the e2e journey caught.
   const body = deleteFiles

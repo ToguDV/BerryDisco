@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { NodeResult, Result } from 'axe-core';
 
 /**
- * The desktop accessibility gate (`docs/qa/TESTING.md` §10).
+ * The desktop accessibility gate (`docs/qa/TESTING.md` §9).
  *
  * Every journey ends on a stable screen and calls `expectAccessible`. The rule set is the three
  * tags §10 names — `wcag2a`, `wcag2aa`, `wcag21aa` — and the failure threshold is the one §10

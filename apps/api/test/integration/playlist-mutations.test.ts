@@ -1,11 +1,10 @@
 /**
- * Offline playlist mutation replay (ADR-0007, M3): `POST /playlists/mutations`.
+ * Playlist mutation batch replay (ADR-0007, M3): `POST /playlists/mutations`.
  *
- * The server side of the client's offline queue. A queued batch applies in order,
- * exactly once: the batch is one transaction and one `Idempotency-Key` (the SEC-19
- * mechanism). These tests are server integration tests against real Postgres; they
- * prove nothing about a physical Android device, whose replay pass is deferred by
- * the owner (2026-12-10).
+ * A batch of edits applies in order, exactly once: the batch is one transaction and
+ * one `Idempotency-Key` (the SEC-19 mechanism). These tests are server integration
+ * tests against real Postgres; the desktop client edits playlists online-only and does
+ * not call this route.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

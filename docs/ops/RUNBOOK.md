@@ -145,7 +145,7 @@ If the row is gone too, re-upload through a client — it lands on the canonical
 
 ## 8. Revoke every device
 
-**Symptom** — phone lost or stolen, or every client should be signed out.
+**Symptom** — an installation is lost or compromised, or every client should be signed out.
 **Blast radius** — every client signs in again; a revoked device stops within 15 min (access token TTL).
 
 ```bash

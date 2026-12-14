@@ -65,7 +65,7 @@ stack (`deploy/docker-compose.yml` + `deploy/Dockerfile`):
 
 ## What a good report contains
 
-- Affected component (`api`, `worker`, desktop main/renderer, Android) and version.
+- Affected component (`api`, `worker`, desktop main/renderer) and version.
 - The failing request with the `X-Request-Id` from the response if you have it.
 - The relevant log lines with secrets removed.
 - Whether the attacker needs only network access, or also a valid session.

@@ -30,9 +30,6 @@ const SOURCE_ROOTS = [
   'apps/desktop/src',
 ];
 
-/** `apps/mobile` is its own pnpm workspace and is not part of this graph (ADR-0018). */
-const SEPARATE_WORKSPACE = 'apps/mobile';
-
 interface ImportedFile {
   file: string;
   specifier: string;
@@ -103,14 +100,6 @@ describe('dependency direction (docs/ARCHITECTURE.md §4)', () => {
           (match) => match[1] !== target,
         );
       });
-
-    expect(violations.map((v) => `${v.file} -> ${v.specifier}`)).toEqual([]);
-  });
-
-  it('does not reach into the separate mobile workspace', async () => {
-    const violations = (await relativeImports()).filter(({ specifier }) =>
-      specifier.includes(SEPARATE_WORKSPACE),
-    );
 
     expect(violations.map((v) => `${v.file} -> ${v.specifier}`)).toEqual([]);
   });

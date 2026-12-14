@@ -12,13 +12,12 @@
 ## 1. Vision
 
 BerryDisco is a music server you run yourself, for one person, with the acquisition loop inside
-the app instead of around it. You point a Docker Compose file at a disk, open a native client
-(desktop today, Android at the same time), upload audio from wherever the file happens to be, and
-play it back from the library the server indexed. It is not a streaming service and not a
-homelab platform: it is the shortest path between "I have this file" and "I am listening to it on
-my phone", with the library staying as plain files on your own disk. Two things separate it from
-Navidrome — **upload from the client** and, later, **play history that produces recommendations**
-— and the MVP ships only the first.
+the app instead of around it. You point a Docker Compose file at a disk, open the Electron
+desktop client, upload audio from wherever the file happens to be, and play it back from the
+library the server indexed. It is not a streaming service and not a homelab platform: it is the
+shortest path between "I have this file" and "I am listening to it", with the library staying as
+plain files on your own disk. Two things separate it from Navidrome — **upload from the client**
+and, later, **play history that produces recommendations** — and the MVP ships only the first.
 
 ## 2. Problem statement
 
@@ -32,14 +31,10 @@ design choice produces a chain of behaviours, and the chain is what "clunky" mea
 2. **There is no per-file feedback.** A scan is one aggregate operation. A file that fails to
    parse is skipped, and "skipped" is the whole error message: no file name in the UI, no error
    code, no retry, no way to tell a corrupt FLAC from a duplicate.
-3. **The phone cannot contribute.** Listening on Android works; *adding* from Android requires
-   the library folder to be mounted over SMB/WebDAV on the phone, which most users do not have
-   and which is not viable on mobile data. The device that produces the most casual "add this
-   track" moments is the device that cannot write.
-4. **Correcting metadata is a detour.** Tags are fixed with an external tag editor on the
+3. **Correcting metadata is a detour.** Tags are fixed with an external tag editor on the
    filesystem, and the server only notices on the next scan. Whether the fix propagated is
    unobservable from inside the app.
-5. **History is recorded but not used.** Play counts and scrobbling exist (the exact surface
+4. **History is recorded but not used.** Play counts and scrobbling exist (the exact surface
    varies by release; not verified for every version), but nothing in the server answers "what
    should I play next from the 12,000 tracks I already own". The library is a museum with a
    search box.
@@ -49,13 +44,12 @@ The product consequence is a specific list of behaviours, not a feeling:
 | Behaviour | Navidrome | BerryDisco |
 | --- | --- | --- |
 | Add a file sitting on the laptop | Copy to server folder, then scan | Drag into the client; server reports per-file state |
-| Add a file sitting on the phone | Not possible without a network share | Upload from the Android client |
 | See why one file failed | Aggregate scan result | Row in the upload/import list with `error_code` |
 | Resume an interrupted upload | Not applicable (no upload) | Resume from the last acknowledged chunk |
 | Fix a wrong title | External tag editor, then rescan | Edit in the client, visible immediately (M3) |
 | Ask "what next" | Manual browsing | Ranked from play history + audio features (M4) |
 
-The owner tried Navidrome and left because of item 1 and item 3. That is the bar.
+The owner tried Navidrome and left because of item 1. That is the bar.
 
 ## 3. Target user
 
@@ -66,14 +60,14 @@ One person. One account. Full administrative control, and no interest in exercis
 | Dimension | Detail |
 | --- | --- |
 | **Environment** | A NAS or a hobby VPS/Pi 5 running Docker Compose. Reverse proxy with TLS (Caddy or an existing Traefik). Possibly Tailscale instead of a public port. 1–2 GB RAM available for this stack. |
-| **Library** | 2,000–50,000 files, 60 GB–1.5 TB (≈ 30 MB per FLAC; a 5 MB MP3 library of the same track count is ~10× smaller). Ripped CDs, Bandcamp/Bleep purchases, some phone-recorded voice memos that should not be there. Tags are 70% good, 20% patchy, 10% absent. |
-| **Devices** | Laptop at work (headphones, 8 h/day), Android phone on a commute (45–90 min, patchy 4G), sometimes a desktop at home. No smart speaker, no CarPlay requirement in the MVP. |
+| **Library** | 2,000–50,000 files, 60 GB–1.5 TB (≈ 30 MB per FLAC; a 5 MB MP3 library of the same track count is ~10× smaller). Ripped CDs, Bandcamp/Bleep purchases, some voice memos that should not be there. Tags are 70% good, 20% patchy, 10% absent. |
+| **Devices** | A laptop at work (headphones, 8 h/day) and a desktop at home, both running the same Electron client. No smart speaker, no car head unit, no browser client in the MVP. |
 | **Skills** | Can write a `docker-compose.yml`, read a container log, open a terminal when told exactly what to type. Cannot debug a Postgres migration and will not learn. |
 | **Patience** | Wants sound within 5 minutes of `docker compose up`. Will read one page of docs; will not read five. |
 | **Budget** | Already pays for the server; will not pay a subscription for the client. |
 | **Failure response** | If it breaks twice in a week, it is replaced by whatever worked before. There is no support ticket, no second chance. |
 
-What this persona will not do: configure a message queue, mount SMB on a phone, run a scan
+What this persona will not do: configure a message queue, mount an SMB share, run a scan
 schedule in cron, hand-edit ID3 tags for 40 files, or accept "check the logs" as an answer.
 
 ### 3.2 Anti-persona — the family member or friend you would share with
@@ -96,10 +90,11 @@ Format: *when … I want … so that …*. Ordering is priority.
 
 1. **JTBD-1** When I have a new album as FLAC on my laptop, I want to drag it into the app and see
    each file's state, so that I do not have to think about folders, mounts, or SSH.
-2. **JTBD-2** When someone recommends a track while I am on the train, I want to upload it from my
-   phone into the same library, so that the library stays one place instead of a phone folder.
+2. **JTBD-2** When I have a single track in a download folder or on a USB stick, I want to add it
+   from the app and see where it landed, so that casual additions reach the library instead of a
+   forgotten folder.
 3. **JTBD-3** When an upload stalls at 60% on a bad connection, I want it to resume without
-   re-sending the whole file, so that a 700 MB FLAC over 4G is viable at all.
+   re-sending the whole file, so that a 700 MB FLAC over a home uplink is viable at all.
 4. **JTBD-4** When the tags are wrong or missing, I want to fix title/artist/album in the client
    and see the change immediately, so that I do not need a tag editor plus a rescan.
 5. **JTBD-5** When I upload the same album twice, I want the server to tell me it is already
@@ -120,7 +115,7 @@ Each principle has a consequence that can be tested. A principle without one is 
 | P1 | **The library is the user's data, not ours.** | Delete the database, run the rescan job against `data/library`, and the track/album/artist list is identical (play history excepted). Tag edits are written into the file's embedded tags for MP3 (ID3v2.3/2.4), FLAC and M4A/MP4 ([ADR-0015](../adr/0015-tag-writeback.md)); for the other allowed containers the edit stays in the index and `Track.tagWriteStatus = "unsupported"` says so, so the gap is observable rather than silent. Any feature that needs bytes to exist only in Postgres is rejected at review. |
 | P2 | **Upload is a product path, not an admin script.** | Every accepted file reaches a terminal state (`succeeded`, `partial` or `failed`, with a stable `error_code` when it failed) visible in the client within 5 minutes on a LAN. A file with no terminal state after 5 minutes is a P1 bug, not an edge case. |
 | P3 | **One user, one library, no tenancy.** | No endpoint in [`../api/openapi.yaml`](../api/openapi.yaml) accepts a user identifier, and no library query is scoped by user. A second account is a schema migration plus an ADR, not a config flag. |
-| P4 | **Native clients first; no web UI.** | The v1 client surface is Electron and Android only; the CORS allow-list is empty by default, so serving a browser origin is a scope change requiring an ADR. No browser-based player ships before M4. |
+| P4 | **One client: the Electron desktop app.** | The v1 client surface is the desktop app and nothing else; a second client, including a browser UI, is a scope change requiring a new ADR, and the CORS allow-list stays empty by default so no browser origin is served ([ADR-0023](../adr/0023-desktop-only-client.md)). |
 | P5 | **Deterministic before clever.** | Every collection and genre bucket shipped before M4 is explainable by a stored tag or a stored rule; the UI can show *why* a track is there. No model runs in M1–M3; M4 adds features before it adds similarity. |
 
 ## 6. Scope by milestone
@@ -130,9 +125,9 @@ M0 is this documentation set; it ships nothing executable.
 | Milestone | In scope | Deferred, with destination |
 | --- | --- | --- |
 | **M0 — Documentation** | Product spec, roadmap, architecture, ADRs, API contract, design system, ops/security/QA docs, mockups | Everything executable |
-| **M1 — Backend MVP** | Fastify API + worker + Postgres in Compose; auth (account seeded from env at boot); upload → import pipeline; library read API (tracks/albums/artists/genres); playlists and smart collections (CRUD, item order, rule evaluation); Range streaming; play-event ingestion (no stats surface yet); CLI for password reset and library rescan; frozen `/api/v1` contract | Clients (M2), text search (M3), stats surfaces (M3), transcoding (M4) |
-| **M2 — Client MVP** | Electron and React Native clients: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue, playlist create/reorder and smart-collection rules form, batched play-event capture | Offline downloads (M3), auto-update (M3), search (M3), stats surfaces (M3) |
-| **M3 — Library UX** | Text search, play stats surfaces, offline downloads, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume, offline mutation queue for playlist edits | Audio analysis (M4), transcoding (M4), recommendations (M4) |
+| **M1 — Backend MVP** | Fastify API + worker + Postgres in Compose; auth (account seeded from env at boot); upload → import pipeline; library read API (tracks/albums/artists/genres); playlists and smart collections (CRUD, item order, rule evaluation); Range streaming; play-event ingestion (no stats surface yet); CLI for password reset and library rescan; frozen `/api/v1` contract | The client (M2), text search (M3), stats surfaces (M3), transcoding (M4) |
+| **M2 — Client MVP** | The Electron desktop client: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue, playlist create/reorder and smart-collection rules form, batched play-event capture | Auto-update (M3), search (M3), stats surfaces (M3) |
+| **M3 — Library UX** | Text search, play stats surfaces, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume between desktop installs | Audio analysis (M4), transcoding (M4), recommendations (M4) |
 | **M4 — Analysis and recommendations** | Audio feature extraction (`essentia.js`), transcode cache for ALAC/APE/WMA/DSD, recommendation surfaces built on features + play history | Anything that adds a stateful service; cloud enrichment as a default |
 
 ### 6.1 Deferral register
@@ -141,62 +136,56 @@ Every deferral names where the item went and why. "Later" is not a reason. Rows 
 Moved cell begins **Owner-only** in this section register the deferral decisions — one row
 per item, blocked on something only the owner can supply (a device, a certificate, a
 specification, owner data, a hardware run, or a visible-window run). Operational owner
-blocks (branch protection, GHCR visibility, Play Console, the security mailbox, public
-ACME/DNS, NAS mounts, hosted-runner observation) are registered in the document that owns
-them; each carries a one-line index row at the end of this table pointing at that document,
-which remains the precise record. Other documents link to this section (§6.1) or to the
-owning document; [TESTING §12.1](../qa/TESTING.md) is the cross-linking register on the QA side.
+blocks (branch protection, GHCR visibility, the security mailbox, public ACME/DNS, NAS mounts,
+hosted-runner observation) are registered in the document that owns them; each carries a one-line
+index row at the end of this table pointing at that document, which remains the precise record.
+Other documents link to this section (§6.1) or to the owning document;
+[TESTING §11.1](../qa/TESTING.md) is the cross-linking register on the QA side.
 
 | Item | Moved | Reason |
 | --- | --- | --- |
-| Text search (`GET /search`) | M1 → M3, **shipped in the API and both clients** (2026-12-10) | Browse + cursor pagination + trigram filters cover the 2,000-track reference library of §10.1 (the 20k/60k-track numbers in [LOAD_TEST](../qa/LOAD_TEST.md) §7.5 are stress measurements). Search ranking needed tuning time that did not gate upload/play, so the path was reserved in the contract and M3 added it: ranked `tsvector` + `pg_trgm`, grouped results with one cursor per group. |
-| Playlists and smart collections | **In the MVP** (promoted 2026-12-05) | Owner decision: a library without playlists is not a music app, and the schema was already designed for it. Cost accepted: ~1 week across M1/M2. Offline *editing* of playlists stays M3. |
+| Text search (`GET /search`) | M1 → M3, **shipped in the API and the desktop client** (2026-12-10) | Browse + cursor pagination + trigram filters cover the 2,000-track reference library of §10.1 (the 20k/60k-track numbers in [LOAD_TEST](../qa/LOAD_TEST.md) §7.5 are stress measurements). Search ranking needed tuning time that did not gate upload/play, so the path was reserved in the contract and M3 added it: ranked `tsvector` + `pg_trgm`, grouped results with one cursor per group. |
+| Playlists and smart collections | **In the MVP** (promoted 2026-12-05) | Owner decision: a library without playlists is not a music app, and the schema was already designed for it. Cost accepted: ~1 week across M1/M2. Offline editing of playlists is not planned ([ADR-0023](../adr/0023-desktop-only-client.md)). |
 | Play history surfaces and stats | Surfaces M1 → M3; capture from M2 | Stats screens with < 100 plays are noise, so the UI waits. But the *events* are cheap and idempotent (one batched endpoint, deduped on `(deviceId, eventId)` — [ADR-0007](../adr/0007-client-state-and-offline.md)), and waiting would throw away the M2 dogfood month — the exact data that should rank M3 work and seed M4 recommendations. Decision: capture from M2, surface in M3. If the M2 client slips, capture slips with it; no backfill is invented. |
 | Recommendations | → M4 | Ranking a library of 200 tracks is meaningless. Needs M2 upload working and M3 play history, plus audio features for cold-start tracks ([ADR-0012](../adr/0012-recommendations-approach.md), accepted 2026-12-10; the three surfaces and the `track_features` backfill shipped, and ranking on the stored embedding closed 2026-12-10: track-seeded `similar_to` orders by cosine similarity over `track_features.embedding` within the metadata candidate set, falling back to metadata similarity when the seed track has no comparable `done` row — evidence `apps/api/test/integration/recommendations.test.ts` («ranks track-seeded similar_to by embedding cosine…»); command `TEST_DATABASE_URL=postgres://berrydisco:test@localhost:55432/berrydisco_lane_gates pnpm vitest run apps/api/test/integration/recommendations.test.ts`). |
-| Transcode cache (ALAC, APE, WMA, DSD) | → M4, **shipped opt-in** (2026-12-10) | Live transcoding costs CPU on a Pi and adds TTFB, so the cache stays behind `TRANSCODE_ENABLED` (off by default, [ADR-0021](../adr/0021-transcode-cache.md)). With the flag off, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The client pickers offer `.wma`/`.ape`/`.dsf`/`.m4a` (ALAC) only when the server advertises those codecs in `allowedCodecs`, which it does only with the cache enabled. Closed 2026-12-11 (A18): `codecs.test.ts` (desktop) and `codecAllowList.test.ts` (mobile) assert the advertised-only offer and the fallback exclusion. |
-| Offline downloads (Android) | → M3, **shipped in the Android client** (2026-12-10) | MVPs stream with a read-through cache; downloads add storage management, eviction and sync-state UI. `apps/mobile` now ships `download_tracks` with a serial engine and LRU eviction (`design/DESIGN.md` §5.7). No download has completed on a physical device (owner exception). |
-| Offline mutation queue | → M3, **shipped in the Android client** (2026-12-10) | Writes are online-only in the MVP ([ADR-0007](../adr/0007-client-state-and-offline.md)). Playlist edits were the first write worth queueing; the four void writes (reorder, add, remove, delete) now queue in SQLite and replay once per batch key. A create and a rename stay online-only, and no replay has run from a physical Android device (owner exception). |
-| Multi-device resume | → M3, **shipped in the API and both clients** (2026-12-10) | Needs play events and per-device last-position. Both exist: `GET /server/playback` and the additive `positionMs` on the event; the mobile player offers another device's position as one button and the desktop as a toast. The offer is untested on a physical Android device (owner exception). |
-| Shuffle and repeat modes | → M3, **shipped in both clients** (2026-12-10) | MVP playback is queue + seek. Shuffle needs a seeded order and a definition of "previous" after a shuffle; both are specified in `design/DESIGN.md` §5.6, implemented in `apps/mobile/src/features/player/domain/playOrder.ts` and `apps/desktop/src/renderer/src/store/player.ts` with the state machines' tests. |
+| Transcode cache (ALAC, APE, WMA, DSD) | → M4, **shipped opt-in** (2026-12-10) | Live transcoding costs CPU on a Pi and adds TTFB, so the cache stays behind `TRANSCODE_ENABLED` (off by default, [ADR-0021](../adr/0021-transcode-cache.md)). With the flag off, unsupported codecs are rejected at import with `unsupported_codec` — an honest failure instead of a silent one at play time ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The client pickers offer `.wma`/`.ape`/`.dsf`/`.m4a` (ALAC) only when the server advertises those codecs in `allowedCodecs`, which it does only with the cache enabled. Closed 2026-12-11 (A18): `codecs.test.ts` (desktop) asserts the advertised-only offer and the fallback exclusion. |
+| Multi-device resume | → M3, **shipped in the API and the desktop client** (2026-12-10) | Needs play events and per-device last-position. Both exist: `GET /server/playback` and the additive `positionMs` on the event; the desktop player offers another install's position as a one-shot toast that seeks. |
+| Shuffle and repeat modes | → M3, **shipped in the desktop client** (2026-12-10) | MVP playback is queue + seek. Shuffle needs a seeded order and a definition of "previous" after a shuffle; both are specified in `design/DESIGN.md` §5.5 and implemented in `apps/desktop/src/renderer/src/store/player.ts` with the state machine's tests. |
 | Auto-update (Electron) | → M3, **shipped in the desktop client** (2026-12-10) | M2 shipped an installer; the update channel and the rollback story are [ADR-0022](../adr/0022-desktop-auto-update.md). Builds stay unsigned (owner exception), so an update installs only after the explicit unsigned-build dialog. |
-| Upload bandwidth cap (and client chunk tuning) | **Owner-only.** → post-1.0, **deferred by the owner** (2026-12-10) | Per-file retry shipped with the M3 upload engine: two files in flight and three attempts per network step (`uploadEngineDefaults` in `apps/mobile/src/features/upload/domain/uploadEngine.ts`), and the chunk size is the server's 8 MiB from the upload session, so there is no client-side chunk tuning left to do. A cap needs a specified setting — a rate, whether it is per client or per server, and what happens to a transfer already in flight — before there is anything to implement; a hard-coded client throttle would be an invented number. Nothing on the wire changes when it lands. |
-| Verification on a physical Android device | **Owner-only.** → open, **deferred by the owner** (2026-12-10), M2 exit criterion 4 in [`ROADMAP.md`](ROADMAP.md) | The 30-day dogfood was completed and reported satisfactory by the owner on 2026-12-10; the one surface it cannot cover is Android on hardware, and no device is being acquired. Every Android-only guarantee therefore stays written-but-unproven — the upload foreground service and its media notification, the ~3 minute background cut-off, the `expo-sqlite` driver round-trip, an offline playlist replay, and the resume offer on a phone. Named in [`../qa/TESTING.md`](../qa/TESTING.md) §8.4; no document claims them as tested. |
-| "Organise library" (rename files to canonical tree) | → M3, **shipped in the API and both clients** (2026-12-10) | Renaming user files is destructive, so the action is explicit: a dry-run plan, a typed confirmation, and the server never moves files it did not upload unless the user asked for the action ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The mobile surface is the Settings row behind the same typed `ORGANISE` gate (DESIGN.md row 25): its dialog shows the capped plan's `from` → `to` entries above the typed field, a zero-move plan shows `Library organised`, and a failed plan or apply keeps the surface open with a banner and Retry. Closed 2026-12-11 (A19): `settingsScreen.test.tsx` asserts a planned move appears before the confirm enables, gates apply on typing `ORGANISE`, and covers both failure paths and the zero-move state; `organiseRepository` returns the plan entries and calls plan then apply. |
+| Upload bandwidth cap (and client chunk tuning) | **Owner-only.** → post-1.0, **deferred by the owner** (2026-12-10) | Per-file retry shipped with the M3 upload engine: two files in flight and three attempts per network step (`UploadEngineOptions` in `apps/desktop/src/main/upload-engine.ts`, `MAX_ATTEMPTS = 3`), and the chunk size is the server's 8 MiB from the upload session, so there is no client-side chunk tuning left to do. A cap needs a specified setting — a rate, whether it is per client or per server, and what happens to a transfer already in flight — before there is anything to implement; a hard-coded client throttle would be an invented number. Nothing on the wire changes when it lands. |
+| "Organise library" (rename files to canonical tree) | → M3, **shipped in the API and the desktop client** (2026-12-10) | Renaming user files is destructive, so the action is explicit: a dry-run plan, a typed confirmation, and the server never moves files it did not upload unless the user asked for the action ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The desktop surface is the Organise page (`OrganisePage.tsx`): the dry run lists the capped plan's `from` → `to` entries and moves nothing, a zero-move plan shows `Library organised`, a failed plan or apply shows an error banner with Retry, and apply becomes available only after typing `ORGANISE` (`canApplyOrganise` in `lib/organise.ts`). The E2E journey `organise: the dry-run moves nothing and apply waits for the typed word` covers the gate. |
 | Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, optional, **not shipped** (2026-12-10) | Adds a network dependency and rate limits to import. Only justified if the "needs review" share of a real library stays above 15% after M2 dogfooding; no server advertises `enrichment.musicbrainz`. |
 | TOTP second factor | → post-1.0 | Designed for in ADR-0004, disabled row shown in the UI. Single-user server behind TLS has a smaller threat surface than the work implies. |
 | Prometheus `/metrics` | → M3, **shipped opt-in** (2026-12-10) | `METRICS_ENABLED=true` plus a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Logs plus `/health/ready` are enough to operate one instance without it ([ADR-0011](../adr/0011-observability-and-backups.md)). |
-| Read-only web player (PWA) | → beyond M4 | Competes for maintenance with two native clients for a use case the desktop client already covers. Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
+| Read-only web player (PWA) | → beyond M4 | Competes for maintenance with the desktop client for a use case it already covers, and a browser surface changes the auth and CORS boundary ([ADR-0023](../adr/0023-desktop-only-client.md)). Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
 | Code signing and notarisation (macOS Developer ID, Windows certificate) | **Owner-only.** **deferred by the owner** (2026-12-10), M2 packaging | An acquisition problem, not an engineering one: there is no certificate for either platform, so every artefact ships unsigned (`mac.identity: null`, `notarize: false`). The status table lives in [`../ops/CI_CD.md`](../ops/CI_CD.md) §8.2 and the artefact rows in [`../qa/TESTING.md`](../qa/TESTING.md) §2 — no document may describe a build as signed, notarised or accepted by an OS installer until one is. |
-| Visible-window first-paint timing (packaged desktop app) | **Owner-only.** Not scheduled; the hidden packaging smoke is closed evidence for launch only ([TESTING §7.4](../qa/TESTING.md)) | Exact missing thing: one visible-window run timing spawn → first paint on a reference machine. The owner must run it: ADR-0020 forbids visible windows in agent or unattended runs, and the hidden smoke seam never composites, so no agent-run number can close this. Registered from [TESTING §12.1](../qa/TESTING.md) |
-| Pi 5 reference measurement | **Owner-only.** Secondary reference host (§10.1), not yet run | Exact missing thing: a Pi 5 (8 GB) run of the import/browse numbers in [TESTING §6](../qa/TESTING.md). This host has no Pi 5, and §10.1 forbids extrapolating the VPS/capped-stack numbers to it. Registered from [TESTING §12.1](../qa/TESTING.md) |
-| Visual baselines on the bundled faces (A8) | **Owner-only.** Step (1) closed 2026-12-12: both token faces are bundled (`font-src 'self'`, OFL licence beside the file) and `visual.spec.ts` asserts the bundled Bricolage Grotesque resolves. Steps (2)–(3) need a composited window an agent may not map (ADR-0020). A hosted `--project=visual` job is prohibited and will not be added ([TESTING §12.1](../qa/TESTING.md)) | Exact missing things: (2) all four baselines re-taken from one settled run on the bundled faces, (3) two consecutive `pnpm test:e2e:visual` runs at 0 px diff — both owner-run visible-window steps. Registered from [TESTING §12.1](../qa/TESTING.md) (A8) |
-| Recommendation evaluation against real play history | **Owner-only.** M4 exit criterion 4 follow-up ([ROADMAP](ROADMAP.md)) | Exact missing thing: a copy of real `play_events` on the measuring host, split at the same week-8 boundary as the synthetic bench. The synthetic result is closed at fixture scale — 70.0 % completed-only (14/20) at week 8, `pnpm bench:recommendations` ([TESTING §6.2](../qa/TESTING.md)) — and describes generated listening, not the owner's. Registered from [TESTING §12.1](../qa/TESTING.md) |
-| Capped analysis sweep (M4 exit 1) (A2) | **Open.** → open, M4 exit criterion 1 ([ROADMAP](ROADMAP.md)) | Exact missing thing: one completed capped sweep record in [TESTING §6.1](../qa/TESTING.md) — achieved tracks/min and ≥95 % coverage from `pnpm seed:real` at the documented 2 000-track scale under the `deploy/loadtest` overlay (sweep triggered by a worker restart). At the measured fixture rate (16.27 tracks/min under the cap) that run occupies the capped stack for ≈2 h of wall-clock time: it is open engineering time, not an owner-supplied credential or device, so it is registered Open here rather than Owner-only. The fixture-scale rate (40 tracks, §6.1) and the 12-track real-music quality sample are closed evidence but do not substitute for it, and exit criterion 1 is not claimed met until the record exists. The 20 000-track run recorded in [LOAD_TEST](../qa/LOAD_TEST.md) stays as a stress case, not the target. Registered from [TESTING §12.1](../qa/TESTING.md) (A2) |
-| Upload foreground service on a physical device (A17) | **Owner-only.** → open, M2 mobile half ([ROADMAP](ROADMAP.md) M2 exit 4) | Exact missing thing: a physical Android device pass for `UploadForegroundService` — the `dataSync` service declared in the merged manifest runs under Doze, shows its media notification, and a 500 MB upload completes screen-off (`UploadForegroundService.kt`, `withUploadForegroundService.js`, merged-manifest assertion in TESTING §8.2). The code and manifest gate are closed evidence; the on-device behaviour is the owner's to supply. Registered from [TESTING §12.1](../qa/TESTING.md) (A17) |
-| PUID/PGID on the production data directory (A25) | **Owner-only.** → open, [DEPLOYMENT §12.3](../ops/DEPLOYMENT.md) | Exact missing thing: on the owner's host, the operator-default mismatch (data dir `1000:1000`, container `--user 1001:1001` → `EACCES: permission denied, mkdir '/data/library'`, exit 1) and the matched-uid sequence (one fixture uploaded through `POST /uploads` → chunk `PUT` 204 → `complete` 202 → import `succeeded`, api+worker restart on the same data dir, `GET /tracks/{id}` still 200) against the production data directory. The 2026-12-11 scratch-local run is the local half only (DEPLOYMENT §12.3). Registered from [TESTING §12.1](../qa/TESTING.md) (A25) |
-| restic `sftp:` backup/restore against the owner's target (A27) | **Owner-only.** → open, [DEPLOYMENT §12.5](../ops/DEPLOYMENT.md) | Exact missing thing: one `deploy/backup.sh` run against the owner's `sftp:` repository (init/backup/`check`) plus a restore of the library snapshot whose sha256 matches the backed-up track. The 2026-12-11 scratch-SFTP run (sha256-identical restore, DEPLOYMENT §12.3) is the local half only. Registered from [TESTING §12.1](../qa/TESTING.md) (A27) |
+| Visible-window first-paint timing (packaged desktop app) | **Owner-only.** Not scheduled; the hidden packaging smoke is closed evidence for launch only ([TESTING §7.4](../qa/TESTING.md)) | Exact missing thing: one visible-window run timing spawn → first paint on a reference machine. The owner must run it: ADR-0020 forbids visible windows in agent or unattended runs, and the hidden smoke seam never composites, so no agent-run number can close this. Registered from [TESTING §11.1](../qa/TESTING.md) |
+| Pi 5 reference measurement | **Owner-only.** Secondary reference host (§10.1), not yet run | Exact missing thing: a Pi 5 (8 GB) run of the import/browse numbers in [TESTING §6](../qa/TESTING.md). This host has no Pi 5, and §10.1 forbids extrapolating the VPS/capped-stack numbers to it. Registered from [TESTING §11.1](../qa/TESTING.md) |
+| Visual baselines on the bundled faces (A8) | **Owner-only.** Step (1) closed 2026-12-12: both token faces are bundled (`font-src 'self'`, OFL licence beside the file) and `visual.spec.ts` asserts the bundled Bricolage Grotesque resolves. Steps (2)–(3) need a composited window an agent may not map (ADR-0020). A hosted `--project=visual` job is prohibited and will not be added ([TESTING §11.1](../qa/TESTING.md)) | Exact missing things: (2) all four baselines re-taken from one settled run on the bundled faces, (3) two consecutive `pnpm test:e2e:visual` runs at 0 px diff — both owner-run visible-window steps. Registered from [TESTING §11.1](../qa/TESTING.md) (A8) |
+| Recommendation evaluation against real play history | **Owner-only.** M4 exit criterion 4 follow-up ([ROADMAP](ROADMAP.md)) | Exact missing thing: a copy of real `play_events` on the measuring host, split at the same week-8 boundary as the synthetic bench. The synthetic result is closed at fixture scale — 70.0 % completed-only (14/20) at week 8, `pnpm bench:recommendations` ([TESTING §6.2](../qa/TESTING.md)) — and describes generated listening, not the owner's. Registered from [TESTING §11.1](../qa/TESTING.md) |
+| Capped analysis sweep (M4 exit 1) (A2) | **Open.** → open, M4 exit criterion 1 ([ROADMAP](ROADMAP.md)) | Exact missing thing: one completed capped sweep record in [TESTING §6.1](../qa/TESTING.md) — achieved tracks/min and ≥95 % coverage from `pnpm seed:real` at the documented 2 000-track scale under the `deploy/loadtest` overlay (sweep triggered by a worker restart). At the measured fixture rate (16.27 tracks/min under the cap) that run occupies the capped stack for ≈2 h of wall-clock time: it is open engineering time, not an owner-supplied credential or device, so it is registered Open here rather than Owner-only. The fixture-scale rate (40 tracks, §6.1) and the 12-track real-music quality sample are closed evidence but do not substitute for it, and exit criterion 1 is not claimed met until the record exists. The 20 000-track run recorded in [LOAD_TEST](../qa/LOAD_TEST.md) stays as a stress case, not the target. Registered from [TESTING §11.1](../qa/TESTING.md) (A2) |
+| PUID/PGID on the production data directory (A25) | **Owner-only.** → open, [DEPLOYMENT §12.3](../ops/DEPLOYMENT.md) | Exact missing thing: on the owner's host, the operator-default mismatch (data dir `1000:1000`, container `--user 1001:1001` → `EACCES: permission denied, mkdir '/data/library'`, exit 1) and the matched-uid sequence (one fixture uploaded through `POST /uploads` → chunk `PUT` 204 → `complete` 202 → import `succeeded`, api+worker restart on the same data dir, `GET /tracks/{id}` still 200) against the production data directory. The 2026-12-11 scratch-local run is the local half only (DEPLOYMENT §12.3). Registered from [TESTING §11.1](../qa/TESTING.md) (A25) |
+| restic `sftp:` backup/restore against the owner's target (A27) | **Owner-only.** → open, [DEPLOYMENT §12.5](../ops/DEPLOYMENT.md) | Exact missing thing: one `deploy/backup.sh` run against the owner's `sftp:` repository (init/backup/`check`) plus a restore of the library snapshot whose sha256 matches the backed-up track. The 2026-12-11 scratch-SFTP run (sha256-identical restore, DEPLOYMENT §12.3) is the local half only. Registered from [TESTING §11.1](../qa/TESTING.md) (A27) |
 | Rollback on a real install (O3) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.8. Missing thing: a real installed upgrade rolled back and played from. |
 | Case-insensitive volume behaviour (O5) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.8. Missing thing: a case-insensitive filesystem mount. |
 | Clean-VPS first play in 5 minutes (O6) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.2/§12.8 and [ROADMAP](ROADMAP.md) M2 exit 3. Missing thing: a person on a clean VPS, three attempts. |
 | Public ACME certificate (O7) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §12.8. Missing thing: a public domain with DNS and ports 80/443. |
 | SMB/NFS NAS mounts (O8) | **Owner-only** — index row | Registered in [`../ops/DEPLOYMENT.md`](../ops/DEPLOYMENT.md) §6/§12.8. Missing thing: an SMB/NFS mount on the host. |
 | GHCR package made public (O9) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §7. Missing thing: the package visibility setting, verifiable only by an anonymous pull. |
-| v1.0.0 tag (O10) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §2/§11. Missing thing: the owner's release decision; its upgrade prerequisite is tracked by the upgrade smoke (DEPLOYMENT §12.8). |
+| v1.0.0 tag (O10) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §2/§10. Missing thing: the owner's release decision; its upgrade prerequisite is tracked by the upgrade smoke (DEPLOYMENT §12.8). |
 | Branch protection settings (O11) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §6. Missing thing: the repository settings edit that requires the named checks. |
 | Hosted-runner observation (O12) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §6. Missing thing: an observed hosted run of the jobs this host cannot run. |
-| Play Console service account (O13) | **Owner-only** — index row | Registered in [`../ops/CI_CD.md`](../ops/CI_CD.md) §9. Missing thing: a Play Console service account and key. |
 | 50 rps browse measurement (O15) | **Owner-only** — index row | Registered in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.1. Missing thing: a load window above the shipped 600 reads/min rate limit, or an owner decision to raise it for a measurement. |
-| Real security mailbox (O16) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §4.2/§9. Missing thing: a monitored mailbox address the owner supplies. |
-| Tapjacking / overlay verification (O17) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §4.2. Missing thing: a physical Android device to attempt an overlay on. |
-| Gradle dependency verification (O18) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §9. Missing thing: a committed native project or generated `verification-metadata.xml` (ADR-0018 generates `android/`). |
+| Real security mailbox (O16) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §12. Missing thing: a monitored mailbox address the owner supplies. |
 | Release-channel ADR (O19) | **Owner-only** — index row | Registered in [ROADMAP](ROADMAP.md) M2 exit 5. Missing thing: the owner's release-channel decision recorded as an ADR. |
 
 **Promotions** (owner decisions, recorded here because they change the acceptance surface, not just
 a date): on 2026-12-05, **playlists and smart collections were promoted from M3 into the MVP**
-(AC-26–AC-29), and **play-event capture moved from M3 to M2** (no stats UI until M3). The deferred
-item that remains is offline *creation and renaming* of playlists: the four void edits queue in
-SQLite (§6.1), while a create (no server id yet) and a rename (its response is what the screen
-renders) stay online-only.
+(AC-26–AC-29), and **play-event capture moved from M3 to M2** (no stats UI until M3). Offline
+editing of playlists, the one deferral that used to follow the playlist promotion, is gone with the
+Android client: every playlist write is online-only in the desktop client
+([ADR-0023](../adr/0023-desktop-only-client.md)), and the server keeps its batched
+`POST /playlists/mutations` route with no client queueing for it.
 
 **Tag write-back** was scheduled as M3 work because it changes the bytes and therefore the dedupe
 identity. [ADR-0015](../adr/0015-tag-writeback.md) (Accepted, 2026-12-10, confirmed by the owner
@@ -227,8 +216,8 @@ source of truth.
 ### 7.2 Login and token refresh
 
 - **AC-04** Given correct credentials, when the owner logs in, then the client holds the 15-minute
-  access token in memory only, writes the refresh token to platform secure storage
-  (`safeStorage` / Android Keystore), and `GET /auth/me` returns the single account.
+  access token in memory only, writes the refresh token to Electron `safeStorage` in the main
+  process, and `GET /auth/me` returns the single account.
 - **AC-05** Given an expired access token, when any request returns 401 once, then the client
   performs exactly one refresh, retries the original request, and the owner sees no error; ten
   concurrent 401s produce one refresh call, not ten.
@@ -368,12 +357,13 @@ Hard list. Adding one is a product change requiring an ADR, not a feature reques
 - **No social features.** No follows, no activity feed, no comments, no public profiles.
 - **No podcasts or audiobooks.** Chapters, resume-at-timestamp, series metadata and long-file
   scrubbing are a different data model and a different listening pattern.
-- **No web UI.** No browser player, no admin panel beyond the API and CLI. (A read-only PWA stays
-  an open question beyond M4.)
+- **No web UI.** No browser player, no admin panel beyond the API and CLI. A browser client is a
+  second client and needs its own ADR ([ADR-0023](../adr/0023-desktop-only-client.md)).
 - **No live radio or stream URLs.** Internet radio needs a different playback path and no library
   row; it also breaks the "everything is a file you own" invariant.
-- **No mobile offline mutation in the MVP.** Downloaded tracks play offline; editing tags,
-  playlists or uploads while offline is M3 at the earliest.
+- **No offline mode.** No downloaded library and no queued writes: every write needs the server,
+  and an unreachable server is an error with a retry, not a queue
+  ([ADR-0007](../adr/0007-client-state-and-offline.md)).
 - **No cloud dependency.** No account with a third party, no hosted metadata service on the
   critical path, no object storage, no telemetry endpoint.
 - **No telemetry by default.** Crash reporting is opt-in and off; the server never phones home.
@@ -386,7 +376,7 @@ depends on a specific release or a paid tier, it is marked **not verified** rath
 
 | Product | Client upload | Self-hosted | Stats | Recommendations | Mobile quality | Target user |
 | --- | --- | --- | --- | --- | --- | --- |
-| **BerryDisco** (target) | Yes — chunked, resumable, from both clients | Yes, one Compose file | M3: play events, per-track/album/artist aggregates | M4: content features + history; collaborative not planned | Native Android (React Native / Expo Audio), M2 | Owner-operator with an existing file library |
+| **BerryDisco** (target) | Yes — chunked, resumable, from the desktop client | Yes, one Compose file | M3: play events, per-track/album/artist aggregates | M4: content features + history; collaborative not planned | None — desktop only ([ADR-0023](../adr/0023-desktop-only-client.md)) | Owner-operator with an existing file library |
 | **Navidrome** | No — library is built by scanning server folders; no upload endpoint in the OpenSubsonic surface (**not verified** for every release) | Yes; single binary, embedded DB by default | Play counts, recently played, starred; scrobbling to Last.fm/ListenBrainz | No built-in recommender; relies on external scrobbling (**not verified** for recent releases) | Third-party Subsonic/OpenSubsonic clients (e.g. Symfonium, substreamer); quality varies by client | Self-hoster with a curated folder library and a Subsonic client already |
 | **Jellyfin** | No for music — libraries are scanned; upload is not a documented music flow | Yes | Played/unplayed state; no music analytics | "Suggestions"/similar items exist but are video-first; music recommendations are weak in practice | Third-party clients (Finamp, Symfonium); usable but not the product's focus | Homelab video-first user who also has music |
 | **Plex + Plexamp** | No client upload to a music library; media is added by scanning (**not verified** across all Plex apps) | Yes, but requires a plex.tv account for auth and discovery | Play history, play counts; Plex Dash is a paid tier | Yes — Plexamp's sonic analysis and DJ modes are its selling point (paid tier) | High; Plexamp is a mature, polished player | Consumer who wants a media app, not a file server |
@@ -409,7 +399,7 @@ either correctness gates or dogfooding evidence. Targets are for MVP exit (M2), 
 
 All timing targets are measured on: 4 vCPU / 8 GB RAM VPS, 100 Mbit/s symmetric network, Docker
 images already pulled, library of 2,000 tracks on local SSD-backed storage, desktop client on the
-same LAN, Android on Wi-Fi. A Raspberry Pi 5 (8 GB) run is reported separately as a secondary
+same LAN. A Raspberry Pi 5 (8 GB) run is reported separately as a secondary
 figure: it is the realistic NAS, but its single-board CPU and SD/USB storage mean the VPS numbers
 must not be assumed to hold — measure it, do not extrapolate.
 
@@ -419,7 +409,7 @@ must not be assumed to hold — measure it, do not extrapolate.
 | **Upload success rate** | > 99% per file | (`succeeded` + `partial`) / all terminal imports over a batch of ≥ 200 real files, excluding `unsupported_codec` and `payload_too_large` | Query `import_jobs` grouped by terminal status after a 200-file batch; failures inspected individually, not averaged away | M2 exit and every M3/M4 release |
 | **Duplicate false positives** | 0 | Files rejected as duplicates whose `sha256` differs from the stored track | Re-upload 20 known-unique files under new names; assert 20 new tracks. The DB constraint makes a false positive a bug, not a rate. | M2 exit |
 | **Re-upload duplicate rate** | Reported, no target | Duplicate hits / total uploads during dogfooding | `alreadyExists` responses / `POST /uploads` in server logs, counted per week | M2 onward; a rising rate means the client is re-queueing files |
-| **Crash-free sessions** | > 99.5% (≤ 1 crash per 200 sessions) | Session = app launch → clean quit or backgrounded > 10 min; a crash is an unhandled exit | Client writes a local session log; the owner exports it on request. Telemetry is off by default, so this is an opt-in/manual measurement over ≥ 100 sessions, not a dashboard. | M2 exit |
+| **Crash-free sessions** | > 99.5% (≤ 1 crash per 200 sessions) | Session = app launch → clean quit; a crash is an unhandled exit | Client writes a local session log; the owner exports it on request. Telemetry is off by default, so this is an opt-in/manual measurement over ≥ 100 sessions, not a dashboard. | M2 exit |
 | **Library browse latency** | p95 < 150 ms @ 2k tracks (server) | 95th percentile of `GET /api/v1/tracks?limit=50` and the album/artist equivalents | Load generator against a fixture library at the documented ceiling of 600 authenticated reads per minute per account (10 rps — API §11 enforces it; 50 rps is 3 000 requests per window of `429`), 60 s measured after 10 s of warmup discarded, server-side timing from logs. Measured 2026-12-07: p95 27.9 ms at 8 rps under 1 CPU / 1 GB per container (`qa/LOAD_TEST.md`). Client-side target: < 500 ms to interactive first page. | M1 exit (server), M2 exit (client) |
 | **Stream start latency** | TTFB < 300 ms on LAN | Time from request to first byte of `206 Partial Content` | Server log timing on 20 random tracks, median and p95 | M1 exit |
 | **Import throughput** | > 40 tracks/min on Pi 5 | Files reaching `done` per minute in a 100-file batch | Timed batch on the secondary reference host | M1 exit |
@@ -440,7 +430,7 @@ differentiator is not working) and **does the owner reopen the client without be
 | **Scope creep** — every conversation suggests "just add" search/web/share/social | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
 | **Solo maintainer burnout** | Project stalls at 70%, which is worse than not starting | Fixed scope per milestone, M3/M4 explicitly negotiable after 1.0, effort estimates with 30% buffer ([`ROADMAP.md`](ROADMAP.md)), no external deadline, and a 1.0 that is useful without stats or recommendations. |
 | **Codec coverage** — ALAC/APE/WMA/DSD libraries cannot play before M4 | A user with an ALAC library gets a rejection message on day one | Documented in the acceptance criteria (AC-21), named in the client message with the switch that enables it, and the allow-list is enforced at import so nothing silently disappears. M4 ships the opt-in transcode cache ([ADR-0021](../adr/0021-transcode-cache.md)): enabled, the same files import and play. |
-| **Android background upload** — Doze and OEM battery policies kill long uploads | Large uploads fail on real devices, not in the debug build | Foreground service during active uploads, persisted queue, resume on next launch, and AC-09 tested on a physical device with the screen off, not just the emulator. |
+| **Desktop-only reach** — no listening in transit, no adding music away from a computer | The commute is where casual listening happens, so the product cannot cover it | Accepted by the owner on 2026-12-14 ([ADR-0023](../adr/0023-desktop-only-client.md)); a second client is a scope change with its own ADR, not an M3/M4 item. |
 | **Storage growth from derivatives** | `data/derived` grows without bound; disk fills silently | `library.gc` job reaps orphan derivatives and stale `inbox/` (48 h), and the transcode cache is capped by `TRANSCODE_CACHE_MAX_MB` with least-recently-used eviction ([ADR-0021](../adr/0021-transcode-cache.md)); AC-24 blocks uploads under 2 GB free. |
 
 Open questions, tracked here until they get an ADR:
@@ -453,8 +443,9 @@ Open questions, tracked here until they get an ADR:
    current answer is yes, existing files are indexed where they are and never moved.
 3. **Album identity for compilations** — `album_artist` is modelled, but "Various Artists" albums
    with inconsistent tags may still split. Decide after dogfooding 20 compilations.
-4. **Second locale** — English only at MVP; `en.json` exists from day one so a locale is a file,
-   not a refactor. No commitment on which locale is second.
+4. **Second locale** — English only at MVP; the client keeps its copy in pure modules rather than in
+   components, so a locale table is a file plus a lookup before a second locale is a refactor
+   ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §10). No commitment on which locale is second.
 5. **Storage-exhaustion error code** — `openapi.yaml` has no code for "data volume full". Decide
    before M1 freezes the contract: a 409 `conflict` with `details.freeBytes`, or a new
    `insufficient_storage` code. AC-24 does not depend on which wins.

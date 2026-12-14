@@ -1,6 +1,6 @@
 # 0010 — Testing strategy and CI gates
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates), 2026-12-07 (E2E window) and 2026-12-10 (contract gates)
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (mobile gates), 2026-12-07 (E2E window), 2026-12-10 (contract gates) and 2026-12-14 (Android client removed)
 - **Date:** 2026-12-05
 - **Affects:** `apps/*`, `packages/*`, `.github/workflows/`
 
@@ -47,6 +47,13 @@
 > axe scans **sixteen** states (§7.3, §10); `ArtistPage` and `useRadio` render under
 > `@testing-library/react` + jsdom in Vitest (scoped coverage: 87.01 % and 100 % lines,
 > TESTING §2). Nothing else in the Decision changes.
+
+> **Amendment (2026-12-14):** **the Android gates are removed with the client.**
+> [0023](0023-desktop-only-client.md) deleted `apps/mobile`, so the Jest layers, the 390 × 844
+> design gate, the merged-manifest assertion and the APK compile jobs no longer exist. The four
+> layers and the desktop journey suite are unchanged; `pnpm verify` now diffs contract types for
+> `packages/contracts` and the desktop route table, and tokens for `packages/design-tokens/dist`
+> only.
 
 ## Context
 

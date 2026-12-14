@@ -20,7 +20,6 @@ body:
         - Worker / import pipeline
         - Streaming / playback
         - Desktop client
-        - Android client
         - Deployment / operations
         - Documentation / design
     validations:

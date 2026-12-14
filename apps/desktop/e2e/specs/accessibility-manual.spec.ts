@@ -3,7 +3,7 @@ import { launchApp, signIn, waitForTracks } from '../support/app';
 import { readStack } from '../support/stack';
 
 /**
- * The keyboard and reduced-motion statements TESTING.md §10 used to run by hand each release,
+ * The keyboard and reduced-motion statements TESTING.md §9 used to run by hand each release,
  * automated against the packaged binary (ADR-0020: hidden window):
  * 1. Tab reaches every interactive element in DOM order.
  * 2. Focus is visible (a focused element carries a non-none outline/box-shadow style).

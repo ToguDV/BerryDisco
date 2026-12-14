@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# One command to run a client against a working local stack.
+# One command to run the desktop client against a working local stack.
 #
-#   pnpm dev:mobile     DB + migrations + API + worker, then Metro (Expo Go QR)
-#   pnpm dev:desktop    the same stack, then Electron + Vite
+#   pnpm dev:desktop    DB + migrations + API + worker, then Electron + Vite
 #   pnpm dev:stack      only the backend; prints the URLs
 #   pnpm dev:stop       stops the API and the worker this script started
 #
 # It is idempotent: an already-running Postgres, API or worker is reused, not restarted.
-# The API and worker run detached with logs under /tmp/berrydisco-dev so Ctrl-C on Metro
-# does not kill them and the next run starts in a second.
+# The API and worker run detached with logs under /tmp/berrydisco-dev so Ctrl-C on the
+# client does not kill them and the next run starts in a second.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -16,7 +15,6 @@ STATE=${BERRYDISCO_DEV_STATE:-/tmp/berrydisco-dev}
 cd "$ROOT"
 
 log() { printf '\033[2m[dev]\033[0m %s\n' "$*"; }
-warn() { printf '\033[33m[dev]\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[31m[dev]\033[0m %s\n' "$*" >&2; exit 1; }
 
 getenv() { [ -f .env ] && grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
@@ -48,8 +46,6 @@ DATABASE_URL=$(getenv DATABASE_URL)
 DATABASE_URL=${DATABASE_URL:-postgres://berrydisco:test@127.0.0.1:55432/berrydisco_dev}
 API_PORT=$(getenv PORT)
 API_PORT=${API_PORT:-8080}
-API_HOST=$(getenv HOST)
-API_HOST=${API_HOST:-0.0.0.0}
 ADMIN_EMAIL=$(getenv ADMIN_EMAIL)
 ADMIN_PASSWORD=$(getenv ADMIN_PASSWORD)
 
@@ -128,32 +124,12 @@ fi
 for _ in $(seq 1 30); do health && break; sleep 1; done
 health || { tail -20 "$STATE/api.log" 2>/dev/null; die "the API did not come up; see $STATE/api.log"; }
 
-LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 log "backend    http://127.0.0.1:$API_PORT/api/v1"
-[ -n "${LAN_IP:-}" ] && log "from phone http://$LAN_IP:$API_PORT"
 log "logs       $STATE/api.log  $STATE/worker.log"
-if [ "$API_HOST" != "0.0.0.0" ]; then
-  warn "HOST=$API_HOST: the phone cannot reach the API. Set HOST=0.0.0.0 in .env and run pnpm dev:stop."
-fi
 [ -n "$ADMIN_EMAIL" ] && log "login      $ADMIN_EMAIL (password in .env)"
 
 # --- 5. Client ----------------------------------------------------------------
 case "${1:-stack}" in
-  mobile)
-    if [ ! -d apps/mobile/node_modules ]; then
-      log "installing apps/mobile (separate workspace)"
-      pnpm --dir apps/mobile install
-    fi
-    log "Metro: scan the QR with Expo Go, then Connect to http://${LAN_IP:-127.0.0.1}:$API_PORT"
-    # Dev sign-in defaults: the app fills both forms and signs in on its own, once per launch
-    # (`src/core/config/devDefaults.ts`). Expo inlines EXPO_PUBLIC_* at transform time, so
-    # changing them needs a Metro restart; unset, the app behaves as if this feature did not exist.
-    export EXPO_PUBLIC_BERRYDISCO_DEV_SERVER="http://${LAN_IP:-127.0.0.1}:$API_PORT"
-    export EXPO_PUBLIC_BERRYDISCO_DEV_EMAIL="$ADMIN_EMAIL"
-    export EXPO_PUBLIC_BERRYDISCO_DEV_PASSWORD="$ADMIN_PASSWORD"
-    [ -n "$ADMIN_EMAIL" ] && log "autofill   $ADMIN_EMAIL on http://${LAN_IP:-127.0.0.1}:$API_PORT"
-    exec pnpm --dir apps/mobile start
-    ;;
   desktop)
     # Same defaults for the renderer (`src/renderer/src/lib/dev-credentials.ts`); Vite exposes
     # only VITE_-prefixed variables, and `electron-vite dev` is the only build where they apply.
@@ -168,6 +144,6 @@ case "${1:-stack}" in
     log "backend only; pnpm dev:stop when you are done"
     ;;
   *)
-    die "usage: dev-stack.sh [mobile|desktop|stack|stop]"
+    die "usage: dev-stack.sh [desktop|stack|stop]"
     ;;
 esac

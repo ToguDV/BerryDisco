@@ -428,7 +428,7 @@ async function login(
   metrics: Metrics,
   label: string,
   deviceName: string,
-  platform: 'desktop' | 'android' | 'cli',
+  platform: 'desktop' | 'cli',
 ): Promise<Client> {
   const client = new Client(label, metrics);
   const deviceId = randomUUID();
@@ -1021,7 +1021,7 @@ async function deviceDesktop(
 }
 
 /** Device B: browse loops, playlist pull + reorder, one real auth refresh at the midpoint. */
-async function devicePhone(
+async function deviceLaptop(
   client: Client,
   seedFile: SeedFile,
   until: number,
@@ -1173,7 +1173,7 @@ async function devicePhone(
 }
 
 /** Device C: upload every ~90 s, batched play events (10 / 30 s), a playlist create/edit. */
-async function devicePhoneTwo(
+async function deviceLaptopTwo(
   client: Client,
   seedFile: SeedFile,
   until: number,
@@ -1195,7 +1195,7 @@ async function devicePhoneTwo(
       const extension = fixture.name.slice(fixture.name.lastIndexOf('.'));
       const name =
         fixture.name.replace(/\.[^.]+$/, '') +
-        `-phone2-${String(uploadIndex).padStart(3, '0')}${extension}`;
+        `-laptop2-${String(uploadIndex).padStart(3, '0')}${extension}`;
       const outcome = await uploadFile(
         client,
         name,
@@ -1216,7 +1216,7 @@ async function devicePhoneTwo(
         startedAt: new Date(Date.now() - randInt(1_000, 200_000)).toISOString(),
         msPlayed: randInt(3_000, 200_000),
         completed: random() > 0.5,
-        source: 'android' as const,
+        source: 'desktop' as const,
       }));
       const response = await client.call('POST /playback/events', '/playback/events', {
         method: 'POST',
@@ -1232,7 +1232,7 @@ async function devicePhoneTwo(
       const created = await client.call('POST /playlists', '/playlists', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID() },
-        body: JSON.stringify({ name: `Phone 2 Mix ${new Date().toISOString().slice(11, 19)}` }),
+        body: JSON.stringify({ name: `Laptop 2 Mix ${new Date().toISOString().slice(11, 19)}` }),
       });
       counters.requests += 1;
       if (created.status === 201) {
@@ -1256,7 +1256,7 @@ async function devicePhoneTwo(
         await client.call('PATCH /playlists/{id}', `/playlists/${playlistId}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ name: `Phone 2 Mix ${new Date().toISOString().slice(11, 19)} edited` }),
+          body: JSON.stringify({ name: `Laptop 2 Mix ${new Date().toISOString().slice(11, 19)} edited` }),
         });
         counters.requests += 1;
       }
@@ -2107,7 +2107,7 @@ interface RunReport {
     underrunPct: number;
     realtimeSpeedup: number;
   };
-  devices: { desktop: DeviceCounters; phone: DeviceCounters; phoneTwo: DeviceCounters };
+  devices: { desktop: DeviceCounters; laptop: DeviceCounters; laptopTwo: DeviceCounters };
   server: ServerSamples;
   imports: {
     attempted: number;
@@ -2124,8 +2124,8 @@ async function run(): Promise<RunReport> {
   const seedFile = JSON.parse(await readFile(SEED_JSON, 'utf8')) as SeedFile;
   const metrics = new Metrics();
   const desktop = await login(metrics, 'desktop', 'load-test-desktop', 'desktop');
-  const phone = await login(metrics, 'phone', 'load-test-phone', 'android');
-  const phoneTwo = await login(metrics, 'phoneTwo', 'load-test-phone-2', 'android');
+  const laptop = await login(metrics, 'laptop', 'load-test-laptop', 'desktop');
+  const laptopTwo = await login(metrics, 'laptopTwo', 'load-test-laptop-2', 'desktop');
 
   const server: ServerSamples = {
     docker: {},
@@ -2179,7 +2179,7 @@ async function run(): Promise<RunReport> {
     pacingBudgetMs: STREAM_CHUNK_MS,
     firstResponseAt: null,
   };
-  const counters = { desktop: newCounters(), phone: newCounters(), phoneTwo: newCounters() };
+  const counters = { desktop: newCounters(), laptop: newCounters(), laptopTwo: newCounters() };
   const uploads: UploadOutcome[] = [];
 
   const runStartMs = Date.now();
@@ -2266,16 +2266,16 @@ async function run(): Promise<RunReport> {
     );
     const buiStartedAt = Date.now();
     buiWindowStart = samplerSnapshot();
-    browseUnderImportProbe = await browseUnderImportPhase(phone, phoneTwo, seedFile, fixtures);
+    browseUnderImportProbe = await browseUnderImportPhase(laptop, laptopTwo, seedFile, fixtures);
     buiWindowEnd = samplerSnapshot();
     browseUnderImportMs = Date.now() - buiStartedAt;
   } else {
     const devices = await Promise.allSettled([
       deviceDesktop(desktop, seedFile, until, stream, counters.desktop),
-      devicePhone(phone, seedFile, until, counters.phone),
-      devicePhoneTwo(phoneTwo, seedFile, until, counters.phoneTwo, uploads, fixtures),
+      deviceLaptop(laptop, seedFile, until, counters.laptop),
+      deviceLaptopTwo(laptopTwo, seedFile, until, counters.laptopTwo, uploads, fixtures),
     ]);
-    const labels = ['desktop', 'phone', 'phoneTwo'];
+    const labels = ['desktop', 'laptop', 'laptopTwo'];
     deviceErrors = devices
       .map((result, index) =>
         result.status === 'rejected' ? `${labels[index]}: ${String(result.reason)}` : null,
@@ -2290,7 +2290,7 @@ async function run(): Promise<RunReport> {
         `the ceiling of the documented 600 authenticated reads/min per account`,
     );
     const burstStartedAt = Date.now();
-    await browseBurst([desktop, phone, phoneTwo], seedFile, BURST_RPS, BURST_SECONDS, BURST_WARMUP_SECONDS);
+    await browseBurst([desktop, laptop, laptopTwo], seedFile, BURST_RPS, BURST_SECONDS, BURST_WARMUP_SECONDS);
     burstMs = Date.now() - burstStartedAt;
 
     // Order matters: `GET /search` has its own 120/min bucket, so it cannot inherit the burst's
@@ -2320,7 +2320,7 @@ async function run(): Promise<RunReport> {
       );
       const buiStartedAt = Date.now();
       buiWindowStart = samplerSnapshot();
-      browseUnderImportProbe = await browseUnderImportPhase(phone, phoneTwo, seedFile, fixtures);
+      browseUnderImportProbe = await browseUnderImportPhase(laptop, laptopTwo, seedFile, fixtures);
       buiWindowEnd = samplerSnapshot();
       browseUnderImportMs = Date.now() - buiStartedAt;
     }

@@ -1862,7 +1862,7 @@ img {
   color: var(--color-text-secondary);
 }
 
-/* `DESIGN.md` §6.4: a destructive confirm names the consequence, and the only action that
+/* `DESIGN.md` §6.3: a destructive confirm names the consequence, and the only action that
    unlinks a file asks for a typed word first. */
 .check-row {
   display: flex;
@@ -1871,7 +1871,7 @@ img {
   color: var(--color-text-secondary);
 }
 
-/* Selection, not focus (`DESIGN.md` §6.3): the tint plus the inline-start rule the mockup draws,
+/* Selection, not focus (`DESIGN.md` §6.2): the tint plus the inline-start rule the mockup draws,
    announced once as a count instead of a per-row badge. */
 .selection-bar {
   display: flex;

@@ -97,6 +97,8 @@ export type ErrorCode =
   | 'service_unavailable'
   | 'import_failed';
 
+// `android` is retained for refresh-token rows and play events stored before ADR-0023 removed
+// the Android client; no supported client sends it.
 export const PLATFORMS = ['desktop', 'android', 'cli', 'unknown'] as const;
 export const PLAYBACK_SOURCES = ['desktop', 'android', 'cli', 'unknown'] as const;
 export const CODECS = [
