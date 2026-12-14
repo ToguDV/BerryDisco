@@ -6,7 +6,7 @@
 > Rationale for the token pipeline: [`../docs/adr/0009-design-token-pipeline.md`](../docs/adr/0009-design-token-pipeline.md).
 > UX intent and flows: [`DESIGN.md`](DESIGN.md).
 
-Audience: whoever writes a component, in the Electron renderer or in React Native (Android).
+Audience: whoever writes a component in the Electron renderer.
 Everything below is enforceable — if a rule cannot be checked in review or lint, it does not
 belong here.
 
@@ -19,23 +19,23 @@ belong here.
 ```
 design/tokens.json  (DTCG, normative, hand-edited)
         │  pnpm --filter @berrydisco/design-tokens build
-        ├──► packages/design-tokens/dist/tokens.css   :root { --color-surface-raised: #1B1822; … }
-        └──► apps/mobile/src/design/tokens.g.ts        export const color = { surface: { raised: '#1B1822' } }
+        └──► packages/design-tokens/dist/tokens.css   :root { --color-surface-raised: #1B1822; … }
 ```
 
 - The build **resolves** DTCG aliases (`{color.accent.berry.500}`) at generation time. Generated
-  CSS never contains `var(--x)` chains and the TypeScript output contains plain values.
-- Generated files are **build output**. Editing `dist/tokens.css` or `tokens.g.ts` by hand is a
-  review reject; the fix goes into `tokens.json` plus a rebuild. The TypeScript output carries
-  dimensions as dp, durations as milliseconds, `letterSpacing` resolved from `em`, and the type
-  composites `typography.*` as React Native style objects.
+  CSS never contains `var(--x)` chains: every custom property holds a value.
+- Generated files are **build output**. Editing `dist/tokens.css` by hand is a review reject; the
+  fix goes into `tokens.json` plus a rebuild. The CSS carries dimensions in px, durations in
+  milliseconds, and `letterSpacing` resolved from `em`.
 - One theme only (`berry-dark`). The surface ramp is named semantically so a light theme can be
   added in M3 by adding `$themes` entries, not by renaming tokens.
 - Adding a value is additive and needs no ADR. **Removing or renaming** a token needs an ADR and a
-  codemod, because both client stacks ship independently.
-- Current version: **1.2.0** (2026-12-05). The restraint policy in `DESIGN.md` §1.1 (R1–R5)
-  removed the `gradient` group and the accent shadow token, and added the flat
-  `color.artwork.1–6` palette for cover placeholders. A client built against 1.1.0 must rebuild.
+  codemod, because the shipped renderer consumes it.
+- Current version: **1.3.0** (2026-12-14). Version 1.3.0 removes `layout.mobile` and
+  `platform.mobile` with the Android client ([ADR-0023](../docs/adr/0023-desktop-only-client.md)).
+  The restraint policy in `DESIGN.md` §1.1 (R1–R5) removed the `gradient` group and the accent
+  shadow token, and added the flat `color.artwork.1–6` palette for cover placeholders. A build
+  against 1.1.0 must rebuild.
 
 ### 1.2 Naming
 
@@ -43,8 +43,6 @@ design/tokens.json  (DTCG, normative, hand-edited)
 | --- | --- | --- |
 | DTCG path | lowercase, kebab, dot-separated, most-general first | `component.button.primary.bg-hover` |
 | CSS custom property | `--` + path with dots → dashes | `--component-button-primary-bg-hover` |
-| TypeScript (React Native) | camelCase, nested objects mirror the path | `theme.component.button.primary.bgHover` |
-| React Native shorthand | `theme.ts` resolves family/units once | `theme.color.text.secondary`, `theme.type.bodyMd` |
 
 Property names describe **role, not appearance**: `text.secondary`, not `text.grey`. A token may
 never be named after a screen (`player-bg`) or a component's private opinion (`card-shadow-2`).
@@ -81,17 +79,8 @@ Nothing visual. The complete allow-list:
 | `rgba()` | **never** in component code | scrims, tints and selected-row backgrounds are tokens (`color.scrim.*`, `component.table-row.bg-selected`) |
 
 Enforcement: stylelint (`declaration-property-value-disallowed-list` for hex/rgb/hsl outside
-`tokens.css`, plus a unitless-length rule) on the desktop; `src/design/no-raw-values.test.ts` on
-React Native — a source scan of `src/` and `app/` that fails on a colour or `boxShadow` literal and
-on any metric literal: padding, margin, gap, inset, width/height and their min/max variants,
-line-height, opacity and elevation, whether it appears as a style value or as a numeric JSX prop.
-`0`, `1`, `-1`, percentages and arithmetic over tokens are layout math, not design values, and one
-named exemption is documented in the scan header (`Gap size={N}` indexes the space scale). `e2e/`
-is a Playwright harness, not a shipped screen, so it is out of scope — but its expected canvas
-comes from the token, not a copy. One documented exception: `app.config.js` carries the canvas
-colour because the generated Android project needs it before React runs, and `appConfig.test.ts`
-asserts that value equals `color.surface.canvas`. CI fails on a new literal. Escape hatches are
-not offered; if a value is missing, add a token.
+`tokens.css`, plus a unitless-length rule) over the renderer's CSS. CI fails on a new literal.
+Escape hatches are not offered; if a value is missing, add a token.
 
 ---
 
@@ -105,7 +94,7 @@ not offered; if a value is missing, add a token.
 | `surface.sunken` | player bar, inset wells | anything that must look clickable |
 | `surface.default` | sidebar, cards, inputs, table body | modals |
 | `surface.raised` | hovered rows, menus, popovers, selected nav item | page background |
-| `surface.overlay` | modals, sheets, focused inputs, chips | large areas (it reads as a floating layer) |
+| `surface.overlay` | modals, focused inputs, chips | large areas (it reads as a floating layer) |
 | `surface.selected` | selected table/list rows | hover state, page background |
 | `border.subtle` | 1 px separators, table dividers, card outlines | focus indication |
 | `border.strong` | table header rule, grouped control edges, emphatic separators | input outlines (use `border.control`), decorative flourishes |
@@ -231,7 +220,7 @@ system fallback because it must not touch the network.
 | --- | --- | --- | --- |
 | `display-lg` | 40 / 44 / 700 | −0.02em | Login headline, empty-state hero, one per screen |
 | `display-md` | 32 / 36 / 700 | −0.02em | Album and artist titles, stats headline |
-| `title-lg` | 20 / 28 / 600 | −0.01em | Screen title (`<h1>`), modal title, Android app bar |
+| `title-lg` | 20 / 28 / 600 | −0.01em | Screen title (`<h1>`), modal title |
 | `title-md` | 17 / 24 / 600 | −0.01em | Section headings, card titles, dialog titles |
 | `title-sm` | 15 / 20 / 600 | 0 | Row titles in tables, upload filenames, nav group labels |
 | `body-lg` | 15 / 22 / 400 | 0 | Documentation only — there is no in-app prose (R1) |
@@ -267,25 +256,26 @@ system fallback because it must not touch the network.
 Base 4 px. Consumers use the scale directly for layout and component padding tokens for control
 internals; both resolve to the same numbers.
 
-| Purpose | Comfortable (desktop default) | Compact (desktop option) | Android |
-| --- | --- | --- | --- |
-| Table row height | 48 (`component.table-row.height-comfortable`) | 36 (`…height-compact`) | 64 |
-| Cell padding vertical | `space.3` (12) | `space.2` (8) | `space.3` |
-| Cell padding horizontal | `space.4` (16) | `space.3` (12) | `space.4` |
-| Gap between icon and label | `space.2` (8) | `space.2` | `space.2` |
-| Button padding-x | `space.4` (16) | `space.3` (12) | `space.4` |
-| Card padding | `space.4` (16) | `space.3` | `space.4` |
-| Panel / drawer padding | `space.6` (24) | `space.4` (16) | `space.4` |
-| Section gap | `space.6` (24) | `space.4` | `space.5` (20) |
-| Page gutter | `space.8` (32) | `space.6` (24) | `space.4` (16) |
-| Artwork in a row | `size.artwork.thumb` (40) | hidden (row is 36, artwork 40 does not fit) | `size.artwork.row` (56) |
+| Purpose | Comfortable (default) | Compact (option) |
+| --- | --- | --- |
+| Table row height | 48 (`component.table-row.height-comfortable`) | 36 (`…height-compact`) |
+| Cell padding vertical | `space.3` (12) | `space.2` (8) |
+| Cell padding horizontal | `space.4` (16) | `space.3` (12) |
+| Gap between icon and label | `space.2` (8) | `space.2` |
+| Button padding-x | `space.4` (16) | `space.3` (12) |
+| Card padding | `space.4` (16) | `space.3` |
+| Panel / drawer padding | `space.6` (24) | `space.4` (16) |
+| Section gap | `space.6` (24) | `space.4` |
+| Page gutter | `space.8` (32) | `space.6` (24) |
+| Artwork in a row | `size.artwork.thumb` (40) | hidden (row is 36, artwork 40 does not fit) |
 
-Compact mode is a desktop preference (`Settings → Appearance → Density`), applied per window,
+Compact mode is a preference (`Settings → Appearance → Density`), applied per window,
 persisted per user. It hides the artwork column and the genre/added columns; it never shrinks a
-touch target below 28 px, and the player bar stays 88 px.
+pointer target below 28 px, and the player bar stays 88 px.
 
 `space.0`, `space.px` and `space.20` exist for edge alignment and page gutters on large screens;
-`space.5` (20) is reserved for Android section rhythm. Nothing in between, ever — 18 px and 22 px
+`space.5` (20) is the album and artist header padding, the player bar's horizontal inset and the
+modal body's padding. Nothing in between, ever — 18 px and 22 px
 gaps are how a design system stops being one.
 
 ---
@@ -301,13 +291,13 @@ from hairlines**, and shadows only describe how far a temporary layer floats.
 | Sidebar, card, table body | `surface.default` | 1 px `border.subtle` | none |
 | Hovered row, active nav | `surface.raised` | — | none — hover is a surface change, not a layer |
 | Menu, popover, tooltip | `surface.raised` | 1 px `border.subtle` | 1, and only there |
-| Modal, sheet, drawer | `surface.overlay` | 1 px `border.subtle` + `color.scrim.modal` | 3 (modal, sheet), 2 (drawer) |
+| Modal, drawer | `surface.overlay` | 1 px `border.subtle` + `color.scrim.modal` | 3 (modal), 2 (drawer) |
 | Toast | `surface.overlay` | 1 px `border.subtle` | 2, and only there |
 | Focused input, chip, badge | `surface.overlay` | 1 px `border.control` / `border.strong` | none — an inline control is not a layer |
 | Player bar (docked) | `surface.sunken` | 1 px top `border.subtle` | none — it is structure, not a layer |
 
 Rules (R3): elevation is the surface ramp plus a 1 px border, and a shadow is only the neutral
-`shadow.*` ramp on a true overlay — menu, popover, drawer, modal, sheet, toast. **Nothing on the
+`shadow.*` ramp on a true overlay — menu, popover, drawer, modal, toast. **Nothing on the
 canvas casts a shadow**: no card, table row, album artwork, button, player bar or halo behind a
 play control. The accent shadow token was removed in tokens v1.2.0 and has no replacement; a
 coloured shadow is a bug. Never animate a shadow; modal and drawer always pair
@@ -322,12 +312,12 @@ a value between two layers.
 | --- | --- | --- |
 | `duration.instant` | 80 ms | colour on hover/press, icon swap, focus ring appear |
 | `duration.fast` | 140 ms | menu, tooltip, row reveal, toast enter, chip select |
-| `duration.base` | 220 ms | drawer, sheet, panel, route change, queue reorder |
-| `duration.slow` | 320 ms | now-playing expand/collapse, artwork crossfade |
+| `duration.base` | 220 ms | drawer, panel, modal, route change, queue reorder |
+| `duration.slow` | 320 ms | artwork crossfade |
 | `easing.standard` | cubic-bezier(0.2, 0, 0, 1) | transform, size, route |
-| `easing.decelerate` | cubic-bezier(0, 0, 0, 1) | enter (drawer, sheet, toast) |
+| `easing.decelerate` | cubic-bezier(0, 0, 0, 1) | enter (drawer, modal, toast) |
 | `easing.accelerate` | cubic-bezier(0.3, 0, 1, 1) | exit (dismiss, collapse) |
-| `easing.emphasized` | cubic-bezier(0.2, 0, 0, 1) | now-playing expand only |
+| `easing.emphasized` | cubic-bezier(0.2, 0, 0, 1) | artwork crossfade only |
 
 **Allowed motion:** colour/opacity ≤ `instant`, transforms ≤ `fast`/`base`, overlay enter/exit with
 `decelerate`/`accelerate`, artwork crossfade with `slow`, the play/pause glyph swap, and progress
@@ -347,9 +337,9 @@ entrances longer than 120 ms total; easing on a progress bar (its position is da
 driven by bytes or time); hover scale on anything larger than an album artwork (and there, ≤ 1.02);
 animating a table row's height when it is added or removed.
 
-**Reduced motion:** when `prefers-reduced-motion: reduce` or `MediaQuery.disableAnimations` is
-set, every duration resolves to `motion.reduced-motion.override` (0 ms): sheets appear, crossfades
-become cuts, hover scale is removed, the playing indicator becomes the static glyph it already is.
+**Reduced motion:** when `prefers-reduced-motion: reduce` is set, every duration resolves to
+`motion.reduced-motion.override` (0 ms): drawers and modals appear, crossfades become cuts, hover
+scale is removed, the playing indicator becomes the static glyph it already is.
 Skeletons need no special case — they are already static. Scrolling still works, progress still
 advances — motion that *is* the information survives as a position update.
 
@@ -357,15 +347,15 @@ advances — motion that *is* the information survives as a position update.
 
 ## 7. Component specs
 
-Every component below is token-only, has all listed states on both platforms, and ships with the
-"done" checklist in §11. Sizes are CSS px on desktop and dp on Android; the mapping from a token to a React Native style
+Every component below is token-only, has every listed state, and ships with the
+"done" checklist in §11. Sizes are CSS px; the mapping from a token to a CSS custom property
 is in §8.
 
 ### 7.1 Button
 
 Anatomy: optional leading icon (20) · label (`label-md`) · optional trailing icon. Gap `space.2`.
-Height `component.button.primary.height` (36 desktop, 44 Android/primary CTA), padding-x 16,
-radius `pill`.
+Height `component.button.primary.height` (36; the primary CTA of a screen may use `size.control.lg`,
+44), padding-x 16, radius `pill`.
 
 | Variant | Rest | Hover | Pressed | Disabled |
 | --- | --- | --- | --- | --- |
@@ -385,7 +375,7 @@ the label — a button is its label and nothing else (R1).
 
 Anatomy: optional 20 px leading icon · `<input>` · optional clear button (16 px, appears with a
 value) · optional trailing affordance that is **data**, never prose (e.g. a unit, `kbps`). Height
-36 desktop / 44 Android, radius `sm` (6), bg `surface.default`, border `border.control`; focus: bg
+36, radius `sm` (6), bg `surface.default`, border `border.control`; focus: bg
 `surface.overlay`, border `berry.400`, plus the focus ring. Placeholder `text.tertiary`, `body-md`.
 
 States: rest, hover (border.control + 8 % white scrim), focus, filled, disabled, invalid (danger
@@ -396,7 +386,7 @@ border, `numeric-md`).
 sentence, no "we'll check this for you". The label says what the field is; an error replaces the
 border and adds one line; anything else that needed saying is a design problem (R1).
 
-Search is the same control with: `/` focus shortcut (desktop), 200 ms debounce, results count
+Search is the same control with: `/` focus shortcut, 200 ms debounce, results count
 announced politely, `Esc` clears then blurs, and a `No results` state that echoes the query as
 data. Search has no explanatory placeholder sentence — the icon plus `Search` (visible label or
 `aria-label`) is the whole control.
@@ -406,14 +396,14 @@ outline only (needs the 2 px ring); submit on every keystroke; add helper text.
 
 ### 7.3 IconButton
 
-Anatomy: button with a single 20 px icon. Visual box 36×36 desktop (28 for in-row actions), hit
-area 48×48 on Android via padding. Radius `sm`. Variants: ghost (default), secondary, destructive
-ghost.
+Anatomy: button with a single 20 px icon. Visual box 36×36 (28 for in-row actions); the hit area
+is at least 32×32 and reaches 48×48 via padding where the control is the row's primary pointer
+target. Radius `sm`. Variants: ghost (default), secondary, destructive ghost.
 States: rest (text.secondary), hover (raised bg + text.primary), focus-visible (ring),
 pressed (pressed scrim), disabled, selected (`aria-pressed`: berry.400 icon + berry-tinted bg).
-Do: require `aria-label` (desktop) / `accessibilityLabel` (Android). A desktop tooltip is a
+Do: require `aria-label`. A tooltip is a
 **discovery aid for a non-conventional glyph only**: ≤ 4 words, the name of the action, never an
-explanation of the control (R2). Conventional glyphs (play, pause, next, search, close, download,
+explanation of the control (R2). Conventional glyphs (play, pause, next, search, close,
 remove, more) get no tooltip at all. Don't: use an icon button for a primary action; stack more
 than three in a row without grouping; invent an icon for a concept that has a label elsewhere.
 
@@ -444,7 +434,7 @@ playing: **static** 3-bar mark (no animation, no equaliser loop) + berry.500 tit
 primary elsewhere. The title/artist pair is the row's **only** secondary line and it carries data
 (`Halcyon Drift · 6:12`), never a status phrase or a caption (R1, R5).
 Keyboard: roving tabindex, `↑/↓`, `Home/End`, `Enter` play, `Shift+Enter` play next,
-`Ctrl/Cmd+Enter` queue. On Android the same data becomes a 64 dp row with 56 dp artwork.
+`Ctrl/Cmd+Enter` queue.
 Do: keep duration right-aligned in a fixed-width mono column. Don't: colour a row by file format;
 animate the playing indicator (it is static and must survive reduced motion unchanged); put a
 sentence or a micro-label inside a cell; use `:hover` to reveal the only path to "remove".
@@ -459,7 +449,7 @@ States: rest, hover (artwork scale 1.02 + play affordance visible; disabled unde
 focus-within (ring on the whole card, play affordance visible), selected (2 px berry.400 outline),
 loading (skeleton block, same aspect).
 Do: make the whole card one link, with the play button as a nested button (`stopPropagation`).
-Don't: hide the play affordance on touch; crop the artwork to a circle; overlay text on artwork.
+Don't: crop the artwork to a circle; overlay text on artwork.
 
 ### 7.7 Badge / chip
 
@@ -467,7 +457,7 @@ Badge (read-only status): height 20, radius `pill`, padding-x 8, `label-md`, bg 
 text `text.secondary`. Semantic variants add a 6 px dot or a 14 px icon and use the semantic text
 colour on the same neutral background — never a filled red/green pill.
 Tones: neutral, success, warning, danger, info, berry (active filter), teal (offline).
-Chip (interactive filter): height 28 desktop / 32 Android, radius `pill`, border `border.strong`,
+Chip (interactive filter): height 28, radius `pill`, border `border.strong`,
 text `text.secondary`; selected: `surface.overlay` bg, 1 px berry.400 border, text primary, leading
 check icon.
 Do: keep one tone per meaning and the word count at two or fewer. Don't: use a badge as a button;
@@ -490,7 +480,7 @@ Indeterminate: a 35 % violet fill travelling with `duration.base` `linear` **onl
 request is in flight**, `aria-valuetext="Processing"`; it stops with the operation and is never a
 loop on an idle screen. A static spec render draws it as a fixed 35 % fill.
 
-Waveform seek (now playing; M4 gets real peaks): bar width 3, gap 2, min height 2, played
+Waveform seek (the player bar; real peaks arrive in M4): bar width 3, gap 2, min height 2, played
 `berry.500`, unplayed `teal.500` at 40 % opacity. The waveform is `aria-hidden` decoration drawn
 *inside* a 44 px-high range input; keyboard and screen-reader behaviour come from the range, and
 the drawn bars never imply peak accuracy until audio analysis lands.
@@ -504,8 +494,8 @@ Anatomy: 40 px file/artwork tile or format icon · filename (`title-sm`, truncat
 tooltip) · meta line (`numeric-md` 11–13, data only: `FLAC · 34.2 MB` then
 `182.4 MB / 412.8 MB · 44 %`) · state indicator (icon or dot + at most one word) · progress bar
 (violet) · actions (pause/resume, retry, remove) · duplicate link.
-Height 72 desktop, 80 Android (touch actions).
-States: `queued`, `hashing`, `uploading`, `paused`, `waiting for Wi-Fi` (Android), `retrying`
+Height 72.
+States: `queued`, `hashing`, `uploading`, `paused`, `retrying`
 (`Retrying · 8 s`), `processing` (indeterminate bar, `Processing`), `done` (success check + Open),
 `failed` (one danger line ≤ 12 words + Retry/Remove icon buttons), `duplicate` (neutral
 `Already in library` + Open), `cancelled`.
@@ -519,23 +509,20 @@ failed row (a codec roadmap is documentation, not a row).
 Anatomy: 20 px icon · message (`body-md`, **one line, ≤ 4 words**) · optional action (text button,
 a verb) · dismiss. No subtext, no secondary line, no detail sentence — the durable record lives in
 the import results, not in the toast (R1).
-Position: desktop bottom-left, 24 px above the player bar, 16 px from the edge; Android above the
-mini player, full width minus 16 px gutters. Surface `overlay`, 1 px `border.subtle`, shadow 2,
-radius `md`, padding `space.3 space.4`, z `toast`.
+Position: bottom-left, 24 px above the player bar, 16 px from the edge. Surface `overlay`, 1 px
+`border.subtle`, shadow 2, radius `md`, padding `space.3 space.4`, z `toast`.
 Timing: 6 s default, 8 s with an action, **errors persist** until dismissed. Max one visible,
 queued behind it, 3 s minimum between.
 A11y: `role="status"`, `aria-live="polite"`; destructive confirmations never live only here.
-Do: offer Undo for reversible actions (remove download, clear queue, metadata save); keep the
+Do: offer Undo for reversible actions (clear queue, metadata save); keep the
 message to the name of the outcome (`Upload complete`). Don't: toast an error that needs a
 decision; toast upload progress (the drawer owns it); stack them; write a second line.
 
-### 7.11 Modal and bottom sheet
+### 7.11 Modal
 
-Modal (desktop): max-width 560, padding `space.6`, radius `lg`, surface `overlay`, border
+Modal: max-width 560, padding `space.6`, radius `lg`, surface `overlay`, border
 `border.subtle`, shadow 3, scrim `color.scrim.modal`. Title `title-lg`, actions right-aligned (safe
 on the left, destructive on the right). Focus trap, `Esc`, restore focus.
-Sheet (Android): full-bleed, top radius `xl`, handle 36×4 `border.strong` centred 12 px below the
-top, max height 90 %, drag-to-dismiss only for non-destructive content, safe-area bottom padding.
 States: enter `decelerate` 220, exit `accelerate` 140; reduced motion = instant.
 
 **Body: data or nothing.** A modal has a title, then either a field set, a list, or a single data
@@ -543,7 +530,7 @@ line (a filename, a count, bytes). It never has an explanatory paragraph, and it
 the title in a sentence. A destructive confirm names the object and the count — `Delete 3 tracks`
 — and nothing else (R1).
 Do: one overlay at a time; keep the body to data the user must see to decide. Don't: nest modals;
-put a form in a toast; dismiss a sheet on a scrim tap when it holds unsaved edits; write a body
+put a form in a toast; dismiss a modal on a scrim tap when it holds unsaved edits; write a body
 paragraph to justify the dialog.
 
 ### 7.12 Empty state
@@ -581,18 +568,17 @@ Anatomy: label (`body-md`, primary) · switch (track 36×20, thumb 16, radius pi
 on-accent? **no** — thumb is `text.primary`, track is berry.500; off: track `border.strong`, thumb
 `text.secondary`). No description line under the label: the label names the setting, the current
 state shows the value (R1).
-Hit area 48 high on Android; the whole row is tappable on both platforms.
+Hit area 48 high.
 States: on, off, hover (track lightens one step), focus-visible (ring around the track), disabled
-(38 %), pending (thumb shows a 12 px spinner while the server call is in flight — Android only,
-because writes are online-only).
+(38 %), pending (thumb shows a 12 px spinner while the server call is in flight).
 Do: persist immediately and confirm with no toast; use for settings only. Don't: use a switch for
 an action ("Upload"), for a multi-choice, or as a tri-state; add helper copy.
 
 ### 7.15 Transport mode button (shuffle, repeat)
 
-Anatomy: the 48 dp IconButton box with a 20 dp Lucide glyph — `shuffle`, `repeat` or `repeat-1`.
+Anatomy: the 48 px IconButton box with a 20 px Lucide glyph — `shuffle`, `repeat` or `repeat-1`.
 Same geometry as the previous/next buttons beside it, so enabling the mode did not reflow the
-transport (`DESIGN.md` §5.6).
+transport (`DESIGN.md` §5.5).
 States: rest (`text.secondary` glyph, no fill), active (`aria-selected`; berry.400 glyph — colour
 reinforces the state, never carries it alone), pressed (raised bg), focus-visible (ring),
 disabled (38 % `text.disabled`, used only where a mode does not exist).
@@ -604,56 +590,41 @@ a toast, or hide the control when the mode is off.
 
 ---
 
-## 8. Platform mapping
+## 8. Token mapping
 
-The desktop reads CSS custom properties; React Native reads `theme` from
-`apps/mobile/src/design/theme.ts`, which is the only adapter between `tokens.g.ts` and a style
-object. A component in either client uses the semantic token — never a primitive, never a literal.
+The renderer imports `packages/design-tokens/dist/tokens.css` once, at the app root, and reads the
+custom properties from the generated file. A component uses the semantic token — never a
+primitive, never a literal.
 
-| Token | CSS custom property | React Native |
+| Token | CSS custom property | Where the renderer uses it |
 | --- | --- | --- |
-| `color.surface.canvas` | `--color-surface-canvas` | `theme.color.surface.canvas` (screen background, tab shell, `app.config.js` `backgroundColor`) |
-| `color.surface.default` | `--color-surface-default` | `theme.color.surface.default` (inputs, cards) |
-| `color.surface.raised` | `--color-surface-raised` | `theme.color.surface.raised` (pressed rows, sheet, banner) |
-| `color.surface.overlay` | `--color-surface-overlay` | `theme.color.surface.overlay` (focused input, selected chip) |
-| `color.surface.sunken` | `--color-surface-sunken` | `theme.color.surface.sunken` (bottom nav) |
-| `color.text.primary` | `--color-text-primary` | `theme.color.text.primary` or `tone="primary"` on `BerryText` |
-| `color.text.secondary` | `--color-text-secondary` | `tone="secondary"` |
-| `color.accent.berry.500` | `--color-accent-berry-500` | `theme.color.accent.berry[500]` (active tab, playhead) |
-| `color.text.on-accent` | `--color-text-on-accent` | `theme.color.text.onAccent` (label on a berry fill) |
-| `color.semantic.danger` | `--color-semantic-danger` | `tone="danger"` / `theme.color.semantic.danger` |
-| `color.border.subtle` | `--color-border-subtle` | `theme.color.border.subtle` (hairline, `Divider`) |
-| `color.border.control` | `--color-border-control` | `theme.component.input.border` |
-| `color.artwork.1`–`6` | `--color-artwork-1` … | `ArtworkMonogram` picks deterministically; never a gradient |
-| `radius.pill` | `--radius-pill` | `theme.radius.pill` |
-| `radius.md` (10) | `--radius-md` | `theme.radius.md` (album artwork, sheet header) |
-| `radius.xs` (4) | `--radius-xs` | `theme.radius.xs` (hints, tiny blocks) |
-| `space.4` (16) | `--space-4` | `theme.space[4]` (gutter is `theme.layout.mobile.screenGutter`) |
-| `typography.body-md` | `.t-body-md` | `theme.type.bodyMd` through `<BerryText variant="bodyMd">` |
-| `typography.label-xs` | `.t-label-xs` | `theme.type.labelXs` (uppercase already applied) |
-| `typography.numeric-md` | `.t-numeric-md` | `theme.type.numericMd` (`fontVariant: tabular-nums`, mono family) |
-| `shadow.2` | `--shadow-2` | `theme.shadow[2]` as a `boxShadow` string — overlays only, Android New Architecture |
-| `motion.duration.base` | `--motion-duration-base` | `theme.motion.duration.base` (ms) |
-| `motion.easing.standard` | `--motion-easing-standard` | `theme.motion.easing.standard` (`[0.2, 0, 0, 1]` for `Easing.bezier`) |
-| `size.control.md` (36) | `--size-control-md` | `theme.size.control.md` |
-| `size.control.lg` (44) | `--size-control-lg` | `Button` `size="lg"` — the Android default |
-| `size.touch-target-min` (48) | `--size-touch-target-min` | `IconButton` hit area (`minWidth`/`minHeight`) |
-| `layout.mobile.bottom-nav-height` | `--layout-mobile-bottom-nav-height` | `BottomNav` height, plus the safe-area inset |
-| `z.modal` (40) | `--z-modal` | the `Sheet`/`Modal` layer (system-managed) |
-
-React Native differences that are deliberate, not drift:
-
-- **Fonts.** `tokens.json` names a stack; React Native takes one family per style. `theme.ts`
-  resolves `sans` to the platform system family and `numeric` to the platform monospace family,
-  which is what the mockup renders on a host without the display face. Bundling a face is an
-  `expo-font` change plus one line in `theme.ts`.
-- **Letter spacing.** Authored in `em`, resolved to dp against the type size by the generator, so
-  `label-xs` renders at 0.66 dp.
-- **Elevation.** `shadow.*` is a neutral `boxShadow`; Android has no coloured shadow and no glow
-  (R3). Rows separate with `border.subtle`, not with elevation.
-- **Press feedback.** Android uses the platform ripple plus the pressed-row fill
-  (`surface.raised`); there is no hover state. The focus ring (`component.focus-ring`) is drawn on
-  the web harness for keyboard traversal.
+| `color.surface.canvas` | `--color-surface-canvas` | route background, gate backdrop |
+| `color.surface.default` | `--color-surface-default` | inputs, cards, sidebar |
+| `color.surface.raised` | `--color-surface-raised` | hovered rows, menus, upload rows |
+| `color.surface.overlay` | `--color-surface-overlay` | modal, focused input, selected chip |
+| `color.surface.sunken` | `--color-surface-sunken` | player bar |
+| `color.text.primary` | `--color-text-primary` | titles, row labels, values |
+| `color.text.secondary` | `--color-text-secondary` | metadata, artist lines, nav labels at rest |
+| `color.accent.berry.500` | `--color-accent-berry-500` | primary fill, active nav rule, playhead |
+| `color.text.on-accent` | `--color-text-on-accent` | label on a berry fill |
+| `color.semantic.danger` | `--color-semantic-danger` | destructive fill, field errors, failed upload rows |
+| `color.border.subtle` | `--color-border-subtle` | hairlines, table dividers, card outlines |
+| `color.border.control` | `--color-border-control` | input and control outlines |
+| `color.artwork.1`–`6` | `--color-artwork-1` … | cover placeholder picks deterministically; never a gradient |
+| `radius.pill` | `--radius-pill` | buttons, chips, badges, progress track |
+| `radius.md` (10) | `--radius-md` | album artwork, modal |
+| `radius.xs` (4) | `--radius-xs` | row artwork, skeleton blocks |
+| `space.4` (16) | `--space-4` | cell padding, button padding-x, grid gap |
+| `typography.body-md` | `.t-body-md` | default UI text, table cells, menu items |
+| `typography.label-xs` | `.t-label-xs` | sticky table headers, section eyebrows (uppercase already applied) |
+| `typography.numeric-md` | `.t-numeric-md` | durations, bitrates, sizes, counts (`font-variant-numeric: tabular-nums`, mono family) |
+| `shadow.2` | `--shadow-2` | menu, toast and drawer elevation — overlays only |
+| `motion.duration.base` | `--motion-duration-base` | drawer and panel transitions |
+| `motion.easing.standard` | `--motion-easing-standard` | transform, size, route |
+| `size.control.md` (36) | `--size-control-md` | input and button height |
+| `size.control.lg` (44) | `--size-control-lg` | the primary CTA of a screen and the album play button |
+| `size.touch-target-min` (48) | `--size-touch-target-min` | the hit area around a transport or seek control |
+| `z.modal` (40) | `--z-modal` | the modal layer |
 
 Cover placeholders map to the flat `color.artwork.*` tokens; there is no gradient mapping because
 there is no gradient token.
@@ -662,26 +633,24 @@ there is no gradient token.
 
 ## 9. Iconography
 
-- **Set:** [Lucide](https://lucide.dev) (ISC/MIT). React Native imports
-  `lucide-react-native` (over `react-native-svg`), which is the same geometry as the desktop's
-  vendored SVG source; no runtime download, no icon font.
+- **Set:** [Lucide](https://lucide.dev) (ISC/MIT), vendored as SVG source in the renderer; no
+  runtime download, no icon font.
 - **Grid:** 24×24 viewBox, stroke only (`fill="none"`), `stroke="currentColor"`,
   `stroke-linecap="round"`, `stroke-linejoin="round"`.
-- **Stroke:** rendered at 20 px on desktop and Android, the source `stroke-width` is **1.8** in the
+- **Stroke:** rendered at 20 px, the source `stroke-width` is **1.8** in the
   24 viewBox so the painted stroke is 1.5 px (1.8 × 20/24). At 16 px use 2.0; at 24 px use 1.5.
   Never scale a 20 px icon by CSS transform to fake another size.
 - **Sizes:** `size.icon.sm` 16 (inline with 11–13 px text), `md` 20 (default: nav, buttons, rows),
-  `lg` 24 (Android bottom nav, player transport secondary), `xl` 32 (empty states).
+  `lg` 24 (player transport secondary), `xl` 32 (empty states).
 - **Colour:** always `currentColor` from the surrounding text token. An icon never has its own
   colour except the playing indicator, the active nav rule and semantic status icons.
 - **Exceptions, and why:** (1) the brand mark is a custom two-shape SVG filled flat
   `accent.berry.500`; (2) the play/pause glyph is a filled custom shape — Lucide's stroke triangle
-  at 20 px reads light next to a 56 px berry circle; (3) the 3-bar playing indicator is a CSS/RN
-  primitive, **static** (no animation), not an icon; (4) Android notification and system chrome
-  icons come from Material Symbols because the OS renders them itself; (5) the waveform is data,
+  at 20 px reads light next to a 56 px berry circle; (3) the 3-bar playing indicator is a CSS
+  primitive, **static** (no animation), not an icon; (4) the waveform is data,
   never an icon.
-- **Labels:** an icon-only control requires `aria-label` (desktop) / `accessibilityLabel` (Android).
-  A desktop tooltip is a discovery aid for a **non-conventional** glyph only, ≤ 4 words, and never
+- **Labels:** an icon-only control requires `aria-label`.
+  A tooltip is a discovery aid for a **non-conventional** glyph only, ≤ 4 words, and never
   an explanation of the control (R2, `DESIGN.md` §7 copy budget). Conventional actions get no
   tooltip. In the sidebar, icon + label are always both present.
 
@@ -695,10 +664,9 @@ there is no gradient token.
 | Player bar / upload row / review card | 56 (`size.artwork.row`) | `sm` 6 | |
 | Album card | 168 (`size.artwork.card`) | `md` 10 | grid column, fluid to 200 |
 | Album detail header | 240 (`size.artwork.detail`) | `lg` 14 | fixed, does not scale with viewport |
-| Now playing (Android) | `min(100vw − 32, 360)` | `lg` 14 | layout-derived, not a token; documented in `DESIGN.md` §9.2 |
 
-The API exposes one cover per track (`GET /tracks/{id}/cover`). Clients decode once, cache the
-decoded bitmap, and downscale per target size in memory (plus on disk on Android for offline).
+The API exposes one cover per track (`GET /tracks/{id}/cover`). The renderer decodes once, caches
+the decoded bitmap, and downscales per target size in memory.
 There is no size query parameter and no per-size request — the client owns rendering sizes.
 
 **Fallback artwork:** a flat `color.artwork.1`–`6` tile — assigned by a stable hash of the album
@@ -715,33 +683,29 @@ is the user's.
 
 ## 11. Definition of done for a new component
 
-A component is not merged until all thirteen are true.
+A component is not merged until all twelve are true.
 
 1. **States:** rest, hover, focus-visible, pressed, disabled, loading (where applicable), empty,
-   error — each rendered in Storybook (desktop) / a widget gallery page (Android).
-2. **Both platforms:** one React implementation for the desktop and one for React Native, or a written reason
-   why the component is single-platform, approved in review.
-3. **Token-only:** no hex, rgb, px length, ms, or shadow literal outside `tokens.css`. The lint
+   error — each rendered in Storybook.
+2. **Token-only:** no hex, rgb, px length, ms, or shadow literal outside `tokens.css`. The lint
    rule passes with no suppression.
-4. **Semantic wiring:** the component reads `component.*` tokens (or `color.text.*` where no
+3. **Semantic wiring:** the component reads `component.*` tokens (or `color.text.*` where no
    component token exists), never primitives directly.
-5. **Keyboard:** every interactive element is reachable and operable by keyboard, with a visible
+4. **Keyboard:** every interactive element is reachable and operable by keyboard, with a visible
    ring that is not clipped by `overflow: hidden`.
-6. **Screen reader:** a name, a role, a state; `aria-live` only where a change must be announced;
+5. **Screen reader:** a name, a role, a state; `aria-live` only where a change must be announced;
    no announcement storms from progress ticks.
-7. **Contrast:** every text/background pair it can produce is in the §2.3 table and passes, or the
+6. **Contrast:** every text/background pair it can produce is in the §2.3 table and passes, or the
    combination is explicitly forbidden in code (not just in the docs).
-8. **Reduced motion:** verified with the OS setting on; nothing disappears when durations are 0.
-9. **Zoom/text scale:** verified at 200 % browser zoom (desktop) and 2.0 font scale (Android)
-   without clipping or overlap.
-10. **Copy:** every string is in `en.json` (`i18n` from day one, `ARCHITECTURE.md` §10) and follows
-    `DESIGN.md` §7 — no hard-coded English in the component.
-11. **Golden test:** a Playwright screenshot of the state matrix from the desktop and from the
-    React Native web export, committed,
+7. **Reduced motion:** verified with the OS setting on; nothing disappears when durations are 0.
+8. **Zoom/text scale:** verified at 200 % browser zoom without clipping or overlap.
+9. **Copy:** every string is in `en.json` (`i18n` from day one, `ARCHITECTURE.md` §10) and follows
+   `DESIGN.md` §7 — no hard-coded English in the component.
+10. **Golden test:** a Playwright screenshot of the state matrix from the desktop, committed
     with the theme pinned; diffs require an explicit update commit.
-12. **Docs:** the component's row in this section is updated if anatomy, sizes or states changed —
+11. **Docs:** the component's row in this section is updated if anatomy, sizes or states changed —
     the same PR, because a design system that lags the code is just a colour palette.
-13. **Conforms to R1–R5** (`DESIGN.md` §1.1): no gradients, glow, shimmer or pulse; no helper
+12. **Conforms to R1–R5** (`DESIGN.md` §1.1): no gradients, glow, shimmer or pulse; no helper
     text, subtext or explanatory paragraph on screen; every visible string within the §7 copy
     budget; one accent and one filled primary per screen; icon-only with an accessible name where
     the action is conventional.
@@ -751,11 +715,11 @@ A component is not merged until all thirteen are true.
 ## 12. Changing the system
 
 - New token: add to `tokens.json`, rebuild, use it. No ADR.
-- Rename or remove a token: ADR + codemod + a release note, because two independently shipped
-  clients consume it.
+- Rename or remove a token: ADR + codemod + a release note, because the shipped renderer consumes
+  it.
 - New component: proposal in an issue with the anatomy drawn in ASCII, then the §11 checklist.
 - New colour, radius, duration or spacing step: needs a stated use case that the existing scale
   cannot express. "It looked better" is not one; `space.5` is not a rounding error to fix.
 - Escape hatches (`platform.*` in `tokens.json`) are for genuine platform differences only, and
-  every addition must be justified in this file's §8. There are currently three: desktop density,
-  desktop navigation shape, Android navigation shape.
+  every addition must be justified in this file's §8. There is currently one: `platform.desktop`
+  (density, scrollbar, navigation shape).

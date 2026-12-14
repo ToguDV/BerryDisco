@@ -11,8 +11,8 @@
 ## 1. Context
 
 BerryDisco is a **single-user, self-hosted music server**. A user runs one backend inside Docker
-on a machine they control (NAS, VPS, Raspberry Pi 5), points a client at it, uploads audio, and
-plays it back from two native clients: an Electron desktop app and an Android app.
+on a machine they control (NAS, VPS, Raspberry Pi 5), points the client at it, uploads audio, and
+plays it back from the Electron desktop client.
 
 The product exists because the closest prior art, Navidrome, is excellent at scanning an
 existing library and poor at *acquiring* one: it has no client-side upload, no playback
@@ -29,12 +29,12 @@ C4Context
 
   Rel(owner, proxy, "HTTPS")
   Rel(proxy, berry, "HTTP :8080", "loopback network")
-  Rel(owner, berry, "Uses via Electron / Android clients")
+  Rel(owner, berry, "Uses via the Electron desktop client")
   Rel(berry, discogs, "Enriches tags", "HTTPS, optional")
 ```
 
-Scope note: the clients are *also* BerryDisco, but they are stateless consumers of the HTTP
-API below. Nothing about the library lives only on a phone.
+Scope note: the client is *also* BerryDisco, but it is a stateless consumer of the HTTP
+API below. Nothing about the library lives only on the desktop.
 
 **Non-goals** (deliberate, see `docs/product/PRODUCT_SPEC.md` §4): multi-tenancy, sharing with
 friends, social features, live radio streams, podcast/audiobook management, a web UI.
@@ -49,10 +49,10 @@ Ranked, because they explain almost every decision that follows.
 | --- | --- | --- |
 | D1 | **Self-hosting must stay boring.** One `docker compose up`, no Redis/Kafka/S3, no cloud account. | Postgres is the only stateful service. Job queue lives in Postgres. Files live on a bind mount. ([ADR-0003](adr/0003-postgres-only-state.md)) |
 | D2 | **Uploading from the client is the differentiator.** | Import is a first-class server pipeline with resumable uploads and per-file job state, not an admin-only folder scan. |
-| D3 | **Two clients must not diverge.** | Contract-first: one OpenAPI document generates the TypeScript types both React clients consume. One `tokens.json` generates the CSS and TypeScript themes. ([ADR-0014](adr/0014-contract-source.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
+| D3 | **The client must not drift from the contract.** | Contract-first: one OpenAPI document generates the TypeScript types the client consumes and the route table it calls. One `tokens.json` generates the CSS the renderer imports. ([ADR-0014](adr/0014-contract-source.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
 | D4 | **Playback must start fast over a home uplink.** | Direct playback from the original file with HTTP `Range`; transcoding is a cache, never a proxy-only path. ([ADR-0005](adr/0005-audio-storage-and-streaming.md)) |
 | D5 | **The library is the user's data, not ours.** | Original files stay in their human-readable layout on disk; database is a rebuildable index. Every table can be reconstructed by rescanning `data/library`. |
-| D6 | **Solo-maintainable.** | TypeScript everywhere: the server, the desktop renderer and the Android client share one language, one contract generator and one token pipeline. ([ADR-0002](adr/0002-backend-runtime.md), [ADR-0018](adr/0018-react-native-client.md)) |
+| D6 | **Solo-maintainable.** | One TypeScript client. The server and the desktop app share one language, one contract generator and one token pipeline. ([ADR-0002](adr/0002-backend-runtime.md), [ADR-0023](adr/0023-desktop-only-client.md)) |
 
 ---
 
@@ -72,13 +72,10 @@ C4Container
   }
 
   Container(desktop, "desktop", "Electron 3x · React 19", "Library browser, uploader, player")
-  Container(mobile, "mobile", "React Native · Expo · Android", "Library browser, uploader, player")
   System_Ext(proxy, "Caddy", "TLS + reverse proxy")
 
   Rel(owner, desktop, "Uses")
-  Rel(owner, mobile, "Uses")
   Rel(desktop, proxy, "HTTPS + Range")
-  Rel(mobile, proxy, "HTTPS + Range")
   Rel(proxy, api, "http://api:8080")
   Rel(api, db, "SQL (drizzle)")
   Rel(api, files, "read original · write inbox")
@@ -105,11 +102,10 @@ berrydisco/
 ├── apps/
 │   ├── api/                 Fastify HTTP server            (pnpm workspace)
 │   ├── worker/              pg-boss consumers              (pnpm workspace)
-│   ├── desktop/             Electron: main / preload / renderer
-│   └── mobile/              Expo / React Native app (own pnpm workspace)
+│   └── desktop/             Electron: main / preload / renderer
 ├── packages/
 │   ├── contracts/           generated TS types + request Zod schemas; IPC contract
-│   ├── design-tokens/       tokens.json → tokens.css + tokens.g.ts
+│   ├── design-tokens/       tokens.json → dist/tokens.css + dist/tokens.json
 │   ├── db/                  Drizzle schema, migrations, pg-boss queues, UUIDv7
 │   ├── auth/                Argon2id hashing, password policy, single-user bootstrap
 │   ├── fs/                  path policy, sanitisation, container detection, hashing
@@ -121,19 +117,19 @@ berrydisco/
 └── scripts/                 dev bootstrap, contract generation, release helpers
 ```
 
-Toolchain: **pnpm workspaces + Turborepo** for the server/desktop graph. `apps/mobile` is a
-separate pnpm workspace with a hoisted install (`pnpm --dir apps/mobile install`), because Metro
-resolves packages by walking `node_modules` and a hoisted per-app tree is the layout Expo supports
-without a custom resolver. It consumes the repository's generated artefacts as committed files
-(`src/api/schema.g.ts`, `src/design/tokens.g.ts`) rather than as workspace imports. Rationale:
-[ADR-0001](adr/0001-monorepo-and-toolchain.md), [ADR-0018](adr/0018-react-native-client.md).
+Toolchain: **pnpm workspaces**, one install and one lockfile at the repository root for `apps/*`
+and `packages/*`. There is no task runner ([ADR-0001](adr/0001-monorepo-and-toolchain.md) carries
+the no-task-runner amendment). The client consumes the generated artefacts as committed files —
+`apps/desktop/src/main/api-paths.g.ts` for the route table and `packages/contracts/src/generated/openapi.d.ts`
+for the types — rather than regenerating them at build time ([ADR-0014](adr/0014-contract-source.md),
+[ADR-0023](adr/0023-desktop-only-client.md)).
 
 Dependency direction is a test, not a promise: [`packages/test-utils/src/layering.test.ts`](../packages/test-utils/src/layering.test.ts)
-fails if a package reaches into an application, if one application reaches into another, or if
-anything outside `apps/mobile` reaches into the mobile workspace. There is no `turbo` in this
-repository ([ADR-0001](adr/0001-monorepo-and-toolchain.md) carries the no-task-runner amendment)
-and no eslint boundary rule, so before that test existed the rule was stated here and enforced
-nowhere — `packages/test-utils` imported `apps/api/src/lib/auth.ts` for four milestones.
+fails if a package reaches into an application or if one application reaches into another. There is
+no `turbo` in this repository ([ADR-0001](adr/0001-monorepo-and-toolchain.md) carries the
+no-task-runner amendment) and no eslint boundary rule, so before that test existed the rule was
+stated here and enforced nowhere — `packages/test-utils` imported `apps/api/src/lib/auth.ts` for
+four milestones.
 
 ```
 apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens
@@ -142,8 +138,8 @@ packages/db → packages/contracts      (shared enums, error codes)
 packages/*  →  packages/config, packages/test-utils
 ```
 
-`apps/desktop` and `apps/mobile` never import from `apps/api`. Shared behaviour is expressed
-either in `packages/contracts` (shapes) or in the HTTP contract (behaviour).
+`apps/desktop` never imports from `apps/api`. Shared behaviour is expressed either in
+`packages/contracts` (shapes) or in the HTTP contract (behaviour).
 
 ---
 
@@ -175,7 +171,7 @@ Rules that keep this maintainable:
 ```mermaid
 sequenceDiagram
   autonumber
-  participant C as Client (Electron/Android)
+  participant C as Client (desktop)
   participant A as api
   participant F as data volume
   participant Q as pg-boss (postgres)
@@ -210,13 +206,13 @@ endpoint exists for scripts (`POST /imports`), documented as such.
 `GET /tracks/{id}/stream` serves the **original file** with:
 
 - `Accept-Ranges: bytes`, honoring `Range` (`206 Partial Content`) — required for seeking and
-  for ExoPlayer/Chromium to start playback before the whole file arrives.
+  for the renderer (Chromium) to start playback before the whole file arrives.
 - `Content-Type` from the stored container (`audio/flac`, `audio/mpeg`, `audio/ogg`, …).
 - `ETag: "<sha256-prefix>"` + `Cache-Control: private, max-age=0, must-revalidate` so clients can
   revalidate cheaply.
 - `Content-Disposition: inline`; a separate `/download` endpoint sets `attachment`.
 
-Codecs the clients cannot decode natively (ALAC, APE, WMA, DSD) go through a **transcode cache**
+Codecs the client cannot decode natively (ALAC, APE, WMA, DSD) go through a **transcode cache**
 (M4, [ADR-0021](adr/0021-transcode-cache.md)): the worker's `media.derivative` job produces
 `derived/transcode/{sha256}/{profile}.{ext}` and `GET /tracks/{id}/stream` serves that file with the
 same Range/ETag machinery when it exists. There is no live streaming transcode: a missing
@@ -535,7 +531,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Media | `GET /tracks/{id}/stream`, `HEAD /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres`, `PATCH /genres/{id}` |
 | Upload | `POST /uploads`, `GET /uploads/{id}`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
-| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `DELETE /playlists/{id}/items/{itemId}`, `POST /playlists/mutations` (offline queue replay, M3) — manual and smart playlists share one table and one surface |
+| Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `DELETE /playlists/{id}/items/{itemId}`, `POST /playlists/mutations` (batched, ordered, idempotent replay, M3) — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
 | Organise | `GET /library/organise/plan` (dry-run diff, nothing moves), `POST /library/organise/apply` (explicit `confirm`, enqueues `library.organise`; the worker renames and updates `tracks.file_path`) |
 | Playback | `POST /playback/events`, `GET /server/playback` |
@@ -607,117 +603,50 @@ phase (`berry:auto-update:changed`, read at mount over `berry:auto-update:get`) 
 Settings → Updates row — no signature behaviour changes, and builds remain unsigned until the
 owner's deferred certificates exist.
 
-### 8.2 React Native (`apps/mobile`)
+### 8.2 Shared UI contract
 
-Layered by feature
-(`src/features/{library,auth,settings,player,playlists,upload,telemetry,recommendations,search,stats,downloads}`),
-each with `data / domain / presentation`, plus `app/` for the expo-router routes. TanStack Query
-owns server state, Zustand owns ephemeral state (the same split as the desktop renderer,
-AGENTS.md §5), expo-router owns navigation, `expo-audio` is the only audio module and sits behind
-the `AudioEngine` port, `expo-secure-store` holds the refresh token, `expo-sqlite` holds the
-durable queues (uploads, playlist edits and the `download_tracks` table) in one database file. Rationale and the rejected alternatives:
-[ADR-0018](adr/0018-react-native-client.md).
-
-| Folder | Owns |
-| --- | --- |
-| `app/**` | expo-router routes. `(tabs)` is the shell (failure banner, screen, mini player, 72 dp bottom nav); detail routes and the player are outside it so they render full-screen. Every route is a URL, which is what the screenshot harness navigates by. |
-| `src/api/{client,schema.g,smartRule}.ts` | `schema.g.ts` is generated from the contract and never edited; `client.ts` is the one HTTP client (bearer, single-flight refresh on `token_expired`, timeout, failure mapping); `smartRule.ts` is the hand-written codec for the one schema whose operand is a union. |
-| `src/core/{config,http,storage,errors,media}` | The server origin and the in-memory token gate, the keystore-backed secret store and the per-install device id, the error taxonomy mapped from the contract's `code` values plus the one failure surface, the cover repository and the codec allow-list. `storage/appDatabase.ts` is the one SQLite database and the migrations for every durable queue in it. |
-| `src/design/` | `tokens.g.ts` (generated), `theme.ts` (the only adapter from tokens to React Native units and platform font families), and the shared components: text, button, icon button, field, chip, app bar, nav, rows, skeleton, empty state, banners, badges, sheet, waveform seek, artwork. |
-| `src/i18n/` | `en.json`, the one string table (twelve namespaces, 189 leaves), and `index.ts`, which reads a dotted key: `t('settings.signOutDeviceTitle')`, with `{placeholder}` substitution. No provider, no hook, no locale switching — one locale at MVP, so a second one is a file, not a refactor (§10). `i18n.test.ts` proves resolution and substitution, asserts the table has no empty leaf, and scans the presentation folders the translation pass owns for a literal copy prop, a bare JSX text node or a key that is not in the table. |
-| `src/features/auth` | Probe/login/restore/refresh/logout in one repository. The access token never leaves `TokenGate`; `AuthSession` has no token field. Ten concurrent 401s produce one rotation. |
-| `src/features/library` | Entity projection of the contract, the formatting rules, cursor paging with first-occurrence dedupe, album ordering, and the browse screens. |
-| `src/features/player` | `domain/playerMachine.ts` (queue, transport, one telemetry record per listen — no widgets, no plugin), `domain/playerState.ts`, `domain/playOrder.ts` (the seeded shuffle order, the repeat rule and what "previous" means after a shuffle), `domain/resume.ts` (which `GET /server/playback` row is worth offering), `data/expoAudioEngine.ts` (the only file that imports `expo-audio`), `data/streamSource.ts` (the bearer header), `data/resumeApiRepository.ts`, `presentation/playback.ts` (the one machine per process). |
-| `src/features/playlists` | The contract's closed rule vocabulary plus the client-side check that runs before a request, the API repository, the optimistic reorder with rollback, the screens for manual and smart collections, and the offline queue: `domain/mutations.ts` (the operation set, the head batch, when a failure is queueable), `data/sqliteMutationQueue.ts` (the durable rows), `data/mutationReplay.ts` (one head batch, one key sealed at send, discard only on 200) and `presentation/mutationReplayRuntime.ts` (replay at launch and on foreground, plus the depth Settings shows). |
-| `src/features/recommendations` | The three M4 surfaces (`GET /recommendations/{radio,forgotten,discovery}`), the reason's visible name, and the two screens: the "For you" chip's two labelled lists and radio from a seed. |
-| `src/features/upload` | The resumable pipeline (`domain/uploadEngine.ts`, `data/sqliteUploadQueue.ts`, `data/apiUploadGateway.ts`), the device picker behind `domain/audioPicker.ts`, and the upload sheet. |
-| `src/features/telemetry` | Batched `POST /playback/events`: a bounded memory buffer (ten events or thirty seconds, 200 events / seven days), idempotent retries on ids created at record time, and no UI. |
-| `src/features/settings` | Server identity (`/server/info`), the capability gate (`useCapability`, the one place a surface asks whether the server has `search` or `stats.detail`), and the two sign-out paths. |
-| `src/features/search` | `GET /search` behind the `search` capability: the wire mapper for the three groups and their per-group cursors, the normalised query (`NFKC`, lower-cased, collapsed) that keys the cache, and the tab. Under two characters it sends nothing. |
-| `src/features/stats` | The three `stats.detail` rankings (`/server/stats/tracks`, `/albums`, `/artists`) as independent sections, each with its own failure and retry, and the design's thirty-play threshold (`Not enough plays yet`). Read-only: no counter is kept locally. |
-| `src/features/downloads` | Explicit offline audio: the `queued\|downloading\|ready\|failed` machine, the `download_tracks` table, the serial engine, least-recently-used eviction with the playing track pinned, the offline album projection marked `staleSince`, the resolver that prefers a `ready` local file over the stream, and the offline manager. Device adapters (`expo-sqlite`, `expo-file-system`) sit behind ports the Jest suites replace. |
-
-**Playback authentication.** `GET /tracks/{id}/stream` requires a bearer header.
-`expo-audio` accepts `AudioSource.headers`, so the engine is handed
-`{uri, headers: {Authorization}}` by `data/streamSource.ts`; there is no loopback proxy, and
-cleartext is denied everywhere including loopback. A plugin is given headers once, so a token that
-expires during a track cannot be swapped without reloading: `retry()` re-resolves the source with a
-fresh token, and the 900 s access lifetime bounds the exposure.
-
-**Queue and session.** `PlayerMachine` is created once per process (`presentation/playback.ts`) and
-mirrors into a Zustand store, so navigation and rebuilds cannot restart a track. Every listen
-produces exactly one telemetry record — on pause, on track change, on completion and on stop — and
-nothing else records a play.
-
-**Shuffle, repeat and resume.** `PlayerState` carries a play order over the queue's indexes: the
-identity permutation, or a seeded Fisher-Yates permutation with the playing row pinned first
-(`domain/playOrder.ts`). Next, Previous, end-of-track and removal all work on the order, so
-"previous" after a shuffle plays the row the user actually heard, and removing a track remaps the
-order instead of reshuffling the rest. Repeat is a transport rule (`off`, `all` wraps the order,
-`one` replays the row that ended without reloading it). A resume point is an offer, not an action:
-`GET /server/playback?trackId=` is asked after playback starts, the client ignores its own device and
-finished listens, and the offer is one button that seeks when pressed.
-
-**Generated artefacts.** `src/api/schema.g.ts` comes from `pnpm contract:types` and
-`src/design/tokens.g.ts` from `pnpm tokens`; both are committed and diffed by `pnpm verify`
-(ADR-0014, ADR-0009).
-
-**Verification without an emulator.** Jest covers the state machines, repositories and screens;
-`expo export --platform web` plus Playwright at 390 × 844 renders the shipping components through
-`react-native-web` and screenshots every screen next to the reference frames from
-`design/mockup.html`. `expo prebuild` + AGP's `processReleaseManifest` + `pnpm check:manifest` asserts
-the **merged** Android manifest, which is the only place a dependency's declared permission or
-exported component becomes visible. `docs/qa/TESTING.md` §8 owns the exact commands and the
-Android-only guarantees (foreground upload service, media notification and lock-screen session, the
-real `expo-sqlite` driver) that this host cannot verify.
-
-### 8.3 Shared UI contract
-
-Both clients consume the same design tokens and the same screen inventory. Where the platforms
-legitimately differ (density, navigation, gestures), `design/DESIGN.md` states the rule; where
-they must match (colour, type scale, spacing multiples, component states), `tokens.json` is
-normative and generated into both stacks — CSS for the desktop, TypeScript for React Native.
-([ADR-0009](adr/0009-design-token-pipeline.md))
+The desktop renderer is the only client, so it is the only consumer of the design tokens
+([ADR-0023](adr/0023-desktop-only-client.md)). `tokens.json` is normative and generates
+`packages/design-tokens/dist/tokens.css`, which the renderer imports once in `main.tsx`; no
+component or stylesheet writes a colour, spacing or duration by hand, and `design/DESIGN.md` states
+the layout rules while `design/DESIGN_SYSTEM.md` states the component specifications
+([ADR-0009](adr/0009-design-token-pipeline.md)).
 
 ---
 
 ## 9. State, sync and consistency
 
-**The server is authoritative. The only offline write is the playlist queue, and there is no CRDT.**
+**The server is authoritative. The desktop client is online-only, and there is no CRDT.**
 
-Justification: one user, one library, one source of truth. Two clients writing the same track
-concurrently is not a scenario worth engineering for; a lost write from an offline phone is.
-Therefore:
+Justification: one user, one library, one source of truth. Concurrent writes from two installations
+are not a scenario worth engineering for, and an offline queue would only invent a second copy of
+state to reconcile ([ADR-0007](adr/0007-client-state-and-offline.md),
+[ADR-0023](adr/0023-desktop-only-client.md)). Therefore:
 
-- Reads: clients cache (HTTP cache headers + local SQLite), revalidate, and may serve stale
-  metadata when offline — clearly marked (`staleSince`).
-- Writes (upload, tag edit, playlist edit, delete): **online-only**, except the M3 playlist queue.
-  If the server is unreachable the UI says so and offers retry; nothing else is silently queued.
-  `POST /playlists/mutations` (API §8.4) is the server half: one atomic, ordered batch per
-  `Idempotency-Key`, so a duplicate delivery applies nothing twice.
-- The mobile client persists the queue in the app's one SQLite database — the same file as the
-  upload queue, `playlist_mutations`, schema version 3 — and replays the head batch once at launch
-  and on every return to the foreground, under the key it stored when the first edit was queued
-  (`apps/mobile/src/features/playlists/domain/mutations.ts`). The batch is sealed before the request
-  goes out, and only the rows the request carried leave on a 200, so a response lost in flight
-  replays the same bytes and the server answers with its stored result, while an edit made after the
-  send — or the tail past the batch ceiling of 100 — moves to a fresh key and is applied on its own
-  replay. Reorder, add, remove and delete of an existing playlist are queued; a create and a rename
-  are not, because a create has no server id yet and a rename returns the playlist the screen
-  renders. The queue's depth is visible in Settings → Diagnostics while it is not empty.
+- Reads: the renderer caches in TanStack Query and revalidates with the server's ETags. The cache is
+  keyed by server ids, so it never shows an entity the server does not have; when the server is
+  unreachable the surface shows its failure state with a retry rather than a stale library.
+- Writes (upload, tag edit, playlist edit, delete): **online-only**. If the server is unreachable
+  the UI says so and offers retry; nothing is queued. `POST /playlists/mutations` (API §8.4) stays
+  in the contract as the server half — one atomic, ordered batch per `Idempotency-Key`, so a
+  duplicate delivery applies nothing twice — with no client behind it since the Android queue was
+  removed. The upload queue is not an exception: it persists in the main process so a quit or a
+  renderer reload resumes at the last acknowledged chunk, and every chunk still travels to the
+  server.
 - Playback telemetry is the one high-frequency write. Events are batched client-side (10 events
   or 30 s), retried with backoff, and de-duplicated server-side on
   `(deviceId, eventId)`. Losing a few events is acceptable; a blocked player is not.
 - Clock: the server stamps `startedAt`; the client sends its monotonic offset so a resumed
   session can be reconciled.
 
-Multi-device resume ("continue on your phone") is served by `GET /server/playback`: the latest
+Multi-device resume ("continue where you left off") is served by `GET /server/playback`: the latest
 event per `(deviceId, trackId)` pair, filtered by either id, newest first — no synchronisation
-protocol needed, because the append-only event log is already the shared state. The mobile player
-asks for the track it is about to start, ignores its own device and finished listens, and offers the
-position as one action ("Continue from 3:03") that seeks; every telemetry record carries
-`positionMs` so the next device has a position to offer. The
-`stats.detail` endpoints (`/server/stats/tracks|albums|artists|year-in-review`) aggregate the
+protocol needed, because the append-only event log is already the shared state. Each desktop
+installation is its own `deviceId`: the player asks for the track it is about to start, ignores its
+own device and finished listens, and offers the other installation's position as a one-shot toast
+("Continue from 3:03") that seeks when accepted; every telemetry record carries `positionMs` so the
+next installation has a position to offer. The `stats.detail` endpoints
+(`/server/stats/tracks|albums|artists|year-in-review`) aggregate the
 same log at read time; the artist identity is the credited performer with the album-artist
 fallback, matching `Track.artists`. Both are gated by the `stats.detail` / `playback.resume`
 capabilities in `/server/info`.
@@ -736,7 +665,7 @@ capabilities in `/server/info`.
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
 | **Performance targets** | Library browse p95 < 150 ms @ 2k tracks; stream TTFB < 300 ms on LAN; import throughput > 40 tracks/min on a Pi 5; desktop cold start < 2 s. Measured 2026-12-07 under 1 CPU / 1 GB per container: browse p95 27.9 ms and stream TTFB p95 3.2 ms on loopback ([`qa/LOAD_TEST.md`](qa/LOAD_TEST.md)); the Pi 5 import figure is still unmeasured; the desktop cold start is measured on one workstation, spawn→first harness IPC (see TESTING §7.4 for why that endpoint, not first paint) 475 ms median, first paint not measured. Method and the per-target table: `docs/qa/TESTING.md` §6. |
-| **i18n** | English at MVP, but no hard-coded user-facing strings in components. The mobile client ships the table: `apps/mobile/src/i18n/en.json` (twelve namespaces, 189 leaves) read through `t('dotted.key', params)` from `src/i18n/index.ts`, with no provider and no runtime locale switch, so a second locale is a file plus a lookup, not a refactor. `src/i18n/i18n.test.ts` is the gate: resolution and substitution, no empty leaf, and no literal copy left in the presentation folders the translation pass owns. The desktop renderer has no table yet — its copy lives in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`) rather than in components, and moving it into a locale file is a follow-up. |
+| **i18n** | English at MVP. The renderer keeps its user-facing copy in pure modules (`lib/upload-copy.ts`, `lib/upload-summary.ts`, `lib/errors.ts`) instead of inside components; there is no locale table yet, and moving that copy into one is the follow-up that makes a second locale a file plus a lookup rather than a refactor. |
 
 ---
 
@@ -747,7 +676,7 @@ capabilities in `/server/info`.
 | Users' libraries are messy (no tags, wrong years, duplicated albums) | Filename parsing as a tagged fallback, `PATCH /tracks` editing in-client, "needs review" collection driven by `metadata_confidence` |
 | Container file ownership / volume permission pain | Non-root UID documented, `PUID/PGID`-style env support, startup check that writes a probe file and fails with an actionable message |
 | Large FLAC libraries on a Pi | Streaming is I/O bound and unbuffered; transcode cache is opt-in per codec; rescan skips already-indexed paths and hashes only first-index/rebuild files |
-| API churn while clients lag behind | `/api/v1` frozen for MVP; server sends `capabilities` in `/server/info`; clients feature-gate on capabilities, not version strings |
+| API churn while the client lags behind | `/api/v1` frozen for MVP; server sends `capabilities` in `/server/info`; the client feature-gates on capabilities, not version strings |
 | Solo-dev scope creep into "Spotify clone" | Non-goals are written down and reviewed at each milestone exit |
 
 ## 12. Open questions
@@ -757,8 +686,9 @@ capabilities in `/server/info`.
 2. **Library scan roots** — how much of the self-hoster's existing folder structure to preserve
    when importing by scan rather than upload. Current answer: never move existing files, index
    in place.
-3. **Web client** — a read-only PWA would help "listen from the office", but it competes for
-   maintenance. Not before M4.
+3. **Second client** — a read-only browser player would help "listen from the office", but it
+   competes for maintenance with the desktop client and needs its own ADR covering web auth, the
+   CORS allow-list and hosting ([ADR-0023](adr/0023-desktop-only-client.md)). Not before M4.
 
 ---
 
@@ -766,16 +696,16 @@ capabilities in `/server/info`.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (pnpm workspaces; mobile installed separately; no task runner) | Accepted |
+| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (one pnpm install and one lockfile; no task runner) | Accepted (amended by 0023) |
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
 | [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted (amended by 0021) |
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
-| [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted |
+| [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted (amended by 0023) |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
-| [0009](adr/0009-design-token-pipeline.md) | One token source generating CSS and TypeScript | Accepted |
-| [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted |
+| [0009](adr/0009-design-token-pipeline.md) | One token source generating the renderer's CSS | Accepted (amended by 0023) |
+| [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted (amended by 0023) |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
 | [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |
@@ -783,10 +713,11 @@ capabilities in `/server/info`.
 | [0015](adr/0015-tag-writeback.md) | Tag write-back: hand-written per-format writer, atomic temp+rename, digest history | Accepted |
 | [0016](adr/0016-dart-client-generation.md) | Dart client generation: `swagger_parser`, plain DTOs, standalone Dio | Superseded by 0018 |
 | [0017](adr/0017-virtualised-upload-list.md) | Virtualised upload list in the desktop renderer | Accepted |
-| [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Accepted |
+| [0018](adr/0018-react-native-client.md) | React Native client: Expo, expo-router and a headless design gate | Superseded by 0023 |
 | [0019](adr/0019-track-deletion-semantics.md) | Track deletion from the clients: one batch route, files deleted on request | Accepted |
 | [0020](adr/0020-e2e-without-visible-windows.md) | Desktop E2E without visible windows: hidden-window seam, CI keeps `xvfb-run` | Accepted |
 | [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
 | [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
+| [0023](adr/0023-desktop-only-client.md) | Desktop-only client: the Android client, its jobs and its release asset are removed | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

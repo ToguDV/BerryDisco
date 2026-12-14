@@ -14,14 +14,11 @@ table. This file is the practical workflow.
 | Node | 22 LTS (`.nvmrc` pins it) | api, worker, desktop, tooling |
 | pnpm | 11+ | workspace install (`packageManager` field pins it) |
 | Docker + Compose v2 | current | Postgres for integration tests; local server |
-| Android SDK 35 + JDK 21 | only for a native build | `apps/mobile` (`expo prebuild` + Gradle); not needed for `typecheck`, Jest or the design gate |
 | Git | 2.40+ | worktrees, `--filter` workflows |
 
-`apps/mobile` is **not** a member of the root pnpm workspace: it has its own hoisted install
-(`pnpm --dir apps/mobile install`) because Metro resolves packages by walking `node_modules`
-(ADR-0018). `pnpm verify` covers the server and desktop graph; the mobile gates are separate
-commands (AGENTS.md §7). The design gate needs a Chromium download the first time:
-`pnpm --dir apps/mobile exec playwright install chromium`.
+Every workspace member (`apps/api`, `apps/desktop`, `apps/worker`, `packages/*`) is installed by
+the root `pnpm install`; there is one lockfile and `pnpm verify` covers the whole graph
+([ADR-0023](docs/adr/0023-desktop-only-client.md)).
 
 ## First setup
 
@@ -29,9 +26,8 @@ commands (AGENTS.md §7). The design gate needs a Chromium download the first ti
 git clone https://github.com/ToguDV/BerryDisco.git && cd BerryDisco
 pnpm install
 cp .env.example .env          # set DATABASE_URL to the localhost dev DB,
-                              # HOST=0.0.0.0 for a phone, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
-pnpm dev:mobile               # DB + migrations + API + worker, then Metro
-pnpm dev:desktop              # or: the same stack, then Electron + Vite
+                              # JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+pnpm dev:desktop              # DB + migrations + API + worker, then Electron + Vite
 pnpm dev:stop                 # when you are done
 
 # Granular, when you want the logs in your own terminals:
@@ -40,14 +36,12 @@ pnpm db:migrate
 pnpm dev:api                  # terminal 1
 pnpm dev:worker               # terminal 2
 pnpm dev:desktop:renderer     # terminal 3 (Electron + Vite)
-pnpm --dir apps/mobile install # once, separately (hoisted node_modules)
 ```
 
-Both `dev:` clients also sign you in. The script exports `ADMIN_EMAIL`, `ADMIN_PASSWORD` and the
-API address as dev-only defaults, so a cold start fills the connect and login forms and submits
-them itself, landing in the library with no taps
-([mobile](apps/mobile/src/core/config/devDefaults.ts),
-[desktop](apps/desktop/src/renderer/src/lib/dev-credentials.ts)). The client bundle reads them at
+The `dev:desktop` script also signs you in. It exports `ADMIN_EMAIL`, `ADMIN_PASSWORD` and the API
+address as dev-only defaults, so a cold start fills the connect and login forms and submits them
+itself, landing in the library without any input
+([desktop](apps/desktop/src/renderer/src/lib/dev-credentials.ts)). The client bundle reads them at
 start, the values are gated on a dev build, and any missing value turns the feature off — comment
 them out in `.env` (or run the client without the script) to walk the gate by hand. Never export
 them when building a release.
@@ -55,7 +49,7 @@ them when building a release.
 ## Daily commands
 
 ```bash
-pnpm verify                   # docs + contract (check + lint) + typecheck + lint + audit:test + tests
+pnpm verify                   # docs + contract (check + lint) + typecheck + lint + audit:test + test:security + tests
 pnpm lint                     # eslint
 pnpm typecheck                # tsc --noEmit across backend and desktop
 pnpm test:unit                # fast tests; packages/db migration/snapshot suites still need Postgres
@@ -79,10 +73,10 @@ lines/branches/functions/statements, plus per-glob floors for the security-criti
 `apps/api/src/domain/**` and the `Range`/`ETag` parser in `apps/api/src/routes/stream.ts`. It writes
 `coverage/` (gitignored: `text`, `json-summary` and `lcov`) and adds about 1 s of instrumentation
 to a 77 s run. The floors are measured values, not targets; raise them in the same commit as the
-tests that earn it. `pnpm test:e2e` is `test:e2e:desktop`: it packages the Electron app and runs the
-nine Playwright journeys, blocking in CI's `desktop-e2e` job. Locally it needs a display — CI uses
-`xvfb-run`; a host without it can point `DISPLAY` at an Xvfb in a container, which is what this
-repository's own Android-free CI setup assumes.
+tests that earn it. `pnpm test:e2e` is `test:e2e:desktop`: it packages the Electron app and runs
+the nineteen Playwright journeys, blocking in CI's `desktop-e2e` job. Locally it needs a display —
+CI uses `xvfb-run`; a host without it can point `DISPLAY` at an Xvfb in a container. The journeys
+run with the window forced hidden ([ADR-0020](docs/adr/0020-e2e-without-visible-windows.md)).
 
 ## Branches and commits
 
@@ -97,8 +91,7 @@ fix(desktop): keep upload progress across renderer reload
 docs(adr): record Postgres-only state decision
 ```
 
-Scopes: `api`, `worker`, `desktop`, `mobile`, `db`, `contracts`, `tokens`, `docs`, `design`,
-`deploy`, `ci`.
+Scopes: `api`, `worker`, `desktop`, `db`, `contracts`, `tokens`, `docs`, `design`, `deploy`, `ci`.
 
 ## Pull request checklist
 
@@ -106,16 +99,15 @@ Copy into the PR description and answer honestly:
 
 - [ ] Scope matches the linked milestone in [`docs/product/ROADMAP.md`](docs/product/ROADMAP.md); nothing extra
 - [ ] If it introduces a hard-to-reverse decision: ADR added (`docs/adr/NNNN-…md`) and indexed
-- [ ] `openapi.yaml` + `openapi.d.ts` + `apps/mobile/src/api/schema.g.ts` regenerated and committed (if the API changed)
+- [ ] `openapi.yaml` + `openapi.d.ts` + `apps/desktop/src/main/api-paths.g.ts` regenerated and committed (if the API changed)
 - [ ] `docs/api/API.md` updated (if behaviour changed in a way a schema cannot express)
-- [ ] `tokens.json` + generated CSS/TypeScript regenerated and committed (if visuals changed)
-- [ ] Mobile screenshots regenerated (`pnpm --dir apps/mobile test:e2e:design`) and compared with the mockup frames (if a screen changed)
+- [ ] `tokens.json` + `packages/design-tokens/dist` regenerated and committed (if visuals changed)
 - [ ] `docs/ARCHITECTURE.md` §6/§7 updated (if the data model or routes changed)
 - [ ] Tests: the failing test that motivated the change, plus the new acceptance test
 - [ ] No secrets, no real tokens, no copyrighted audio in fixtures
 - [ ] `CHANGELOG.md` "Unreleased" section updated for user-visible changes
 - [ ] `pnpm verify` passes locally
-- [ ] Screenshots or a short recording for UI changes (desktop and Android, both themes' states)
+- [ ] Screenshots or a short recording for UI changes (desktop, both themes' states)
 
 ## Definition of done (per change)
 
@@ -125,8 +117,7 @@ Copy into the PR description and answer honestly:
 4. No gate was weakened: no skipped test, no loosened assertion, no disabled lint rule without a
    written justification and an issue.
 5. Error paths handled: offline, 401, 404, 413, 416, unsupported codec, disk full, duplicate.
-6. Accessibility: keyboard reachable (desktop), 48dp targets (Android), focus visible, no
-   colour-only status.
+6. Accessibility: keyboard reachable, focus visible, no colour-only status.
 
 ## Reviewing (including self-review)
 
@@ -152,8 +143,9 @@ Participation is covered by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) (Contribu
 ## Releases
 
 See [`docs/ops/CI_CD.md`](docs/ops/CI_CD.md). Summary: `0.x` snapshots until M2 exit, `1.0.0` at
-M2 exit; tags `vX.Y.Z`; server image to GHCR multi-arch; desktop via electron-builder +
-electron-updater; Android to Play internal → closed → production tracks with staged rollout.
+M2 exit; tags `vX.Y.Z`; server image to GHCR multi-arch; the desktop client via electron-builder +
+electron-updater, published as a Linux `.deb` and AppImage, a Windows `.exe` and a macOS `.dmg`,
+all unsigned.
 
 ## Reporting bugs
 

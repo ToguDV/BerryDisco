@@ -185,13 +185,6 @@
   --layout-desktop-row-height-compact:36px;
   --layout-desktop-queue-panel-width:360px;
 
-  /* layout.mobile */
-  --layout-mobile-appbar-height:56px;
-  --layout-mobile-mini-player-height:64px;
-  --layout-mobile-bottom-nav-height:72px;
-  --layout-mobile-sheet-handle-width:36px;
-  --layout-mobile-screen-gutter:16px;
-  --layout-mobile-row-height:64px;
 
   /* component.button */
   --component-button-primary-bg:var(--color-accent-berry-500);
@@ -638,106 +631,7 @@ svg{display:block}
 .gate .server-summary .edit{margin-left:auto;font:var(--type-label-md);color:var(--color-accent-berry-400)}
 
 /* ==========================================================================
-   5. ANDROID FRAMES
-   ========================================================================== */
-.phones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-10) var(--space-8);max-width:940px;margin:0 auto;justify-items:center}
-.phone-wrap{display:grid;gap:var(--space-3);justify-items:center}
-.phone{width:calc(390px + 16px);border-radius:44px;background:var(--color-base-black);padding:8px;border:var(--border-width-hairline) solid var(--color-border-strong)}
-.screen{width:390px;height:844px;border-radius:36px;overflow:hidden;background:var(--color-surface-canvas);display:flex;flex-direction:column;position:relative;color:var(--color-text-primary)}
-.statusbar{height:24px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 var(--space-5);font:var(--type-numeric-md);font-size:11px;color:var(--color-text-secondary)}
-.statusbar .right{display:flex;align-items:center;gap:4px}
-.statusbar svg{width:12px;height:12px;fill:currentColor;stroke:none}
-.appbar{height:var(--layout-mobile-appbar-height);flex:none;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-4)}
-.appbar h1{font:var(--type-title-lg);margin-right:auto}
-.appbar .iconbtn{width:40px;height:40px}
-.and-scroll{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
-.and-pad{padding:0 var(--space-4)}
-.and-badge-row{display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-4) var(--space-3);font:var(--type-body-sm);color:var(--color-text-secondary)}
-.and-badge-row .t-num{font-size:11px;color:var(--color-text-tertiary)}
-.and-badge-row .push{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--color-text-tertiary);font:var(--type-label-md);font-size:12px}
-.chiprow-and{display:flex;gap:var(--space-2);padding:0 var(--space-4) var(--space-3);overflow:hidden}
-.chip-and{height:32px;padding:0 var(--space-3);border-radius:var(--radius-pill);border:var(--border-width-hairline) solid var(--color-border-strong);font:var(--type-label-md);color:var(--color-text-secondary);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.chip-and.on{background:var(--color-surface-overlay);border-color:var(--color-accent-berry-400);color:var(--color-text-primary)}
-.and-list{display:grid}
-.and-row{height:var(--layout-mobile-row-height);display:grid;grid-template-columns:var(--size-artwork-row) minmax(0,1fr) 40px;gap:var(--space-3);align-items:center;padding:0 var(--space-4);border-bottom:var(--border-width-hairline) solid var(--color-border-subtle)}
-.and-row .art{width:var(--size-artwork-row);height:var(--size-artwork-row);border-radius:var(--radius-sm)}
-.and-row .t-main b{font-size:15px}
-.and-row .t-main span{font-size:12px}
-.and-row .tail{display:flex;justify-content:flex-end;color:var(--color-text-tertiary)}
-.and-row.is-off{opacity:0.55}
-.and-row .needs{display:inline-flex;align-items:center;gap:4px;color:var(--color-semantic-warning);font:var(--type-body-sm);font-size:11px}
-.mini{flex:none;height:var(--layout-mobile-mini-player-height);display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-3) 0 var(--space-4);background:var(--color-surface-raised);border-top:var(--border-width-hairline) solid var(--color-border-subtle)}
-.mini .art{width:var(--size-artwork-thumb);height:var(--size-artwork-thumb)}
-.mini .prog{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--color-border-subtle)}
-.mini .prog i{display:block;height:100%;width:31%;background:var(--color-accent-berry-500)}
-.mini .t-main{flex:1;min-width:0}
-.mini .t-main b{font-size:13px}
-.mini .t-main span{font-size:11px}
-.mini .iconbtn{width:40px;height:40px;color:var(--color-text-primary)}
-.bnav{flex:none;height:var(--layout-mobile-bottom-nav-height);display:grid;grid-template-columns:repeat(4,1fr);background:var(--color-surface-sunken);border-top:var(--border-width-hairline) solid var(--color-border-subtle)}
-.bnav a{display:grid;place-items:center;align-content:center;gap:2px;text-decoration:none;color:var(--color-text-tertiary);font:var(--type-label-md);font-size:11px;position:relative}
-.bnav a .i{width:24px;height:24px;stroke-width:1.5}
-.bnav a.is-active{color:var(--color-accent-berry-400)}
-.bnav a.is-active::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:22px;height:2px;border-radius:0 0 2px 2px;background:var(--color-accent-berry-500)}
-.bnav a.is-active span{color:var(--color-text-primary)}
-
-/* android now playing */
-.np{flex:1;display:flex;flex-direction:column;min-height:0;padding:0 var(--space-4)}
-.np-head{display:flex;align-items:center;gap:var(--space-2);height:48px;flex:none}
-.np-head .ctx{flex:1;text-align:center;font:var(--type-label-xs);letter-spacing:0.06em;text-transform:uppercase;color:var(--color-text-tertiary)}
-.np-art{width:280px;height:280px;border-radius:var(--radius-lg);margin:var(--space-3) auto var(--space-4);background:var(--art);display:grid;place-items:center;font:600 88px/1 var(--font-sans);color:var(--color-text-secondary);flex:none}
-.np-title{font:var(--type-title-lg);letter-spacing:-0.01em}
-.np-artist{font:var(--type-body-md);color:var(--color-text-secondary);margin-top:2px}
-.np-wave{display:flex;align-items:flex-end;gap:2px;height:44px;margin-top:var(--space-4)}
-.np-wave i{flex:1;background:var(--component-player-waveform-fill);opacity:0.35;border-radius:1px;height:var(--h);min-height:3px}
-.np-wave i.played{background:var(--component-player-waveform-played);opacity:1}
-.np-times{display:flex;justify-content:space-between;font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary);margin-top:6px}
-.np-transport{display:flex;align-items:center;justify-content:space-between;margin-top:var(--space-3)}
-.np-transport .tbtn{width:48px;height:48px;color:var(--color-text-secondary)}
-.np-transport .tbtn.play{width:var(--size-control-xl);height:var(--size-control-xl)}
-.np-secondary{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-3)}
-.np-secondary .keep{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 var(--space-3);border-radius:var(--radius-pill);border:var(--border-width-hairline) solid var(--color-accent-teal-500);color:var(--color-accent-teal-500);font:var(--type-label-md);font-size:12px}
-.np-tabs{display:flex;gap:var(--space-4);align-items:center;border-bottom:var(--border-width-hairline) solid var(--color-border-subtle);margin-top:var(--space-4);flex:none}
-.np-tabs .tab{font:var(--type-label-md);color:var(--color-text-tertiary);padding:var(--space-2) 0;position:relative}
-.np-tabs .tab.on{color:var(--color-text-primary)}
-.np-tabs .tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--color-accent-berry-500);border-radius:2px 2px 0 0}
-.np-queue{display:grid;gap:0;overflow:hidden;flex:1;min-height:0;padding-top:var(--space-1)}
-.qrow{display:grid;grid-template-columns:22px minmax(0,1fr) auto 20px;gap:var(--space-2);align-items:center;height:44px;font:var(--type-body-sm);color:var(--color-text-secondary)}
-.qrow.cur{color:var(--color-text-primary)}
-.qrow .n{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary)}
-.qrow .dur{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary)}
-.qrow .drag{color:var(--color-text-disabled)}
-
-/* android upload sheet */
-.sheet-scrim{position:absolute;inset:0;background:var(--color-scrim-modal);z-index:var(--z-modal)}
-.sheet{position:absolute;left:0;right:0;bottom:0;z-index:calc(var(--z-modal) + 1);background:var(--color-surface-overlay);border-top-left-radius:var(--radius-xl);border-top-right-radius:var(--radius-xl);box-shadow:var(--shadow-3);padding:var(--space-2) var(--space-4) var(--space-4);display:grid;gap:var(--space-3);max-height:86%;overflow:hidden}
-.handle{width:var(--layout-mobile-sheet-handle-width);height:4px;border-radius:2px;background:var(--color-border-strong);margin:0 auto var(--space-1)}
-.sheet h2{font:var(--type-title-md)}
-.sheet .sub{font:var(--type-body-sm);color:var(--color-text-secondary);margin-top:-6px}
-.sheet .sources{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2)}
-.sheet .source{display:grid;place-items:center;gap:6px;padding:var(--space-3);border:var(--border-width-hairline) solid var(--color-border-strong);border-radius:var(--radius-md);font:var(--type-label-md);color:var(--color-text-primary);background:var(--color-surface-default);text-align:center}
-.sheet .source .i{color:var(--color-text-secondary)}
-.sheet .source.primary{border-color:var(--color-accent-berry-500);background:var(--color-surface-raised)}
-.sheet .uproll{display:grid;gap:var(--space-2);overflow:hidden}
-.sheet .uprow{padding:var(--space-2) var(--space-3);grid-template-columns:28px minmax(0,1fr) auto}
-.sheet .uprow .fico{width:28px;height:28px}
-.sheet .uprow .name{max-width:none;font-size:13px}
-.sheet .foot{display:flex;align-items:center;gap:var(--space-2);padding-top:var(--space-1)}
-.sheet .foot .sum{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-secondary);margin-right:auto}
-
-/* android login */
-.and-login{flex:1;display:flex;flex-direction:column;padding:0 var(--space-5);min-height:0}
-.and-login .glyph{width:44px;height:44px;border-radius:var(--radius-md);background:var(--color-accent-berry-500);display:grid;place-items:center;color:var(--color-text-on-accent);margin-top:var(--space-8)}
-.and-login .glyph svg{width:24px;height:24px}
-.and-login h1{font:var(--type-display-md);letter-spacing:-0.02em;margin-top:var(--space-5)}
-.and-login .form{display:grid;gap:var(--space-3);margin-top:var(--space-6)}
-.and-login .input{height:var(--size-control-lg)}
-.and-login .btn{margin-top:var(--space-2)}
-.and-login .spacer{flex:1}
-.and-login .bottom{font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary);text-align:center;padding-bottom:var(--space-5)}
-
-/* ==========================================================================
-   6. STATE GALLERY
+   5. STATE GALLERY
    ========================================================================== */
 .states{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:var(--space-4)}
 .state{border:var(--border-width-hairline) solid var(--color-border-subtle);border-radius:var(--radius-md);background:var(--color-surface-default);overflow:hidden;display:flex;flex-direction:column;min-width:0}
@@ -755,7 +649,6 @@ svg{display:block}
 .sk-line{height:10px;border-radius:3px}
 .sk-row{display:grid;grid-template-columns:40px minmax(0,1fr) 80px;gap:var(--space-3);align-items:center;padding:var(--space-2) 0}
 .sk-art{width:40px;height:40px;border-radius:var(--radius-xs)}
-.offchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--color-surface-raised);border:var(--border-width-hairline) solid var(--color-border-subtle);font:var(--type-label-md);font-size:12px;color:var(--color-text-secondary)}
 .mini-state-rows{display:grid;gap:0}
 .msrow{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:var(--space-2);align-items:center;padding:var(--space-2) 0;border-bottom:var(--border-width-hairline) solid var(--color-border-subtle);font:var(--type-body-sm)}
 .msrow:last-child{border-bottom:0}
@@ -767,7 +660,7 @@ svg{display:block}
 .swatch-note{font:var(--type-body-sm);color:var(--color-text-secondary);max-width:74ch}
 
 /* ==========================================================================
-   7. NOTES
+   6. NOTES
    ========================================================================== */
 .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:var(--space-6)}
 .note{display:grid;grid-template-columns:44px 1fr;gap:var(--space-3);align-items:start}
@@ -777,13 +670,12 @@ svg{display:block}
 .foot{max-width:1600px;margin:0 auto;padding:var(--space-8) var(--space-10) var(--space-12);color:var(--color-text-tertiary);font:var(--type-body-sm);display:flex;gap:var(--space-4);justify-content:space-between;flex-wrap:wrap}
 
 /* ==========================================================================
-   8. REDUCED MOTION
+   7. REDUCED MOTION
    ========================================================================== */
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:var(--motion-reduced-motion-override) !important;animation-iteration-count:1 !important;transition-duration:var(--motion-reduced-motion-override) !important}
 }
 @media (max-width:900px){
-  .phones{grid-template-columns:1fr}
   .kpis{grid-template-columns:repeat(2,1fr)}
   .stats-grid{grid-template-columns:1fr}
 }
@@ -842,7 +734,7 @@ svg{display:block}
     <div>
       <div class="t-label-xs" style="color:var(--color-accent-berry-400)">Design specimen · berry-dark</div>
       <h1 class="t-display-lg" style="margin-top:4px">BerryDisco</h1>
-      <p class="t-body-md muted" style="margin-top:4px">Self-hosted music server. One library, two native clients.</p>
+      <p class="t-body-md muted" style="margin-top:4px">Self-hosted music server. One library, one desktop client.</p>
     </div>
   </div>
   <dl class="spec-meta">
@@ -855,18 +747,17 @@ svg{display:block}
 
 <div class="readme">
   <p><b>How to read this mockup.</b> This is a single self-contained specification artefact: no build step, no network requests, no web fonts, no script. Open it from <code>file://</code> and everything renders.</p>
-  <p><b>It is not production CSS.</b> The <code>:root</code> block mirrors <code>design/tokens.json</code>, which is normative. Where a value here disagrees with that file, the file is right. Frames are fixed at 1440×900 and 390×844 and scaled with a CSS transform, so what you see is real component geometry, not a responsive approximation.</p>
+  <p><b>It is not production CSS.</b> The <code>:root</code> block mirrors <code>design/tokens.json</code>, which is normative. Where a value here disagrees with that file, the file is right. Frames are fixed at 1440×900 and scaled with a CSS transform, so what you see is real component geometry, not a responsive approximation.</p>
   <p><b>What is deliberately absent.</b> Light theme, real cover art (flat monogram tiles stand in for <code>/tracks/{id}/cover</code>), live audio, and every interaction that needs JavaScript.</p>
-  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. M3 (shipped on Android): stats, search and offline downloads. M4: lyrics, recommendations — the milestone is named in the frame caption, never inside the UI.</p>
+  <p><b>Scope of the screens.</b> MVP: connect, log in, browse, playlists, upload with metadata review, play and queue. M3 (shipped): stats and search. M4 (shipped): recommendations; lyrics were scheduled for M4 and did not ship. The milestone is named in the frame caption, never inside the UI.</p>
 </div>
 
 <nav class="spec-nav" aria-label="Specimen sections">
   <a href="#identity">01 Identity &amp; tokens</a>
   <a href="#desktop">02 Desktop</a>
-  <a href="#android">03 Android</a>
-  <a href="#states">04 States</a>
-  <a href="#notes">05 Annotations</a>
-  <span class="nav-end">1440×900 · 390×844</span>
+  <a href="#states">03 States</a>
+  <a href="#notes">04 Annotations</a>
+  <span class="nav-end">1440×900</span>
 </nav>
 
 <main>
@@ -1513,7 +1404,7 @@ svg{display:block}
     <div class="frame-block" id="stats">
       <div class="frame-cap">
         <b>2.5 Stats dashboard — M3</b>
-        <span>Shipped in the Android and desktop clients as three ranked sections (Top tracks, Top albums, Top artists), gated on the <code>stats.detail</code> capability; both clients render lists, not charts.</span>
+        <span>Shipped as three ranked sections (Top tracks, Top albums, Top artists), gated on the <code>stats.detail</code> capability; it renders lists, not charts.</span>
         <span class="tag badge badge-teal">M3</span>
       </div>
       <div class="desk">
@@ -1622,213 +1513,12 @@ svg{display:block}
 </section>
 
 <!-- ==========================================================================
-     03 — ANDROID FRAMES
-     ========================================================================== -->
-<section class="sec" id="android">
-  <div class="sec-head">
-    <div>
-      <div class="t-label-xs eyebrow">Section 03</div>
-      <h2>Android · Flutter · 390 × 844</h2>
-      <p>48 dp touch targets, 64 dp rows, transport one gesture away; same tokens and states, different geometry.</p>
-    </div>
-  </div>
-
-  <div class="phones">
-
-    <!-- 3.1 LOGIN -->
-    <div class="phone-wrap">
-      <div class="phone">
-        <div class="screen">
-          <div class="statusbar" aria-hidden="true"><span>9:41</span><span class="right"><span>5G</span><svg viewBox="0 0 24 24"><rect x="2" y="9" width="18" height="9" rx="2"/><rect x="21" y="11" width="2" height="5" rx="1"/></svg></span></div>
-          <div class="and-login">
-            <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v2M20 12h-2"/></svg></div>
-            <h1>Connect to your server</h1>
-            <div class="form">
-              <div class="field">
-                <label for="asrv">Server URL</label>
-                <div class="input"><svg class="i i-sm"><use href="#i-bolt"/></svg><input id="asrv" type="url" value="https://pi5.lan/berrydisco" spellcheck="false"></div>
-                <div class="reach"><span class="dot"></span>Reachable<span class="mono">0.1.4</span></div>
-              </div>
-              <div class="field"><label for="amail">Email</label><div class="input"><input id="amail" type="email" value="owner@pi5.lan" spellcheck="false"></div></div>
-              <div class="field"><label for="apw">Password</label><div class="input"><input id="apw" type="password" value="············"></div></div>
-              <button class="btn btn-primary btn-lg btn-block">Sign in</button>
-            </div>
-            <div class="spacer"></div>
-            <p class="bottom">berrydisco 0.1.4</p>
-          </div>
-        </div>
-      </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.1 Connect / login</b><span>Health check on blur; 48 dp targets, 44 dp fields.</span></div>
-    </div>
-
-    <!-- 3.2 LIBRARY -->
-    <div class="phone-wrap">
-      <div class="phone">
-        <div class="screen">
-          <div class="statusbar" aria-hidden="true"><span>9:41</span><span class="right"><span>5G</span><svg viewBox="0 0 24 24"><rect x="2" y="9" width="18" height="9" rx="2"/><rect x="21" y="11" width="2" height="5" rx="1"/></svg></span></div>
-          <div class="appbar">
-            <h1>Library</h1>
-            <button class="iconbtn" aria-label="Search"><svg class="i i-lg"><use href="#i-search"/></svg></button>
-            <button class="iconbtn" aria-label="More"><svg class="i i-lg"><use href="#i-more"/></svg></button>
-          </div>
-          <div class="and-badge-row">
-            <span class="dot"></span><span>pi5.lan</span><span class="dim">·</span><span class="t-num">9,214 tracks</span>
-            <span class="push"><svg class="i" style="width:14px;height:14px"><use href="#i-upload"/></svg>Upload</span>
-          </div>
-          <div class="chiprow-and">
-            <button class="chip-and on"><svg class="i i-sm"><use href="#i-check"/></svg>Tracks</button>
-            <button class="chip-and">Albums</button>
-            <button class="chip-and">Lossless</button>
-            <button class="chip-and">Review · 2</button>
-          </div>
-          <div class="and-scroll">
-            <div class="and-list">
-              <div class="and-row"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift · 6:12</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-2)">C</div><div class="t-main"><b>Concrete Bloom</b><span>Halcyon Drift · 5:41</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-3)">V</div><div class="t-main"><b>Vermilion Hours</b><span>Sable Meridian · 7:04</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-4)">L</div><div class="t-main"><b>Low Orbit Prayer</b><span>Kessler Ghost · 3:42</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-5)">T</div><div class="t-main"><b>Tape Weather</b><span>Mira Lehn · 8:26</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-6)">A</div><div class="t-main"><b>Atlantic Bowling Club</b><span>Atlas Moth · 5:12</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-7)">B</div><div class="t-main"><b>Blue Hour Interchange</b><span>Nao Ferreira · 4:18</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--color-artwork-1)">U</div><div class="t-main"><b>Untitled (Nagoya)</b><span>Vellum Choir · 3:07</span></div><div class="tail" style="color:var(--color-semantic-warning)"><svg class="i" role="img" aria-label="Needs review"><use href="#i-diamond"/></svg></div></div>
-            </div>
-          </div>
-          <div class="mini" style="position:relative">
-            <div class="art" style="--art:var(--art-1)">N</div>
-            <div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift</span></div>
-            <button class="iconbtn" aria-label="Pause"><svg class="i i-fill"><use href="#i-pause"/></svg></button>
-            <button class="iconbtn" aria-label="Next track"><svg class="i i-fill"><use href="#i-next"/></svg></button>
-            <div class="prog"><i></i></div>
-          </div>
-          <nav class="bnav" aria-label="Primary">
-            <a class="is-active" href="#android"><svg class="i"><use href="#i-disc"/></svg><span>Library</span></a>
-            <a href="#android"><svg class="i"><use href="#i-search"/></svg><span>Search</span></a>
-            <a href="#android"><svg class="i"><use href="#i-list"/></svg><span>Playlists</span></a>
-            <a href="#android"><svg class="i"><use href="#i-sliders"/></svg><span>Settings</span></a>
-          </nav>
-        </div>
-      </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.2 Library list</b><span>Four tabs, mini player above the nav, 64 dp rows with 56 dp artwork.</span></div>
-    </div>
-
-    <!-- 3.3 NOW PLAYING -->
-    <div class="phone-wrap">
-      <div class="phone">
-        <div class="screen">
-          <div class="statusbar" aria-hidden="true"><span>9:41</span><span class="right"><span>5G</span><svg viewBox="0 0 24 24"><rect x="2" y="9" width="18" height="9" rx="2"/><rect x="21" y="11" width="2" height="5" rx="1"/></svg></span></div>
-          <div class="np">
-            <div class="np-head">
-              <button class="iconbtn" aria-label="Collapse player"><svg class="i i-lg"><use href="#i-chev-down"/></svg></button>
-              <div class="ctx">Library</div>
-              <button class="iconbtn" aria-label="More actions"><svg class="i i-lg"><use href="#i-more"/></svg></button>
-            </div>
-            <div class="np-art" style="--art:var(--art-3)">V</div>
-            <div>
-              <div class="np-title">Vermilion Hours</div>
-              <div class="np-artist">Sable Meridian · Vermilion Hours</div>
-            </div>
-            <div class="np-wave" aria-hidden="true">
-              <i class="played" style="--h:30%"></i><i class="played" style="--h:52%"></i><i class="played" style="--h:74%"></i><i class="played" style="--h:44%"></i><i class="played" style="--h:90%"></i><i class="played" style="--h:64%"></i><i class="played" style="--h:38%"></i><i class="played" style="--h:70%"></i><i class="played" style="--h:96%"></i><i class="played" style="--h:58%"></i><i class="played" style="--h:80%"></i><i class="played" style="--h:46%"></i><i class="played" style="--h:62%"></i><i class="played" style="--h:88%"></i><i class="played" style="--h:50%"></i><i class="played" style="--h:34%"></i>
-              <i style="--h:66%"></i><i style="--h:84%"></i><i style="--h:40%"></i><i style="--h:72%"></i><i style="--h:54%"></i><i style="--h:92%"></i><i style="--h:60%"></i><i style="--h:36%"></i><i style="--h:76%"></i><i style="--h:48%"></i><i style="--h:86%"></i><i style="--h:56%"></i><i style="--h:68%"></i><i style="--h:42%"></i><i style="--h:78%"></i><i style="--h:52%"></i><i style="--h:30%"></i><i style="--h:64%"></i><i style="--h:44%"></i><i style="--h:58%"></i><i style="--h:82%"></i><i style="--h:46%"></i><i style="--h:70%"></i><i style="--h:38%"></i><i style="--h:56%"></i><i style="--h:50%"></i><i style="--h:74%"></i><i style="--h:34%"></i><i style="--h:62%"></i>
-            </div>
-            <div class="np-times"><span>1:38</span><span>-5:26</span></div>
-            <div class="np-transport">
-              <button class="tbtn" aria-label="Shuffle" aria-disabled="true"><svg class="i"><use href="#i-shuffle"/></svg></button>
-              <button class="tbtn" aria-label="Previous track"><svg class="i i-fill"><use href="#i-prev"/></svg></button>
-              <button class="tbtn play" aria-label="Pause"><svg class="i i-fill" style="width:24px;height:24px"><use href="#i-pause"/></svg></button>
-              <button class="tbtn" aria-label="Next track"><svg class="i i-fill"><use href="#i-next"/></svg></button>
-              <button class="tbtn" aria-label="Repeat" aria-disabled="true"><svg class="i"><use href="#i-repeat"/></svg></button>
-            </div>
-            <div class="np-secondary">
-              <span class="keep"><svg class="i i-sm"><use href="#i-check"/></svg>Downloaded · 42.1 MB</span>
-              <button class="iconbtn" aria-label="Add to queue"><svg class="i"><use href="#i-plus"/></svg></button>
-              <button class="iconbtn" aria-label="More actions"><svg class="i"><use href="#i-more"/></svg></button>
-            </div>
-            <div class="np-tabs">
-              <span class="tab on">Queue</span>
-              <span class="tab">Lyrics</span>
-              <span class="tab">Details</span>
-            </div>
-            <div class="np-queue">
-              <div class="qrow cur"><span class="n">1</span><span>Vermilion Hours</span><span class="dur">7:04</span><svg class="i" style="width:14px;height:14px;color:var(--color-accent-berry-400)"><use href="#i-play"/></svg></div>
-              <div class="qrow"><span class="n">2</span><span>Static Garden</span><span class="dur">4:22</span><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></div>
-              <div class="qrow"><span class="n">3</span><span>Cobalt</span><span class="dur">6:38</span><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></div>
-              <div class="qrow"><span class="n">4</span><span>Slow Mercury</span><span class="dur">4:38</span><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.3 Now playing</b><span>The waveform is a decorative envelope over a real range input; real peaks and offline downloads arrive in M3/M4.</span></div>
-    </div>
-
-    <!-- 3.4 UPLOAD SHEET -->
-    <div class="phone-wrap">
-      <div class="phone">
-        <div class="screen">
-          <div class="statusbar" aria-hidden="true"><span>9:41</span><span class="right"><span>5G</span><svg viewBox="0 0 24 24"><rect x="2" y="9" width="18" height="9" rx="2"/><rect x="21" y="11" width="2" height="5" rx="1"/></svg></span></div>
-          <div class="appbar"><h1>Library</h1><button class="iconbtn" aria-label="Search"><svg class="i i-lg"><use href="#i-search"/></svg></button><button class="iconbtn" aria-label="More"><svg class="i i-lg"><use href="#i-more"/></svg></button></div>
-          <div class="and-badge-row"><span class="dot"></span><span>pi5.lan</span><span class="dim">·</span><span class="t-num">9,214 tracks</span></div>
-          <div class="and-scroll">
-            <div class="and-list">
-              <div class="and-row"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift · 6:12</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-2)">C</div><div class="t-main"><b>Concrete Bloom</b><span>Halcyon Drift · 5:41</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-3)">V</div><div class="t-main"><b>Vermilion Hours</b><span>Sable Meridian · 7:04</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-              <div class="and-row"><div class="art" style="--art:var(--art-4)">L</div><div class="t-main"><b>Low Orbit Prayer</b><span>Kessler Ghost · 3:42</span></div><div class="tail"><svg class="i"><use href="#i-more"/></svg></div></div>
-            </div>
-          </div>
-          <div class="mini" style="position:relative"><div class="art" style="--art:var(--art-1)">N</div><div class="t-main"><b>Nightshift Assembly</b><span>Halcyon Drift</span></div><button class="iconbtn" aria-label="Play"><svg class="i i-fill"><use href="#i-play"/></svg></button><button class="iconbtn" aria-label="Next"><svg class="i i-fill"><use href="#i-next"/></svg></button><div class="prog"><i></i></div></div>
-          <nav class="bnav" aria-label="Primary">
-            <a class="is-active" href="#android"><svg class="i"><use href="#i-disc"/></svg><span>Library</span></a>
-            <a href="#android"><svg class="i"><use href="#i-search"/></svg><span>Search</span></a>
-            <a href="#android"><svg class="i"><use href="#i-list"/></svg><span>Playlists</span></a>
-            <a href="#android"><svg class="i"><use href="#i-sliders"/></svg><span>Settings</span></a>
-          </nav>
-          <div class="sheet-scrim" aria-hidden="true"></div>
-          <div class="sheet" role="dialog" aria-label="Upload to library">
-            <div class="handle" aria-hidden="true"></div>
-            <h2>Upload to library</h2>
-            <div class="sources">
-              <button class="source primary"><svg class="i i-lg"><use href="#i-folder"/></svg>Choose files</button>
-              <button class="source"><svg class="i i-lg"><use href="#i-upload"/></svg>From share sheet</button>
-            </div>
-            <div class="uproll">
-              <div class="uprow">
-                <div class="fico"><svg class="i i-sm"><use href="#i-note"/></svg></div>
-                <div style="min-width:0"><div class="name">Vermilion Hours.flac</div><div class="sub">182.4 MB / 412.8 MB · 44 %</div><div class="progress"><i style="width:44%"></i></div></div>
-                <button class="iconbtn iconbtn-sm" aria-label="Pause"><svg class="i i-sm"><use href="#i-pause"/></svg></button>
-              </div>
-              <div class="uprow">
-                <div class="fico"><svg class="i i-sm"><use href="#i-refresh"/></svg></div>
-                <div style="min-width:0"><div class="name">Low Orbit Prayer.mp3</div><div class="sub">11.2 MB</div><div class="progress indet"><i></i></div></div>
-                <span class="badge badge-info">Processing</span>
-              </div>
-              <div class="uprow">
-                <div class="fico" style="color:var(--color-semantic-danger)"><svg class="i i-sm"><use href="#i-alert"/></svg></div>
-                <div style="min-width:0"><div class="name">Pool Session.ape</div><div class="sub" style="color:var(--color-semantic-danger)">Unsupported format</div></div>
-                <button class="iconbtn iconbtn-sm" aria-label="Remove"><svg class="i i-sm"><use href="#i-x"/></svg></button>
-              </div>
-            </div>
-            <div class="foot">
-              <span class="sum">2 of 3 · 44 %</span>
-              <button class="btn btn-ghost btn-sm">Background</button>
-              <button class="btn btn-primary btn-sm">Keep uploading</button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="frame-cap" style="max-width:390px"><b>3.4 Upload sheet</b><span>Share target or library overflow; same rows as desktop, 44 dp controls, 36×4 handle.</span></div>
-    </div>
-
-  </div>
-</section>
-
-<!-- ==========================================================================
      04 — STATE GALLERY
      ========================================================================== -->
 <section class="sec" id="states">
   <div class="sec-head">
     <div>
-      <div class="t-label-xs eyebrow">Section 04</div>
+      <div class="t-label-xs eyebrow">Section 03</div>
       <h2>State gallery</h2>
       <p>Every state a screen must design; each tile is a real component composition, not a diagram.</p>
     </div>
@@ -1880,22 +1570,6 @@ svg{display:block}
         <div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm"><svg class="i"><use href="#i-refresh"/></svg>Retry</button></div>
       </div>
       <p class="state-note">One line, the age of the stale data, one action.</p>
-    </div>
-
-    <!-- offline -->
-    <div class="state">
-      <div class="state-head"><b>Offline · Android</b><span class="badge">M3</span></div>
-      <div class="state-body">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="offchip"><svg class="i" style="width:14px;height:14px"><use href="#i-wifi-off"/></svg>Offline · 412 tracks cached</span>
-          <span class="badge badge-teal">Downloaded</span>
-        </div>
-        <div class="mini-state-rows">
-          <div class="msrow"><div class="art" style="--art:var(--art-4)">L</div><div class="t-main"><b>Low Orbit Prayer</b><span>Kessler Ghost · 320 kbps MP3</span></div><span class="badge badge-teal">Offline</span></div>
-          <div class="msrow is-off" style="opacity:.5"><div class="art" style="--art:var(--art-5)">T</div><div class="t-main"><b>Tape Weather</b><span>Mira Lehn · 8:26</span></div><svg class="i i-sm dim"><use href="#i-alert"/></svg></div>
-        </div>
-      </div>
-      <p class="state-note">Offline downloads are a later feature: explicit, per track, never pre-cached.</p>
     </div>
 
     <!-- upload in progress -->
@@ -1968,7 +1642,7 @@ svg{display:block}
 <section class="sec" id="notes">
   <div class="sec-head">
     <div>
-      <div class="t-label-xs eyebrow">Section 05</div>
+      <div class="t-label-xs eyebrow">Section 04</div>
       <h2>Annotation notes</h2>
       <p>Which rule each visible decision is defending; rule numbers point at <code>DESIGN.md</code> and <code>DESIGN_SYSTEM.md</code>.</p>
     </div>
@@ -1987,9 +1661,8 @@ svg{display:block}
     <div class="note"><span class="id">A10</span><p><b>File facts are content.</b> Codec, bitrate, sample rate, size and the on-disk path stay readable because the library is the user’s.</p></div>
     <div class="note"><span class="id">A11</span><p><b>Duplicate detection is a first-class state.</b> A SHA-256 match becomes a neutral <code>Already in library</code> plus an Open action, never an error.</p></div>
     <div class="note"><span class="id">A12</span><p><b>Contrast is fixed at the token layer.</b> D-01, D-02 and D-03 shipped in tokens v1.1.0, and white on berry (3.51:1) stays forbidden.</p></div>
-    <div class="note"><span class="id">A13</span><p><b>Playlists are MVP.</b> The desktop group and the Android tab carry no milestone label and open a real route; Needs review stays a Browse filter.</p></div>
-    <div class="note"><span class="id">A14</span><p><b>Offline downloads arrive later.</b> No MVP row shows a download affordance; the milestone is named in the caption only.</p></div>
-    <div class="note"><span class="id">A15</span><p><b>Shuffle and repeat are enabled on desktop.</b> The Android frame keeps them disabled at 38 % with <code>aria-disabled</code> until the mobile slice lands, so its transport does not reflow when they are enabled.</p></div>
+    <div class="note"><span class="id">A13</span><p><b>Playlists are MVP.</b> The sidebar group carries no milestone label and opens a real route; Needs review stays a Browse filter.</p></div>
+    <div class="note"><span class="id">A14</span><p><b>Shuffle and repeat are enabled.</b> The MVP frames reserved both slots, so the transport did not reflow when the modes shipped; each button states its mode through <code>aria-selected</code>, never colour alone.</p></div>
   </div>
 </section>
 
@@ -1997,7 +1670,7 @@ svg{display:block}
 
 <footer class="foot">
   <span>BerryDisco design specimen · tokens.json is normative · dark theme only</span>
-  <span class="t-num">1440×900 · 390×844 · no network</span>
+  <span class="t-num">1440×900 · no network</span>
 </footer>
 
 </body>

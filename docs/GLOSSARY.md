@@ -52,11 +52,11 @@ explains what we deliberately chose.
 | **Stats** | Aggregated play history: counts, top artists, listening time, library composition. | M3. Derived with SQL, no counter columns. |
 | **Recommendation** | A suggested track or collection with an explicit `reason` (`similar_to`, `because_you_play`, `rediscover`). | M4; see ADR-0012. |
 
-## API and clients
+## API and client
 
 | Term | Meaning here | Note |
 | --- | --- | --- |
-| **Contract** | `docs/api/openapi.yaml`, generated from Zod route schemas. | The single source for both clients. |
+| **Contract** | `docs/api/openapi.yaml`, generated from Zod route schemas. | The single source for the desktop client. |
 | **Capability** | A string in `GET /server/info` describing a feature the server supports (`upload.chunked`, `stats.v1`). | Clients feature-gate on capabilities, never on version comparison. |
 | **Cursor** | Opaque pagination token encoding `(sortKey, id)`. | Not an offset; stable under inserts. |
 | **Idempotency key** | Client-supplied header making a creating POST replay-safe for 24 h. | Required on uploads and playlist mutations. |
@@ -64,14 +64,12 @@ explains what we deliberately chose.
 | **Refresh token** | 30-day opaque token, rotated on use, stored hashed server-side. | Reuse revokes the whole family. |
 | **Token family** | The chain of rotated refresh tokens descended from one login. | Revoked together on reuse detection. |
 | **Device** | A client installation identified by a stable `deviceId`, shown in the device list. | Not a browser session. |
-| **Offline download** | An explicit user action on mobile to keep a track's bytes locally. | Never automatic for whole albums. |
-| **Stale cache** | Locally served metadata known to be out of date, surfaced with `staleSince`. | Reads only; writes are online-only. |
 
 ## Operations
 
 | Term | Meaning here | Note |
 | --- | --- | --- |
-| **Server** | The deployed BerryDisco backend (api + worker), as opposed to the clients. | "Instance" is acceptable in user-facing copy. |
+| **Server** | The deployed BerryDisco backend (api + worker), as opposed to the client. | "Instance" is acceptable in user-facing copy. |
 | **Operator** | The person running the deployment. Same human as the user in v1, but a different role. | Matters for docs tone and permissions. |
 | **Ready** | `/health/ready`: DB reachable, queue reachable, data dir writable, schema compatible. | Liveness (`/health`) checks only the process. |
 | **PUID / PGID** | Host UID/GID the container runs as, so bind-mounted files keep sane ownership. | Linux/NAS only. |

@@ -56,7 +56,7 @@ Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
 | ID | Adversary | Capability | Primary controls |
 | --- | --- | --- | --- |
 | A1 | Internet scanners, credential-stuffing bots | Mass requests, leaked-password lists, CVE probing | Argon2id cost, rate limits, no defaults, patched images, terse errors |
-| A2 | Thief holding a phone or laptop | Device access, possible filesystem extraction | Keystore/`safeStorage`, 15-min access TTL, family revocation, `allowBackup=false` |
+| A2 | Thief holding a laptop | Device access, possible filesystem extraction | `safeStorage`, 15-min access TTL, family revocation, no token written when no real keyring exists (§4.1 E10) |
 | A3 | Same-LAN peer, hostile Wi-Fi | Sniffing, ARP spoof, rogue AP | TLS only, HSTS, no plaintext listener |
 | A4 | Curious housemate, no credentials | Public URL, timing observation | Auth on all data routes, generic errors, dummy-hash timing |
 | A5 | Author of a malicious audio file | Full control of bytes and tags | Allow-list + magic bytes, parse only in worker, caps, `ffmpeg` argv hardening |
@@ -69,7 +69,7 @@ Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
 Nation-state adversaries and targeted exploitation · volumetric DDoS (upstream's problem) ·
 multi-tenancy and inter-user isolation · host hardening, kernel choice, disk encryption at rest
 (operator's, §11) · DRM and upload legality · side channels needing physical memory access · a
-compromised client OS (Keystore belongs to the attacker) · compromise of the release machine.
+compromised client OS (the keyring belongs to the attacker) · compromise of the release machine.
 
 ## 3. Trust boundaries and threats
 
@@ -91,7 +91,7 @@ flowchart LR
     db[("postgres 16, unpublished")]
     vol[("bind mount: library, derived, inbox")]
   end
-  client["Electron client and Android client"]
+  client["Electron desktop client"]
   client -->|B1| caddy
   scanner -. blocked .-> caddy
   lan -. blocked .-> caddy
@@ -106,7 +106,7 @@ flowchart LR
 
 | Boundary | Crossed by | Trust | Control that makes the claim true |
 | --- | --- | --- | --- |
-| B0 device internal | renderer ↔ main, app ↔ Keystore | **semi-trusted** | Renderer never holds the refresh token ([ADR-0007](adr/0007-client-state-and-offline.md)); `contextIsolation` + `sandbox` (§4.1) |
+| B0 device internal | renderer ↔ main, main ↔ OS keyring | **semi-trusted** | Renderer never holds the refresh token ([ADR-0007](adr/0007-client-state-and-offline.md)); `contextIsolation` + `sandbox` (§4.1) |
 | B1 internet ↔ edge | arbitrary input | **untrusted** | TLS only, headers (§7.1), rate limits |
 | B2 proxy ↔ api | HTTP on the compose net | trusted transport, **not** identity | `TRUST_PROXY` pinned to the proxy CIDR (§7.3) |
 | B3 api/worker ↔ postgres | SQL | **trusted** | Port never published, `internal: true` network |
@@ -126,7 +126,7 @@ keep it readable; it is drawn in words in §6.6.
 | 1 | Login | Credential stuffing with leaked passwords | S | Argon2id m=19456 t=2 p=1 (~50 ms), 5 failures/15 min per IP **and** per account, generic `invalid_credentials` | `routes/auth/login.ts`, `plugins/rate-limit.ts` |
 | 2 | Login | Account enumeration by response or timing | I | One error code; `DUMMY_HASH` verified when the email does not match | `domain/auth/verify.ts` |
 | 3 | Login | Distributed guessing evading per-IP limits | S | Per-account limiter keyed on `HMAC(email)`, escalation 15 min → 1 h | `plugins/rate-limit.ts` |
-| 4 | Refresh | Token theft from device storage | S | Opaque token in Keystore/`safeStorage`, access token in memory only, 15-min TTL | §4, §5.2 |
+| 4 | Refresh | Token theft from device storage | S | Opaque token in `safeStorage`, access token in memory only, 15-min TTL | §4, §5.2 |
 | 5 | Refresh | Replay of a rotated token | S | `revoked_at` + `rotated_from` written in the same transaction as the new token; replay revokes the family | `routes/auth/refresh.ts` |
 | 6 | Refresh | Concurrent refresh producing two live tokens | T | `UPDATE … WHERE revoked_at IS NULL RETURNING *`; the loser counts as reuse | same (SEC-03) |
 | 7 | Any | Forged token, `alg: none`, wrong audience | S/E | `algorithms: ['HS256']` explicit, `audience` checked, `JWT_SECRET` ≥ 32 B at boot | `plugins/auth.ts`, `lib/config.ts` |
@@ -143,12 +143,12 @@ keep it readable; it is drawn in words in §6.6.
 | 18 | Stream | Cache mixing or poisoning of audio | I | `private, max-age=0, must-revalidate`, `Vary: Authorization`, no shared cache | §7.1 |
 | 19 | Tag edit | XSS via `title`/`artist` in a client | E | React escaping, `dangerouslySetInnerHTML` banned by lint, strict renderer CSP, JSON-only responses | §4.1, §7.1 |
 | 20 | Cover art | SVG cover becomes script in a browser view | E | SVG rejected at ingest; only `image/jpeg` and `image/png` are ever served, always with `nosniff` | `worker/jobs/import/cover.ts` |
-| 21 | Delete | Destructive delete by a stolen session, no undo | T/R | Same auth as edits; deletion logged with `sha256` and relative path; recovery is the backup | §13 R7 |
+| 21 | Delete | Destructive delete by a stolen session, no undo | T/R | Same auth as edits; deletion logged with `sha256` and relative path; recovery is the backup | §13 R6 |
 | 22 | Scan | `LIBRARY_SCAN_ROOTS` pointing at `/`, `/proc`, `/etc` | I | Absolute, under an allow-listed mount, realpath'ed, non-overlapping; else fatal at boot | `lib/config.ts`, `jobs/import/scan.ts` |
 | 23 | Scan | Symlink farm exfiltrating host files | I | Walker uses `lstat`, never follows, counts skips; only allow-listed extensions opened | `jobs/import/scan.ts` |
 | 24 | Enrichment | SSRF via cover URL or redirect | I | Opt-in, host allow-list, DNS result rejected if private/loopback/link-local/ULA, 2 revalidated redirects, 10 MiB cap | `worker/lib/http-guard.ts` (§6.6) |
 | 25 | Any | CSRF | S | **Not applicable**: no cookies, no ambient credential; a cross-origin form cannot set `Authorization`, JSON needs a preflight the allow-list rejects | §7.2 |
-| 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; native clients do not use CORS | §7.2 |
+| 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; the desktop client does not use CORS | §7.2 |
 | 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, 14-day retention | §7.6 |
 | 28 | Ops | DB dump leaks via a published port or mounted volume | I | No `ports:` for postgres, `internal: true`, dumps 0600 outside `data/library` | §11 |
 | 29 | Ops | Backup repository stolen | I | restic encryption, repository off-host, password in a manager | §8, §11 |
@@ -156,10 +156,6 @@ keep it readable; it is drawn in words in §6.6.
 | 31 | Container | Escape via capabilities or a socket mount | E | `user: 10001`, `cap_drop: ALL`, `no-new-privileges`, read-only rootfs + `tmpfs /tmp`, no socket | §9 |
 | 32 | Desktop | Renderer loads remote content and reaches `node` | E | `setWindowOpenHandler` deny, navigation allow-list, `will-attach-webview` blocked, CSP, `sandbox` | §4.1 |
 | 33 | Desktop | Token exfiltration by injected script | I | Refresh token in main only; renderer holds a 15-min access token in a module variable | §4.1 |
-| 34 | Android | Exported component reachable by another app | E | Only the launcher activity exported; receivers/services `exported="false"`; no deep links | §4.2 |
-| 35 | Android | Intent redirection, mutable `PendingIntent` | E | No base intents from extras, `FLAG_IMMUTABLE`, extras schema-validated | §4.2 |
-| 36 | Android | Cleartext traffic or a JS-enabled WebView | I | `usesCleartextTraffic=false`, network security config, no WebView at MVP | §4.2 |
-| 37 | Android | Token copied off device by auto-backup | I | `allowBackup=false` + `dataExtractionRules` excluding the secure prefs | §4.2 |
 
 Repudiation is deliberately thin: with one user, "who" is not a research problem. "When" is, which
 the append-only `play_events` table and `auth.*` log events answer.
@@ -255,64 +251,6 @@ produces no `shell.openExternal` call (the call is intercepted for the length of
 synthetic click is ignored before the IPC message. The allow-list itself — scheme, credentials,
 look-alike hosts, empty configuration — is unit-tested in `src/shared/external-links.test.ts`.
 
-### 4.2 Android (`apps/mobile`)
-
-The client is React Native (Expo). Its controls live in three places by necessity: the Expo config
-(`apps/mobile/app.config.js`), the manifest the Android build merges out of it, and JS modules
-that only the running app can enforce (`TokenGate`, the secret store, the secure-window hook).
-
-Two assertions, one for each of the first two places:
-
-- `apps/mobile/src/design/appConfig.test.ts` reads the config and fails if a control is asked for
-  wrongly (cleartext, backups, permission list, no scheme, only the modules the app uses).
-- `apps/mobile/scripts/check-generated-manifest.mjs` reads **the merged manifest**, the output of
-  the Android Gradle Plugin's manifest merger, and fails on a permission a module smuggled in, an
-  exported component outside the audited set (the launcher, plus AndroidX's `DUMP`-guarded profile
-  installer), a `VIEW` filter, an exported provider, a provider that grants URI access unless it is
-  the scoped document-picker one, or a missing playback service. It does not fall back: with no
-  merged manifest on disk it exits 1 and prints the commands that produce one, because the file
-  `expo prebuild` writes is the merger's *input* and carries none of the library fragments. CI runs
-  it in the **blocking** `manifest` job after `expo prebuild` and
-  `./gradlew :app:processReleaseManifest`; the **release** merge is the artefact that ships, and the
-  debug variant is deliberately not what the gate reads (M2). `pnpm check:manifest` runs the same
-  script locally from `apps/mobile`.
-
-`android/` is generated by `expo prebuild` and gitignored, so the native project is never
-committed, and the input is generated in the same job as the output. A control that existed only
-in a tracked `AndroidManifest.xml` would be a control on a file nobody ships; the check follows
-the artefact the platform actually receives.
-
-| # | Control | Detail |
-| --- | --- | --- |
-| M1 | No cleartext | `android.usesCleartextTraffic: false` via `expo-build-properties`, and there is **no loopback exception**. The Flutter client ran a loopback media proxy and had to allow cleartext to `127.0.0.1`; `expo-audio` accepts headers on a source, so the proxy is gone and the exception with it (ADR-0018). Asserted in the config test and in the generated manifest |
-| M2 | Debug exceptions scoped | `app.config.js` produces one manifest for every build type, but Expo's generated `debug/` source set is not that manifest: it allows cleartext for the Metro dev server and re-adds `SYSTEM_ALERT_WINDOW`. A debug build is therefore **more** permissive than a release build and is never shipped, so the gate asserts the release merge, where cleartext is denied, the blocked permissions are absent and the audited components are the only exports |
-| M3 | Export audit | The merged **release** manifest exports exactly two components: `.MainActivity` (the launcher) and `androidx.profileinstaller.ProfileInstallReceiver`, which AndroidX's baseline-profile installer declares and which is guarded by `android:permission="android.permission.DUMP"` — a signature|privileged permission only the system holds, so it is not an entry point. The audit pins that guard: losing it fails the gate. `expo-audio` declares `expo.modules.audio.service.AudioControlsService` with `exported="false"` and `foregroundServiceType="mediaPlayback"`; it is reached in-process, not by an external media browser. `expo.modules.filesystem.FileSystemFileProvider` is the one provider with `grantUriPermissions="true"`, which is how the document picker hands a scoped URI to another app; its paths are pinned by `@xml/file_system_provider_paths` and it is not exported. **What an external app can do:** nothing through this app — no exported service, receiver or provider reachable without a system permission, no deep link, no unscoped URI grant. This is stricter than the Flutter client, which had to export its media browser service and media-button receiver (`audio_service`), so a `MediaController` could drive the session. The trade-off is that system media-button routing goes through androidx.media3's own session, whose behaviour is unverified on this host. Asserted by the generated-manifest check |
-| M4 | Intent validation | No deep links at MVP. `app.config.js` declares no `scheme`, so prebuild adds no `VIEW` intent filter; the `<queries>` entry for `https` only declares package visibility for a browser and is not an entry point. Asserted in both checks |
-| M5 | `PendingIntent` | The app authors none. expo-audio's playback notification builds its own; nothing in `src/` creates an intent or a `PendingIntent`. If native code is ever added: `FLAG_IMMUTABLE` and a base intent built internally, never from extras |
-| M6 | Token storage | `expo-secure-store` (`src/core/storage/secretStore.ts`) wraps the value under an Android Keystore key; the refresh token is the only secret at rest. The access token lives in `TokenGate` memory for the process lifetime and is never written to storage, and `AuthSession` has no token field. `src/features/auth/data/authRepository.test.ts` asserts that login persists only the refresh token |
-| M7 | Backups | `android.allowBackup: false`, and `expo-secure-store` contributes `dataExtractionRules`/`fullBackupContent` rules that keep the wrapped token out of cloud backup and device transfer. Defence in depth: the first control alone is enough, the second names the file. Asserted in both checks |
-| M8 | `FLAG_SECURE` | **Login: on. Player: off.** `src/core/platform/useSecureWindow.ts` calls `expo-screen-capture`'s `preventScreenCaptureAsync()` while the credential screen is mounted and releases it on unmount; a screenshot of now-playing is legitimate and nothing secret is on it. Not verifiable without a device; the hook is guarded so platforms without capture blocking do not crash |
-| M9 | Tapjacking | **Not implemented in this port — deferred.** The Flutter client called `setFilterTouchesWhenObscured(true)` from Kotlin; React Native exposes no equivalent, and adding a native module for it is a device-only change. Compensating controls: no overlay surfaces in the app, one destructive action per screen, and the destructive confirmations name the object. Tracked as a device follow-up in the M2 gap list; it stays open until a physical-device pass exists (owner-deferred, 2026-12-10) and is not claimed as implemented |
-| M10 | No WebView | No `react-native-webview` dependency and no WebView component. `react-native-web` is a rendering target for the screenshot harness, not a `WebView` in the app. The generated-manifest check fails on a WebView declaration and on a `VIEW` filter |
-| M11 | No certificate pinning | Deliberate; see below and §13 R3/R4 |
-| M12 | No ad ID, no analytics | No ads, Firebase, Crashlytics or analytics dependency; there is no `AD_ID` permission in the merged manifest (the generated-manifest check asserts the exact permission set) |
-
-**Certificate trust tradeoff (M11).** Self-hosted installs commonly use a private CA or a
-self-signed certificate (NAS on a tailnet, homelab). Pinning breaks on every renewal and defends
-against an attacker who already controls the server's TLS, which is out of scope. React Native's
-network stack uses the platform trust store and there is no "ignore certificate" switch in the
-app; a failed TLS handshake is a `NetworkFailure` and the form shows `Server unreachable. Retry.`
-That means:
-
-1. A user CA installed in Android settings is **not** trusted by a targetSdk ≥ 24 app unless the
-   network-security config opts in, and this app has no such opt-in. A private-CA install therefore
-   needs a system-level CA (rooted/managed device) or a publicly trusted certificate. This is a
-   deliberate narrowing relative to the Flutter client, which could honour a user CA after an
-   explicit in-app opt-in; adding that path back is an ADR, not a toggle.
-2. There is no untrusted-certificate screen in this port. The failure is one line, and the remedy
-   is the server's certificate — not a client override.
-3. Fingerprint display and a per-host override are M3 work, per §13 R4.
-
 ## 5. Authentication and sessions
 
 Rationale and rejected alternatives live in [ADR-0004](adr/0004-single-user-auth.md); parameters
@@ -337,7 +275,7 @@ Access token: JWT, HS256, `jose`. Claims are exactly `{sub, sid, jti, iat, exp, 
 user id; `sid` is the session family id (the `id` of the family-root `refresh_tokens` row, checked
 to be unrevoked); `jti` is a random UUIDv4 for log correlation only; `iat`/`exp` are seconds with
 `exp = iat + 900`; `aud` is `berrydisco-client`. There is no `iss` claim — `aud` plus a pinned
-algorithm carries the same purpose for a single issuer, and adding one forces a re-login (§13 R15).
+algorithm carries the same purpose for a single issuer, and adding one forces a re-login (§13 R13).
 
 Verification: `algorithms: ['HS256']` passed explicitly (so `alg: none` and algorithm confusion
 fail), `audience: 'berrydisco-client'`, `clockTolerance: 60`, `maxTokenAge: '16m'`.
@@ -354,8 +292,8 @@ fail), `audience: 'berrydisco-client'`, `clockTolerance: 60`, `maxTokenAge: '16m
 
 Concurrent refresh: rotation is `UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1 AND
 revoked_at IS NULL RETURNING *`. Exactly one statement wins; the loser sees zero rows and is
-handled as reuse. **Clients must single-flight refresh** (one in-flight promise in Electron main,
-one promise in `TokenGate`/`AuthRepository`); a failed single-flight means re-login. Deliberately strict — a grace
+handled as reuse. **The client must single-flight refresh** (one in-flight promise in Electron
+main); a failed single-flight means re-login. Deliberately strict — a grace
 window turns reuse detection into a no-op.
 
 ### 5.3 Rate limits and lockout
@@ -648,7 +586,8 @@ Deny-by-default over `CORS_ORIGINS`: the packaged renderer is `app://berrydisco`
 by construction. Options: `origin: (o, cb) => cb(null, allow.has(o))`, `credentials: false`,
 `maxAge: 600`, `allowedHeaders: [authorization, content-type, idempotency-key, range, if-none-match,
 if-range]`, `exposedHeaders: [accept-ranges, content-range, etag, x-request-id, retry-after]`.
-Native clients send no `Origin` and are unaffected.
+A client that sends no `Origin` (the desktop main process, which issues every API call) is
+unaffected, and the packaged renderer's `app://berrydisco` is in the allow-list by construction.
 
 **CSRF does not apply.** No cookies, no ambient credential: a cross-origin form cannot set
 `Authorization`, and a JSON body needs a preflight the allow-list rejects. Two prohibitions keep
@@ -726,7 +665,6 @@ owner of the policy (§11 item 14).
 | `RESTIC_PASSWORD` | ≥ 32 B | password manager + 0600 file for the job | Every backup ever taken; `restic key add` / `key remove` |
 | `METRICS_TOKEN` (optional) | ≥ 32 B | `.env` | Read-only operational data, if metrics are on |
 | Release signing key | key file | CI secret store, never the repo | Ability to sign a malicious update — the worst leak here; rotate, re-sign, publish an advisory |
-| Android upload keystore | key file | CI secret store + offline copy | Loss of app identity (cannot update), not theft |
 
 ```bash
 openssl rand -base64 48   # JWT_SECRET
@@ -766,9 +704,9 @@ leaked too.
 
 | Control | Policy |
 | --- | --- |
-| Lockfiles | `pnpm-lock.yaml` (root) and `apps/mobile/pnpm-lock.yaml` (the client's own workspace, [ADR-0018](adr/0018-react-native-client.md)) committed; every install is `--frozen-lockfile` — in each job of `.github/workflows/ci.yml` that installs, and in both `pnpm install` steps of `deploy/Dockerfile`. There is no `pubspec.lock`: the Dart client is gone |
+| Lockfiles | `pnpm-lock.yaml` (the root workspace, which is now the only one) committed; every install is `--frozen-lockfile` — in each job of `.github/workflows/ci.yml` that installs, and in both `pnpm install` steps of `deploy/Dockerfile` |
 | Install scripts | `ignore-scripts=true` in `.npmrc`; the few needing a postinstall are listed in `pnpm.onlyBuiltDependencies` (expected: `argon2`, `sharp`, `esbuild`, `electron`) |
-| Audit | Blocking via `pnpm audit:check` against [`audit-exceptions.json`](../audit-exceptions.json) (root + `apps/mobile`, separate lockfile, [ADR-0018](adr/0018-react-native-client.md)); `.github/workflows/audit.yml` has no `continue-on-error` and fails on an unlisted finding or a stale, expired, severity-, dev-flag- or version-range-mismatched entry ([CI_CD §4.1](ops/CI_CD.md), [TESTING §2](qa/TESTING.md)). Measured 2026-12-11: 41 findings (root 32: 8 moderate, 22 high, 2 critical; mobile 9: 8 moderate, 1 high), review dates staggered Jan–Mar 2027 (the 22 root `tar` advisories individually, every three days from 2027-01-14). Every exception carries a reason, an owner, a dev flag and an expiry, mirroring the `.trivyignore` rule below — no clean bill of health is claimed |
+| Audit | Blocking via `pnpm audit:check` against [`audit-exceptions.json`](../audit-exceptions.json) (the root workspace, the only one); `.github/workflows/audit.yml` has no `continue-on-error` and fails on an unlisted finding or a stale, expired, severity-, dev-flag- or version-range-mismatched entry ([CI_CD §4.1](ops/CI_CD.md), [TESTING §2](qa/TESTING.md)). Measured 2026-12-12: **0 findings** and `audit-exceptions.json` empty (41 entries had been recorded on 2026-12-11 and were all closed by upgrading). An exception carries a reason, an owner, a dev flag and an expiry, mirroring the `.trivyignore` rule below — no clean bill of health is claimed |
 | Updates | Renovate/Dependabot weekly, grouped; advisories open a PR immediately; major Fastify/Electron/Drizzle upgrades are manual and structural ones need an ADR |
 | Runtime | Node 22 LTS pinned by `.nvmrc`, `engines`, and a digest-pinned base image |
 | Images | Every `FROM` and `image:` pinned by digest (`node:22-bookworm-slim@sha256:…`, `postgres:16-bookworm@sha256:…`, `caddy:2-alpine@sha256:…`); tags only in commit messages |
@@ -776,16 +714,15 @@ leaked too.
 | SBOM | CycloneDX per release, attached to the GitHub release next to the image digest |
 | Runtime flags | `user: "10001:10001"`, `read_only: true`, `tmpfs: /tmp`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `pids_limit: 256`, `mem_limit`, no host network, no socket mount |
 | npm provenance | Not applicable at MVP: every workspace package is `"private": true` and `pnpm publish` is never run. Publishing later requires `--provenance` from GitHub Actions OIDC, in the ADR that makes it public |
-| Gradle verification | **Not implemented — deferred.** `apps/mobile/android/` is generated by `expo prebuild` and gitignored (ADR-0018), so there is no committed `gradle/verification-metadata.xml` and no strict mode to turn on. The native build's integrity rests on the pinned pnpm lockfile it is generated from and on the blocking merged-manifest assertion (§4.2), not on a Gradle dependency policy. Same class of gap as M9; closing it needs a committed native project or a generated verification file, neither of which exists (2026-12-10) |
-| Expo | `pnpm --dir apps/mobile install --frozen-lockfile`; every `expo-*` package in `apps/mobile/package.json` is pinned to the single SDK 58 line |
 | Electron/Chromium | A Chromium fix rated high ships within **14 days**; upgrade Electron major at least every 8 weeks and stay within one major of stable. A stale Electron is the largest RCE surface in this product |
 | Rebuild cadence | Rebuild api/worker monthly for base-image patches, even with no dependency changes |
 
 ## 10. Privacy and data protection
 
 - **No phone-home.** No analytics SDK, no ad ID, no default crash reporter, no update check that
-  reports a device identifier. Desktop traffic goes to the configured server only; Android adds
-  Play Store update checks, which are the platform's, not ours.
+  reports a device identifier. Desktop traffic goes to the configured server only; the auto-update
+  check reads the GitHub Release feed (ADR-0022) and carries the app version and platform, not a
+  device identifier.
 - **Metrics and crash reporting are off by default** and need an explicit environment variable plus
   a restart ([ARCHITECTURE §10](ARCHITECTURE.md), [ADR-0011](adr/0011-observability-and-backups.md));
   `/metrics` requires `METRICS_TOKEN` when enabled. The route is not registered while
@@ -807,9 +744,6 @@ leaked too.
   statistics. Erasure is `rm` plus `DROP DATABASE`; portability is the readable `data/library` tree
   plus `pg_dump`. Artist names in metadata are not personal data of a data subject the deployment
   can identify.
-- **Android:** `allowBackup=false` (§4.2 M7) keeps metadata and tokens out of cloud backup; uploads
-  use the Storage Access Framework, so no storage permission, and no location, contacts, or
-  phone-state permission is declared.
 
 ## 11. Operator hardening checklist
 
@@ -863,7 +797,7 @@ Items 1–7 are mandatory before the first public exposure.
 - **No bug bounty.** Single-maintainer project: do not expect payment or condition disclosure on it.
 - **Safe harbour** for good-faith research on your own instance: no testing other people's servers,
   no volumetric tests, no scanners against public instances you do not own, no social engineering.
-- **In scope:** this repository, the published container image, the desktop and Android builds.
+- **In scope:** this repository, the published container image, the desktop builds.
   **Out of scope:** your host's misconfiguration, self-signed certificate warnings, the absence of
   MFA, Docker socket access, and anything requiring root on the host or an unlocked device in hand.
 
@@ -873,19 +807,17 @@ Items 1–7 are mandatory before the first public exposure.
 | --- | --- | --- | --- |
 | R1 | One credential protects everything; no roles | The product is one person ([ADR-0004](adr/0004-single-user-auth.md)) | Strong policy, Argon2id, rate limits, device revocation |
 | R2 | No MFA at MVP | No second factor to enrol, no recovery story; TOTP is a UI plus backup-codes project | Designed for (disabled row in the UI); revisit before any multi-instance release |
-| R3 | No certificate pinning on Android | Breaks on renewal, private CAs are the common case, and it defends against compromised server TLS (out of scope) | Fingerprint on the untrusted-certificate screen; CA install offered as the fix |
-| R4 | Users click through self-signed certificate warnings | The user owns the server; refusing would make the app unusable on a tailnet | Explicit trust-by-fingerprint, one host, invalidated on rotation |
-| R5 | Access tokens stay valid up to 15 min after revocation | Stateless verification; a per-request DB check would cost a query on every stream request | 15-minute TTL; refresh revocation is immediate; key rotation for incidents |
-| R6 | No per-device revocation UI or device list at MVP | The contract exposes `POST /auth/logout {allDevices: true}` but no device inventory, and [API §13](api/API.md) lists "device list and remote management" as M3 | Sign out every device from any client, or `revoke-sessions --all` from the CLI (§5.4); per-device management is a contract change at M3 |
-| R7 | Deletes are immediate; no trash or undo | Preserving the user's files is a product decision, and a hidden trash directory creates its own GC risk | Restore from the restic snapshot; every delete is logged with `sha256` and path |
-| R8 | HS256 plus a shared secret means replicas must share `JWT_SECRET` | One container by design ([ADR-0004](adr/0004-single-user-auth.md)) | Documented constraint; RS256/EdDSA if horizontal scaling ever arrives |
-| R9 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when no real keyring backend is available (`TokenStore.init`, §4.1 E10) |
-| R10 | Player screen allows screenshots | Screenshots and casting are legitimate and nothing secret is shown | `setRecentsScreenshotEnabled(false)` keeps the queue out of the recents thumbnail; `FLAG_SECURE` is set on the credentials screen and cleared when it is left (`SecureWindow`) |
-| R11 | `ffmpeg`, `music-metadata`, `sharp` have a CVE history | No pure-TypeScript stack decodes these formats correctly | Worker-only parsing, pins, timeouts, memory caps, non-root, read-only rootfs, monthly rebuilds |
-| R12 | Enrichment discloses taste to MusicBrainz when enabled | The only way to get accurate metadata for untagged files | Off by default, per-import opt-in, explicit disclosure, host allow-list |
-| R13 | No WAF: a malformed flood can degrade the server | Another service to operate, and a WAF is bypassable | Edge rate limiting, CrowdSec, small surface, cheap-to-reject parsing |
-| R14 | An authenticated client can fill the disk with 2 GiB uploads | It could also delete the library; the account is the boundary | Per-device concurrency cap, inbox GC, configurable ceiling, disk monitoring |
-| R15 | Access tokens carry no `iss` claim | Not needed for one issuer, and adding it forces a re-login | `aud` plus pinned `alg`; add `iss` if a second issuer ever exists |
+| R3 | Users click through self-signed certificate warnings | The user owns the server; refusing would make the app unusable on a tailnet | Explicit trust-by-fingerprint, one host, invalidated on rotation |
+| R4 | Access tokens stay valid up to 15 min after revocation | Stateless verification; a per-request DB check would cost a query on every stream request | 15-minute TTL; refresh revocation is immediate; key rotation for incidents |
+| R5 | No per-device revocation UI or device list at MVP | The contract exposes `POST /auth/logout {allDevices: true}` but no device inventory, and [API §13](api/API.md) lists "device list and remote management" as M3 | Sign out every device from any client, or `revoke-sessions --all` from the CLI (§5.4); per-device management is a contract change at M3 |
+| R6 | Deletes are immediate; no trash or undo | Preserving the user's files is a product decision, and a hidden trash directory creates its own GC risk | Restore from the restic snapshot; every delete is logged with `sha256` and path |
+| R7 | HS256 plus a shared secret means replicas must share `JWT_SECRET` | One container by design ([ADR-0004](adr/0004-single-user-auth.md)) | Documented constraint; RS256/EdDSA if horizontal scaling ever arrives |
+| R8 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when no real keyring backend is available (`TokenStore.init`, §4.1 E10) |
+| R9 | `ffmpeg`, `music-metadata`, `sharp` have a CVE history | No pure-TypeScript stack decodes these formats correctly | Worker-only parsing, pins, timeouts, memory caps, non-root, read-only rootfs, monthly rebuilds |
+| R10 | Enrichment discloses taste to MusicBrainz when enabled | The only way to get accurate metadata for untagged files | Off by default, per-import opt-in, explicit disclosure, host allow-list |
+| R11 | No WAF: a malformed flood can degrade the server | Another service to operate, and a WAF is bypassable | Edge rate limiting, CrowdSec, small surface, cheap-to-reject parsing |
+| R12 | An authenticated client can fill the disk with 2 GiB uploads | It could also delete the library; the account is the boundary | Per-device concurrency cap, inbox GC, configurable ceiling, disk monitoring |
+| R13 | Access tokens carry no `iss` claim | Not needed for one issuer, and adding it forces a re-login | `aud` plus pinned `alg`; add `iss` if a second issuer ever exists |
 
 ## 14. Maintenance
 

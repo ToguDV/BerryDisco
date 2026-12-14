@@ -13,8 +13,8 @@
 
 Stated up front so the numbers can be argued with instead of trusted.
 
-- **One developer**, ~25 focused hours per week on this project, familiar with TypeScript, React
-  and React Native, not learning any of them.
+- **One developer**, ~25 focused hours per week on this project, familiar with TypeScript and
+  React, not learning either.
 - **1 ideal week = 30 focused hours** (5 days × 6 h). At 25 h/week, one ideal week costs ~1.2
   calendar weeks; add a **30% buffer** for migrations, packaging, platform quirks and the docs that
   ship with the code. The calendar column below includes it.
@@ -29,8 +29,8 @@ Stated up front so the numbers can be argued with instead of trusted.
 | --- | --- | --- | --- | --- |
 | **M0** | Documentation and contract complete enough to build from | 1.5 | 2 weeks | — |
 | **M1** | Backend MVP: auth, upload → library → stream, playlists, deployed by Compose | 7.5 | 12 weeks | M0 |
-| **M2** | Client MVP: desktop + Android upload, browse, play, playlists | 9 | 14 weeks | M1 contract frozen |
-| **M3** | Library UX: search, stats, offline, organise | 6 | 9 weeks | M2 |
+| **M2** | Client MVP: desktop upload, browse, play, playlists | 9 | 14 weeks | M1 contract frozen |
+| **M3** | Library UX: search, stats, organise | 6 | 9 weeks | M2 |
 | **M4** | Analysis and recommendations: features, transcode cache, surfaces | 9 | 14 weeks | M1 `track_features` schema, M3 play events |
 
 Total to `1.0.0` (M2 exit): **18 ideal weeks ≈ 28 calendar weeks**, call it seven months of
@@ -113,7 +113,7 @@ schema applied to a real database.
    1 GB ([`LOAD_TEST.md`](../qa/LOAD_TEST.md)). The catalogue is 20 real imports plus 19 980
    SQL-inflated rows; the 10 rps ceiling is the account's read window, not a choice.
   Command: `pnpm bench:load --run`, browse phase (method and caveats in LOAD_TEST §4).
-9. Both clients compile from the generated TypeScript types of the committed OpenAPI document in CI.
+9. The client compiles from the generated TypeScript types of the committed OpenAPI document in CI.
 10. A playlist is created via the API, 10 tracks are added, the order is replaced by a
     permutation, and a smart playlist whose rules match 3 fixture tracks returns exactly those 3;
     an invalid rule returns `validation_failed`.
@@ -132,21 +132,18 @@ multi-library or folder watching.
   Auto-update is deferred to M3, but the update feed is generated from M2 so the channel is
   exercised: `latest-linux.yml`, `latest.yml` and `latest-mac.yml` are build artefacts and the CI
   job asserts each names a file that exists.
-- `apps/mobile`: React Native (Expo) auth, library, upload (persisted queue), player with
-  `audio_service` notification controls, batched play-event capture (10 events / 30 s, flushed on
-  app background), APK artifact.
 - Playlists: create/rename/delete, add and remove tracks, drag reorder (optimistic, rollback on
   failure), and a rules form for smart collections that shows the evaluated result before saving.
-- Quality: one scripted E2E flow per platform against a containerised server (connect → login →
+- Quality: one scripted E2E flow against a containerised server (connect → login →
   upload → browse → play → seek), and an error surface for every stable `code` the client can
   plausibly hit, mapped from the contract rather than written per screen.
-- Play telemetry: one endpoint, two thin clients, zero UI. Events are visible in `play_events`
+- Play telemetry: one endpoint, one thin client, zero UI. Events are visible in `play_events`
   and returned by `GET /server/stats` as counts, but no stats screen ships until M3.
 
 **Exit criteria**
 
 1. Every acceptance criterion in `PRODUCT_SPEC.md` §7 is demonstrated on the reference environment,
-   except the explicitly deferred M3 items (search, shuffle, downloads).
+   except the explicitly deferred M3 items (search, stats, shuffle, organise).
 2. The 30-day dogfood in `PRODUCT_SPEC.md` §10.1 is completed and its numbers are recorded in the
    release notes, including the failures. *Completed and reported satisfactory by the owner on
    2026-12-10; the numbers live in the owner's log and are not restated here.*
@@ -157,10 +154,13 @@ multi-library or folder watching.
    client-side halves are still unmeasured. *Method behind the 12.79 s: the scripted
    `docker compose up -d` sequence in §12.2 (three `down -v` runs to the first 206) — there
    is no one-line command for this number.*
-4. Both clients resume an interrupted 500 MB upload after a process kill, on a physical Android
-   device with the screen off. ***Owner-only** — deferred by the owner (2026-12-10): no Android device is
-   available. The desktop half runs in the E2E journeys; the Android half is unproven and named in
-   [`../qa/TESTING.md`](../qa/TESTING.md) §8.4.*
+4. The desktop client resumes an interrupted 500 MB upload after a process kill: the queue file
+   keeps the acknowledged chunks, so a reopen continues from the last one instead of resending the
+   file (AC-09). *Met at engine level: `apps/desktop/src/main/upload-engine.test.ts` covers the
+   acknowledged-chunk round trip across a restart, the stop that clears the queue, and the rows
+   that already imported. The 500 MB run on the reference host is not a separate measurement, and
+   the physical-device half of this criterion was removed with the Android client
+   ([ADR-0023](../adr/0023-desktop-only-client.md)).*
 5. `1.0.0` is tagged, installable from the release page, and CI proves an upgrade from the last
    `0.x` snapshot against a copy of the dogfood database. ***Met except the dogfood copy
    (A26, 2026-12-12):** `bash scripts/upgrade-smoke.sh --image 0.1.0 0.1.1` ran locally green —
@@ -171,20 +171,18 @@ multi-library or folder watching.
    from the workflow's own checkout. The remaining halves are owner-only: the upgrade against a
    copy of the dogfood database (needs the owner's copy) and O3, a real installed upgrade
    rolled back and played from. The tag itself is the owner's release decision (O10).*
-6. The playlist flow from AC-26/AC-27 is demonstrated on both clients against the production
+6. The playlist flow from AC-26/AC-27 is demonstrated on the desktop client against the production
    image: create, add 10 tracks, reorder, define rules, restart the stack, order and membership
    unchanged.
 
 **Owner record (2026-12-10).** The 30-day dogfood in criterion 2 finished and the owner judged it
 satisfactory; its numbers are not recorded in this repository, so criterion 2 is answered by the
-owner's statement and nothing here quotes a figure. Criterion 4 has **never** been demonstrated:
-no physical Android device has run the app, and the owner has deferred that pass. It is recorded as
-an owner-only exception in [`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) §6.1 and [`../qa/TESTING.md`](../qa/TESTING.md)
-§8.4, which stays unproved; macOS and Windows code signing are deferred on the same date for the
-same reason (no certificate), so no release artefact is signed or notarised.
+owner's statement and nothing here quotes a figure. macOS and Windows code signing are deferred on
+the same date for the same reason (no certificate), so no release artefact is signed or notarised
+([`PRODUCT_SPEC.md`](PRODUCT_SPEC.md) §6.1). The physical-device half of criterion 4 is gone with
+the Android client ([ADR-0023](../adr/0023-desktop-only-client.md)).
 
-**Not in M2:** offline downloads, auto-update, search, stats, transcoding, sharing,
-web UI.
+**Not in M2:** auto-update, search, stats, organise, transcoding, sharing, web UI.
 
 ### M3 — Library UX
 
@@ -196,14 +194,13 @@ web UI.
   [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.5; the earlier run5 measurement was 990.9 ms).
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
   `lastPlayedAt` derived from `play_events`. The year-in-review aggregate now has a consumer
-  in both clients: the desktop Stats page and the Android Stats screen render its totals,
-  its monthly rows (months with plays, titled by month name) and its top tracks, behind
-  `stats.detail`.
-- Android offline downloads: explicit "keep offline", eviction policy, stale-marked metadata.
+  in the desktop Stats page, which renders its totals, its monthly rows (months with plays,
+  titled by month name) and its top tracks, behind `stats.detail`.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
   bandwidth cap. Shipped: shuffle/repeat and per-file retry (2 files in flight, 3 attempts per
-  network step per file, `uploadEngineDefaults` in `apps/mobile/src/features/upload/domain/`);
-  the server decides the 8 MiB chunk at session creation, so no client tuning exists to do.
+  network step per file, `UploadEngineOptions` in `apps/desktop/src/main/upload-engine.ts`,
+  `MAX_ATTEMPTS = 3`); the server decides the 8 MiB chunk at session creation, so no client tuning
+  exists to do.
   **Deferred by the owner (2026-12-10): the bandwidth cap.** It needs a specified setting — a
   rate, whether it is per client or per server, and what happens to a file already in flight —
   before there is anything to implement; a hard-coded client throttle would be an unmeasurable
@@ -214,11 +211,10 @@ web UI.
   **Measured 2026-12-10** on 20 000 real files: plan 341 ms for 20 000 moves with 0 collisions and
   0 blocked, apply 42.8 s (2.1 ms/track), and browse/stream p95 247 / 254 ms while it ran —
   [`../qa/TESTING.md`](../qa/TESTING.md) §6.1 for the method and the caveats.
-- Multi-device resume (`GET /server/playback`), offline mutation queue for playlist edits only.
-  Both ship in `apps/mobile` (2026-12-10): the player offers another device's position as one button
-  and reports `positionMs` with every listen; the four void playlist writes queue in SQLite and
-  replay once per batch key. A create and a rename stay online-only, and the SQLite statements are
-  unproven on a device (`docs/qa/TESTING.md` §8.4).
+- Multi-device resume (`GET /server/playback`): the desktop player offers another install's
+  position as a one-shot toast and reports `positionMs` with every listen (2026-12-10). Writes stay
+  online-only: with the Android client removed there is no offline playlist queue
+  ([ADR-0023](../adr/0023-desktop-only-client.md)).
 
 **Exit criteria**
 
@@ -240,26 +236,11 @@ web UI.
    burst).* Commands: `pnpm exec tsx scripts/load-test.ts --run --browse-under-import`
   (search 63.7 ms, run7) and `pnpm exec tsx scripts/load-test.ts --run --browse-under-import-only`
   (browse 23.5 ms run6; 25.0 ms in the combined run7).
-2. An offline playlist edit (reorder, add, remove or delete) replays once on reconnect and
-   produces exactly one server state, with no duplicates after a second replay attempt
-   (idempotency proven by test); a create and a rename are online-only by design.
-   *Evidence: `apps/api/test/integration/playlist-mutations.test.ts` (ordered application,
-   duplicate delivery under one key, sequential and concurrent) and the mobile
-   `offlineQueue.test.ts` suite — both re-run green 2026-12-11. Commands:
-   `npx vitest run apps/api/test/integration/playlist-mutations.test.ts`;
-   `pnpm --dir apps/mobile exec jest offlineQueue --runInBand`. A replay from a physical
-   device remains owner-only ([PRODUCT_SPEC](PRODUCT_SPEC.md) §6.1).*
-3. Stats screens match a hand-written SQL ground truth for 10 tracks, including a track played
+2. Stats screens match a hand-written SQL ground truth for 10 tracks, including a track played
    twice in one session. *Evidence: `apps/api/test/integration/stats-resume.test.ts`
    («per-track stats match the hand-written SQL ground truth»), re-run green 2026-12-11.
    Command: `npx vitest run apps/api/test/integration/stats-resume.test.ts`.*
-4. A downloaded album plays with the server stopped; the UI marks metadata as stale and does not
-   invent tracks the server never had. *Evidence at Jest level: the `downloadMachine`,
-   `downloadEngine`, `eviction`, `offlineAlbum` and `sqliteDownloadStore` suites under
-   `apps/mobile/src/features/downloads/` (server-stopped playback over in-memory ports,
-   TESTING §8.2). Command: `pnpm --dir apps/mobile test`. The device half (real
-   `expo-sqlite` driver, document-directory writes) is owner-only ([PRODUCT_SPEC](PRODUCT_SPEC.md) §6.1).*
-5. Organise library on the 2k fixture produces a dry-run diff, then applies with zero name
+3. Organise library on the 2k fixture produces a dry-run diff, then applies with zero name
    collisions on a case-insensitive volume, while browsing and playing stay responsive (no
    head-of-line blocking between worker and API). *Measured 2026-12-10 on 20 000 real files:
   20 000 moves planned in 341 ms, 0 collisions, 0 blocked, applied in 42.8 s; browse p95 247 ms and
@@ -302,12 +283,11 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
   "Discovery" mix. Every row carries a `reason` (`similar_to`, `because_you_play`, `rediscover`)
   and the UI states it; content features first, behavioural signals second, no collaborative
   filtering with one user ([ADR-0012](../adr/0012-recommendations-approach.md)). Served by the API
-  and shipped in both clients: the *For you* chip and the desktop `/for-you` route list
-  Forgotten favourites and Discovery, and radio is seeded from a track, an album or an
-  artist in both clients — desktop track panel plus album and artist pages (`Play radio`),
-  Android track, album and artist detail (`Start radio`) — behind the `recommendations`
-  capability; every row shows its reason as a badge. The ranking uses stored metadata and play
-  history, and since 2026-12-10 track-seeded radio also reads `track_features`: `similar_to`
+  and shipped in the desktop client: the *For you* chip and the `/for-you` route list Forgotten
+  favourites and Discovery, and radio is seeded from a track, an album or an artist in the desktop
+  client — the track panel, the album page and the artist page all offer `Play radio` — behind the
+  `recommendations` capability; every row shows its reason as a badge. The ranking uses stored
+  metadata and play history, and since 2026-12-10 track-seeded radio also reads `track_features`: `similar_to`
   orders by cosine similarity over the stored embedding (same analysis window only), falling
   back to metadata similarity when the seed track has no comparable `done` row (ADR-0012 signal
   1; album/artist seeds keep the metadata ordering).
@@ -362,7 +342,7 @@ metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
    recency-weighted `because_you_play` ranking (`mostPlayedTrackIds`), called directly with the
    boundary as `asOf`, and the exact 14/20 plus the 30 % floor are asserted on the frozen seed.
    This is not precision on real listening: no real `play_events` history exists on the measuring
-   host, so the same split against real history remains the recorded follow-up in TESTING §12.1;
+   host, so the same split against real history remains the recorded follow-up in TESTING §11.1;
    the criterion is met on the synthetic fixture, and that wording is the same in both documents.*
 
 **Not in M4:** collaborative filtering across users (impossible with one user), a hosted
@@ -372,19 +352,19 @@ recommendation service, any model that cannot run on a Pi 5 within a nightly bud
 
 **M0 before M1.** The expensive mistakes in this project are in the contract and the data model,
 not in the handlers. Freezing `tracks.sha256`, `album_artist` and the upload/import split on paper
-costs a week; discovering them after two clients exist costs a month and a migration. The
+costs a week; discovering them after the client exists costs a month and a migration. The
 architecture's own rule applies: change the shape of the system, change `ARCHITECTURE.md` and add
 an ADR in the same PR.
 
-**M1 before M2.** *Don't build clients before the contract is frozen.* Two clients against a
-moving endpoint set means every API tweak is paid twice, in two languages, by one person. M1 also
-proves the hard part — resumable upload, import idempotency, Range streaming — with `curl` and
-tests, where failures are cheap to read.
+**M1 before M2.** *Don't build a client before the contract is frozen.* A client against a moving
+endpoint set pays every API tweak twice, once in the server and once in the client, by one person.
+M1 also proves the hard part — resumable upload, import idempotency, Range streaming — with `curl`
+and tests, where failures are cheap to read.
 
 **M2 before M3.** *Don't optimise before measuring.* M3 is full of things that feel urgent
-(search, downloads, organise) and are guesses until the owner has used the client for a month. The
+(search, stats, organise) and are guesses until the owner has used the client for a month. The
 30-day dogfood at M2 exit produces the data that ranks M3 work: which browse screen is actually
-slow, how often uploads fail on mobile data, whether the library is even big enough to need search.
+slow, how often uploads fail, whether the library is even big enough to need search.
 
 **M3 before M4.** *Don't build recommendations before the library can be filled.* Recommendations
 need (a) enough tracks to rank, (b) play events to learn from, and (c) audio features for tracks
@@ -404,8 +384,8 @@ Every milestone ends with a demonstrable path through the whole system, exercise
 | --- | --- |
 | M0 | Open the mockup, read the contract, deploy nothing. |
 | M1 | `curl` an upload, watch the job finish, stream the track with `Range` through Caddy. |
-| M2 | Install the desktop app on a laptop and the APK on a phone, upload from both, play from both, build a playlist from the phone. |
-| M3 | Search for a track, download the album on the phone, play it in a tunnel. |
+| M2 | Install the desktop app on a laptop, upload from it, play from it, build a playlist. |
+| M3 | Search for a track, read its play stats, apply a dry-run organise plan. |
 | M4 | Reject an ALAC file in M1 terms, play it after M4, get 20 explained recommendations. |
 
 Corollaries, enforced at review:
@@ -419,15 +399,15 @@ Corollaries, enforced at review:
 | Version | When | What it means |
 | --- | --- | --- |
 | `0.x.y` | M1, internal M2 snapshots | No compatibility promise. Tags exist so dogfood builds are identifiable; breaking changes are expected and unannounced. `0.x` is not for anyone but the owner. |
-| `1.0.0` | M2 exit | First usable release: auth, upload, browse, play on desktop and Android. `1.0.0` is a promise that `1.x` will not break clients or the database without a migration path. |
-| `1.1.x` | M3 exit, patches until M4 | Additive: search, stats, offline downloads, organise library. Same `/api/v1`; new capability keys. |
-| `2.0.0` | M4 exit, **only if** the API breaks | Audio features and transcode change payload shapes additively; breaking `/api/v1` is not planned. If it happens, the deprecation and overlap policy in [`../api/API.md`](../api/API.md) governs it, and both clients must ship support for v1 and v2 during the overlap. |
+| `1.0.0` | M2 exit | First usable release: auth, upload, browse, play on the desktop client. `1.0.0` is a promise that `1.x` will not break the client or the database without a migration path. |
+| `1.1.x` | M3 exit, patches until M4 | Additive: search, stats, organise library. Same `/api/v1`; new capability keys. |
+| `2.0.0` | M4 exit, **only if** the API breaks | Audio features and transcode change payload shapes additively; breaking `/api/v1` is not planned. If it happens, the deprecation and overlap policy in [`../api/API.md`](../api/API.md) governs it, and the desktop client must ship support for v1 and v2 during the overlap. |
 
 Rules that hold at every release:
 
 - **The API version is in the URL** (`/api/v1`) and the server advertises `capabilities` in
   `/server/info`. Clients feature-gate on capabilities, never on version strings, so a newer server
-  with older clients stays usable ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §11).
+  with an older client stays usable ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §11).
 - **Additive within a major.** New fields and endpoints are fine; removing or renaming one is not.
   The full versioning policy — including the deprecation window, which this document does not
   redefine — is in [`../api/API.md`](../api/API.md).
@@ -435,14 +415,14 @@ Rules that hold at every release:
   previous tag with `docker compose pull && docker compose up -d`, and the upgrade is tested in CI
   against a database restored from the previous release.
 - **Generated clients are a release gate.** A contract change that leaves a stale generated TS or
-  generated file fails CI; the clients are never hand-edited back into agreement.
+  generated file fails CI; the client is never hand-edited back into agreement.
 - **Every release note lists what broke**, including dogfood failures from §10.1 of the spec. A
   release note that only lists features is incomplete.
 
 ## 6. Definition of done for the MVP
 
 A human with the repo, a clean VPS (4 vCPU / 8 GB, Docker installed, a domain pointing at it) and
-30 minutes. Each step has a time box; if a box is exceeded, the MVP is not done, regardless of
+27 minutes. Each step has a time box; if a box is exceeded, the MVP is not done, regardless of
 test results.
 
 | # | Step | Time box | Pass condition |
@@ -454,11 +434,10 @@ test results.
 | 5 | Play a track, seek to the middle, queue the next album, skip forward and back | 3 min | Audio within 500 ms; seek within 400 ms; queue order is disc/track |
 | 6 | Upload a `.wma`, then re-upload an existing MP3 under a new name | 1 min | `unsupported_codec` with a readable message; `alreadyExists` with a link to the existing track |
 | 7 | Edit a track's title, restart the stack (`down && up`) | 3 min | Edit persisted; the file on disk was not renamed |
-| 8 | Install the Android APK, log in, upload one MP3, play it over Wi-Fi | 3 min | Upload completes; playback starts; notification controls work |
-| 9 | `pg_dump` + `tar` the library, restore into a fresh stack, then drop the DB and rescan | 3 min | Track count matches after restore and after rescan; library plays; no manual SQL |
+| 8 | `pg_dump` + `tar` the library, restore into a fresh stack, then drop the DB and rescan | 3 min | Track count matches after restore and after rescan; library plays; no manual SQL |
 
-Total: 30 minutes. A failure at any step blocks the tag; there is no "known issue" exemption for
-steps 2, 4, 5 or 9.
+Total: 27 minutes. A failure at any step blocks the tag; there is no "known issue" exemption for
+steps 2, 4, 5 or 8.
 
 ## 7. Timeline
 
@@ -481,7 +460,7 @@ honest source of M3 priorities.
 
 | Risk | Early warning | Response |
 | --- | --- | --- |
-| Upload pipeline overruns (chunking, resume, Android Doze) | M1 exit criteria 3–6 slip by more than a week | Cut folder upload to "sequential files" for M2; keep resume. Correctness first, concurrency later. |
-| Two clients diverge | A UI behaviour is implemented twice by hand | Stop and fix the contract or the token pipeline; the generated clients are the only sanctioned path. |
+| Upload pipeline overruns (chunking, resume, flaky links) | M1 exit criteria 3–6 slip by more than a week | Cut folder upload to "sequential files" for M2; keep resume. Correctness first, concurrency later. |
+| The client drifts from the contract | A generated type or a route is hand-edited back into agreement | Stop and regenerate; the generated types and the token artefact are the only sanctioned path. |
 | M2 dogfood fails the "would I stop using Spotify" gate | Owner still reaches for a streaming service in week 3 | Do not start M3. Interview the behaviour: is it upload, browse or playback that loses? Fix that, re-run a 2-week dogfood. |
-| Burnout | Two consecutive weeks with no merged milestone work | Ship a smaller M2 slice (desktop only), or park M3/M4 indefinitely. `1.0.0` without stats is still the product's reason to exist. |
+| Burnout | Two consecutive weeks with no merged milestone work | Ship a smaller M2 slice (browse and play before upload polish), or park M3/M4 indefinitely. `1.0.0` without stats is still the product's reason to exist. |

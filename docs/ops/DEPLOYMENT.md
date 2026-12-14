@@ -63,11 +63,11 @@ only, and editing them later has no effect ([`RUNBOOK.md`](RUNBOOK.md) §1). Log
 `POST /api/v1/auth/login`, change the password from the client, then delete it from `.env`: it is a
 bootstrap credential, not a setting. Never publish port 8080 directly; terminate TLS in front (§4).
 
-Those two variables also prefill the **dev** clients: `pnpm dev:mobile` and `pnpm dev:desktop`
-export them to the bundler as `EXPO_PUBLIC_*` / `VITE_*` so a cold start signs in with no taps
-([`CONTRIBUTING.md`](../../CONTRIBUTING.md)). That is a development convenience only — this
-deployment never sets them for a client build, and a release client ignores them
-(`__DEV__` / `import.meta.env.DEV` is false).
+Those two variables also prefill the **dev** client: `pnpm dev:desktop` exports them to the dev
+renderer as `VITE_BERRYDISCO_DEV_EMAIL` / `VITE_BERRYDISCO_DEV_PASSWORD` so a cold start signs in
+with no typing ([`CONTRIBUTING.md`](../../CONTRIBUTING.md)). That is a development convenience
+only — this deployment never sets them for a client build, and a release client ignores them
+(`import.meta.env.DEV` is false).
 
 ## 3. `deploy/docker-compose.yml`
 
@@ -219,7 +219,7 @@ as root on first init and needs `CAP_CHOWN`, so it gets `no-new-privileges` with
 Variables not visible above, all from `.env` and validated at boot by Zod: `PUBLIC_BASE_URL` (must
 match the proxy URL; it is not used to bind anything), `MAX_UPLOAD_MB` (default `2048`, must be ≤
 the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,aiff`), `LOG_LEVEL`
-(`info`), `CORS_ORIGINS` (empty; native clients do not need it), `METRICS_ENABLED` (`false`),
+(`info`), `CORS_ORIGINS` (empty; the desktop client does not use CORS), `METRICS_ENABLED` (`false`),
 `METRICS_TOKEN` (empty; required ≥ 32 bytes when metrics are enabled, otherwise the API refuses to
 boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`false`, ADR-0021),
 `TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, passed to
@@ -310,7 +310,7 @@ the local root, which lives in the `caddy_data` volume under
 
 ```bash
 docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > berrydisco-root.crt
-# then import that file as a trusted root on the devices, or pin it:
+# then import that file as a trusted root on the machine that runs the desktop client, or pin it:
 curl --cacert berrydisco-root.crt https://music.lan/api/v1/health
 ```
 
@@ -643,7 +643,7 @@ re-measured.
 
 | Measurement | Value | How |
 | --- | --- | --- |
-| Build context sent to the daemon | 247.96 kB | `docker build --progress=plain`, `transferring context`; `.dockerignore` excludes `data/`, `node_modules/`, `apps/mobile/`, `docs/` |
+| Build context sent to the daemon | 247.96 kB | `docker build --progress=plain`, `transferring context`; `.dockerignore` excludes `data/`, `node_modules/`, `docs/` |
 | Checkout without `.dockerignore` | 26 GB (24 GB of it `data/`) | `du -sh` of the tree |
 | Cold build (no layer cache) | 1 m 14.6 s | `pnpm install --frozen-lockfile` 11.1 s, prod install + prune 14.9 s, `scripts/build.mjs` 1.8 s, image export 15.5 s |
 | Rebuild after a source change, warm layers | 83–96 s | three runs; `pnpm` re-downloads into the build stage because the store is not a cache mount |
@@ -832,5 +832,4 @@ this tree and a scratch Postgres:
 | Public ACME certificates, DNS, port 80/443 reachability | no public domain; only `tls internal` was exercised |
 | SMB/NFS bind mounts, NAS-managed shares, case-insensitive filesystems (§6) | no such mount on this host |
 | Windows/macOS hosts, Kubernetes/Swarm | not supported targets (§1) |
-| Android on a physical device (foreground upload service under Doze, media notification, lock-screen session, the real `expo-sqlite` driver) | **deferred by the owner (2026-12-10)**. The 30-day M2 dogfood is complete and was satisfactory (owner statement, recorded in [`ROADMAP.md`](../product/ROADMAP.md) M2), but no phone has run the app, and the dogfood is not evidence for any of this. Evidence stays at Jest + the web design gate + the merged-manifest assertion ([`TESTING.md`](../qa/TESTING.md) §8.4) |
 | macOS / Windows code signing and notarisation | **deferred by the owner (2026-12-10)** — an acquisition problem (no certificate exists), not an engineering one. Every desktop artefact ships unsigned (`mac.identity: null`, `notarize: false`; [`CI_CD.md`](CI_CD.md) §8.2), so no measurement here or in CI is evidence that a signed or notarised build installs or updates cleanly |
