@@ -342,9 +342,19 @@
       ],
       "indexes": [
         {
+          "name": "collections_created_idx",
+          "unique": false,
+          "definition": "CREATE INDEX collections_created_idx ON public.collections USING btree (created_at, id)"
+        },
+        {
           "name": "collections_name_idx",
           "unique": false,
           "definition": "CREATE INDEX collections_name_idx ON public.collections USING btree (name, id)"
+        },
+        {
+          "name": "collections_name_lower_idx",
+          "unique": false,
+          "definition": "CREATE INDEX collections_name_lower_idx ON public.collections USING btree (lower(name), id)"
         },
         {
           "name": "collections_pkey",
@@ -467,6 +477,11 @@
         }
       ],
       "indexes": [
+        {
+          "name": "genres_name_lower_idx",
+          "unique": false,
+          "definition": "CREATE INDEX genres_name_lower_idx ON public.genres USING btree (lower(name), id)"
+        },
         {
           "name": "genres_pkey",
           "unique": true,
@@ -1130,9 +1145,19 @@
       ],
       "indexes": [
         {
+          "name": "playlists_created_idx",
+          "unique": false,
+          "definition": "CREATE INDEX playlists_created_idx ON public.playlists USING btree (created_at, id)"
+        },
+        {
           "name": "playlists_name_idx",
           "unique": false,
           "definition": "CREATE INDEX playlists_name_idx ON public.playlists USING btree (name, id)"
+        },
+        {
+          "name": "playlists_name_lower_idx",
+          "unique": false,
+          "definition": "CREATE INDEX playlists_name_lower_idx ON public.playlists USING btree (lower(name), id)"
         },
         {
           "name": "playlists_pkey",
@@ -1958,6 +1983,11 @@
           "definition": "CREATE INDEX tracks_album_idx ON public.tracks USING btree (album_id, disc_no, track_no)"
         },
         {
+          "name": "tracks_duration_idx",
+          "unique": false,
+          "definition": "CREATE INDEX tracks_duration_idx ON public.tracks USING btree (duration_ms, id)"
+        },
+        {
           "name": "tracks_file_path_key",
           "unique": true,
           "definition": "CREATE UNIQUE INDEX tracks_file_path_key ON public.tracks USING btree (file_path)"
@@ -1996,6 +2026,11 @@
           "name": "tracks_title_trgm_idx",
           "unique": false,
           "definition": "CREATE INDEX tracks_title_trgm_idx ON public.tracks USING gin (title_key gin_trgm_ops)"
+        },
+        {
+          "name": "tracks_year_idx",
+          "unique": false,
+          "definition": "CREATE INDEX tracks_year_idx ON public.tracks USING btree (year, id)"
         }
       ],
       "constraints": [

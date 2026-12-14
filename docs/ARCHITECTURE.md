@@ -77,7 +77,7 @@ C4Container
   Rel(owner, desktop, "Uses")
   Rel(desktop, proxy, "HTTPS + Range")
   Rel(proxy, api, "http://api:8080")
-  Rel(api, db, "SQL (drizzle)")
+  Rel(api, db, "SQL (postgres.js)")
   Rel(api, files, "read original · write inbox")
   Rel(worker, db, "SQL + pg-boss")
   Rel(worker, files, "move inbox→library · write derived")
@@ -106,10 +106,11 @@ berrydisco/
 ├── packages/
 │   ├── contracts/           generated TS types + request Zod schemas; IPC contract
 │   ├── design-tokens/       tokens.json → dist/tokens.css + dist/tokens.json
-│   ├── db/                  Drizzle schema, migrations, pg-boss queues, UUIDv7
+│   ├── db/                  hand-written migrations + snapshot, pg-boss queues, UUIDv7
 │   ├── auth/                Argon2id hashing, password policy, single-user bootstrap
 │   ├── fs/                  path policy, sanitisation, container detection, hashing
 │   ├── config/              Zod-validated environment, shared presets
+│   ├── redact/              log redaction shared by the API serializers and the desktop drift guard
 │   └── test-utils/          test database, fixtures, auth helpers
 ├── design/                  DESIGN.md, DESIGN_SYSTEM.md, tokens.json, mockup.html
 ├── docs/                    architecture, ADRs, product, api, ops, qa
@@ -132,14 +133,15 @@ stated here and enforced nowhere — `packages/test-utils` imported `apps/api/sr
 four milestones.
 
 ```
-apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens
+apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens, packages/redact
 packages/auth → packages/db, packages/config   (password policy and the bootstrap row)
 packages/db → packages/contracts      (shared enums, error codes)
+packages/redact → (no workspace dependency: pure string helpers)
 packages/*  →  packages/config, packages/test-utils
 ```
 
 `apps/desktop` never imports from `apps/api`. Shared behaviour is expressed either in
-`packages/contracts` (shapes) or in the HTTP contract (behaviour).
+`packages/contracts` (shapes), `packages/redact` (log scrubbing) or in the HTTP contract (behaviour).
 
 ---
 
@@ -149,15 +151,15 @@ packages/*  →  packages/config, packages/test-utils
 apps/api/src
 ├── routes/          auth · server · tracks · albums · artists · genres · playlists
 │                    collections · uploads · imports · stream · stats · search
-├── plugins/         auth (jose), multipart, rate-limit, cors, errors, request-id
+│                    metrics · playback · recommendations · organise
 ├── domain/          pure logic: metadata normalisation, classification rules, path policy
-├── repositories/    drizzle queries, one file per aggregate
-└── lib/             config (zod-validated env), logging (pino), ranges, etags
+├── repositories/    SQL queries (postgres.js), one file per aggregate
+└── lib/             config (zod-validated env), logging (pino), ranges, etags, auth, rate limit
 ```
 
 Rules that keep this maintainable:
 
-1. **Routes are thin.** Validate (Zod via `fastify-type-provider-zod`) → call repository/domain
+1. **Routes are thin.** Validate (Zod schemas from `@berrydisco/contracts` via `parseBody`/`parseQuery`/`parseAuthBody`) → call repository/domain
    → serialise. No SQL in routes, no HTTP types in domain.
 2. **Domain is pure and unit-testable.** Metadata normalisation, genre mapping, smart-collection
    rule evaluation, path-safety all live here with no I/O.
@@ -282,8 +284,9 @@ a given concurrency (`docs/qa/TESTING.md` §3.6).
 ## 6. Data model
 
 PostgreSQL 16. UUIDv7 primary keys (sortable by creation). All timestamps `timestamptz` in UTC.
-The DDL lives in `packages/db/migrations/*.sql`; `packages/db/src/schema.ts` mirrors it for the
-queries, and this is the shape. The committed structural snapshot
+The DDL lives in `packages/db/migrations/*.sql` — hand-written SQL, the only schema source (there is
+no schema DSL and no generator: the migrations carry extensions, functions, triggers and GIN/GiST
+indexes) — and this is the shape. The committed structural snapshot
 `packages/db/src/schema-snapshot.json` (tables, columns, types via `format_type` — precision included —
 nullability, defaults, identity/generated attributes, collations, indexes
 and primary-key/unique constraints, read from `information_schema`/`pg_catalog`, not `pg_dump`;
@@ -308,7 +311,6 @@ and there is no measured smaller threshold worth encoding.
 ```mermaid
 erDiagram
   users ||--o{ refresh_tokens : owns
-  users ||--o{ devices : registers
   artists ||--o{ albums : "album artist"
   artists ||--o{ track_artists : performs
   albums ||--o{ tracks : contains
@@ -391,15 +393,25 @@ erDiagram
   uploads { uuid id PK
             text status
             text original_filename
+            bigint declared_size
             bigint bytes_received
-            bigint bytes_expected
-            text sha256
+            text content_type
+            text sha256_declared
+            text sha256_actual
+            int chunk_size
+            int chunk_count
+            uuid duplicate_track_id FK
             text error_code }
   import_jobs { uuid id PK
                 uuid upload_id FK
                 text status
-                jsonb result
-                text error_code }
+                int progress
+                uuid track_id FK
+                jsonb warnings
+                text error_code
+                text error_message
+                timestamptz started_at
+                timestamptz finished_at }
 ```
 
 Non-obvious choices:
@@ -659,7 +671,7 @@ capabilities in `/server/info`.
 | --- | --- |
 | **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
-| **Migrations** | `drizzle-kit generate` produces SQL committed to the repo; the API applies migrations at boot behind an advisory lock; the worker refuses to start if the schema version is ahead of it. Three migrations share the `0006_` prefix (`0006_playback_position.sql`, `0006_search_tuning.sql`, `0006_track_features.sql`) because `schema_migrations` keys rows by filename: renumbering them would re-run an already-applied migration under a new name. |
+| **Migrations** | Hand-written SQL in `packages/db/migrations/NNNN_lower_snake_case.sql`, the only schema source; the API applies pending files at boot behind `pg_advisory_xact_lock`, and `pnpm schema:snapshot` keeps `packages/db/src/schema-snapshot.json` current. The worker refuses to start if the schema is behind its binary or ahead of it (`assertSchemaCurrent`). Three migrations share the `0006_` prefix (`0006_playback_position.sql`, `0006_search_tuning.sql`, `0006_track_features.sql`) because `schema_migrations` keys rows by filename: renumbering them would re-run an already-applied migration under a new name. |
 | **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, and `media.derivative` when the transcode cache is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
@@ -696,16 +708,16 @@ capabilities in `/server/info`.
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (one pnpm install and one lockfile; no task runner) | Accepted (amended by 0023) |
+| [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (one pnpm install and one lockfile; no task runner) | Accepted (amended by 0018 and 0023) |
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
 | [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted (amended by 0021) |
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
-| [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted (amended by 0023) |
+| [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted (amended by 0018 and 0023) |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
-| [0009](adr/0009-design-token-pipeline.md) | One token source generating the renderer's CSS | Accepted (amended by 0023) |
-| [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted (amended by 0023) |
+| [0009](adr/0009-design-token-pipeline.md) | One token source generating the renderer's CSS | Accepted (amended by 0018 and 0023) |
+| [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted (amended by 0018, 0020 and 0023) |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
 | [0013](adr/0013-license.md) | License: AGPL-3.0-only for the whole repository | Accepted |

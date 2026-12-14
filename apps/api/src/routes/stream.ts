@@ -17,16 +17,7 @@ import { consume, parseUuidParam, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
 import { ifNoneMatch } from '../lib/etag.js';
 import { parseRange } from '../lib/ranges.js';
-
-interface TrackMediaRow {
-  id: string;
-  title: string;
-  container: string;
-  codec: string;
-  sha256: string;
-  file_path: string;
-  cover_sha256: string | null;
-}
+import { getTrackMediaRow, type TrackMediaRow } from '../repositories/tracks.js';
 
 /**
  * What one media request will send: the stored original, or a transcode derivative that exists in
@@ -45,15 +36,11 @@ interface ServedAudio {
 }
 
 async function loadMedia(ctx: AppContext, id: string): Promise<TrackMediaRow> {
-  const rows = await ctx.sql<TrackMediaRow[]>`
-    SELECT t.id, t.title, t.container, t.codec, t.sha256, t.file_path, al.cover_sha256
-    FROM tracks t JOIN albums al ON al.id = t.album_id
-    WHERE t.id = ${id}
-  `;
-  if (!rows[0]) {
+  const row = await getTrackMediaRow(ctx.sql, id);
+  if (!row) {
     throw errors.notFound('The requested track does not exist.', { resource: 'track', id });
   }
-  return rows[0];
+  return row;
 }
 
 function containerExtension(container: string): string {
@@ -183,7 +170,14 @@ async function sendAudio(
     return reply.code(304).send();
   }
 
-  const range = parseRange(request.headers.range, served.size);
+  // SECURITY §7.4: `If-Range` is honoured so a resume cannot splice two versions of a file.
+  // The ETag this API issues is weak and RFC 9110 §13.1.5 requires strong comparison for
+  // `If-Range`, so a conditional range never matches: the whole current representation is
+  // served instead of a 206 from a validator that cannot be proven current.
+  const range =
+    request.headers['if-range'] === undefined
+      ? parseRange(request.headers.range, served.size)
+      : null;
   if (range === 'unsatisfiable') {
     ctx.metrics.increment('berrydisco_stream_range_requests_total', { kind: 'invalid' });
     return reply

@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import { DEVELOPMENT_CSP, PRODUCTION_CSP } from './src/shared/csp';
 
 const contracts = resolve(__dirname, '../../packages/contracts/src/index.ts');
+const redact = resolve(__dirname, '../../packages/redact/src/index.ts');
 
 function cspPlugin(): Plugin {
   return {
@@ -22,9 +23,9 @@ function cspPlugin(): Plugin {
 export default defineConfig({
   main: {
     resolve: {
-      alias: { '@berrydisco/contracts': contracts },
+      alias: { '@berrydisco/contracts': contracts, '@berrydisco/redact': redact },
     },
-    build: { externalizeDeps: { exclude: ['@berrydisco/contracts', '@berrydisco/design-tokens', 'zod'] } },
+    build: { externalizeDeps: { exclude: ['@berrydisco/contracts', '@berrydisco/design-tokens', '@berrydisco/redact', 'zod'] } },
   },
   preload: {
     resolve: {

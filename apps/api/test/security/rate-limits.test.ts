@@ -30,6 +30,11 @@ import { buildApp } from '../../src/app.js';
 import { RateLimiter } from '../../src/lib/rate-limit.js';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
+interface RefreshBody {
+  accessToken: string;
+  refreshToken: string;
+}
+
 interface ErrorBody {
   error: { code: string };
 }
@@ -51,6 +56,45 @@ async function burst(
   }
   return { firstLimitedAt, last };
 }
+
+describe('POST /auth/refresh window (SECURITY §5.3: 60/h per token family)', () => {
+  let h: Harness;
+
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 61st refresh of one token family and leaves another family alone', async () => {
+    const first = await login(h.baseUrl);
+    let refreshToken = first.refreshToken;
+    for (let index = 1; index <= 60; index += 1) {
+      const res = await call<RefreshBody>(h.baseUrl, 'POST', '/auth/refresh', {
+        body: { refreshToken },
+      });
+      expect(res.status, `refresh ${index}`).toBe(200);
+      refreshToken = res.body.refreshToken;
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'POST', '/auth/refresh', {
+      body: { refreshToken },
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    const retryAfter = Number(limited.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(3600);
+
+    // Basis is the token family, not the client IP: a second login is another family.
+    const other = await login(h.baseUrl);
+    const otherRefresh = await call<RefreshBody>(h.baseUrl, 'POST', '/auth/refresh', {
+      body: { refreshToken: other.refreshToken },
+    });
+    expect(otherRefresh.status).toBe(200);
+  }, 60_000);
+});
 
 describe('authenticated request window', () => {
   let h: Harness;

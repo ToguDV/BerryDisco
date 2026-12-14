@@ -27,7 +27,7 @@ docker compose run --rm --entrypoint node api dist/cli.js reset-password --email
 The CLI writes a new Argon2id hash and revokes every refresh token — a reset you did not make is a
 compromise signal. If the CLI is broken, empty the user tables so the API re-creates the account from
 `ADMIN_EMAIL`/`ADMIN_PASSWORD` on boot:
-`psql -c "delete from refresh_tokens; delete from devices; delete from users;"`, then `restart api`.
+`psql -c "delete from users;"` (`refresh_tokens` cascades on user delete), then `restart api`.
 **Verify** — `POST /api/v1/auth/login` returns an `accessToken`.
 
 ## 2. Lost or rotated `JWT_SECRET`
@@ -81,7 +81,7 @@ docker compose exec postgres psql -U berrydisco -d berrydisco \
 Causes: worker down or crash-looping (§11), disk full (§3), `unsupported_codec` rejections mistaken for
 a stall, or jobs dead-lettered after 3 retries. There is no admin retry endpoint in the v1 contract
 ([ARCHITECTURE §7](../ARCHITECTURE.md)): a retry is a re-submission from a client, keyed on `sha256`.
-**Verify** — `select count(*) from import_jobs where status not in ('done','failed')` is `0`.
+**Verify** — `select count(*) from import_jobs where status in ('queued','running')` is `0`.
 
 ## 5. Duplicate file, or replacing a bad rip
 
@@ -150,7 +150,7 @@ If the row is gone too, re-upload through a client — it lands on the canonical
 
 ```bash
 docker compose exec postgres psql -U berrydisco -d berrydisco \
-  -c "select id, device_id, platform, created_at, last_used_at from refresh_tokens where revoked_at is null order by last_used_at desc;" \
+  -c "select id, device_id, device_name, platform, created_at from refresh_tokens where revoked_at is null order by created_at desc;" \
   -c "update refresh_tokens set revoked_at = now() where revoked_at is null;"
 ```
 

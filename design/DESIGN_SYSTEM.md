@@ -78,8 +78,10 @@ Nothing visual. The complete allow-list:
 | `2px` | **only** via `var(--border-width-focus)` | focus ring width |
 | `rgba()` | **never** in component code | scrims, tints and selected-row backgrounds are tokens (`color.scrim.*`, `component.table-row.bg-selected`) |
 
-Enforcement: stylelint (`declaration-property-value-disallowed-list` for hex/rgb/hsl outside
-`tokens.css`, plus a unitless-length rule) over the renderer's CSS. CI fails on a new literal.
+Enforcement: review, per AGENTS.md §2.4 and [ADR-0009](../docs/adr/0009-design-token-pipeline.md) — a new
+literal is caught in code review, not by a linter. The `pnpm tokens` regeneration diff in
+`pnpm verify` proves the generated token artefacts are current, not that renderer CSS carries no
+literal.
 Escape hatches are not offered; if a value is missing, add a token.
 
 ---

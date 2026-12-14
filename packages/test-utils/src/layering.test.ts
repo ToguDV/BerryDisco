@@ -13,7 +13,7 @@
  * than the rule is worth.
  */
 import { readdir, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const root = resolve(new URL('../../../', import.meta.url).pathname);
@@ -24,6 +24,7 @@ const SOURCE_ROOTS = [
   'packages/db/src',
   'packages/auth/src',
   'packages/fs/src',
+  'packages/redact/src',
   'packages/test-utils/src',
   'apps/api/src',
   'apps/worker/src',
@@ -72,6 +73,36 @@ function packageOf(repoPath: string): string {
   return `${scope}/${name}`;
 }
 
+interface ResolvedImport extends ImportedFile {
+  target: string;
+}
+
+/**
+ * Relative specifiers resolved against the importing file's own directory.
+ * The string-only check above cannot see `../../../api/src/lib/redact.js` written
+ * from `apps/desktop/src/main/`: there is no `apps/<name>/` segment in it. Resolving
+ * the path is what turns that spelling into the boundary violation it is.
+ */
+async function resolvedImports(): Promise<ResolvedImport[]> {
+  const found: ResolvedImport[] = [];
+  for (const sourceRoot of SOURCE_ROOTS) {
+    for (const file of await walk(join(root, sourceRoot))) {
+      const text = await readFile(file, 'utf8');
+      for (const match of text.matchAll(SPECIFIER)) {
+        const specifier = match[1]!;
+        if (!specifier.startsWith('.')) continue;
+        const abs = resolve(dirname(file), specifier).replace(/\.js$/, '.ts');
+        found.push({
+          file: file.slice(root.length + 1),
+          specifier,
+          target: abs.startsWith(root) ? abs.slice(root.length + 1) : abs,
+        });
+      }
+    }
+  }
+  return found;
+}
+
 describe('dependency direction (docs/ARCHITECTURE.md §4)', () => {
   it('actually reads the source tree, so the checks below cannot pass vacuously', async () => {
     let files = 0;
@@ -102,5 +133,37 @@ describe('dependency direction (docs/ARCHITECTURE.md §4)', () => {
       });
 
     expect(violations.map((v) => `${v.file} -> ${v.specifier}`)).toEqual([]);
+  });
+
+  it('no package resolves into an application through an up-and-over relative path', async () => {
+    const violations = (await resolvedImports())
+      .filter(({ file }) => file.startsWith('packages/'))
+      .filter(({ target }) => target.startsWith('apps/'));
+
+    expect(violations.map((v) => `${v.file} -> ${v.specifier} (${v.target})`)).toEqual([]);
+  });
+
+  it('no application source resolves into another application, whatever spelling the path uses', async () => {
+    const violations = (await resolvedImports())
+      .filter(({ file }) => file.startsWith('apps/'))
+      .filter(
+        ({ file, target }) =>
+          target.startsWith('apps/') && packageOf(target) !== packageOf(file),
+      );
+
+    expect(violations.map((v) => `${v.file} -> ${v.specifier} (${v.target})`)).toEqual([]);
+  });
+
+  it('keeps SQL out of the route files (AGENTS.md §5, ARCHITECTURE §5 rule 1)', async () => {
+    const offenders: string[] = [];
+    for (const file of await walk(join(root, 'apps/api/src/routes'))) {
+      const text = await readFile(file, 'utf8');
+      for (const match of text.matchAll(/ctx\.sql\s*(?:<[^>]*>)?`/g)) {
+        const line = text.slice(0, match.index).split('\n').length;
+        offenders.push(`${file.slice(root.length + 1)}:${line}`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
   });
 });

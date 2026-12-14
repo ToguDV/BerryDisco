@@ -15,6 +15,7 @@ Android physical-device exception is retired with the client (see Removed below)
 
 ### Added
 
+- **One redaction implementation shared by the API and the desktop drift guard (2026-12-14 audit, ARCH-3).** `@berrydisco/redact` (`packages/redact`, no workspace dependency) holds `redactUrl`/`redactText`/`redactRequest`/`redactError`; `apps/desktop/src/main/logger.test.ts` imports the package instead of `apps/api/src/lib/redact.ts`, and `packages/test-utils/src/layering.test.ts` now resolves relative specifiers so an up-and-over path cannot cross an application boundary again. The same file gains the "no SQL in routes" guard (ARCH-7); `packages/db/src/sort-indexes.test.ts` and `scripts/docs-truth.test.ts` add the list-sort index guards (PERSIST-1) and the document-vs-tree guards (DOC-1…DOC-8, ARCH-2).
 - **Register re-stated after the second-pass sweeps (2026-12-12).** TESTING §12.1 now carries
   one row per A-number in one unambiguous state (Closed with date, evidence and command;
   Owner-only, registered once in PRODUCT_SPEC §6.1; or Open with the exact missing step).
@@ -445,6 +446,8 @@ Android physical-device exception is retired with the client (see Removed below)
 
 ### Changed
 
+- **Contract, security and storage surfaces now do what the documents say (2026-12-14 audit).** `assertSchemaCurrent()` refuses to boot when the database is ahead of the worker's migrations (ARCH-1); `If-Range` is honoured on `/stream` and `/download`, so a conditional range with a weak validator answers `200` with the whole file instead of a spliced `206` (ARCH-4); `Vary: Authorization` is emitted on every response and appended to `@fastify/cors`'s `Origin` (ARCH-5); CORS allows `range`/`if-range` and exposes `accept-ranges`; `POST /auth/refresh` is limited at 60/h per token family as SECURITY §5.3 and API §11 state, with a per-IP bucket of the same budget for a token that matches no row (ARCH-6); the boot and readiness storage checks write and unlink `DATA_DIR/.probe-<pid>` instead of `access(W_OK)` (DOC-4); the multipart and chunk-completion duplicate lookups consult `track_content_hashes` through `findTrackIdByContentHash()`, so a pre-tag-edit copy answers the documented `409 duplicate_track` at completion (ARCH-7); SQL moved out of `routes/` into `repositories/`.
+
 ### Changed
 
 - **Every stated target now carries the 2 000-track reference scale the documents define.** The
@@ -584,6 +587,7 @@ Android physical-device exception is retired with the client (see Removed below)
 
 ### Removed
 
+- **The stale `packages/db/src/schema.ts` mirror and the `drizzle-orm` dependency are removed (2026-12-14 audit, ARCH-2).** The migrations are hand-written SQL and the snapshot is built from the migrated database; `schema.ts` was imported by no query and declared an index no migration had. `packages/db/migrations/0009_list_sort_indexes.sql` adds the seven list-sort indexes the documented sorts need (PERSIST-1) and `schema-snapshot.json` is regenerated (20 tables / 170 columns / 71 indexes).
 - **The Android client (`apps/mobile`) is removed; BerryDisco ships one client.** The Electron
   desktop app in `apps/desktop` is the only client: no React Native, no Expo, no Gradle, no APK and
   no emulator path ([ADR-0023](docs/adr/0023-desktop-only-client.md)). 320 tracked files leave the
@@ -615,6 +619,7 @@ Android physical-device exception is retired with the client (see Removed below)
 
 ### Fixed
 
+- **Documents corrected where they contradicted the tree (2026-12-14 audit).** ARCHITECTURE §6 erDiagram (no `devices` table; real `uploads`/`import_jobs` columns, DOC-1), §5 layout (no `plugins/` directory, no `fastify-type-provider-zod`) and §10 migrations row (DOC/ARCH-2), §13 ADR amendments (DOC-8); RUNBOOK recovery SQL (`devices`, `refresh_tokens.last_used_at`, DOC-2) and hung-import checks (`done`/`updated_at`, DOC-3); DESIGN_SYSTEM's stylelint claim (DOC-5); SECURITY §3.2 STRIDE paths and limits (DOC-6), §7.1 `onRequest` hook, §7.2 headers, §7.4 `If-Range` and the unimplemented concurrency guard; OBSERVABILITY §5 readiness auth and response shape; CI_CD §4 job count and A21 status (DOC-7); TESTING.md counts refreshed (96 files / 821 cases, 2026-12-14).
 - **The `apk`/`apk-release` pair no longer serialises ~39 min of CI wall clock (2026-12-12).**
   Investigation of a job that looked stuck on the PR #30 run: `apk-release` was never hung, it is
   green and simply slow — 20m11s, of which 20m09s is `assembleRelease` (48 CMake tasks compiling

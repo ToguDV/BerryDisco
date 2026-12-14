@@ -32,9 +32,17 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   app.post('/auth/refresh', { config: { public: true } }, async (request, reply) => {
     noStore(reply);
-    const ip = clientIp(request);
-    consume(ctx, `refresh-ip:${ip}`, 120, 3600);
     const body = parseAuthBody(refreshRequestSchema, request.body);
+    // SECURITY §5.3 and API §11: 60/h per token family. A token that matches no row has no
+    // family to charge, so it spends a per-IP bucket with the same budget instead — a
+    // guessing loop still meets a limit, and a real family is unaffected by other clients.
+    const familyId = await ctx.auth.familyIdForRefreshToken(body.refreshToken);
+    consume(
+      ctx,
+      familyId ? `refresh-family:${familyId}` : `refresh-unknown:${clientIp(request)}`,
+      60,
+      3600,
+    );
     const tokens = await ctx.auth.refresh(body.refreshToken);
     return reply.code(200).send(tokens);
   });

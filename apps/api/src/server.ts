@@ -1,7 +1,9 @@
 import 'dotenv/config';
+import { mkdir } from 'node:fs/promises';
 import { loadConfig } from './config.js';
 import { createSql, enabledQueues, migrate, startBoss } from '@berrydisco/db';
 import { ensureAdminUser } from './lib/auth.js';
+import { probeDataDir } from './lib/storage-probe.js';
 import { buildApp } from './app.js';
 
 const config = loadConfig();
@@ -20,6 +22,11 @@ try {
   const applied = await migrate(sql);
   if (applied.length) log.info({ applied }, 'migrations applied');
   await ensureAdminUser(sql, config);
+
+  // DEPLOYMENT §6: fail before accepting requests when DATA_DIR cannot be written, naming the
+  // path, the UID and the chown that fixes it, instead of failing every import later.
+  await mkdir(config.dataDir, { recursive: true });
+  await probeDataDir(config.dataDir);
 
   const boss = await startBoss(config.DATABASE_URL, log, {
     // The API enqueues `media.derivative` on a cache miss; the queue must exist only when the

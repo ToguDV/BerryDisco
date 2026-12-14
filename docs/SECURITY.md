@@ -123,30 +123,30 @@ keep it readable; it is drawn in words in §6.6.
 
 | # | Flow | Threat | | Mitigation | Enforced in |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Login | Credential stuffing with leaked passwords | S | Argon2id m=19456 t=2 p=1 (~50 ms), 5 failures/15 min per IP **and** per account, generic `invalid_credentials` | `routes/auth/login.ts`, `plugins/rate-limit.ts` |
-| 2 | Login | Account enumeration by response or timing | I | One error code; `DUMMY_HASH` verified when the email does not match | `domain/auth/verify.ts` |
-| 3 | Login | Distributed guessing evading per-IP limits | S | Per-account limiter keyed on `HMAC(email)`, escalation 15 min → 1 h | `plugins/rate-limit.ts` |
+| 1 | Login | Credential stuffing with leaked passwords | S | Argon2id m=19456 t=2 p=1 (~50 ms), 5 failures/15 min per IP **and** per account, generic `invalid_credentials` | `apps/api/src/routes/auth.ts`, `apps/api/src/lib/auth.ts`, `apps/api/src/lib/rate-limit.ts` |
+| 2 | Login | Account enumeration by response or timing | I | One error code; `DUMMY_HASH` verified when the email does not match | `apps/api/src/lib/auth.ts`, `packages/auth/src/index.ts` |
+| 3 | Login | Distributed guessing evading per-IP limits | S | Per-account limiter keyed on `HMAC(email)`, escalation 15 min → 1 h | `apps/api/src/lib/auth.ts` |
 | 4 | Refresh | Token theft from device storage | S | Opaque token in `safeStorage`, access token in memory only, 15-min TTL | §4, §5.2 |
-| 5 | Refresh | Replay of a rotated token | S | `revoked_at` + `rotated_from` written in the same transaction as the new token; replay revokes the family | `routes/auth/refresh.ts` |
+| 5 | Refresh | Replay of a rotated token | S | `revoked_at` + `rotated_from` written in the same transaction as the new token; replay revokes the family | `apps/api/src/lib/auth.ts` |
 | 6 | Refresh | Concurrent refresh producing two live tokens | T | `UPDATE … WHERE revoked_at IS NULL RETURNING *`; the loser counts as reuse | same (SEC-03) |
-| 7 | Any | Forged token, `alg: none`, wrong audience | S/E | `algorithms: ['HS256']` explicit, `audience` checked, `JWT_SECRET` ≥ 32 B at boot | `plugins/auth.ts`, `lib/config.ts` |
+| 7 | Any | Forged token, `alg: none`, wrong audience | S/E | `algorithms: ['HS256']` explicit, `audience` checked, `JWT_SECRET` ≥ 32 B at boot | `apps/api/src/lib/auth.ts`, `packages/config/src/index.ts` |
 | 8 | Upload | `..` in `original_filename` | T/E | Filename never builds a path; log/display string only, sanitised | §6.2 |
 | 9 | Upload | Traversal via tags (`album: ../../../etc`) | T | Path built from sanitised segments, then re-checked by `resolveLibraryPath()` | §6.1, §6.3 |
 | 10 | Upload | Traversal via client-asserted `file_path` | T | Not a request field; schemas reject unknown keys (`additionalProperties: false`) | `packages/contracts` |
-| 11 | Upload | Symlink escape from the library root | I/E | `realpath(parent)` prefix check with separator, `O_NOFOLLOW`; symlinks unsupported under `library/` | `apps/api/src/lib/paths.ts` |
-| 12 | Upload | Lying sha256 to poison dedup | T | Server hashes the received bytes **and** the bytes moved into `library/` | `worker/jobs/import/verify.ts` |
-| 13 | Upload | Size or duration bomb, disk exhaustion | D | `limits.maxUploadBytes` 2 GiB, 4 h cap, chunk accounting (8 MiB), 60 uploads/h, 48 h inbox GC | `routes/uploads`, `jobs/library-gc` |
+| 11 | Upload | Symlink escape from the library root | I/E | `realpath(parent)` prefix check with separator, `O_NOFOLLOW`; symlinks unsupported under `library/` | `packages/fs/src/paths.ts` |
+| 12 | Upload | Lying sha256 to poison dedup | T | Server hashes the received bytes **and** the bytes moved into `library/` | `apps/api/src/routes/uploads.ts`, `apps/worker/src/import.ts` |
+| 13 | Upload | Size or duration bomb, disk exhaustion | D | `limits.maxUploadBytes` 2 GiB, 4 h cap, chunk accounting (8 MiB), 3600 uploads/h, 64 open sessions, 48 h inbox GC | `apps/api/src/routes/uploads.ts`, `apps/worker/src/metadata.ts`, `apps/worker/src/gc.ts` |
 | 14 | Upload | Container mismatch (`.flac` that is a zip) | T/E | Extension allow-list **and** magic-byte family match, else `415 unsupported_codec`; no archive handling exists | §6.4 |
 | 15 | Tag parse | Zip-bomb decompression in embedded art | D/E | `zlib` `maxOutputLength` 16 MiB, tag block ≤ 32 MiB, art dropped rather than resized | §6.5 |
 | 16 | Tag parse | Parser RCE or crash (`music-metadata`, `ffmpeg`, `sharp` CVEs) | E | Parse only in `worker`, 30 s timeout, RSS cap, non-root, read-only rootfs, per-track transaction | §6.5, §9 |
-| 17 | Stream | Range flood, many parallel streams | D | Single range only, 8 concurrent per IP, 120 req/min, byte bucket, 429 + `Retry-After` | §7.4 |
+| 17 | Stream | Range flood, many parallel streams | D | Single range only, 600 req/min per account, 429 + `Retry-After` | `apps/api/src/routes/stream.ts` (§7.4) |
 | 18 | Stream | Cache mixing or poisoning of audio | I | `private, max-age=0, must-revalidate`, `Vary: Authorization`, no shared cache | §7.1 |
 | 19 | Tag edit | XSS via `title`/`artist` in a client | E | React escaping, `dangerouslySetInnerHTML` banned by lint, strict renderer CSP, JSON-only responses | §4.1, §7.1 |
-| 20 | Cover art | SVG cover becomes script in a browser view | E | SVG rejected at ingest; only `image/jpeg` and `image/png` are ever served, always with `nosniff` | `worker/jobs/import/cover.ts` |
+| 20 | Cover art | SVG cover becomes script in a browser view | E | SVG rejected at ingest; only `image/jpeg` and `image/png` are ever served, always with `nosniff` | `apps/worker/src/metadata.ts` |
 | 21 | Delete | Destructive delete by a stolen session, no undo | T/R | Same auth as edits; deletion logged with `sha256` and relative path; recovery is the backup | §13 R6 |
-| 22 | Scan | `LIBRARY_SCAN_ROOTS` pointing at `/`, `/proc`, `/etc` | I | Absolute, under an allow-listed mount, realpath'ed, non-overlapping; else fatal at boot | `lib/config.ts`, `jobs/import/scan.ts` |
-| 23 | Scan | Symlink farm exfiltrating host files | I | Walker uses `lstat`, never follows, counts skips; only allow-listed extensions opened | `jobs/import/scan.ts` |
-| 24 | Enrichment | SSRF via cover URL or redirect | I | Opt-in, host allow-list, DNS result rejected if private/loopback/link-local/ULA, 2 revalidated redirects, 10 MiB cap | `worker/lib/http-guard.ts` (§6.6) |
+| 22 | Scan | `LIBRARY_SCAN_ROOTS` pointing at `/`, `/proc`, `/etc` | I | Parsed and consumed by no code path in v1: there is no scan trigger, and the manual rescan takes `--path`, which must stay inside `data/library` | `packages/config/src/index.ts`, `apps/api/src/cli.ts`, `apps/worker/src/import.ts` |
+| 23 | Scan | Symlink farm exfiltrating host files | I | Walker uses `lstat`, never follows, counts skips; only allow-listed extensions opened | `apps/worker/src/import.ts` |
+| 24 | Enrichment | SSRF via cover URL or redirect | I | No outbound enrichment exists in v1: `features.externalEnrichment` is `false` and `enrichment.musicbrainz` is never advertised | `apps/api/src/routes/server.ts` |
 | 25 | Any | CSRF | S | **Not applicable**: no cookies, no ambient credential; a cross-origin form cannot set `Authorization`, JSON needs a preflight the allow-list rejects | §7.2 |
 | 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; the desktop client does not use CORS | §7.2 |
 | 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, 14-day retention | §7.6 |
@@ -317,6 +317,11 @@ one place to look, and the contract wins if the two drift.
 | `GET /metrics` (scrape) | 120 | 1 min | client IP | a scraper loop; a valid token never pays the row below |
 | `GET /metrics` (failed token) | 30 | 1 min | client IP | token guessing: a wrong bearer answers `401` and spends this bucket, the 31st answers `429` |
 | `GET /search` | 120 | 1 min | account | query cost |
+
+`POST /auth/refresh` is keyed on the token family (`refresh-family:<family_id>`), resolved from
+`refresh_tokens.token_hash` before the attempt is spent. A token that matches no row has no family
+to charge; it spends a per-IP bucket of the same 60/h budget (`refresh-unknown:<ip>`) so a guessing
+loop still meets a limit, and one client's unknown tokens never consume a real family's budget.
 
 All answer `429 rate_limited` with `Retry-After`, and clients must back off exponentially rather
 than retry immediately.
@@ -559,8 +564,10 @@ parent of the database directory. A bad root is a fatal config error at boot.
 
 ### 7.1 Response headers
 
-Set by one `onSend` hook in `apps/api/src/app.ts` (there is no `plugins/security-headers.ts`), so
-they hold even with a misconfigured proxy; Caddy may repeat or tighten them.
+Set by one `onRequest` hook in `apps/api/src/app.ts` (there is no `plugins/security-headers.ts`), so
+they hold even with a misconfigured proxy; Caddy may repeat or tighten them. The `Vary` field is
+appended, never overwritten: when `CORS_ORIGINS` is configured `@fastify/cors` has already written
+`Origin`, and both field names end up on the line.
 
 | Header | Value |
 | --- | --- |
@@ -584,8 +591,9 @@ asserted by the hardening journey). A CSP on a JSON response would be decoration
 Deny-by-default over `CORS_ORIGINS`: the packaged renderer is `app://berrydisco`, the dev renderer
 `http://localhost:5173`, and an empty list sends no CORS headers at all — a wildcard is impossible
 by construction. Options: `origin: (o, cb) => cb(null, allow.has(o))`, `credentials: false`,
-`maxAge: 600`, `allowedHeaders: [authorization, content-type, idempotency-key, range, if-none-match,
-if-range]`, `exposedHeaders: [accept-ranges, content-range, etag, x-request-id, retry-after]`.
+`maxAge: 600`, `allowedHeaders: [authorization, content-type, idempotency-key, content-range, range,
+if-none-match, if-range]`, `exposedHeaders: [accept-ranges, etag, x-request-id, idempotent-replay,
+retry-after, content-range, x-berry-audio-source, x-berry-transcode-profile]`.
 A client that sends no `Origin` (the desktop main process, which issues every API call) is
 unaffected, and the packaged renderer's `app://berrydisco` is in the allow-list by construction.
 
@@ -611,11 +619,12 @@ everywhere.
 - Unsatisfiable → `416` with `Content-Range: bytes */<size>`, no body. `416` and `304` carry no
   JSON envelope by design.
 - `ETag` is weak and opaque, derived from id plus digest ([API §8.1](api/API.md)); `If-None-Match`
-  → `304` no body, and `If-Range` is honoured so a resume cannot splice two versions of a file.
-- The documented limit is 600 requests/min per account for stream, download and cover. On top of
-  it, an implementation guard closes a stream that makes no progress for 15 s and holds at most 8
-  concurrent streams per account — a safety limit, not a contractual one. A byte-per-minute budget
-  belongs at the edge (Caddy), not in the API, so the API never answers with an undocumented 429.
+  → `304` no body, and `If-Range` is honoured so a resume cannot splice two versions of a file. An
+  `If-Range` request whose validator cannot be strongly compared (RFC 9110 §13.1.5: every ETag this
+  API issues is weak) answers `200` with the whole current representation instead of a `206`.
+- The documented limit is 600 requests/min per account for stream, download and cover. The API
+  holds no separate concurrency or no-progress guard; a concurrency or byte-rate budget belongs at
+  the edge (Caddy), not in the API, so the API never answers with an undocumented 429.
 - `HEAD /tracks/{id}/stream` returns the same headers and status (200 or 206) with no body, so a
   client can plan a range for free.
 - `/download` shares the same limits and the same `Range` support; there is no bulk "download

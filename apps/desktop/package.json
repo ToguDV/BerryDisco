@@ -22,6 +22,7 @@
   "dependencies": {
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/design-tokens": "workspace:*",
+    "@berrydisco/redact": "workspace:*",
     "@tanstack/react-query": "^5.108.5",
     "@tanstack/react-virtual": "^3.14.32",
     "electron-updater": "^6.8.11",

@@ -11,6 +11,7 @@ import {
   libraryTrackCount,
   poolConnectionCounts,
 } from '../repositories/metrics.js';
+import { pingDatabase } from '../repositories/health.js';
 
 /**
  * `GET /metrics`, Prometheus text format, on the same port as the API. Off by
@@ -127,7 +128,7 @@ export function registerMetricsRoute(app: FastifyInstance, ctx: AppContext): voi
 
     let ready = 1;
     try {
-      await ctx.sql`SELECT 1`;
+      await pingDatabase(ctx.sql);
       await access(ctx.config.dataDir, constants.W_OK);
     } catch {
       ready = 0;

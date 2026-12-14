@@ -142,26 +142,58 @@ describe('tag write-back', () => {
     await rm(stray, { force: true });
   });
 
-  it('resolves an opaque re-import of the pre-edit copy to the same track', async () => {
-    // No digest is declared, so the init-time duplicate check cannot fire and the
-    // worker has to resolve the superseded digest itself.
+  it('answers 409 duplicate_track at completion for an opaque re-import of the pre-edit copy', async () => {
+    // No digest is declared, so the init-time duplicate check cannot fire. Completion resolves the
+    // digest through `findTrackIdByContentHash()`, which consults `track_content_hashes` too, so
+    // the superseded bytes still answer the documented SEC-14 duplicate instead of creating a
+    // second row or an import job (ARCHITECTURE §6, ADR-0015).
     const before = await h.sql<{ count: number }[]>`SELECT count(*)::int AS count FROM tracks`;
     const files = await h.sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM tracks WHERE file_path = ${filePath}
     `;
-    const uploaded = await uploadFixture(h.baseUrl, token, '01-test-track.flac', { omitSha: true });
-    expect(uploaded.sha256).toBe(originalSha);
+    const bytes = await readFile(fixture('01-test-track.flac'));
+    const init = await call<{ uploadId: string; chunkSizeBytes: number }>(
+      h.baseUrl,
+      'POST',
+      '/uploads',
+      {
+        token,
+        headers: { 'idempotency-key': randomUUID() },
+        body: { filename: '01-test-track.flac', sizeBytes: bytes.length },
+      },
+    );
+    expect(init.status).toBe(201);
+    const { uploadId, chunkSizeBytes } = init.body;
+    for (let index = 0; index * chunkSizeBytes < bytes.length; index += 1) {
+      const start = index * chunkSizeBytes;
+      const end = Math.min(start + chunkSizeBytes, bytes.length) - 1;
+      const chunk = bytes.subarray(start, end + 1);
+      const put = await call(h.baseUrl, 'PUT', `/uploads/${uploadId}/chunks/${index}`, {
+        token,
+        rawBody: chunk,
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-range': `bytes ${start}-${end}/${bytes.length}`,
+        },
+      });
+      expect(put.status).toBe(204);
+    }
+    const complete = await call<{ error: { code: string; details: { existingTrackId: string } } }>(
+      h.baseUrl,
+      'POST',
+      `/uploads/${uploadId}/complete`,
+      { token, headers: { 'idempotency-key': randomUUID() }, body: {} },
+    );
+    expect(complete.status).toBe(409);
+    expect(complete.body.error.code).toBe('duplicate_track');
+    expect(complete.body.error.details.existingTrackId).toBe(trackId);
+
     const after = await h.sql<{ count: number }[]>`SELECT count(*)::int AS count FROM tracks`;
     expect(after[0]!.count).toBe(before[0]!.count);
     const filesAfter = await h.sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM tracks WHERE file_path = ${filePath}
     `;
     expect(filesAfter[0]!.count).toBe(files[0]!.count);
-    const job = await h.sql<{ track_id: string | null; status: string }[]>`
-      SELECT track_id, status FROM import_jobs WHERE id = ${uploaded.importId}
-    `;
-    expect(job[0]!.status).toBe('succeeded');
-    expect(job[0]!.track_id).toBe(trackId);
   });
 
   it('exposes the new capability and leaves the response additive', async () => {

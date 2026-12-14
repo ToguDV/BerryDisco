@@ -308,6 +308,36 @@ describe('SEC-21 conditional requests', () => {
     });
     expect(response.status).toBe(200);
   });
+
+  it('SEC-21 ignores Range when If-Range cannot be strongly compared (weak ETag)', async () => {
+    // SECURITY §7.4: `If-Range` is honoured so a resume cannot splice two versions of a file.
+    // The validator the API issues is weak (RFC 9110 §13.1.5 requires strong comparison), so a
+    // conditional range is never spliced: the whole current representation is the answer.
+    const first = await call(h.baseUrl, 'GET', `/tracks/${trackId}/stream`, { token });
+    const etag = first.headers.get('etag')!;
+    for (const validator of [etag, 'W/"deadbeefdeadbeef"']) {
+      const response = await call(h.baseUrl, 'GET', `/tracks/${trackId}/stream`, {
+        token,
+        headers: { range: 'bytes=0-99', 'if-range': validator },
+      });
+      expect(response.status, validator).toBe(200);
+      expect(response.headers.get('content-range'), validator).toBeNull();
+      expect(Number(response.headers.get('content-length')), validator).toBe(trackSize);
+    }
+  });
+});
+
+describe('SEC-28 cache-safety headers (SECURITY §7.1)', () => {
+  it('SEC-28 sends Vary: Authorization on media and JSON responses', async () => {
+    for (const path of [`/tracks/${trackId}/stream`, `/tracks/${trackId}`, '/tracks']) {
+      const response = await call(h.baseUrl, 'GET', path, { token });
+      expect(response.status, path).toBe(200);
+      const vary = (response.headers.get('vary') ?? '')
+        .split(',')
+        .map((value) => value.trim().toLowerCase());
+      expect(vary, path).toContain('authorization');
+    }
+  });
 });
 
 describe('SEC-22 media requires a bearer token', () => {

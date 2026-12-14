@@ -5,12 +5,13 @@
  * (`apps/api/test/security/log-redaction.test.ts`). The logger is exercised through an injected
  * sink, so this asserts on the exact bytes a release build would have written to stderr.
  *
- * The last block is a drift guard: the rules live in two places (`apps/api/src/lib/redact.ts` for
- * the server, `logger.ts` for this process) because a shared package would be a lockfile change.
- * The test imports the API's redaction and fails if a canary it strips survives here.
+ * The last block is a drift guard: the rules live in two places (the server's live in
+ * `@berrydisco/redact`, this process's in `logger.ts`) and the test compares both against the
+ * same canaries, so neither can quietly stop stripping one. The shared rules are a package
+ * because an application must not import another application (ARCHITECTURE §4).
  */
 import { describe, expect, it } from 'vitest';
-import { redactText as apiRedactText, redactError as apiRedactError } from '../../../api/src/lib/redact.js';
+import { redactText as apiRedactText, redactError as apiRedactError } from '@berrydisco/redact';
 import { createLogger, redactText, type LogFields, type LogLevelName } from './logger.js';
 
 const ACCESS_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.access-canary-0123456789.signature-canary';
