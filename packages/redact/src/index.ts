@@ -7,7 +7,12 @@
  * `?token=…` is written to disk by the "incoming request" line *before* any
  * handler runs. Redacting inside the handler cannot cover an error path, a
  * redirect or a route that never matches; redacting inside the logger can. The
- * serializers in `app.ts` call the helpers below.
+ * serializers in `apps/api/src/app.ts` call the helpers below.
+ *
+ * This lives in a package rather than in `apps/api/src/lib/` because the
+ * desktop's logger suite compares its own redaction against these rules: an
+ * application must not import another application (ARCHITECTURE §4), and the
+ * layering test now fails when a relative path tries to.
  */
 
 /** Query strings are dropped whole: a key list is a list of the names we guessed. */

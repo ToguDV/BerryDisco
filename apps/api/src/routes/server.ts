@@ -1,5 +1,3 @@
-import { access } from 'node:fs/promises';
-import { constants } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import {
   API_VERSION,
@@ -18,7 +16,9 @@ import type { AppContext } from '../context.js';
 import { clientIp, consume, parseQuery, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
 import { sendJson } from '../lib/etag.js';
+import { probeDataDir } from '../lib/storage-probe.js';
 import { nowIso } from '../lib/time.js';
+import { countInFlightImportJobs, pingDatabase } from '../repositories/health.js';
 import { statsForServer } from '../repositories/play-events.js';
 import {
   albumStats,
@@ -48,7 +48,7 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
     let degraded = false;
     const started = performance.now();
     try {
-      await ctx.sql`SELECT 1`;
+      await pingDatabase(ctx.sql);
       checks.database = { status: 'up', latencyMs: Math.round(performance.now() - started) };
     } catch {
       degraded = true;
@@ -56,7 +56,8 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
 
     try {
-      await access(ctx.config.dataDir, constants.W_OK);
+      // OBSERVABILITY §5: a real write-and-unlink probe, not an `access(W_OK)` check.
+      await probeDataDir(ctx.config.dataDir);
       checks.storage = { status: 'up' };
     } catch {
       degraded = true;
@@ -65,10 +66,7 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
 
     let queued = 0;
     try {
-      const rows = await ctx.sql<{ count: number }[]>`
-        SELECT count(*)::int AS count FROM import_jobs WHERE status IN ('queued', 'running')
-      `;
-      queued = Number(rows[0]?.count ?? 0);
+      queued = await countInFlightImportJobs(ctx.sql);
       checks.jobs = { status: 'up' };
     } catch {
       degraded = true;

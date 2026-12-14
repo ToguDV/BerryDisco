@@ -10,7 +10,7 @@ import type { AppConfig } from './config.js';
 import type { Sql } from '@berrydisco/db';
 import { createAuthService, type AuthService } from './lib/auth.js';
 import { ApiError, errors, zodToDetails } from './lib/errors.js';
-import { redactError, redactRequest } from './lib/redact.js';
+import { redactError, redactRequest } from '@berrydisco/redact';
 import { RateLimiter } from './lib/rate-limit.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
@@ -39,6 +39,17 @@ export interface BuildAppOptions {
 }
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
+/** Append one field name to the reply's `Vary` header without dropping existing values. */
+function appendVary(reply: { getHeader(name: string): unknown; header(name: string, value: string): unknown }, field: string): void {
+  const current = reply.getHeader('vary');
+  const values = (Array.isArray(current) ? current.join(',') : String(current ?? ''))
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (values.some((value) => value === '*' || value.toLowerCase() === field.toLowerCase())) return;
+  reply.header('vary', [...values, field].join(', '));
+}
 
 function genRequestId(headers: Record<string, string | string[] | undefined>): string {
   const inbound = headers['x-request-id'];
@@ -142,8 +153,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
       origin: config.corsOrigins,
       credentials: false,
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'content-range', 'if-none-match'],
+      allowedHeaders: [
+        'authorization',
+        'content-type',
+        'idempotency-key',
+        'content-range',
+        'range',
+        'if-none-match',
+        'if-range',
+      ],
       exposedHeaders: [
+        'accept-ranges',
         'etag',
         'x-request-id',
         'idempotent-replay',
@@ -165,6 +185,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     reply.header('referrer-policy', 'no-referrer');
     reply.header('permissions-policy', 'interest-cohort=()');
     reply.header('cross-origin-resource-policy', 'same-origin');
+    // SECURITY §7.1: every cacheable response varies on Authorization so a shared proxy
+    // cannot serve one account's body to another. @fastify/cors already wrote `Origin` on
+    // this reply (its hook is registered earlier); append rather than overwrite it.
+    appendVary(reply, 'Authorization');
   });
 
   // Prometheus series (docs/ops/OBSERVABILITY.md §6). The route is registered

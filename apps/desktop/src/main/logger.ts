@@ -2,8 +2,8 @@
  * The desktop main process's log, and the redaction every line goes through.
  *
  * `docs/SECURITY.md` invariant 3: no password, token, `JWT_SECRET`, `Authorization` header or
- * refresh value reaches a log. The API and the worker get that from pino plus
- * `apps/api/src/lib/redact.ts`; the Electron main process had neither, so its boot path
+ * refresh value reaches a log. The API and the worker get that from pino plus `@berrydisco/redact`;
+ * the Electron main process had neither, so its boot path
  * serialised `{name, code, message}` by hand — three fields of an `Error` whose message or `cause`
  * can carry a request URL, a header dump or a library path. This module is the same discipline for
  * the third process: one JSON object per line on stderr, with the rules below applied to every

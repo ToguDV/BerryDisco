@@ -38,6 +38,9 @@
       ],
       "@berrydisco/config": [
         "packages/config/src/index.ts"
+      ],
+      "@berrydisco/redact": [
+        "packages/redact/src/index.ts"
       ]
     }
   },

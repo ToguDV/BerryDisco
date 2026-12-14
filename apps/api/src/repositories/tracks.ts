@@ -541,3 +541,23 @@ export async function getTracksByIds(sql: Sql, ids: string[]): Promise<Track[]> 
   const byId = new Map(rows.map((row) => [row.id, mapTrack(row)]));
   return ids.map((id) => byId.get(id)).filter((track): track is Track => Boolean(track));
 }
+
+/** What the media routes need to resolve bytes for one track (stream, download, cover). */
+export interface TrackMediaRow {
+  id: string;
+  title: string;
+  container: string;
+  codec: string;
+  sha256: string;
+  file_path: string;
+  cover_sha256: string | null;
+}
+
+export async function getTrackMediaRow(sql: Sql, id: string): Promise<TrackMediaRow | null> {
+  const rows = await sql<TrackMediaRow[]>`
+    SELECT t.id, t.title, t.container, t.codec, t.sha256, t.file_path, al.cover_sha256
+    FROM tracks t JOIN albums al ON al.id = t.album_id
+    WHERE t.id = ${id}
+  `;
+  return rows[0] ?? null;
+}

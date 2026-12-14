@@ -234,6 +234,21 @@ describe('migrate', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('refuses to boot when the database carries a migration the binary does not ship', async () => {
+    // A database migrated by a newer image: a row this binary does not know. DEPLOYMENT §8.2,
+    // ARCHITECTURE §10 and OBSERVABILITY §5 all promise the worker refuses to start here; the
+    // check only ever looked at the missing (behind) direction.
+    await migrate(sql, MIGRATIONS_DIR);
+    await sql`INSERT INTO schema_migrations (name) VALUES ('0990_from_a_newer_image.sql')`;
+    try {
+      await expect(
+        assertSchemaCurrent(sql, MIGRATIONS_DIR, { attempts: 1, delayMs: 1 }),
+      ).rejects.toThrow(/ahead/i);
+    } finally {
+      await sql`DELETE FROM schema_migrations WHERE name = '0990_from_a_newer_image.sql'`;
+    }
+  });
+
   it('records an empty migration so assertSchemaCurrent converges', async () => {
     const dir = await scratchMigrations({ '0999_empty.sql': '' });
     scratchDirs.push(dir);

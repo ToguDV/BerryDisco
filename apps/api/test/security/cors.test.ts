@@ -58,6 +58,35 @@ describe('SEC-24 CORS', () => {
     expect(simple.headers.get('access-control-allow-credentials')).toBeNull();
   });
 
+  it('SEC-24 allows the documented range headers and exposes Accept-Ranges (SECURITY §7.2)', async () => {
+    const response = await fetch(`${allowListed.baseUrl}/tracks`, {
+      method: 'OPTIONS',
+      headers: {
+        origin: ALLOWED,
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': 'authorization,range,if-range',
+      },
+    });
+    const allowed = (response.headers.get('access-control-allow-headers') ?? '')
+      .split(',')
+      .map((value) => value.trim().toLowerCase());
+    expect(allowed).toEqual(expect.arrayContaining(['range', 'if-range']));
+
+    const media = await fetch(`${allowListed.baseUrl}/health`, { headers: { origin: ALLOWED } });
+    const exposed = (media.headers.get('access-control-expose-headers') ?? '')
+      .split(',')
+      .map((value) => value.trim().toLowerCase());
+    expect(exposed).toContain('accept-ranges');
+  });
+
+  it('SEC-24 keeps Vary: Origin and adds Authorization when the allow-list is configured (SECURITY §7.1)', async () => {
+    const response = await fetch(`${allowListed.baseUrl}/health`, { headers: { origin: ALLOWED } });
+    const vary = (response.headers.get('vary') ?? '')
+      .split(',')
+      .map((value) => value.trim().toLowerCase());
+    expect(vary).toEqual(expect.arrayContaining(['origin', 'authorization']));
+  });
+
   it('SEC-24 sends no CORS headers at all when the allow-list is empty (the default)', async () => {
     const preflightResponse = await preflight(denyAll, EVIL);
     expect(preflightResponse.headers.get('access-control-allow-origin')).toBeNull();

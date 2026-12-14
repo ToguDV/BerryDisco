@@ -100,9 +100,12 @@ export interface SchemaCurrentOptions {
 }
 
 /**
- * The worker must not run against a schema that has not been migrated yet.
- * It waits briefly, then fails with an actionable message instead of producing
- * half-written rows.
+ * The worker must not run against a schema that has not been migrated yet, nor
+ * against one a newer image has already moved ahead of it: the first direction
+ * writes half-formed rows, the second writes rows an old binary cannot reason
+ * about. It waits briefly for the behind case, then fails with an actionable
+ * message instead of booting; the ahead case fails immediately, because waiting
+ * cannot fix it.
  */
 export async function assertSchemaCurrent(
   sql: Sql,
@@ -112,12 +115,23 @@ export async function assertSchemaCurrent(
   const attempts = options.attempts ?? 30;
   const delayMs = options.delayMs ?? 2_000;
   const expected = await listMigrations(dir);
+  const known = new Set(expected);
   let missing: string[] = [];
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const rows = await sql<{ name: string }[]>`
       SELECT name FROM schema_migrations
     `.catch(() => [] as { name: string }[]);
     const done = new Set(rows.map((row) => row.name));
+    // DEPLOYMENT §8.2, ARCHITECTURE §10, OBSERVABILITY §5: the worker refuses to
+    // start when the schema is ahead of its binary. A row this binary does not
+    // ship is exactly that — a database migrated by a newer image.
+    const ahead = [...done].filter((name) => !known.has(name)).sort();
+    if (ahead.length > 0) {
+      throw new Error(
+        `Database schema is ahead of this binary by: ${ahead.join(', ')}. ` +
+          'Deploy the worker image that matches the database; an old worker must not write against a newer schema.',
+      );
+    }
     missing = expected.filter((file) => !done.has(file));
     if (missing.length === 0) return;
     await new Promise((resolve) => setTimeout(resolve, delayMs));

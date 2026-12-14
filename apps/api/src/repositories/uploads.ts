@@ -322,3 +322,11 @@ export async function finishImportJob(
     WHERE id = ${id}
   `;
 }
+
+/** Open sessions that have not expired: the basis of the 64-at-once cap (API.md §11). */
+export async function countOpenUploadSessions(sql: Sql): Promise<number> {
+  const rows = await sql<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM uploads WHERE status = 'open' AND expires_at > now()
+  `;
+  return Number(rows[0]?.count ?? 0);
+}

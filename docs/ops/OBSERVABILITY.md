@@ -98,16 +98,25 @@ most, because these logs get pasted into public issues ([ADR-0004](../adr/0004-s
 | Endpoint | Question | Checks | On failure |
 | --- | --- | --- | --- |
 | `GET /api/v1/health` | Process alive and serving? | Event loop responsive. **No database, no disk.** `200 {"status":"ok","version":"1.0.0"}` | Restart |
-| `GET /api/v1/health/ready` | Can it do useful work now? | `SELECT 1`; pg-boss queue reachable; `DATA_DIR` writable (probe file written and removed) | `503`, no traffic, no restart |
+| `GET /api/v1/health/ready` | Can it do useful work now? (Bearer token required) | `SELECT 1`; import-job count reachable; `DATA_DIR` writable (probe file written and removed) | `503`, no traffic, no restart |
 
-Readiness returns per-check detail so the failure explains itself:
-`{"status":"not_ready","checks":{"db":"ok","jobQueue":"ok","dataDir":"not_writable"}}`.
+Readiness is authenticated (`Authorization: Bearer <access token>`, [API.md](../api/API.md) §10): it
+exposes infrastructure state, so a container healthcheck uses `/health` and only an operator or a
+script holding a token polls readiness. It returns per-check detail so the failure explains itself:
+
+```json
+{"status":"ready","version":"1.0.0","time":"2026-01-01T00:00:00.000Z","checks":{"database":{"status":"up","latencyMs":1},"storage":{"status":"up"},"jobs":{"status":"up","queued":0}}}
+```
+
+A degraded dependency answers `503` with the same `checks` under `error.details.readiness` and
+`"status":"degraded"`; a down check carries a `detail` string instead of a latency or count.
 
 - **Never** use readiness as a liveness probe. A 30-second database blip would restart the API and
   drop in-flight uploads for a problem that fixes itself.
 - **Never** use `/health` as readiness. It answers `200` while every real request fails.
-- Both are unauthenticated by design — container healthchecks run inside the network namespace and
-  cannot log in. Do not expose them elsewhere, and do not add an auth bypass "for consistency".
+- `/health` is unauthenticated by design — container healthchecks run inside the network namespace
+  and cannot log in. Do not expose it elsewhere, and do not add an auth bypass "for consistency".
+- `/health/ready` requires the bearer token; it is not a container healthcheck.
 
 Docker runs readiness on a 30 s interval with `start_period: 90s`
 ([`DEPLOYMENT.md`](DEPLOYMENT.md) §3): migrations at boot mean the API is legitimately not ready for
@@ -201,9 +210,9 @@ For an upload, follow the import id, not the request id: `docker compose logs wo
 
 ```bash
 docker compose ps worker; docker compose logs --tail=100 worker
-curl -fsS http://127.0.0.1:8080/api/v1/health/ready | jq .checks
+curl -fsS -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/api/v1/health/ready | jq .checks
 docker compose exec postgres psql -U berrydisco -d berrydisco \
-  -c "select id, status, error_code, updated_at from import_jobs where status not in ('done','failed') and updated_at < now() - interval '5 minutes' order by updated_at;" \
+  -c "select id, status, error_code, coalesce(started_at, created_at) as since from import_jobs where status in ('queued','running') and coalesce(started_at, created_at) < now() - interval '5 minutes' order by coalesce(started_at, created_at);" \
   -c "select status, count(*) from import_jobs group by 1;"
 ```
 

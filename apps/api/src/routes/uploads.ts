@@ -28,6 +28,7 @@ import {
   uploadDirectory,
 } from '../lib/uploads.js';
 import {
+  countOpenUploadSessions,
   createImportJob,
   createUploadRecord,
   getImportJob,
@@ -83,10 +84,7 @@ const IMPORT_BATCH_POLLS_PER_HOUR = 7_200;
  * what a retry loop with fresh idempotency keys would otherwise multiply.
  */
 async function assertOpenSessionBudget(ctx: AppContext): Promise<void> {
-  const rows = await ctx.sql<{ count: number }[]>`
-    SELECT count(*)::int AS count FROM uploads WHERE status = 'open' AND expires_at > now()
-  `;
-  if (Number(rows[0]?.count ?? 0) < MAX_OPEN_SESSIONS) return;
+  if ((await countOpenUploadSessions(ctx.sql)) < MAX_OPEN_SESSIONS) return;
   throw new ApiError(
     429,
     'rate_limited',
@@ -373,11 +371,11 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
         });
       }
 
-      const duplicate = await ctx.sql<{ id: string }[]>`
-        SELECT id FROM tracks WHERE sha256 = ${actualSha} LIMIT 1
-      `;
-      if (duplicate[0]) {
-        await markUploadCompleted(ctx.sql, id, actualSha, duplicate[0].id);
+      // ARCHITECTURE §6 / ADR-0015: every duplicate lookup consults both `tracks.sha256` and
+      // `track_content_hashes`, so a copy taken before a tag edit still resolves to the track.
+      const duplicateTrackId = await findTrackIdByContentHash(ctx.sql, actualSha);
+      if (duplicateTrackId) {
+        await markUploadCompleted(ctx.sql, id, actualSha, duplicateTrackId);
         await removeUploadDirectory(ctx, id);
         return {
           status: 409,
@@ -385,7 +383,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
             error: {
               code: 'duplicate_track',
               message: 'This file is already in your library.',
-              details: { existingTrackId: duplicate[0].id },
+              details: { existingTrackId: duplicateTrackId },
               requestId: request.id,
             },
           },
@@ -512,12 +510,10 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
 
     const sha256 = hash.digest('hex');
-    const existing = await ctx.sql<{ id: string }[]>`
-      SELECT id FROM tracks WHERE sha256 = ${sha256} LIMIT 1
-    `;
-    if (existing[0]) {
+    const existingTrackId = await findTrackIdByContentHash(ctx.sql, sha256);
+    if (existingTrackId) {
       await removeUploadDirectory(ctx, uploadId);
-      throw errors.duplicateTrack('This file is already in your library.', existing[0].id);
+      throw errors.duplicateTrack('This file is already in your library.', existingTrackId);
     }
 
     await createUploadRecord(ctx.sql, {

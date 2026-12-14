@@ -12,6 +12,7 @@ export default defineConfig({
       '@berrydisco/db': `${root}packages/db/src/index.ts`,
       '@berrydisco/fs': `${root}packages/fs/src/index.ts`,
       '@berrydisco/test-utils': `${root}packages/test-utils/src/index.ts`,
+      '@berrydisco/redact': `${root}packages/redact/src/index.ts`,
     },
   },
   test: {
@@ -65,10 +66,13 @@ export default defineConfig({
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
       // Floors, not aspirations: each number is the value measured with
-      // `vitest run --coverage` on 2026-12-12 under @vitest/coverage-v8 4.1.12,
-      // identical on this host and in CI (global 64.75% lines / 50.03% branches /
-      // 55.82% functions / 62.01% statements over 8315 lines / 6052 branches /
-      // 1958 functions / 9499 statements; 93 files / 790 cases).
+      // `vitest run --coverage` on 2026-12-14 under @vitest/coverage-v8 4.1.12,
+      // identical on this host and in CI (global 64.98% lines / 50.13% branches /
+      // 57.00% functions / 62.21% statements over 8283 lines / 6074 branches /
+      // 1933 functions / 9470 statements; 96 files / 821 cases). The functions floor
+      // rose from 55 to 56 in the 2026-12-14 audit commit (the redaction helpers moved to
+      // `packages/redact` and the SQL moved out of `routes/`, so the measured axis rose);
+      // the other three kept their slack under the same measurement.
       // The floors set on 2026-12-11 (59/76/81/59, desktop 33/74/67/33,
       // stream.ts 86/87/100/86) were measured under coverage-v8 3.2.x counting
       // (921 functions / 4027 branches / 19 498 lines) and do not reproduce under
@@ -87,7 +91,7 @@ export default defineConfig({
         // which run outside this coverage map — see docs/qa/TESTING.md §2.
         lines: 64,
         branches: 49,
-        functions: 55,
+        functions: 56,
         statements: 61,
         // Security-critical paths named by ADR-0010 and docs/qa/TESTING.md §2.
         // `lib/ranges.ts` meets ADR-0010's requested 100% on every axis, gated at

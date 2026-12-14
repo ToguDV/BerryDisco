@@ -193,6 +193,18 @@ export class AuthService {
     return this.tokenPair(fresh[0]!, familyId, refreshToken);
   }
 
+  /**
+   * The token family a refresh token belongs to, or null when no row matches. The refresh
+   * route keys its 60/h bucket on this (SECURITY §5.3) before spending the attempt, which is
+   * why it is a separate read outside the rotation transaction.
+   */
+  async familyIdForRefreshToken(refreshToken: string): Promise<string | null> {
+    const rows = await this.sql<{ family_id: string }[]>`
+      SELECT family_id FROM refresh_tokens WHERE token_hash = ${hashRefreshToken(refreshToken)} LIMIT 1
+    `;
+    return rows[0]?.family_id ?? null;
+  }
+
   async refresh(refreshToken: string): Promise<AuthTokens> {
     const tokenHash = hashRefreshToken(refreshToken);
 
