@@ -105,7 +105,7 @@ test('delete: the row action removes one track and its file, behind a typed word
     await selectedRow.getByRole('button', { name: 'Remove from library' }).click();
 
     const dialog = confirmDialog(page);
-    // One track names the title, not the count (DESIGN.md §6.4).
+    // One track names the title, not the count (DESIGN.md §6.3).
     await expect(dialog.getByRole('heading')).toHaveText(`Remove “${target.title}”?`);
     await expectAccessible(page, 'remove dialog');
 
@@ -153,7 +153,7 @@ test('delete: keeping the file leaves the index without it, and a rescan re-inde
     // irreversible is left to confirm (ADR-0019 §3).
     await dialog.getByRole('checkbox', { name: 'Also delete the audio files from the server' }).uncheck();
     await expect(dialog.getByLabel('Type DELETE to confirm')).toHaveCount(0);
-    // One sentence that agrees with its count (`DESIGN.md` §6.4): the singular says "file stays …
+    // One sentence that agrees with its count (`DESIGN.md` §6.3): the singular says "file stays …
     // adds it back". Asserted in full, because the wrong agreement is the defect this journey
     // found in its first run and a prefix would not catch a relapse.
     await expect(dialog).toContainText(
@@ -232,7 +232,7 @@ test('delete: a Ctrl-click selection removes both rows and both files in one req
     await page.keyboard.press('Delete');
 
     const dialog = confirmDialog(page);
-    // A batch names the count only, and the body repeats it (DESIGN.md §6.4's copy budget).
+    // A batch names the count only, and the body repeats it (DESIGN.md §6.3's copy budget).
     await expect(dialog.getByRole('heading')).toHaveText('Remove 2 tracks?');
     await expect(dialog).toContainText(
       'This removes 2 tracks from your library and deletes the audio files from the server.',

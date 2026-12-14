@@ -5,7 +5,6 @@
  * Output:
  *   packages/design-tokens/dist/tokens.css     CSS custom properties + type utilities (desktop)
  *   packages/design-tokens/dist/tokens.json    flat resolved values for non-CSS consumers
- *   apps/mobile/src/design/tokens.g.ts         TypeScript constants for the Android client
  *
  * design/tokens.json is normative. This script must never introduce a value that
  * is not present there (aliases are resolved, never composed by hand).
@@ -20,8 +19,6 @@ const sourcePath = join(root, 'design/tokens.json');
 const outDir = resolve(here, '../dist');
 const cssPath = join(outDir, 'tokens.css');
 const jsonPath = join(outDir, 'tokens.json');
-const tsDir = resolve(root, 'apps/mobile/src/design');
-const tsPath = join(tsDir, 'tokens.g.ts');
 
 const source = JSON.parse(readFileSync(sourcePath, 'utf8'));
 const flat = new Map();
@@ -170,149 +167,6 @@ writeFileSync(cssPath, `${lines.join('\n')}\n`);
 writeFileSync(jsonPath, `${JSON.stringify(flatObject, null, 2)}\n`);
 process.stdout.write(`tokens: ${flat.size} values -> ${cssPath}\n`);
 process.stdout.write(`tokens: ${flat.size} values -> ${jsonPath}\n`);
-
-// --- React Native -----------------------------------------------------------
-// Emitted from the same `flat` map as the CSS, so the desktop and the Android client cannot
-// drift. See docs/adr/0009-design-token-pipeline.md and docs/adr/0018-react-native-client.md.
-
-/**
- * Builds apps/mobile/src/design/tokens.g.ts: one exported constant per token group, typed as
- * `as const`, plus the `typography` composites resolved to React Native units.
- *
- * Determinism: output depends only on design/tokens.json — no timestamps, no hostnames, no
- * randomness — so `git diff` after a second run is empty.
- */
-function buildTsTokens() {
-  const identifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
-  const camel = (segment) => {
-    const words = segment.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-    if (words.length === 0) throw new Error(`Token segment has no identifier characters: ${segment}`);
-    return words
-      .map((word, index) => (index === 0 ? word : word[0].toUpperCase() + word.slice(1)))
-      .join('');
-  };
-  const key = (segment) => (/^\d+$/.test(segment) ? segment : camel(segment));
-
-  /** A React Native-friendly literal for one resolved token value. */
-  function literal(type, value) {
-    switch (type) {
-      case 'dimension':
-      case 'duration':
-        return String(Number.parseFloat(String(value)));
-      case 'number':
-        return String(value);
-      case 'color':
-      case 'shadow':
-      case 'string':
-        return JSON.stringify(String(value));
-      case 'cubicBezier':
-        return `[${value.map((n) => String(n)).join(', ')}]`;
-      case 'fontFamily':
-        return `[${value.map((family) => JSON.stringify(family)).join(', ')}]`;
-      default:
-        throw new Error(`No React Native mapping for token type ${type}`);
-    }
-  }
-
-  const groups = new Map();
-  for (const [path, token] of flat) {
-    const [group, ...rest] = path.split('.');
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push({ path, rest, ...token });
-  }
-
-  const out = [];
-  out.push('// GENERATED FILE — DO NOT EDIT.');
-  out.push('//');
-  out.push('// Produced from design/tokens.json by');
-  out.push('// packages/design-tokens/scripts/generate-tokens.mjs (ADR-0009). Regenerate with:');
-  out.push('//');
-  out.push('//   pnpm tokens');
-  out.push('//');
-  out.push(`// tokens.json version: ${source.$version ?? 'unknown'} · theme: ${source.$theme ?? 'unknown'}`);
-  out.push('//');
-  out.push('// No other file in apps/mobile may declare a colour, spacing, radius or duration.');
-  out.push('// Dimensions are dp and durations are milliseconds, the units React Native uses.');
-  out.push('');
-  out.push(`export const tokenVersion = ${JSON.stringify(source.$version ?? 'unknown')};`);
-  out.push(`export const themeName = ${JSON.stringify(source.$theme ?? 'unknown')};`);
-  out.push('');
-
-  // Recursive emitter for one group: nested objects, camelCase keys, numeric keys for scales.
-  function emitTree(node, depth, seen) {
-    const pad = '  '.repeat(depth);
-    const entries = Object.entries(node);
-    entries.forEach(([name, child], index) => {
-      const comma = index === entries.length - 1 ? '' : ',';
-      const printed = identifier.test(name) ? name : JSON.stringify(name);
-      if (child && typeof child === 'object' && !Array.isArray(child) && '$literal' in child) {
-        out.push(`${pad}${printed}: ${child.$literal}${comma}`);
-        return;
-      }
-      out.push(`${pad}${printed}: {`);
-      emitTree(child, depth + 1, seen);
-      out.push(`${pad}}${comma}`);
-    });
-  }
-
-  for (const [group, members] of groups) {
-    // `typography` is a composite group, emitted separately below so it can be resolved to
-    // React Native units (dp, ms, a fontWeight string) instead of raw CSS strings.
-    if (group === 'typography') continue;
-    const tree = {};
-    for (const member of members) {
-      let node = tree;
-      for (const segment of member.rest.slice(0, -1)) {
-        const child = key(segment);
-        if (!node[child]) node[child] = {};
-        node = node[child];
-      }
-      node[key(member.rest[member.rest.length - 1])] = { $literal: literal(member.type, member.value) };
-    }
-    out.push(`/** \`${group}\` tokens. */`);
-    out.push(`export const ${camel(group)} = {`);
-    emitTree(tree, 1, new Set());
-    out.push('} as const;');
-    out.push('');
-  }
-
-  // Typography is a composite: RN needs numbers (dp, ms) and a fontWeight string, and the
-  // letterSpacing token is authored in em, so it is resolved against the type size here.
-  const typography = [...flat].filter(([path]) => path.startsWith('typography.'));
-  out.push('/** Type composites, resolved to React Native units. */');
-  out.push('export const typography = {');
-  for (const [path, token] of typography) {
-    const name = path.split('.').slice(1).map(key).join('');
-    const entry = token.value;
-    const fontSize = Number.parseFloat(entry.fontSize);
-    const lineHeight = Number.parseFloat(entry.lineHeight);
-    const tracking = String(entry.letterSpacing ?? '0em');
-    const letterSpacing = tracking.endsWith('em')
-      ? Number.parseFloat(tracking) * fontSize
-      : Number.parseFloat(tracking);
-    const fields = [
-      `fontFamily: ${JSON.stringify(entry.fontFamily)}`,
-      `fontSize: ${fontSize}`,
-      `lineHeight: ${lineHeight}`,
-      `fontWeight: ${JSON.stringify(String(entry.fontWeight))}`,
-      `letterSpacing: ${Number(letterSpacing.toFixed(4))}`,
-    ];
-    if (entry.textCase) fields.push(`textCase: ${JSON.stringify(entry.textCase)}`);
-    if (entry.fontFamily === 'numeric') fields.push('tabular: true');
-    out.push(`  ${name}: { ${fields.join(', ')} },`);
-  }
-  out.push('} as const;');
-  out.push('');
-  out.push('export type Typography = typeof typography;');
-  out.push('export type TypographyName = keyof Typography;');
-  out.push('');
-  return out.join('\n');
-}
-
-const tsTokens = buildTsTokens();
-mkdirSync(tsDir, { recursive: true });
-writeFileSync(tsPath, tsTokens);
-process.stdout.write(`tokens: ${flat.size} values -> ${tsPath}\n`);
 
 if (process.argv.includes('--watch')) {
   const { watch } = await import('node:fs');

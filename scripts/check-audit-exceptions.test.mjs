@@ -113,16 +113,6 @@ test('an advisory without a GHSA id falls back to npm:<id>', () => {
   assert.deepEqual(errors, []);
 });
 
-test('the same GHSA in two workspaces needs two entries', () => {
-  const mobileFinding = finding({ workspace: 'apps/mobile' });
-  const { errors } = evaluate(
-    { version: 1, exceptions: [entry()] },
-    { root: [finding()], 'apps/mobile': [mobileFinding] },
-    TODAY,
-  );
-  assert.ok(errors.some((e) => /unlisted finding: apps\/mobile/.test(e)));
-});
-
 test('the same GHSA naming two packages needs two entries', () => {
   const mockerFinding = finding({ package: '@vitest/mocker', npmAdvisoryId: 2 });
   const { errors } = evaluate(

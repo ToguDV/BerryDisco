@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in the server, the desktop client or the Android client does not work.
+description: Something in the server or the desktop client does not work.
 title: "fix: "
 labels: ["bug"]
 body:
@@ -17,7 +17,6 @@ body:
         - Server (apps/api)
         - Worker (apps/worker)
         - Desktop (apps/desktop)
-        - Android (apps/mobile)
         - Deployment / Docker
         - Documentation
     validations:
@@ -62,7 +61,7 @@ body:
       placeholder: |
         Host: Debian 12, x86_64, 4 GB RAM
         Docker: 29.9.1 / Compose v5.6.0
-        Client: Android 14, Expo dev build
+        Client: desktop 0.1.1, Linux x86_64
     validations:
       required: true
   - type: textarea

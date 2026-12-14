@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
  * run against the packaged
  * Electron binary and a real API + worker (global setup owns the stack).
  *
- * Retries follow TESTING.md §11: max 2 in CI, 0 locally. `workers: 1` because every
+ * Retries follow TESTING.md §10: max 2 in CI, 0 locally. `workers: 1` because every
  * scenario shares one library database and one API port; Playwright's parallel workers
  * would race on both.
  *

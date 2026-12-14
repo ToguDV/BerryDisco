@@ -3,11 +3,9 @@
 # 2026-12-12 — one-time waiver for the `method_not_allowed` widening introduced by
 # feat/second-pass-gaps (PR #30): the 405 handler is new server behaviour and the
 # Error.code enum in docs/api/openapi.yaml gains the value, which oasdiff reports
-# once per operation and response status (256 findings). Accepted because both
-# clients render an unknown code safely by design: desktop errors.ts has a default
-# line and an explicit method_not_allowed case; mobile apiFailure.ts maps unknown
-# codes to a null-code failure ("The server returned an unreadable answer.") and
-# now also carries the code explicitly. Every other breaking check still fails
+# once per operation and response status (256 findings). Accepted because the
+# desktop client renders an unknown code safely by design: errors.ts has a default
+# line and an explicit method_not_allowed case. Every other breaking check still fails
 # the job. Lines are generated from `oasdiff breaking --format json` output;
 # do not add a line here without the reason in the commit/PR description.
 DELETE /playlists/{playlistId} added the new `method_not_allowed` enum value to the `error/code` response property for the response status `401`

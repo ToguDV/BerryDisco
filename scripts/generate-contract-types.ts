@@ -5,18 +5,15 @@ import { parse } from 'yaml';
 const specPath = new URL('../docs/api/openapi.yaml', import.meta.url);
 
 /**
- * Three consumers, one document (ADR-0014):
+ * Two consumers, one document (ADR-0014):
  *  - `packages/contracts` for the API, worker and Electron renderer;
- *  - `apps/mobile/src/api/schema.g.ts` for the React Native client, which is installed outside
- *    the pnpm workspace and therefore cannot import the contracts package;
  *  - `apps/desktop/src/main/api-paths.g.ts` for the Electron main process, which needs the route
  *    table as a value (operationId → path template), not only as types: its `ApiClient` has no
  *    URL literals, so a path that is not in the document is a type error (`api-paths.test.ts`).
- * All three are generated from the same run, committed, and diffed by `pnpm verify`.
+ * Both are generated from the same run, committed, and diffed by `pnpm verify`.
  */
 const typesOutputs = [
   new URL('../packages/contracts/src/generated/openapi.d.ts', import.meta.url),
-  new URL('../apps/mobile/src/api/schema.g.ts', import.meta.url),
 ];
 const pathsOutput = new URL('../apps/desktop/src/main/api-paths.g.ts', import.meta.url);
 

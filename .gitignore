@@ -32,26 +32,8 @@ apps/desktop/release/
 apps/desktop/out/
 *.asar
 
-# --- Flutter / Android ------------------------------------------------------
-apps/mobile/.dart_tool/
-apps/mobile/.flutter-plugins
-apps/mobile/.flutter-plugins-dependencies
-apps/mobile/.packages
-apps/mobile/build/
-apps/mobile/android/.gradle/
-apps/mobile/android/local.properties
-apps/mobile/android/key.properties
-apps/mobile/ios/Pods/
-apps/mobile/ios/.symlinks/
-apps/mobile/ios/Flutter/Flutter.framework
-apps/mobile/ios/Flutter/Flutter.podspec
-**/*.g.dart.lock
-# Generated code is committed on purpose — do not ignore tokens.g.dart / api client.
-
 # --- Runtime data ----------------------------------------------------------
 # The library, derived cache and upload staging are user data, never versioned.
-# Anchored to the repository root: an unanchored `data/` also swallowed every
-# `apps/mobile/src/features/<name>/data/` source directory (the RN client's data layer).
 /data/
 !data/.gitkeep
 # `deploy/docker-compose.yml` mounts `./data` relative to `deploy/`, so a Compose
@@ -83,14 +65,6 @@ Thumbs.db
 !.vscode/settings.json
 *.swp
 .tmp/
-
-# --- Source named `data` that the runtime-data rule would otherwise swallow ---
-# `features/<name>/data` is source, not the `data/` library volume. The negations keep
-# both client layouts (the current RN tree and the retired Flutter one) tracked.
-!apps/mobile/src/features/*/data/
-!apps/mobile/src/features/*/data/**
-!apps/mobile/lib/features/*/data/
-!apps/mobile/lib/features/*/data/**
 
 # restic repository written by `deploy/backup.sh` in directory mode.
 deploy/backups/

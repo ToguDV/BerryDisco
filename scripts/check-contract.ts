@@ -70,7 +70,7 @@ if (!fields.includes('durationMs') || !fields.includes('playCount')) {
 
 // Every cursor-shaped example token (a base64url JSON object carrying `k` and `id`) must also
 // carry the `q` query fingerprint `decodeCursor` requires; a `q`-less example is a documented
-// request the shipped server rejects with `invalid_cursor` (TESTING.md §12.1, A6/A7).
+// request the shipped server rejects with `invalid_cursor` (TESTING.md §11.1, A6/A7).
 const specText = readFileSync(specPath, 'utf8');
 for (const [where, text] of [['docs/api/openapi.yaml', specText], ['docs/api/API.md', readFileSync(apiDocPath, 'utf8')]] as const) {
   for (const match of text.matchAll(/eyJ[A-Za-z0-9_-]{10,}/g)) {

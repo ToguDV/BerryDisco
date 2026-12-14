@@ -1,6 +1,6 @@
 import type { OrganiseApplyInput } from '@berrydisco/contracts';
 
-/** The word the organise dialog asks for, the same pattern as `DELETE` (DESIGN.md §6.4). */
+/** The word the organise dialog asks for, the same pattern as `DELETE` (DESIGN.md §6.3). */
 export const ORGANISE_CONFIRMATION = 'ORGANISE';
 
 /**

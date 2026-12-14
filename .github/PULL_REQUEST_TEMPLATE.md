@@ -14,8 +14,8 @@
 - [ ] Deployment change: `deploy/`, `.env.example`, `docs/ops/DEPLOYMENT.md`
 - [ ] A test that fails without the change and passes with it
 - [ ] No secrets, no real tokens, no copyrighted audio in fixtures
-- [ ] `pnpm verify` passes locally (`pnpm --dir apps/mobile typecheck && pnpm --dir apps/mobile test` if the client moved)
-- [ ] Desktop/Android screenshots for UI changes, both themes' states
+- [ ] `pnpm verify` passes locally (`pnpm --filter @berrydisco/desktop build` and `pnpm test:e2e:desktop` if the client moved)
+- [ ] Desktop screenshots for UI changes, both themes' states
 
 ## Verification
 

@@ -13,7 +13,6 @@ dist/
 **/dist/
 **/out/
 apps/desktop/release/
-apps/mobile/dist-web/
 **/.turbo/
 **/.cache/
 **/*.tsbuildinfo
@@ -22,8 +21,6 @@ apps/mobile/dist-web/
 node_modules/
 **/node_modules/
 
-# The Android client is a separate pnpm workspace and is not in the image (ADR-0018).
-apps/mobile/
 apps/desktop/e2e/
 apps/desktop/test-results/
 apps/desktop/playwright-report/

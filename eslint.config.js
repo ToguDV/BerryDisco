@@ -5,11 +5,6 @@ export default tseslint.config(
   {
     ignores: [
       '**/node_modules/**',
-      'apps/mobile/dist-web/**',
-      'apps/mobile/.expo/**',
-      'apps/mobile/src/api/schema.g.ts',
-      'apps/mobile/*.config.js',
-      'apps/mobile/*.cjs',
       '**/dist/**',
       'apps/desktop/out/**',
       'apps/desktop/release/**',
@@ -65,21 +60,6 @@ export default tseslint.config(
     files: ['**/*.test.ts', '**/*.test.tsx', 'packages/test-utils/**/*.ts', 'scripts/**/*.ts'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
-    },
-  },
-  {
-    // Expo config plugins are CommonJS by contract (loaded by @expo/config-plugins from
-    // app.config.js); `require`/`module` are the runtime, not a style choice.
-    files: ['apps/mobile/plugins/**/*.js'],
-    languageOptions: {
-      globals: {
-        module: 'readonly',
-        require: 'readonly',
-      },
-    },
-    rules: {
-      '@typescript-eslint/no-require-imports': 'off',
-      'no-undef': 'off',
     },
   },
   {

@@ -1,7 +1,7 @@
 /**
  * Row selection for the desktop tables, as a pure model.
  *
- * Selection is separate from focus (`DESIGN.md` §6.3): focus is where the keyboard is, selection
+ * Selection is separate from focus (`DESIGN.md` §6.2): focus is where the keyboard is, selection
  * is what a bulk action applies to. The set holds track ids, never indexes — an index means the
  * row after the next page is appended, and a delete must not miss a row because a page landed.
  */

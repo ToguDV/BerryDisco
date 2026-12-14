@@ -11,7 +11,7 @@ function item(overrides: Partial<PlaybackResume>): PlaybackResume {
     completed: false,
     startedAt: '2026-12-10T09:00:00Z',
     receivedAt: '2026-12-10T09:01:00Z',
-    source: 'android',
+    source: 'cli',
     ...overrides,
   };
 }
