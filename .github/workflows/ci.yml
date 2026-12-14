@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # A release tag re-runs the whole workflow, which is what the release checklist in
-    # docs/ops/CI_CD.md §11 asks for: the installers are packed from a commit the gate has just
+    # docs/ops/CI_CD.md §10 asks for: the installers are packed from a commit the gate has just
     # passed, not from a commit that merely looked green yesterday.
     tags: [v*]
   pull_request:
@@ -16,30 +16,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Guard job for the Android client (docs/ops/CI_CD.md §6). A required check that is *skipped*
-  # by `if:` still reports a conclusion, so branch protection is satisfied; a workflow that never
-  # runs because of `paths-ignore` reports nothing and the PR waits forever. So the cheap job
-  # always runs and decides whether the heavy one is needed.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      mobile: ${{ steps.filter.outputs.mobile }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            mobile:
-              - 'apps/mobile/**'
-              - 'packages/contracts/**'
-              - 'packages/design-tokens/**'
-              - 'docs/api/openapi.yaml'
-              - 'design/tokens.json'
-              - 'scripts/generate-contract-types.ts'
-              - 'packages/design-tokens/scripts/generate-tokens.mjs'
-              - '.github/workflows/ci.yml'
-
   verify:
     runs-on: ubuntu-latest
     services:
@@ -75,11 +51,10 @@ jobs:
       # The coverage floors live in vitest.config.ts and only bite when coverage is measured, so the
       # gate is this step: the same suite as `pnpm test`, instrumented, ~11 s longer.
       - run: pnpm coverage
-      - run: pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/mobile/src/api/schema.g.ts apps/desktop/src/main/api-paths.g.ts
-      # Both client artefacts come from repo sources and are committed on purpose: the desktop CSS
-      # and apps/mobile/src/design/tokens.g.ts the React Native client uses (ADR-0009, ADR-0018).
+      - run: pnpm contract:types && git diff --exit-code packages/contracts/src/generated/openapi.d.ts apps/desktop/src/main/api-paths.g.ts
+      # The desktop stylesheet comes from repo sources and is committed on purpose (ADR-0009).
       # Source and generated output land in the same commit or the build is red.
-      - run: pnpm tokens && git diff --exit-code apps/mobile/src/design/tokens.g.ts packages/design-tokens/dist
+      - run: pnpm tokens && git diff --exit-code packages/design-tokens/dist
       - run: pnpm --filter @berrydisco/desktop build
       - run: pnpm build
 
@@ -197,7 +172,7 @@ jobs:
       - name: Record the published tags
         run: echo "${{ steps.meta.outputs.tags }}" | tr ',' '\n' >> "$GITHUB_STEP_SUMMARY"
 
-  # The six desktop journeys from docs/qa/TESTING.md §7.3 against the packaged binary
+  # The nineteen desktop journeys from docs/qa/TESTING.md §7.3 against the packaged binary
   # (`electron-builder --dir`) and a real API + worker. The suite owns its stack: it drops and
   # recreates `berrydisco_e2e` on the service container, migrates it, seeds the admin from env
   # and starts both processes on 127.0.0.1:18080. Blocking (TESTING.md §2) and not path-filtered:
@@ -218,7 +193,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       E2E_DATABASE_URL: postgres://berrydisco:test@127.0.0.1:55432/berrydisco_e2e
-      # Playwright's retry budget (TESTING.md §11) and the CI-only Chromium sandbox concession:
+      # Playwright's retry budget (TESTING.md §10) and the CI-only Chromium sandbox concession:
       # the runner cannot set up the setuid helper, so the packaged binary runs with --no-sandbox.
       CI: "true"
       E2E_ELECTRON_NO_SANDBOX: "1"
@@ -243,7 +218,7 @@ jobs:
           path: ~/.cache/electron
           key: electron-45-${{ hashFiles('apps/desktop/package.json') }}
       - run: pnpm install --frozen-lockfile
-      # Builds, packages with `electron-builder --dir`, then runs the six scenarios.
+      # Builds, packages with `electron-builder --dir`, then runs the nineteen scenarios.
       - run: xvfb-run -a pnpm test:e2e:desktop
       - name: Upload the Playwright report
         if: failure()
@@ -356,305 +331,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The Android client (docs/qa/TESTING.md §8, ADR-0018). It is installed on its own: `apps/mobile`
-  # is a separate pnpm workspace with a hoisted node_modules, so `pnpm install` at the repository
-  # root never touches it and every step here installs it explicitly. This job runs the app's
-  # `tsc`, its Jest suite (unit, screen and design invariants) and Playwright against an
-  # `expo export --platform web` build at 390 × 844; it needs Node and pnpm but no JVM. The native
-  # side is two other jobs: `manifest` (blocking, the merged-manifest gate) and `apk`
-  # (advisory, the only compile). The two generated files the client owns — src/api/schema.g.ts and
-  # src/design/tokens.g.ts — are produced by root commands and diffed by `verify`, not here.
-  mobile:
-    runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.mobile == 'true'
-    env:
-      TURBO_TELEMETRY_DISABLED: "1"
-      DO_NOT_TRACK: "1"
-      CI: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.15.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/mobile/pnpm-lock.yaml
-      - name: Install (hoisted, per-app)
-        working-directory: apps/mobile
-        run: pnpm install --frozen-lockfile
-      - name: Types
-        working-directory: apps/mobile
-        run: pnpm typecheck
-      - name: Unit, screen and design-invariant tests
-        working-directory: apps/mobile
-        run: pnpm test:coverage
-      - name: Web build for the design gate
-        working-directory: apps/mobile
-        run: pnpm exec expo export --platform web --output-dir dist-web
-      - name: Browser for the design gate
-        working-directory: apps/mobile
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Screenshot every screen and the mockup reference frames
-        working-directory: apps/mobile
-        run: pnpm exec playwright test --config e2e/playwright.config.ts
-      - name: Upload the design screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: berrydisco-design-screens
-          path: apps/mobile/e2e/screens
-          retention-days: 14
-
-  # The Android manifest gate (SECURITY §4.2 M1–M4, M7, M10, M12; ADR-0018). The `mobile` job never
-  # touches Gradle, so this is the only job where the merged manifest exists: `expo prebuild` writes
-  # `android/app/src/main/AndroidManifest.xml` from `app.config.js` (the merger's input),
-  # `processReleaseManifest` folds every library fragment — expo-audio's playback service,
-  # providers, a permission a dependency declares — into
-  # `android/app/build/intermediates/merged_manifests/`, and `pnpm check:manifest` asserts that
-  # output. **Release, not debug**: the debug variant legitimately allows cleartext for Metro, takes
-  # SYSTEM_ALERT_WINDOW from React Native's dev overlay and re-adds a permission the main manifest
-  # removed, so asserting it would test a build nobody ships. Blocking on purpose: the controls it
-  # names are the ones the APK jobs cannot report, and an advisory gate on a security control is not
-  # a gate. `mobile` is not itself a required check (CI_CD.md §6), so a red `mobile` must not be
-  # able to merge as a skipped `manifest`: the `if:` below lets this job run (and fail in its
-  # first step) when `mobile` failed, while still skipping when `mobile` was skipped because the
-  # client did not change. A skipped required check satisfies branch protection; a failed one
-  # does not, which is exactly the asymmetry this propagation step exists to close.
-  manifest:
-    runs-on: ubuntu-latest
-    needs: mobile
-    if: ${{ !cancelled() && (needs.mobile.result == 'success' || needs.mobile.result == 'failure') }}
-    steps:
-      - name: Propagate a failed mobile job
-        if: needs.mobile.result == 'failure'
-        run: |
-          echo "::error::The mobile job failed; failing manifest so a red mobile cannot merge as a skipped required check."
-          exit 1
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.15.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/mobile/pnpm-lock.yaml
-      - name: JDK 21 (Android Gradle Plugin and Gradle)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Cache Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Install
-        working-directory: apps/mobile
-        run: pnpm install --frozen-lockfile
-      - name: Generate the native project from app.config.js
-        working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform android --no-install
-      - name: Merge the library manifest fragments (processReleaseManifest)
-        working-directory: apps/mobile/android
-        run: ./gradlew :app:processReleaseManifest --no-daemon
-      - name: Print the merged manifest (diagnosis when the gate fails)
-        if: always()
-        working-directory: apps/mobile
-        run: find android/app/build/intermediates/merged_manifests -name AndroidManifest.xml -exec echo "--- {}" \; -exec cat {} \;
-      - name: Assert the merged manifest (SECURITY §4.2)
-        working-directory: apps/mobile
-        run: pnpm run check:manifest
-
-  # Compiles the generated native project (`assembleDebug`) and uploads the APK. Advisory
-  # (`continue-on-error`): ADR-0018 added it and it has not been observed on a GitHub runner from
-  # this host, and the APK it produces is not the shipping artefact. The manifest controls it used
-  # to assert belong to the blocking `manifest` job above; this job is a compile gate only, and the
-  # release compile (R8, resource shrinking) is `apk-release`.
-  apk:
-    runs-on: ubuntu-latest
-    needs: mobile
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.15.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/mobile/pnpm-lock.yaml
-      - name: JDK 21 (Android Gradle Plugin and Gradle)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Cache Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Install
-        working-directory: apps/mobile
-        run: pnpm install --frozen-lockfile
-      - name: Generate the native project from app.config.js
-        working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform android --no-install
-      - name: Debug APK
-        working-directory: apps/mobile/android
-        run: ./gradlew assembleDebug --no-daemon
-      - name: Upload the debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: berrydisco-debug-apk
-          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 7
-
-  # The release compile is the only step that runs R8/resource shrinking, so it catches a
-  # keep-rule mistake that the debug APK cannot. It stays advisory (continue-on-error) because it
-  # is not the shipping artefact: the signed release APK is built by `android-package` below on
-  # a tag or dispatch, and the Play upload is still manual (docs/ops/CI_CD.md §9).
-  #
-  # `needs: mobile`, not `needs: apk`: the two are independent build types of the same generated
-  # project, and neither consumes the other's artefact. Chaining them made the pair serial and
-  # cost ~39 min of wall clock per PR touching the client (measured 2026-12-12: apk 17m50s then
-  # apk-release 20m11s, almost all of it six native modules compiled for four ABIs; with an
-  # unchanged client both are still skipped, because a skipped need skips the dependent job).
-  apk-release:
-    runs-on: ubuntu-latest
-    needs: mobile
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.15.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/mobile/pnpm-lock.yaml
-      - name: JDK 21 (Android Gradle Plugin and Gradle)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Cache Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Install
-        working-directory: apps/mobile
-        run: pnpm install --frozen-lockfile
-      - name: Generate the native project from app.config.js
-        working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform android --no-install
-      - name: Release APK (unsigned beyond the debug keystore)
-        working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease --no-daemon
-      - name: Upload the release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: berrydisco-release-apk-unsigned
-          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 7
-
-  # The shipping APK: `assembleRelease` signed with the upload keystore, built only on a tag or a
-  # manual dispatch (docs/ops/CI_CD.md §9) and downloaded by the `release` job as the `.apk` asset.
-  # It deliberately does not depend on the `mobile` → `manifest` → `apk` chain: that chain is gated
-  # by the paths filter, which may skip on a tag whose client did not change, and a release must
-  # never be skipped for that reason. The merged-manifest assertion is therefore repeated here, so
-  # the artefact that ships is the artefact that was asserted. Signing fails closed: with any of
-  # the three ANDROID_KEYSTORE_* secrets missing the job stops instead of letting the template's
-  # debug fallback sign the release asset.
-  android-package:
-    runs-on: ubuntu-latest
-    needs: verify
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.15.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/mobile/pnpm-lock.yaml
-      - name: JDK 21 (Android Gradle Plugin and Gradle)
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Cache Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Install
-        working-directory: apps/mobile
-        run: pnpm install --frozen-lockfile
-      - name: Generate the native project from app.config.js
-        working-directory: apps/mobile
-        run: pnpm exec expo prebuild --platform android --no-install
-      - name: Merge the library manifest fragments (processReleaseManifest)
-        working-directory: apps/mobile/android
-        run: ./gradlew :app:processReleaseManifest --no-daemon
-      - name: Assert the merged manifest (SECURITY §4.2)
-        working-directory: apps/mobile
-        run: pnpm run check:manifest
-      - name: Signing secrets are present (fail closed, never debug-sign a release asset)
-        run: |
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "::error::$name secret is missing; refusing to ship a debug-signed APK as the release asset."
-              exit 1
-            fi
-          done
-      - name: Reconstruct the upload keystore (gitignored, never uploaded as an artefact)
-        working-directory: apps/mobile
-        run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload.jks
-          printf 'storeFile=../upload.jks\nstorePassword=%s\nkeyAlias=upload\nkeyPassword=%s\n' \
-            "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" > android/key.properties
-      - name: Wire release signing into the generated project
-        working-directory: apps/mobile
-        run: pnpm run signing:release
-      - name: Release APK (signed with the upload key)
-        working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease --no-daemon
-      - name: Verify the signature is the upload key, not the debug key
-        run: |
-          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null)
-          echo "$CERTS"
-          grep -q "certificate DN: CN=BerryDisco" <<< "$CERTS"
-          if grep -qi "CN=Android Debug" <<< "$CERTS"; then
-            echo "::error::APK is signed with the debug key; the release asset must carry the upload key."
-            exit 1
-          fi
-      - name: Name the release asset BerryDisco-<version>.apk
-        run: |
-          VERSION=$(node -p "require('./apps/mobile/package.json').version")
-          mkdir -p release-assets
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "release-assets/BerryDisco-${VERSION}.apk"
-          ls -lh release-assets/
-      - name: Upload the signed APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: berrydisco-android-apk
-          path: release-assets/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-  # The GitHub Release for a `v*` tag (docs/ops/CI_CD.md §8, §11). Runs only after the image is
-  # published and both package jobs are green, downloads their artefacts, asserts the three assets
-  # every release must deliver — `.deb`, `.AppImage`, `.apk` — and creates the release with the
+  # The GitHub Release for a `v*` tag (docs/ops/CI_CD.md §8, §10). Runs only after the image is
+  # published and the desktop package job is green, downloads its artefacts, asserts the two Linux
+  # assets every release must deliver — `.deb` and `.AppImage` — and creates the release with the
   # CHANGELOG section for this version plus a short asset table. Re-running the job uploads with
   # `--clobber` instead of failing on assets that are already there. A `-rc.` tag is a prerelease.
   # `workflow_dispatch` never reaches this job: it has no tag, and dispatch exists to prove the
-  # two package jobs before one is cut.
+  # package job before one is cut.
   release:
     runs-on: ubuntu-latest
-    needs: [publish-image, desktop-package, android-package]
+    needs: [publish-image, desktop-package]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -676,15 +362,11 @@ jobs:
         with:
           name: berrydisco-macos
           path: release-assets/berrydisco-macos
-      - uses: actions/download-artifact@v4
-        with:
-          name: berrydisco-android-apk
-          path: release-assets/berrydisco-android-apk
-      - name: Assert the .deb, .AppImage and .apk assets are all present
+      - name: Assert the .deb and .AppImage assets are both present
         run: |
           find release-assets -type f | sort
           missing=0
-          for pattern in 'release-assets/berrydisco-linux/*.deb' 'release-assets/berrydisco-linux/*.AppImage' 'release-assets/berrydisco-android-apk/*.apk'; do
+          for pattern in 'release-assets/berrydisco-linux/*.deb' 'release-assets/berrydisco-linux/*.AppImage'; do
             # shellcheck disable=SC2086 # the glob must expand; the quoted form would test the pattern itself
             set -- $pattern
             if [ ! -e "$1" ]; then
@@ -708,11 +390,10 @@ jobs:
             echo "## Assets"
             echo
             echo "- Linux: \`BerryDisco-${VERSION}.deb\` (Debian/Ubuntu) and \`BerryDisco-${VERSION}.AppImage\`"
-            echo "- Android: \`BerryDisco-${VERSION}.apk\` (signed with the BerryDisco upload key)"
             echo "- Windows: \`BerryDisco-Setup-${VERSION}.exe\`, macOS: \`BerryDisco-${VERSION}.dmg\` (unsigned)"
             echo "- Server: \`ghcr.io/togudv/berrydisco:${VERSION}\`"
             echo
-            echo "The desktop builds are unsigned; the \`.apk\` is signed with the upload key, so updates install over the previous release."
+            echo "The desktop builds are unsigned."
           } > release-notes.md
           cat release-notes.md
       - name: Create the GitHub Release and upload every asset
@@ -720,7 +401,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="$GITHUB_REF_NAME"
-          ASSETS=$(find release-assets -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.apk' -o -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.yml' -o -name '*.blockmap' \) | sort)
+          ASSETS=$(find release-assets -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.dmg' -o -name '*.zip' -o -name '*.yml' -o -name '*.blockmap' \) | sort)
           echo "Assets:"; echo "$ASSETS"
           PRERELEASE=""
           case "$TAG" in *-rc.*) PRERELEASE="--prerelease" ;; esac
