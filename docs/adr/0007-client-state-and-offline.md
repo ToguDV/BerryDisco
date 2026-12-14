@@ -1,8 +1,16 @@
 # 0007 — Client state, IPC custody, and offline rules
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment) and 2026-12-06 (Android stack) and 2026-12-10 (server side of the playlist queue)
+- **Status:** Accepted (2026-12-05); amended 2026-12-05 (§ Amendment), 2026-12-06 (Android stack), 2026-12-10 (server side of the playlist queue) and 2026-12-14 (Android client removed)
 - **Date:** 2026-12-05
-- **Affects:** `apps/desktop`, `apps/mobile`
+- **Affects:** `apps/desktop`
+
+> **Amendment (2026-12-14):** **the Android half is removed; the desktop rules stand.**
+> [0023](0023-desktop-only-client.md) deleted `apps/mobile`, so the offline download list, the
+> persisted playlist mutation queue, the SQLite upload queue and `expo-secure-store` no longer
+> exist. The desktop renderer remains online-only, keyed by server ids, with the refresh token in
+> Electron `safeStorage` through the main process, and the server stays the only source of truth.
+> The Android sections below are the dated record of a client that is no longer shipped; they are
+> not requirements for the desktop app.
 
 ## Amendment (2026-12-05): what the clients actually ship
 

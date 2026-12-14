@@ -1,10 +1,15 @@
 # 0018 — React Native client: Expo, expo-router and a headless design gate
 
-- **Status:** Accepted
+- **Status:** Superseded by [0023](0023-desktop-only-client.md)
 - **Date:** 2026-12-06
 - **Affects:** `apps/mobile`, `packages/design-tokens`, `scripts/generate-contract-types.ts`, CI
 - **Supersedes:** [0016](0016-dart-client-generation.md) (Dart client generation)
 - **Amends:** [0001](0001-monorepo-and-toolchain.md) (client languages), [0007](0007-client-state-and-offline.md) (Android stack), [0009](0009-design-token-pipeline.md) (second token output), [0010](0010-testing-and-ci-gates.md) (mobile gates)
+
+> **Superseded (2026-12-14):** [0023](0023-desktop-only-client.md) removed the Android client and
+> made BerryDisco desktop-only. This ADR is kept as the record of the React Native stack, its
+> design gate and the guarantees it could not verify on this host; it is not a description of a
+> supported client.
 
 ## Context
 

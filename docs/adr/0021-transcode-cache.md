@@ -8,6 +8,10 @@
   (`derived/` stays disposable cache), and this ADR decides the missing half: who produces the
   transcode, what the API does with it, and when the server accepts the four codec families.
 
+> **Client note (2026-12-14):** [0023](0023-desktop-only-client.md) removed the Android client.
+> The cache decision is unchanged; the Android verification and client references below are the
+> dated record of a client that is no longer shipped.
+
 ## Context
 
 v1 rejects ALAC, APE, WMA and DSD at import with `unsupported_codec`

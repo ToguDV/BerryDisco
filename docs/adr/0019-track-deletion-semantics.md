@@ -9,12 +9,16 @@
   layout and the "the filesystem is the payload" invariant; both are unchanged, and this ADR only
   decides who may remove a file, and when.
 
+> **Client note (2026-12-14):** [0023](0023-desktop-only-client.md) removed the Android client.
+> The deletion route and its semantics are unchanged; the Android-specific requirements below are
+> the dated record of a client that is no longer shipped.
+
 ## Context
 
 `DELETE /tracks/{trackId}?deleteFiles=<bool>` has existed since M1 and the server has advertised
 `library.delete` on `GET /server/info`, but no client ever called it: the desktop renderer had no
 delete action and no row selection, and the Android client had no gesture, no sheet and no string
-for it. `design/DESIGN.md` §6.4 documented the intended copy ("this removes N tracks from the
+for it. `design/DESIGN.md` §6.3 documented the intended copy ("this removes N tracks from the
 index, the audio file stays on the server") and §7.1 deferred `deleteFiles=true` to M3, so the
 product looked finished while the only way to remove a track was `curl`.
 
@@ -41,7 +45,7 @@ outside Postgres, in a system whose whole promise is "your library is your files
 | Option | Pros | Cons |
 | --- | --- | --- |
 | A — Leave the server route and add no client UI this milestone | Zero risk to bytes; nothing to test | The product gap above stays; the reserved route keeps drifting from the clients |
-| B — Clients delete from the index only (`deleteFiles=false`), keep file deletion for `curl`/CLI | The MVP copy in §6.4 already exists; no irreversible action in the UI | A rescan resurrects the track; identical complaint from every user; the app has no way to actually get rid of a file |
+| B — Clients delete from the index only (`deleteFiles=false`), keep file deletion for `curl`/CLI | The MVP copy in §6.3 already exists; no irreversible action in the UI | A rescan resurrects the track; identical complaint from every user; the app has no way to actually get rid of a file |
 | C — Clients send `deleteFiles=true` behind a typed confirmation, plus a batch route | Matches what "delete" means; still gated by an explicit typed word; one request per selection | The client can destroy audio files; a mis-aimed confirmation is unrecoverable without a backup |
 | D — Move files to a trash directory instead of unlinking | Reversible; no typed confirmation needed | New state outside Postgres (`data/trash`) with its own retention policy, ADR-0003 pressure, and a restore UI nobody asked for |
 
@@ -59,11 +63,11 @@ The rules that come with it:
    dialog offers "keep the file" as the alternative, and `deleteFiles=false` keeps the old
    index-only meaning for anyone who wants it.
 3. **A typed word, not a second dialog.** `deleteFiles=true` requires typing `DELETE`
-   (`DESIGN.md` §6.4). This is the second typed confirmation in the product after device
+   (`DESIGN.md` §6.3). This is the second typed confirmation in the product after device
    revocation. With `deleteFiles=false` there is no typed word: nothing irreversible happens.
 4. **Every path is reachable without the gesture.** Desktop: the row action, the `Delete` key on a
    selection, and the track detail panel. Android: the track detail screen and the long-press
-   sheet (WCAG 2.5.7, DESIGN.md §6.2).
+   sheet (WCAG 2.5.7).
 5. **The queue follows the library.** A deleted track leaves the player queue on both clients; if
    it was playing, playback stops rather than 404ing mid-track.
 
