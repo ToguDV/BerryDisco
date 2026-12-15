@@ -67,7 +67,10 @@ Those two variables also prefill the **dev** client: `pnpm dev:desktop` exports 
 renderer as `VITE_BERRYDISCO_DEV_EMAIL` / `VITE_BERRYDISCO_DEV_PASSWORD` so a cold start signs in
 with no typing ([`CONTRIBUTING.md`](../../CONTRIBUTING.md)). That is a development convenience
 only — this deployment never sets them for a client build, and a release client ignores them
-(`import.meta.env.DEV` is false).
+(`import.meta.env.DEV` is false). The same script points the dev client at a throwaway Electron
+profile (`BERRYDISCO_USER_DATA_DIR=/tmp/berrydisco-dev/userdata`): a packaged build and
+`electron-vite dev` share the default `~/.config/@berrydisco/desktop`, so the override is what
+keeps a development launch from restoring the installed client's session against this server.
 
 ## 3. `deploy/docker-compose.yml`
 

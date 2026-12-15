@@ -46,6 +46,17 @@ start, the values are gated on a dev build, and any missing value turns the feat
 them out in `.env` (or run the client without the script) to walk the gate by hand. Never export
 them when building a release.
 
+The script also gives the dev client its own Electron profile: it exports
+`BERRYDISCO_USER_DATA_DIR=/tmp/berrydisco-dev/userdata` (override with
+`BERRYDISCO_DEV_STATE`), the same override the E2E suite uses
+([ADR-0020](docs/adr/0020-e2e-without-visible-windows.md)). Without it the dev build and the
+installed app share `~/.config/@berrydisco/desktop` — both resolve `app.getName()` to
+`@berrydisco/desktop` — so a `pnpm dev:desktop` launch would inherit the release client's server
+URL, refresh token and device id and sign in to that server instead of the local stack. The
+dev profile and everything the script keeps under `/tmp/berrydisco-dev` is disposable: deleting it
+costs one auto sign-in. `pnpm dev:desktop:renderer` without the script still uses the default
+profile.
+
 ## Daily commands
 
 ```bash
