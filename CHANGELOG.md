@@ -8,7 +8,19 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **`pnpm dev:desktop` no longer shares the installed client's Electron profile.** A packaged
+  build and `electron-vite dev` both resolve `app.getName()` to `@berrydisco/desktop` (package.json
+  `name`, no `productName` in the packaged asar), so both defaulted to
+  `~/.config/@berrydisco/desktop`: the dev launch inherited the release client's server URL
+  (`config.json`), refresh token (`refresh.bin`) and device id, restored that session, and signed
+  in to whatever server the installed app last used instead of the local stack — the dev-only
+  server prefill never applied because `GateScreen` skips the connect step when a `serverUrl` is
+  stored. `scripts/dev-stack.sh` now exports `BERRYDISCO_USER_DATA_DIR=/tmp/berrydisco-dev/userdata`
+  (the E2E seam from ADR-0020, overridable with `BERRYDISCO_DEV_STATE`), so the dev profile is
+  throwaway and the release profile is untouched ([`CONTRIBUTING.md`](CONTRIBUTING.md),
+  [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md) §2).
 
 ## [1.0.0] - 2026-12-15
 

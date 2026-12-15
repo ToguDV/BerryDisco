@@ -7,7 +7,10 @@
 #
 # It is idempotent: an already-running Postgres, API or worker is reused, not restarted.
 # The API and worker run detached with logs under /tmp/berrydisco-dev so Ctrl-C on the
-# client does not kill them and the next run starts in a second.
+# client does not kill them and the next run starts in a second. The dev client also runs on
+# its own Electron profile ($STATE/userdata), never the installed app's, because a packaged
+# build and `electron-vite dev` both name themselves `@berrydisco/desktop` and would otherwise
+# share `~/.config/@berrydisco/desktop` — server URL, refresh token and device id included.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -136,6 +139,15 @@ case "${1:-stack}" in
     export VITE_BERRYDISCO_DEV_SERVER="http://127.0.0.1:$API_PORT"
     export VITE_BERRYDISCO_DEV_EMAIL="$ADMIN_EMAIL"
     export VITE_BERRYDISCO_DEV_PASSWORD="$ADMIN_PASSWORD"
+    # The packaged app and the dev build both resolve `app.getName()` to `@berrydisco/desktop`
+    # (package.json `name`, no `productName` in the asar), so both default to the same userData
+    # directory `~/.config/@berrydisco/desktop`. Without this seam a dev launch reads the
+    # installed app's serverUrl and refresh token — `pnpm dev:desktop` would sign in to whatever
+    # server the release client last used, not the local stack. BERRYDISCO_USER_DATA_DIR is the
+    # same override the E2E suite uses (ADR-0020); the dev profile is throwaway like the logs.
+    export BERRYDISCO_USER_DATA_DIR="${BERRYDISCO_USER_DATA_DIR:-$STATE/userdata}"
+    mkdir -p "$BERRYDISCO_USER_DATA_DIR"
+    log "profile    $BERRYDISCO_USER_DATA_DIR"
     [ -n "$ADMIN_EMAIL" ] && log "autofill   $ADMIN_EMAIL on http://127.0.0.1:$API_PORT"
     log "Electron + Vite"
     exec pnpm --filter @berrydisco/desktop dev
