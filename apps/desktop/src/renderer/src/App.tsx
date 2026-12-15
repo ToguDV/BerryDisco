@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useFileDrop, UploadsProvider } from './hooks/useUploads';
 import { useUploadSkips } from './hooks/useUploadSkips';
+import { isTextInputTarget, shortcutForEvent } from './lib/keyboard';
 import { useAutoUpdateSync, useSessionState } from './lib/session';
 import { usePlayer } from './store/player';
 import { useUi } from './store/ui';
@@ -31,23 +32,15 @@ import { OrganisePage } from './pages/OrganisePage';
 import { ForYouPage } from './pages/ForYouPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-function isTextTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName.toLowerCase();
-  return (
-    tag === 'input' ||
-    tag === 'textarea' ||
-    tag === 'select' ||
-    target.isContentEditable
-  );
-}
-
 function Shell(): ReactNode {
   const drag = useFileDrop();
   // Files the picker refused: one line per selection, never a failed row each.
   useUploadSkips();
   useAutoUpdateSync();
   const toggle = usePlayer((state) => state.toggle);
+  const setPlaying = usePlayer((state) => state.setPlaying);
+  const next = usePlayer((state) => state.next);
+  const previous = usePlayer((state) => state.previous);
   const toggleUpload = useUi((state) => state.toggleUpload);
   const openQueue = useUi((state) => state.openQueue);
   const closePanel = useUi((state) => state.closePanel);
@@ -94,15 +87,33 @@ function Shell(): ReactNode {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (isTextTarget(event.target) || event.altKey || event.metaKey) return;
       if (document.querySelector('.modal-scrim')) return;
-      if (event.code === 'Space') {
-        const target = event.target;
-        if (target instanceof HTMLElement && target.closest('button, a')) return;
-        event.preventDefault();
+      const shortcut = shortcutForEvent(event);
+      // Space must never activate a focused button or link; preventDefault even on a
+      // repeated key so holding it cannot click the control under the caret.
+      const spaceEligible =
+        event.code === 'Space' &&
+        !isTextInputTarget(event.target) &&
+        !event.altKey &&
+        !event.metaKey;
+      if (spaceEligible || shortcut !== null) event.preventDefault();
+      if (shortcut === 'toggle') {
         toggle();
         return;
       }
+      if (shortcut === 'next') {
+        next();
+        return;
+      }
+      if (shortcut === 'previous') {
+        previous();
+        return;
+      }
+      if (shortcut === 'stop') {
+        setPlaying(false);
+        return;
+      }
+      if (isTextInputTarget(event.target) || event.altKey || event.metaKey) return;
       if (event.key === 'q' || event.key === 'Q') {
         openQueue();
         return;
@@ -115,7 +126,7 @@ function Shell(): ReactNode {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closePanel, openQueue, toggle, toggleUpload]);
+  }, [closePanel, next, openQueue, previous, setPlaying, toggle, toggleUpload]);
 
   return (
     <div className="app">

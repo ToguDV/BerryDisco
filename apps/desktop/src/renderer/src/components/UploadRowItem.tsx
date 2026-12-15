@@ -45,6 +45,11 @@ function statusIcon(status: UploadStatus): ReactNode {
   }
 }
 
+function stateLabel(row: UploadRow): string {
+  if (row.status === 'failed' && row.errorCode === 'file_damaged') return 'Damaged';
+  return STATUS_LABEL[row.status];
+}
+
 function metaLine(row: UploadRow): string {
   const extension = row.filename.includes('.') ? row.filename.split('.').pop() ?? '' : '';
   const format = extension ? extension.toUpperCase() : 'Audio';
@@ -107,7 +112,7 @@ function UploadRowItemView({ row, onCancel, onRetry, onRemove, onOpen }: UploadR
         </div>
       </div>
       <div className="upload-row-actions">
-        <span className={cx('upload-state', `status-${row.status}`)}>{STATUS_LABEL[row.status]}</span>
+        <span className={cx('upload-state', `status-${row.status}`)}>{stateLabel(row)}</span>
         {row.status === 'queued' || busy ? (
           <IconButton label="Cancel upload" size="sm" onClick={() => onCancel(row.id)}>
             <X className="icon-sm" aria-hidden />

@@ -7,6 +7,7 @@ import type { Playlist } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { formatDuration, plural } from '../lib/format';
+import { PatternPlaylistDialog } from '../components/PatternPlaylistDialog';
 import { PlaylistDialog } from '../components/PlaylistDialog';
 import { Button, EmptyState, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
 
@@ -14,6 +15,7 @@ export function PlaylistsPage(): ReactNode {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
+  const [patternCreating, setPatternCreating] = useState(false);
   const playlists = useInfiniteQuery({
     queryKey: ['playlists', 'page'],
     queryFn: ({ pageParam }) =>
@@ -31,9 +33,14 @@ export function PlaylistsPage(): ReactNode {
       <PageHeader
         title="Playlists"
         actions={
-          <Button variant="primary" icon={<Plus className="icon" aria-hidden />} onClick={() => setCreating(true)}>
-            New playlist
-          </Button>
+          <>
+            <Button variant="secondary" onClick={() => setPatternCreating(true)}>
+              From pattern
+            </Button>
+            <Button variant="primary" icon={<Plus className="icon" aria-hidden />} onClick={() => setCreating(true)}>
+              New playlist
+            </Button>
+          </>
         }
       />
       {playlists.error ? (
@@ -83,6 +90,16 @@ export function PlaylistsPage(): ReactNode {
           onClose={() => setCreating(false)}
           onSaved={(playlist) => {
             setCreating(false);
+            void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+            navigate(`/playlists/${playlist.id}`);
+          }}
+        />
+      ) : null}
+      {patternCreating ? (
+        <PatternPlaylistDialog
+          onClose={() => setPatternCreating(false)}
+          onSaved={(playlist) => {
+            setPatternCreating(false);
             void queryClient.invalidateQueries({ queryKey: ['playlists'] });
             navigate(`/playlists/${playlist.id}`);
           }}

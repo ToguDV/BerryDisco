@@ -29,6 +29,43 @@ describe('analysis window configuration', () => {
   });
 });
 
+describe('enrichment configuration', () => {
+  it('is off by default with an empty contact', () => {
+    const config = loadConfig(baseEnv);
+    expect(config.enableEnrichment).toBe(false);
+    expect(config.enrichmentContact).toBe('');
+  });
+
+  it('refuses to enable enrichment without a non-empty contact', () => {
+    expect(() => loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'true' })).toThrow(
+      /ENRICHMENT_CONTACT/,
+    );
+    expect(() =>
+      loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'true', ENRICHMENT_CONTACT: '   ' }),
+    ).toThrow(/ENRICHMENT_CONTACT/);
+  });
+
+  it('refuses a placeholder contact when enrichment is enabled', () => {
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        ENABLE_ENRICHMENT: 'true',
+        ENRICHMENT_CONTACT: 'admin@example.com',
+      }),
+    ).toThrow(/placeholder/);
+  });
+
+  it('accepts enabled enrichment with a real contact and trims it', () => {
+    const config = loadConfig({
+      ...baseEnv,
+      ENABLE_ENRICHMENT: 'true',
+      ENRICHMENT_CONTACT: '  ops@berrydisco.app  ',
+    });
+    expect(config.enableEnrichment).toBe(true);
+    expect(config.enrichmentContact).toBe('ops@berrydisco.app');
+  });
+});
+
 describe('metrics configuration', () => {
   it('is off by default and needs no token', () => {
     const config = loadConfig(baseEnv);

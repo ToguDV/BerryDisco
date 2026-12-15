@@ -1033,6 +1033,50 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /tracks/{trackId}/enrich:
+    post:
+      operationId: enrichTrack
+      summary: Fetch and cache MusicBrainz metadata for a track
+      description: >-
+        Explicit user action that looks up the stored title, artist and album strings of this
+        track on MusicBrainz and caches the result. Available only when the server runs with
+        `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server
+        answers 404 `not_found`, as does a track with no MusicBrainz match. An upstream failure
+        answers 503 `service_unavailable`; a successful lookup replaces the cached row for the
+        track.
+      tags: [Library]
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+      responses:
+        "200":
+          description: The cached track enrichment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackEnrichment'
+              example:
+                source: musicbrainz
+                musicbrainzId: 5c4b3a2d-1e0f-4a6b-9c8d-7e6f5a4b3c2d
+                title: Xtal
+                artistCredit: Aphex Twin
+                lengthMs: 293000
+                firstReleaseDate: "1992-02-12"
+                isrcs: [GBBPJ9200001]
+                tags: [ambient, electronic]
+                fetchedAt: "2026-12-14T10:17:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /tracks/delete:
     post:
       operationId: deleteTracks
@@ -1486,6 +1530,50 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /albums/{albumId}/enrich:
+    post:
+      operationId: enrichAlbum
+      summary: Fetch and cache MusicBrainz metadata for an album
+      description: >-
+        Explicit user action that looks up the stored title and artist credit of this album on
+        MusicBrainz and caches the result. Available only when the server runs with
+        `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server
+        answers 404 `not_found`, as does an album with no MusicBrainz match. An upstream failure
+        answers 503 `service_unavailable`; a successful lookup replaces the cached row for the
+        album.
+      tags: [Browse]
+      parameters:
+        - $ref: '#/components/parameters/AlbumId'
+      responses:
+        "200":
+          description: The cached album enrichment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlbumEnrichment'
+              example:
+                source: musicbrainz
+                musicbrainzId: 3a6f2e1c-9b7d-4a5e-8c6f-0d1e2f3a4b5c
+                title: Selected Ambient Works 85-92
+                artistCredit: Aphex Twin
+                firstReleaseDate: "1992-02-12"
+                primaryType: Album
+                secondaryTypes: []
+                tags: [ambient, electronic]
+                fetchedAt: "2026-12-14T10:16:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /artists:
     get:
       operationId: listArtists
@@ -1576,6 +1664,51 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /artists/{artistId}/enrich:
+    post:
+      operationId: enrichArtist
+      summary: Fetch and cache MusicBrainz metadata for an artist
+      description: >-
+        Explicit user action that looks up the stored name of this artist on MusicBrainz and
+        caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled
+        and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as
+        does an artist with no MusicBrainz match. An upstream failure answers 503
+        `service_unavailable`; a successful lookup replaces the cached row for the artist.
+      tags: [Browse]
+      parameters:
+        - $ref: '#/components/parameters/ArtistId'
+      responses:
+        "200":
+          description: The cached artist enrichment.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistEnrichment'
+              example:
+                source: musicbrainz
+                musicbrainzId: f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f
+                name: Aphex Twin
+                sortName: Aphex Twin
+                type: Person
+                area: Cornwall
+                beginDate: "1971-08-18"
+                endDate: null
+                disambiguation: null
+                tags: [ambient, electronic, idm]
+                fetchedAt: "2026-12-14T10:15:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /genres:
     get:
       operationId: listGenres
@@ -4483,6 +4616,13 @@ components:
             `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. `null` for
             `none`, `running` and `written`; a `pending` write may still carry the last transient
             code from a previous attempt, which the client shows as "saving", not as a failure.
+        enrichment:
+          oneOf:
+            - $ref: '#/components/schemas/TrackEnrichment'
+            - type: "null"
+          description: >-
+            Cached external enrichment from MusicBrainz, present on detail reads once fetched and
+            `null` when never fetched. List responses omit it.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
         title: Xtal
@@ -4513,6 +4653,66 @@ components:
         addedAt: "2026-10-01T09:15:00Z"
         updatedAt: "2026-10-01T09:15:00Z"
         hasCover: true
+    TrackEnrichment:
+      type: object
+      additionalProperties: false
+      description: >-
+        Cached MusicBrainz facts for a track from an explicit enrich action. Display only: it
+        never replaces the track row's stored title or artist.
+      required:
+        - source
+        - musicbrainzId
+        - title
+        - artistCredit
+        - lengthMs
+        - firstReleaseDate
+        - isrcs
+        - tags
+        - fetchedAt
+      properties:
+        source:
+          type: string
+          enum: [musicbrainz]
+          description: External source of the cached facts.
+        musicbrainzId:
+          type: string
+          format: uuid
+          description: MusicBrainz recording identifier (MBID).
+        title:
+          type: string
+          description: Track title returned by MusicBrainz.
+        artistCredit:
+          type: [string, "null"]
+          description: Artist credit string returned by MusicBrainz, or null.
+        lengthMs:
+          type: [integer, "null"]
+          minimum: 0
+          description: Track length in milliseconds returned by MusicBrainz, or null when unknown.
+        firstReleaseDate:
+          type: [string, "null"]
+          description: First release date as returned (for example `1992-02-12`), or null.
+        isrcs:
+          type: array
+          items: {type: string}
+          description: ISRCs returned for the recording; empty when none.
+        tags:
+          type: array
+          items: {type: string}
+          description: MusicBrainz tags returned for the recording; empty when none.
+        fetchedAt:
+          type: string
+          format: date-time
+          description: When the cached row was fetched.
+      example:
+        source: musicbrainz
+        musicbrainzId: 5c4b3a2d-1e0f-4a6b-9c8d-7e6f5a4b3c2d
+        title: Xtal
+        artistCredit: Aphex Twin
+        lengthMs: 293000
+        firstReleaseDate: "1992-02-12"
+        isrcs: [GBBPJ9200001]
+        tags: [ambient, electronic]
+        fetchedAt: "2026-12-14T10:17:00Z"
     TrackPatch:
       type: object
       additionalProperties: false
@@ -4608,6 +4808,13 @@ components:
         durationMs: {type: integer, minimum: 0, description: Summed track duration in milliseconds.}
         addedAt: {type: string, format: date-time, description: When the most recent track was added.}
         hasCover: {type: boolean, description: Whether artwork exists for this album.}
+        enrichment:
+          oneOf:
+            - $ref: '#/components/schemas/AlbumEnrichment'
+            - type: "null"
+          description: >-
+            Cached external enrichment from MusicBrainz, present on detail reads once fetched and
+            `null` when never fetched. List responses omit it.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
         title: Selected Ambient Works 85-92
@@ -4618,6 +4825,65 @@ components:
         durationMs: 4201000
         addedAt: "2026-10-01T09:15:00Z"
         hasCover: true
+    AlbumEnrichment:
+      type: object
+      additionalProperties: false
+      description: >-
+        Cached MusicBrainz facts for an album from an explicit enrich action. Display only: it
+        never replaces the album row's stored title or year.
+      required:
+        - source
+        - musicbrainzId
+        - title
+        - artistCredit
+        - firstReleaseDate
+        - primaryType
+        - secondaryTypes
+        - tags
+        - fetchedAt
+      properties:
+        source:
+          type: string
+          enum: [musicbrainz]
+          description: External source of the cached facts.
+        musicbrainzId:
+          type: string
+          format: uuid
+          description: MusicBrainz release-group identifier (MBID).
+        title:
+          type: string
+          description: Release-group title returned by MusicBrainz.
+        artistCredit:
+          type: [string, "null"]
+          description: Artist credit string returned by MusicBrainz, or null.
+        firstReleaseDate:
+          type: [string, "null"]
+          description: First release date as returned (for example `1992-02-12`), or null.
+        primaryType:
+          type: [string, "null"]
+          description: "MusicBrainz release-group primary type (for example `Album`), or null."
+        secondaryTypes:
+          type: array
+          items: {type: string}
+          description: MusicBrainz secondary types (for example `Compilation`); empty when none.
+        tags:
+          type: array
+          items: {type: string}
+          description: MusicBrainz tags returned for the release group; empty when none.
+        fetchedAt:
+          type: string
+          format: date-time
+          description: When the cached row was fetched.
+      example:
+        source: musicbrainz
+        musicbrainzId: 3a6f2e1c-9b7d-4a5e-8c6f-0d1e2f3a4b5c
+        title: Selected Ambient Works 85-92
+        artistCredit: Aphex Twin
+        firstReleaseDate: "1992-02-12"
+        primaryType: Album
+        secondaryTypes: []
+        tags: [ambient, electronic]
+        fetchedAt: "2026-12-14T10:16:00Z"
     Artist:
       type: object
       description: An artist row, either an album artist or a track-level performer.
@@ -4628,12 +4894,87 @@ components:
         sortName: {type: string, description: "Name used for sorting, without leading articles."}
         albumCount: {type: integer, minimum: 0, description: Albums where this artist is the album artist.}
         trackCount: {type: integer, minimum: 0, description: Tracks crediting this artist in any role.}
+        enrichment:
+          oneOf:
+            - $ref: '#/components/schemas/ArtistEnrichment'
+            - type: "null"
+          description: >-
+            Cached external enrichment from MusicBrainz, present on detail reads once fetched and
+            `null` when never fetched. List responses omit it.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
         name: Aphex Twin
         sortName: Aphex Twin
         albumCount: 6
         trackCount: 104
+    ArtistEnrichment:
+      type: object
+      additionalProperties: false
+      description: >-
+        Cached MusicBrainz facts for an artist from an explicit enrich action. Display only: it
+        never replaces the artist row's stored name or sort name.
+      required:
+        - source
+        - musicbrainzId
+        - name
+        - sortName
+        - type
+        - area
+        - beginDate
+        - endDate
+        - disambiguation
+        - tags
+        - fetchedAt
+      properties:
+        source:
+          type: string
+          enum: [musicbrainz]
+          description: External source of the cached facts.
+        musicbrainzId:
+          type: string
+          format: uuid
+          description: MusicBrainz artist identifier (MBID).
+        name:
+          type: string
+          description: Artist name returned by MusicBrainz.
+        sortName:
+          type: [string, "null"]
+          description: Sort name returned by MusicBrainz, or null when absent.
+        type:
+          type: [string, "null"]
+          description: "MusicBrainz artist type (for example `Person` or `Group`), or null."
+        area:
+          type: [string, "null"]
+          description: Area or origin returned by MusicBrainz, or null when absent.
+        beginDate:
+          type: [string, "null"]
+          description: Life or career start date as returned (for example `1971-08-18`), or null.
+        endDate:
+          type: [string, "null"]
+          description: Life or career end date as returned, or null.
+        disambiguation:
+          type: [string, "null"]
+          description: MusicBrainz disambiguation comment, or null when absent.
+        tags:
+          type: array
+          items: {type: string}
+          description: MusicBrainz tags returned for the artist; empty when none.
+        fetchedAt:
+          type: string
+          format: date-time
+          description: When the cached row was fetched.
+      example:
+        source: musicbrainz
+        musicbrainzId: f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f
+        name: Aphex Twin
+        sortName: Aphex Twin
+        type: Person
+        area: Cornwall
+        beginDate: "1971-08-18"
+        endDate: null
+        disambiguation: null
+        tags: [ambient, electronic, idm]
+        fetchedAt: "2026-12-14T10:15:00Z"
     Genre:
       type: object
       description: >-
@@ -5271,12 +5612,14 @@ components:
     ImportError:
       type: object
       additionalProperties: false
-      description: Fatal import failure summary. Detailed logs stay on the server.
+      description: >-
+        Fatal import failure summary. Detailed logs stay on the server. `file_damaged` is
+        unrecoverable corrupt or damaged audio; it is non-retryable.
       required: [code, message]
       properties:
         code:
           type: string
-          enum: [unsupported_codec, import_failed, duplicate_track, internal_error]
+          enum: [unsupported_codec, file_damaged, import_failed, duplicate_track, internal_error]
           description: Stable failure code.
         message: {type: string, description: Human-readable explanation.}
       example:
@@ -5287,7 +5630,8 @@ components:
       description: >-
         Asynchronous import of one uploaded file. `progress` is a percentage (0-100), not a
         ratio. `partial` means the track was indexed but some metadata is missing, with
-        `warnings` explaining what; `failed` always carries `error`.
+        `warnings` explaining what; `failed` always carries `error`, and `file_damaged` is a
+        non-retryable failed import whose audio could not be repaired.
       required:
         - importId
         - uploadId
@@ -5419,7 +5763,7 @@ components:
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
         statsDetail: {type: boolean, description: Detailed listening statistics endpoints are implemented.}
         multiDeviceResume: {type: boolean, description: Cross-device playback resume endpoint is implemented.}
-        externalEnrichment: {type: boolean, description: Opt-in MusicBrainz enrichment (M3).}
+        externalEnrichment: {type: boolean, description: "Opt-in external metadata enrichment; true only when `ENABLE_ENRICHMENT` is enabled and `enrichment.musicbrainz` is advertised."}
         recommendations: {type: boolean, description: Recommendation surface (M4).}
         totp: {type: boolean, description: TOTP second factor (post-v1).}
       example:
@@ -5455,9 +5799,9 @@ components:
             `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
             `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`,
             `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and
-            `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is not
-            advertised by any server: metadata enrichment is deferred and no client may wait for
-            it. A server implementing batch replay also advertises
+            `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is opt-in and
+            advertised only when `ENABLE_ENRICHMENT` is enabled; `features.externalEnrichment`
+            mirrors it. A server implementing batch replay also advertises
             `playlists.mutations.replay`.
           items: {type: string}
         limits:

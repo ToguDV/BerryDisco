@@ -1,6 +1,8 @@
 # 0006 — Metadata and classification
 
 - **Status:** Accepted
+- **Amended:** 2026-12-14 by [ADR-0024](0024-metadata-enrichment.md) — external enrichment is an
+  explicit per-entity MusicBrainz lookup cached locally, off by default and never fetched at import.
 - **Date:** 2026-12-05
 - **Affects:** `apps/worker/src/jobs/import`, `apps/api/src/domain/classification`, `packages/db`
 
@@ -57,8 +59,9 @@ danceability)` computed by `essentia.js` (WASM) in the worker, backfilled by a l
 queue. Powers the `Energy`, `Late night`, `Warmup` collections and the content-based half of the
 recommender ([ADR-0012](0012-recommendations-approach.md)).
 
-External enrichment (MusicBrainz/Cover Art Archive) is opt-in per import, never automatic, and
-strictly outbound — no library data leaves the server without an explicit action.
+External enrichment (MusicBrainz lookup; Cover Art Archive image download is not in the shipped
+slice) is opt-in per action, never automatic, and strictly outbound — no library data leaves the
+server without an explicit action ([ADR-0024](0024-metadata-enrichment.md)).
 
 ## Consequences
 

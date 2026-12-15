@@ -83,6 +83,13 @@ const envSchema = z.object({
     z.string().min(32).optional(),
   ),
   CRASH_REPORTING_URL: z.string().optional(),
+
+  // External metadata enrichment (ADR-0024). Off by default: the v1 server does not advertise
+  // `enrichment.musicbrainz` and the three enrich routes answer 404 not_found. Enabling it
+  // requires ENRICHMENT_CONTACT, which becomes part of the MusicBrainz User-Agent
+  // (`SECURITY.md` §6.6).
+  ENABLE_ENRICHMENT: bool.prefault('false'),
+  ENRICHMENT_CONTACT: z.string().trim().max(200).default(''),
 });
 
 export type RawEnv = z.infer<typeof envSchema>;
@@ -100,6 +107,10 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   analysisWindowSeconds: number;
   transcodeCacheMaxBytes: number;
   isProduction: boolean;
+  /** Whether opt-in MusicBrainz enrichment is advertised and its routes answer (ADR-0024). */
+  enableEnrichment: boolean;
+  /** Contact string embedded in the MusicBrainz User-Agent; required when enrichment is on. */
+  enrichmentContact: string;
 }
 
 /**
@@ -156,6 +167,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
   if (raw.METRICS_TOKEN) assertNotPlaceholder(raw.METRICS_TOKEN, 'METRICS_TOKEN');
+  if (raw.ENABLE_ENRICHMENT) {
+    if (!raw.ENRICHMENT_CONTACT) {
+      throw new Error(
+        'ENABLE_ENRICHMENT=true requires ENRICHMENT_CONTACT (a contact address for the MusicBrainz User-Agent; SECURITY.md §6.6)',
+      );
+    }
+    assertNotPlaceholder(raw.ENRICHMENT_CONTACT, 'ENRICHMENT_CONTACT');
+  }
   if (!/^postgres(ql)?:\/\//.test(raw.DATABASE_URL)) {
     throw new Error('DATABASE_URL must be a postgres:// connection string');
   }
@@ -181,6 +200,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     analysisWindowSeconds: raw.ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: raw.TRANSCODE_CACHE_MAX_MB * 1024 * 1024,
     isProduction: raw.NODE_ENV === 'production',
+    enableEnrichment: raw.ENABLE_ENRICHMENT,
+    enrichmentContact: raw.ENRICHMENT_CONTACT,
   };
 }
 

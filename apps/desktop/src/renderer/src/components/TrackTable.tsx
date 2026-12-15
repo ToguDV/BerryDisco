@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Diamond, ListPlus, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Diamond, ListPlus, MoreHorizontal, Pause, Play, Trash2 } from 'lucide-react';
 import type { RecommendationReason, Track } from '@berrydisco/contracts';
 import { usePlayer, currentTrack } from '../store/player';
 import { useUi } from '../store/ui';
@@ -89,9 +89,12 @@ const TrackRow = memo(
     measureRef,
     dataIndex,
   }: TrackRowProps): ReactNode {
+    const isCurrent = usePlayer((state) => currentTrack(state)?.id === track.id);
     const playing = usePlayer((state) => currentTrack(state)?.id === track.id && state.isPlaying);
     const playNext = usePlayer((state) => state.playNext);
+    const toggle = usePlayer((state) => state.toggle);
     const artists = track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName;
+    const thumbnailLabel = playing ? `Pause ${track.title}` : `Play ${track.title}`;
 
     const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>): void => {
       if (event.target !== event.currentTarget) return;
@@ -119,6 +122,7 @@ const TrackRow = memo(
          */
         onClickCapture={(event) => {
           if (!event.ctrlKey && !event.metaKey) return;
+          if (event.target instanceof Element && event.target.closest('.track-play')) return;
           event.preventDefault();
           event.stopPropagation();
           onToggleSelect(track.id);
@@ -139,13 +143,34 @@ const TrackRow = memo(
         </td>
         <td>
           <div className="track-cell">
-            <Artwork
-              title={track.title}
-              seed={track.albumId}
-              trackId={track.id}
-              hasCover={track.hasCover}
-              size="thumb"
-            />
+            <div className="track-art">
+              <Artwork
+                title={track.title}
+                seed={track.albumId}
+                trackId={track.id}
+                hasCover={track.hasCover}
+                size="thumb"
+              />
+              <button
+                type="button"
+                className="track-play"
+                aria-label={thumbnailLabel}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  // The row under the playhead toggles pause/resume without restarting the
+                  // queue; any other row starts its list at that row.
+                  if (isCurrent) toggle();
+                  else onPlay(index);
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+              >
+                {playing ? (
+                  <Pause className="icon-sm" aria-hidden />
+                ) : (
+                  <Play className="icon-sm" aria-hidden />
+                )}
+              </button>
+            </div>
             <div className="track-main">
               <button type="button" className="track-title" onClick={() => onOpen(track.id)}>
                 {track.title}

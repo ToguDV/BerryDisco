@@ -56,6 +56,8 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     METRICS_ENABLED: false,
     METRICS_TOKEN: undefined,
     CRASH_REPORTING_URL: undefined,
+    ENABLE_ENRICHMENT: false,
+    ENRICHMENT_CONTACT: '',
     dataDir,
     allowedCodecs: ['flac', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'aiff'],
     corsOrigins: [],
@@ -66,6 +68,8 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     analysisWindowSeconds: DEFAULT_ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: 4096 * 1024 * 1024,
     isProduction: false,
+    enableEnrichment: false,
+    enrichmentContact: '',
     ...overrides,
   };
   // Mirror `effectiveAllowedCodecs()` in packages/config: a test that turns the cache on also
@@ -90,6 +94,7 @@ export async function openTestDatabase(url = TEST_DATABASE_URL): Promise<Sql> {
 }
 
 const MUTABLE_TABLES = [
+  'metadata_enrichments',
   'playlist_items',
   'playlists',
   'play_events',

@@ -448,13 +448,6 @@ svg{display:block}
 .nav-item.is-active .i{color:var(--color-accent-berry-400)}
 .nav-item.is-active::before{content:"";position:absolute;left:2px;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--color-accent-berry-500)}
 .sidebar .spacer{flex:1}
-.lib-badge{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);background:var(--color-surface-raised);border:var(--border-width-hairline) solid var(--color-border-subtle);margin-top:var(--space-2)}
-.lib-badge .who{min-width:0}
-.lib-badge b{display:block;font:var(--type-label-md);font-size:12px;color:var(--color-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lib-badge span{display:block;font:var(--type-numeric-md);font-size:11px;line-height:14px;color:var(--color-text-tertiary)}
-.storage{display:flex;align-items:center;gap:6px;padding:var(--space-2) var(--space-3) 0;font:var(--type-numeric-md);font-size:11px;color:var(--color-text-tertiary)}
-.storage .meter{flex:1;height:4px;border-radius:2px;background:var(--color-border-subtle);overflow:hidden}
-.storage .meter i{display:block;height:100%;width:38%;background:var(--color-accent-violet-500)}
 
 /* main */
 .main{display:flex;flex-direction:column;min-width:0;min-height:0}
@@ -1008,11 +1001,6 @@ svg{display:block}
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload<span class="count">4</span></a>
               <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
-              <div class="lib-badge">
-                <span class="dot"></span>
-                <div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div>
-              </div>
-              <div class="storage"><svg class="i" style="width:12px;height:12px"><use href="#i-drive"/></svg><span class="meter"><i></i></span><span>412 GB</span></div>
             </aside>
             <!-- main -->
             <div class="main">
@@ -1182,7 +1170,6 @@ svg{display:block}
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload<span class="count">4</span></a>
               <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
-              <div class="lib-badge"><span class="dot"></span><div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div></div>
             </aside>
             <div class="main">
               <div class="topbar">
@@ -1270,7 +1257,6 @@ svg{display:block}
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload<span class="count">4</span></a>
               <a class="nav-item" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
-              <div class="lib-badge"><span class="dot"></span><div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div></div>
             </aside>
             <div class="main">
               <div class="topbar">
@@ -1424,7 +1410,6 @@ svg{display:block}
               <div class="spacer"></div>
               <a class="nav-item" href="#desktop"><svg class="i"><use href="#i-upload"/></svg>Upload</a>
               <a class="nav-item is-active" href="#stats"><svg class="i"><use href="#i-chart"/></svg>Stats</a>
-              <div class="lib-badge"><span class="dot"></span><div class="who"><b>pi5.lan</b><span>9,214 tracks · online</span></div></div>
             </aside>
             <div class="main">
               <div class="topbar">
@@ -1649,7 +1634,7 @@ svg{display:block}
   </div>
 
   <div class="notes">
-    <div class="note"><span class="id">A1</span><p><b>Library badge, not an account.</b> The only persistent identity element is the server name, connection state and track count.</p></div>
+    <div class="note"><span class="id">A1</span><p><b>No account chrome, no sidebar badge.</b> Server identity, connection state and storage live on Settings → Server; the sidebar carries navigation only.</p></div>
     <div class="note"><span class="id">A2</span><p><b>48 px rows, 40 px thumbnails.</b> Density buys about 40 tracks per screen; compact mode drops the artwork column instead of shrinking the token.</p></div>
     <div class="note"><span class="id">A3</span><p><b>Two accents, two jobs.</b> Berry is action and position, violet is progress and analysis, teal is waveform and offline.</p></div>
     <div class="note"><span class="id">A4</span><p><b>Player bar sits on sunken.</b> It is structure, not a layer: 88 px with a hairline and no shadow.</p></div>

@@ -8,6 +8,7 @@ import { errors, zodToDetails } from './lib/errors.js';
 import type { AuthService } from './lib/auth.js';
 import type { RateLimiter } from './lib/rate-limit.js';
 import { createApiMetrics, type MetricsRegistry } from './lib/metrics.js';
+import type { Enricher } from './lib/enrichment.js';
 
 export interface EnqueueOptions {
   /**
@@ -35,6 +36,8 @@ export interface AppContext {
   inboxRoot: string;
   /** In-process Prometheus series; exposed only when METRICS_ENABLED is true. */
   metrics: MetricsRegistry;
+  /** Real MusicBrainz client when ENABLE_ENRICHMENT is true, unless a test injected a fake. */
+  enricher?: Enricher;
 }
 
 export function createContext(
@@ -43,6 +46,7 @@ export function createContext(
   auth: AuthService,
   limiter: RateLimiter,
   enqueue: EnqueueFn,
+  enricher?: Enricher,
 ): AppContext {
   return {
     sql,
@@ -54,6 +58,7 @@ export function createContext(
     derivedRoot: derivedDir(config),
     inboxRoot: inboxDir(config),
     metrics: createApiMetrics(),
+    ...(enricher ? { enricher } : {}),
   };
 }
 

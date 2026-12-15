@@ -1,9 +1,19 @@
-import type { Album, AlbumQuery, Artist, ArtistQuery, Genre, GenreQuery } from '@berrydisco/contracts';
+import type {
+  Album,
+  AlbumEnrichment,
+  AlbumQuery,
+  Artist,
+  ArtistEnrichment,
+  ArtistQuery,
+  Genre,
+  GenreQuery,
+} from '@berrydisco/contracts';
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments } from '../lib/sql.js';
 import { requiredIso } from '../lib/time.js';
+import { decodeStoredEnrichment } from './enrichment.js';
 
 type Fragment = SqlFragment;
 
@@ -78,6 +88,8 @@ export interface RawAlbumRow {
   cover_sha256: string | null;
   sort_value: string | number | Date | null;
   total: string | number;
+  enrichment_payload?: unknown;
+  enrichment_fetched_at?: Date | string | null;
 }
 
 export function mapAlbum(row: RawAlbumRow): Album {
@@ -91,6 +103,16 @@ export function mapAlbum(row: RawAlbumRow): Album {
     durationMs: Number(row.duration_ms),
     addedAt: requiredIso(row.added_at),
     hasCover: Boolean(row.cover_sha256),
+  };
+}
+
+function mapAlbumDetail(row: RawAlbumRow): Album {
+  return {
+    ...mapAlbum(row),
+    enrichment: decodeStoredEnrichment<AlbumEnrichment>(
+      row.enrichment_payload,
+      row.enrichment_fetched_at,
+    ),
   };
 }
 
@@ -172,7 +194,8 @@ export async function getAlbum(sql: Sql, id: string): Promise<Album | null> {
   const rows = await sql<RawAlbumRow[]>`
     SELECT al.id, al.title, al.album_artist_id, aa.name AS album_artist_name, al.year,
            al.cover_sha256, agg.track_count::int, agg.duration_ms, agg.added_at,
-           NULL AS sort_value, 1 AS total
+           NULL AS sort_value, 1 AS total,
+           me.payload AS enrichment_payload, me.fetched_at AS enrichment_fetched_at
     FROM albums al
     JOIN artists aa ON aa.id = al.album_artist_id
     JOIN LATERAL (
@@ -181,9 +204,11 @@ export async function getAlbum(sql: Sql, id: string): Promise<Album | null> {
              max(t.added_at) AS added_at
       FROM tracks t WHERE t.album_id = al.id
     ) agg ON true
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'album' AND me.entity_id = al.id
     WHERE al.id = ${id} AND agg.track_count > 0
   `;
-  return rows[0] ? mapAlbum(rows[0]) : null;
+  return rows[0] ? mapAlbumDetail(rows[0]) : null;
 }
 
 export interface RawArtistRow {
@@ -194,6 +219,8 @@ export interface RawArtistRow {
   track_count: number;
   sort_value: string | null;
   total: string | number;
+  enrichment_payload?: unknown;
+  enrichment_fetched_at?: Date | string | null;
 }
 
 export function mapArtist(row: RawArtistRow): Artist {
@@ -203,6 +230,16 @@ export function mapArtist(row: RawArtistRow): Artist {
     sortName: row.sort_name,
     albumCount: Number(row.album_count),
     trackCount: Number(row.track_count),
+  };
+}
+
+function mapArtistDetail(row: RawArtistRow): Artist {
+  return {
+    ...mapArtist(row),
+    enrichment: decodeStoredEnrichment<ArtistEnrichment>(
+      row.enrichment_payload,
+      row.enrichment_fetched_at,
+    ),
   };
 }
 
@@ -265,7 +302,8 @@ export async function listArtists(sql: Sql, query: ArtistQuery): Promise<Page<Ar
 export async function getArtist(sql: Sql, id: string): Promise<Artist | null> {
   const rows = await sql<RawArtistRow[]>`
     SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
-           NULL AS sort_value, 1 AS total
+           NULL AS sort_value, 1 AS total,
+           me.payload AS enrichment_payload, me.fetched_at AS enrichment_fetched_at
     FROM artists a
     JOIN LATERAL (
       SELECT count(*)::int AS album_count FROM albums al WHERE al.album_artist_id = a.id
@@ -273,9 +311,11 @@ export async function getArtist(sql: Sql, id: string): Promise<Artist | null> {
     JOIN LATERAL (
       SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
     ) tc ON true
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'artist' AND me.entity_id = a.id
     WHERE a.id = ${id}
   `;
-  return rows[0] ? mapArtist(rows[0]) : null;
+  return rows[0] ? mapArtistDetail(rows[0]) : null;
 }
 
 interface RawGenreRow {

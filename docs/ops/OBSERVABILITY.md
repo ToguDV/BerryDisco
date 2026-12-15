@@ -15,9 +15,9 @@ One user, one server, on hardware they own. No on-call rotation, no SLO review, 
    diagnose a failed import with `docker compose logs worker | grep <importId>`, the logs are wrong.
 2. **Metrics are opt-in.** `METRICS_ENABLED=false` by default, and `curl /metrics` is useful without
    Prometheus. Shipping a metrics *stack* is out of scope for the MVP.
-3. **No phone-home.** No analytics endpoint, no update ping, no crash ingestion server. The only
-   unrequested outbound traffic is the ACME certificate request and (M3) opt-in metadata enrichment
-   ([ADR-0006](../adr/0006-metadata-and-classification.md)).
+3. **No phone-home.** No analytics endpoint, no update ping, no crash ingestion server. The server
+   makes no outbound request by default; the only outbound traffic is the ACME certificate request
+   from Caddy and opt-in MusicBrainz enrichment (off by default, ADR-0024, [SECURITY §6.6](../SECURITY.md)).
 4. **Diagnosis must survive the container.** stdout only, no log files in the image, no state that
    disappears on `docker compose down`. Rotation is Docker's job (`logging: max-size`).
 

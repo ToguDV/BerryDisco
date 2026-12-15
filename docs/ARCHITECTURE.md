@@ -24,13 +24,13 @@ C4Context
   title BerryDisco — system context
   Person(owner, "Owner", "Single user. Runs the server, owns the files.")
   System(berry, "BerryDisco", "Docker-deployed music server: library, streaming, metadata, stats")
-  System_Ext(discogs, "MusicBrainz / Cover Art Archive", "Optional metadata enrichment (M3)")
+  System_Ext(discogs, "MusicBrainz", "Opt-in metadata lookup, cached locally (ADR-0024)")
   System_Ext(proxy, "Reverse proxy", "Caddy/Traefik — TLS termination")
 
   Rel(owner, proxy, "HTTPS")
   Rel(proxy, berry, "HTTP :8080", "loopback network")
   Rel(owner, berry, "Uses via the Electron desktop client")
-  Rel(berry, discogs, "Enriches tags", "HTTPS, optional")
+  Rel(berry, discogs, "Looks up selected artists, albums and tracks", "HTTPS, opt-in, 1 req/s")
 ```
 
 Scope note: the client is *also* BerryDisco, but it is a stateless consumer of the HTTP
@@ -189,7 +189,9 @@ sequenceDiagram
   A->>Q: enqueue import.upload(uploadId)
   A-->>C: 202 {importId}
   Q->>W: job
-  W->>F: verify sha256 → parse tags → extract cover
+  W->>F: verify sha256
+  W->>W: decode-validate upload and repair damaged FLAC (ADR-0025)
+  W->>F: parse tags → extract cover
   W->>F: move inbox → library/{AlbumArtist}/{Album}/{NN} {Title}.ext
   W->>W: normalise metadata, resolve artist/album/genre, write derived cover
   W->>A: (row in tracks + albums + artists)
@@ -202,6 +204,12 @@ Why two-step chunked instead of a single multipart POST: a 700 MB FLAC upload ov
 uplink *will* be interrupted, and restarting it is the difference between a usable client and a
 demo. Small files (< 1 chunk) short-circuit to a single `PUT`. The single-shot convenience
 endpoint exists for scripts (`POST /imports`), documented as such.
+
+Before indexing, the worker validates the assembled upload's audio stream with the hardened
+`ffmpeg` spawn in `apps/worker/src/audio-integrity.ts` (ADR-0025). A clean decode indexes as
+before; damaged FLAC is losslessly re-encoded, re-validated and indexed with its new `sha256` and
+size; any other damaged or non-FLAC file fails with the non-retryable `file_damaged`, and a missing
+`ffmpeg` binary retries as `import_failed`. A library rescan never repairs existing files.
 
 ### 5.2 Streaming
 
@@ -256,8 +264,9 @@ in parallel, the others deliberately do not:
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
 throws is the only one retried, with the queue's backoff; a terminal failure (`unsupported_codec`,
-`checksum_mismatch`, `track_too_long`, `library_path_collision`, or retries exhausted) is written
-into `import_jobs` and the job is completed, because nothing is left to retry. The batch loop keeps
+`file_damaged`, `checksum_mismatch`, `track_too_long`, `library_path_collision`, or retries
+exhausted) is written into `import_jobs` and the job is completed, because nothing is left to
+retry. The batch loop keeps
 at most `batchSize` handlers running and never rejects, so one unhandled rejection cannot retry the
 batch or kill the process.
 
@@ -278,6 +287,22 @@ holds either way: the file move precedes the insert and the insert is a single t
 Throughput is measured, not assumed: `scripts/bench-import.ts` seeds upload sessions from
 `test/fixtures`, enqueues N `import.upload` jobs and reports wall clock, jobs/s and per-job p95 at
 a given concurrency (`docs/qa/TESTING.md` §3.6).
+
+### 5.5 Explicit metadata enrichment (opt-in)
+
+Enrichment never runs during import or on a timer (ADR-0024). With `ENABLE_ENRICHMENT=false` (the
+default) the server does not advertise `enrichment.musicbrainz` or `features.externalEnrichment`
+and the three enrich routes answer 404 `not_found`; enabling requires a non-empty, non-placeholder
+`ENRICHMENT_CONTACT`. A user action on one entity — `POST /artists/{artistId}/enrich`,
+`POST /albums/{albumId}/enrich` or `POST /tracks/{trackId}/enrich` — reads that entity's stored
+name/title/artist strings, performs a MusicBrainz `ws/2` JSON search and lookup through
+`createSafeEnrichmentHttpClient` (`apps/api/src/lib/enrichment.ts`, SECURITY §6.6), upserts one
+`metadata_enrichments` row keyed `(entity_type, entity_id)` and returns the cached object
+afterwards. A detail read (`GET /artists/{id}`, `/albums/{id}`, `/tracks/{id}`) carries an optional
+`enrichment` object decoded from that row, `null` when never fetched; list responses omit it.
+Enrichment is display-only and never modifies stored tags or audio files. A lookup with no match
+answers 404, an upstream failure answers 503, and Cover Art Archive image downloads are not part of
+this slice.
 
 ---
 
@@ -412,6 +437,12 @@ erDiagram
                 text error_message
                 timestamptz started_at
                 timestamptz finished_at }
+  metadata_enrichments { text entity_type PK
+                         uuid entity_id PK
+                         text source
+                         text musicbrainz_id
+                         jsonb payload
+                         timestamptz fetched_at }
 ```
 
 Non-obvious choices:
@@ -480,6 +511,12 @@ Non-obvious choices:
 - **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
   surface in the UI, no separate concept, and rules are validated by the same Zod schema the
   API exposes.
+- **`metadata_enrichments` is an opt-in external cache, not library metadata.** Keyed
+  polymorphically by `(entity_type, entity_id)` with no foreign key (the entity lives in
+  `artists`, `albums` or `tracks`) and one row per entity, rewritten only by a new explicit
+  fetch; it is not derived from files and a rescan never rebuilds it
+  ([ADR-0024](adr/0024-metadata-enrichment.md)). The payload is display-only and never modifies
+  stored tags or audio; `deleteTrack` removes a track's cache row in the same transaction.
 
 - **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
   decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s — the decode cap, unchanged), then
@@ -539,9 +576,9 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | --- | --- |
 | Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
 | Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats`, `GET /server/stats/tracks`, `GET /server/stats/albums`, `GET /server/stats/artists`, `GET /server/stats/year-in-review` |
-| Library | `GET /tracks`, `GET /tracks/{id}`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}`, `POST /tracks/delete` |
+| Library | `GET /tracks`, `GET /tracks/{id}`, `POST /tracks/{id}/enrich`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}`, `POST /tracks/delete` |
 | Media | `GET /tracks/{id}/stream`, `HEAD /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover` |
-| Browse | `GET /albums`, `GET /albums/{id}`, `GET /artists`, `GET /artists/{id}`, `GET /genres`, `PATCH /genres/{id}` |
+| Browse | `GET /albums`, `GET /albums/{id}`, `POST /albums/{id}/enrich`, `GET /artists`, `GET /artists/{id}`, `POST /artists/{id}/enrich`, `GET /genres`, `PATCH /genres/{id}` |
 | Upload | `POST /uploads`, `GET /uploads/{id}`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
 | Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `DELETE /playlists/{id}/items/{itemId}`, `POST /playlists/mutations` (batched, ordered, idempotent replay, M3) — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
@@ -549,6 +586,12 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Playback | `POST /playback/events`, `GET /server/playback` |
 | Recommendations | `GET /recommendations/radio`, `GET /recommendations/forgotten`, `GET /recommendations/discovery` — deterministic rows derived from the index and play history, each with a `reason` (M4) |
 | Search | `GET /search` — ranked `tsvector` + `pg_trgm`, grouped, one cursor per group |
+
+The three enrich endpoints are the opt-in MusicBrainz lookups (ADR-0024): they answer 404 while
+`ENABLE_ENRICHMENT=false` or when MusicBrainz has no match, 503 on an upstream failure, and only
+`GET` detail responses include an optional `enrichment` object read from `metadata_enrichments`
+(list responses omit it).
+
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
 (`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list
 endpoints via weak ETags, **`Idempotency-Key`** on all `POST` that create rows, and
@@ -586,13 +629,16 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
 
-**Search, stats and organise (M3, desktop).** Three capability-gated surfaces ship in the
-renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
+**Search, stats, organise and enrichment (M3, desktop).** Three capability-gated surfaces ship in
+the renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
 capability `stats.detail`) and Organise library (`GET /library/organise/plan` always first,
 `POST /library/organise/apply` only behind a typed `ORGANISE` confirmation, capability
 `library.organise`). The gate is `/server/info` (`lib/capabilities.ts`): without the capability the
 nav item is hidden and the route redirects to Tracks, so an older server degrades by absence, never
-by a dead screen. Server state is TanStack Query throughout; nothing moves on the dry-run.
+by a dead screen. The same gate hides the Metadata panel on Artist, Album and Track detail unless
+both `enrichment.musicbrainz` and `features.externalEnrichment` are advertised; its single action
+is labelled `Fetch from MusicBrainz` (or `Refresh from MusicBrainz` once cached). Server state is
+TanStack Query throughout; nothing moves on the dry-run.
 
 **Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes
 through `src/main/selection.ts`, which walks a folder with `lstat` (no symlinks, no dot-entries)
@@ -713,7 +759,7 @@ capabilities in `/server/info`.
 | [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
 | [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted (amended by 0021) |
-| [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted |
+| [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted (amended by 0024) |
 | [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted (amended by 0018 and 0023) |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
 | [0009](adr/0009-design-token-pipeline.md) | One token source generating the renderer's CSS | Accepted (amended by 0018 and 0023) |
@@ -731,5 +777,7 @@ capabilities in `/server/info`.
 | [0021](adr/0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in `TRANSCODE_ENABLED` | Accepted |
 | [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 | [0023](adr/0023-desktop-only-client.md) | Desktop-only client: the Android client, its jobs and its release asset are removed | Accepted |
+| [0024](adr/0024-metadata-enrichment.md) | External metadata enrichment with MusicBrainz: opt-in, explicit per-entity action, cached in `metadata_enrichments` | Accepted |
+| [0025](adr/0025-import-integrity-repair.md) | Import integrity checks with hardened ffmpeg validation and silent FLAC repair | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

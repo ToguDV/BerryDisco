@@ -1,4 +1,4 @@
-import type { SmartRules, Track, TrackQuery } from '@berrydisco/contracts';
+import type { SmartRules, Track, TrackEnrichment, TrackQuery } from '@berrydisco/contracts';
 import type { Sql, SqlFragment, Tx } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
 import { cleanDisplayName, normalizeNameKey, resolveLibraryPath, sortName } from '@berrydisco/fs';
@@ -7,6 +7,7 @@ import { ApiError, errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { iso, requiredIso } from '../lib/time.js';
+import { decodeStoredEnrichment } from './enrichment.js';
 
 type Fragment = SqlFragment;
 
@@ -42,6 +43,8 @@ export interface RawTrackRow {
   updated_at: Date | string;
   cover_sha256: string | null;
   sort_value?: string | number | Date | null;
+  enrichment_payload?: unknown;
+  enrichment_fetched_at?: Date | string | null;
 }
 
 export interface TrackPage {
@@ -120,6 +123,16 @@ export function mapTrack(row: RawTrackRow): Track {
     addedAt: requiredIso(row.added_at),
     updatedAt: requiredIso(row.updated_at),
     hasCover: Boolean(row.cover_sha256),
+  };
+}
+
+function mapTrackDetail(row: RawTrackRow): Track {
+  return {
+    ...mapTrack(row),
+    enrichment: decodeStoredEnrichment<TrackEnrichment>(
+      row.enrichment_payload,
+      row.enrichment_fetched_at,
+    ),
   };
 }
 
@@ -263,12 +276,15 @@ export async function listTracks(sql: Sql, filters: TrackFilters): Promise<Track
 
 export async function getTrack(sql: Sql, id: string): Promise<Track | null> {
   const rows = await sql<RawTrackRow[]>`
-    SELECT ${SELECT_TRACK(sql)}, NULL AS sort_value
+    SELECT ${SELECT_TRACK(sql)}, NULL AS sort_value,
+           me.payload AS enrichment_payload, me.fetched_at AS enrichment_fetched_at
     ${FROM_TRACK(sql)}
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'track' AND me.entity_id = t.id
     WHERE t.id = ${id}
     LIMIT 1
   `;
-  return rows[0] ? mapTrack(rows[0]) : null;
+  return rows[0] ? mapTrackDetail(rows[0]) : null;
 }
 
 export async function requireTrack(sql: Sql, id: string): Promise<Track> {
@@ -479,6 +495,7 @@ export async function deleteTrack(
   if (!row) throw errors.notFound('The requested track does not exist.', { resource: 'track', id });
 
   await sql.begin(async (tx) => {
+    await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'track' AND entity_id = ${id}`;
     await tx`DELETE FROM tracks WHERE id = ${id}`;
     const remaining = await tx<{ count: string }[]>`
       SELECT count(*)::text AS count FROM tracks WHERE album_id = ${row.album_id}

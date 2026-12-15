@@ -12,9 +12,11 @@ import { createAuthService, type AuthService } from './lib/auth.js';
 import { ApiError, errors, zodToDetails } from './lib/errors.js';
 import { redactError, redactRequest } from '@berrydisco/redact';
 import { RateLimiter } from './lib/rate-limit.js';
+import { createMusicBrainzEnricher, type Enricher } from './lib/enrichment.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
 import { registerCollectionRoutes } from './routes/collections.js';
+import { registerEnrichmentRoutes } from './routes/enrichment.js';
 import { registerPlaybackRoutes } from './routes/playback.js';
 import { registerMetricsRoute } from './routes/metrics.js';
 import { registerOrganiseRoutes } from './routes/organise.js';
@@ -30,6 +32,8 @@ export interface BuildAppOptions {
   sql: Sql;
   config: AppConfig;
   enqueue?: EnqueueFn;
+  /** Optional injected enricher; tests use a fake, production builds the MusicBrainz client. */
+  enricher?: Enricher;
   logger?: boolean;
   /**
    * Destination for pino output. The security suite injects a capturing stream so
@@ -79,7 +83,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const auth = await createAuthService(sql, config);
   const limiter = new RateLimiter();
   const enqueue: EnqueueFn = options.enqueue ?? (async () => null);
-  const ctx: AppContext = createContext(sql, config, auth, limiter, enqueue);
+  const enricher = config.enableEnrichment
+    ? (options.enricher ?? createMusicBrainzEnricher({ contact: config.enrichmentContact }))
+    : undefined;
+  const ctx: AppContext = createContext(sql, config, auth, limiter, enqueue, enricher);
 
   await mkdir(ctx.libraryRoot, { recursive: true });
   await mkdir(ctx.inboxRoot, { recursive: true });
@@ -403,6 +410,7 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
     async (api) => {
       registerAuthRoutes(api, ctx);
       registerServerRoutes(api, ctx);
+      registerEnrichmentRoutes(api, ctx);
       registerTrackRoutes(api, ctx);
       registerStreamRoutes(api, ctx);
       registerBrowseRoutes(api, ctx);

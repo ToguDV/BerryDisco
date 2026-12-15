@@ -312,6 +312,26 @@ export interface paths {
         patch: operations["patchTrack"];
         trace?: never;
     };
+    "/tracks/{trackId}/enrich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch and cache MusicBrainz metadata for a track
+         * @description Explicit user action that looks up the stored title, artist and album strings of this track on MusicBrainz and caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does a track with no MusicBrainz match. An upstream failure answers 503 `service_unavailable`; a successful lookup replaces the cached row for the track.
+         */
+        post: operations["enrichTrack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tracks/delete": {
         parameters: {
             query?: never;
@@ -437,6 +457,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/albums/{albumId}/enrich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch and cache MusicBrainz metadata for an album
+         * @description Explicit user action that looks up the stored title and artist credit of this album on MusicBrainz and caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does an album with no MusicBrainz match. An upstream failure answers 503 `service_unavailable`; a successful lookup replaces the cached row for the album.
+         */
+        post: operations["enrichAlbum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/artists": {
         parameters: {
             query?: never;
@@ -471,6 +511,26 @@ export interface paths {
         get: operations["getArtist"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/artists/{artistId}/enrich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch and cache MusicBrainz metadata for an artist
+         * @description Explicit user action that looks up the stored name of this artist on MusicBrainz and caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does an artist with no MusicBrainz match. An upstream failure answers 503 `service_unavailable`; a successful lookup replaces the cached row for the artist.
+         */
+        post: operations["enrichArtist"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1321,6 +1381,56 @@ export interface components {
             tagWriteStatus?: "none" | "pending" | "running" | "written" | "failed" | "unsupported";
             /** @description Stable reason when `tagWriteStatus` is `failed` or `unsupported`: `read_only`, `disk_full`, `file_missing`, `unsupported_container`, `id3_version`, `fragmented_mp4`, `verify_failed`, `duplicate_content`, or a transient errno such as `ebusy`. `null` for `none`, `running` and `written`; a `pending` write may still carry the last transient code from a previous attempt, which the client shows as "saving", not as a failure. */
             tagWriteError?: string | null;
+            /** @description Cached external enrichment from MusicBrainz, present on detail reads once fetched and `null` when never fetched. List responses omit it. */
+            enrichment?: components["schemas"]["TrackEnrichment"] | null;
+        };
+        /**
+         * @description Cached MusicBrainz facts for a track from an explicit enrich action. Display only: it never replaces the track row's stored title or artist.
+         * @example {
+         *       "source": "musicbrainz",
+         *       "musicbrainzId": "5c4b3a2d-1e0f-4a6b-9c8d-7e6f5a4b3c2d",
+         *       "title": "Xtal",
+         *       "artistCredit": "Aphex Twin",
+         *       "lengthMs": 293000,
+         *       "firstReleaseDate": "1992-02-12",
+         *       "isrcs": [
+         *         "GBBPJ9200001"
+         *       ],
+         *       "tags": [
+         *         "ambient",
+         *         "electronic"
+         *       ],
+         *       "fetchedAt": "2026-12-14T10:17:00Z"
+         *     }
+         */
+        TrackEnrichment: {
+            /**
+             * @description External source of the cached facts.
+             * @enum {string}
+             */
+            source: "musicbrainz";
+            /**
+             * Format: uuid
+             * @description MusicBrainz recording identifier (MBID).
+             */
+            musicbrainzId: string;
+            /** @description Track title returned by MusicBrainz. */
+            title: string;
+            /** @description Artist credit string returned by MusicBrainz, or null. */
+            artistCredit: string | null;
+            /** @description Track length in milliseconds returned by MusicBrainz, or null when unknown. */
+            lengthMs: number | null;
+            /** @description First release date as returned (for example `1992-02-12`), or null. */
+            firstReleaseDate: string | null;
+            /** @description ISRCs returned for the recording; empty when none. */
+            isrcs: string[];
+            /** @description MusicBrainz tags returned for the recording; empty when none. */
+            tags: string[];
+            /**
+             * Format: date-time
+             * @description When the cached row was fetched.
+             */
+            fetchedAt: string;
         };
         /**
          * @description Editable tag fields only. `filePath`, `sha256`, `codec`, `container` and file facts are not writable; editing tags never renames or moves the file (ADR-0005).
@@ -1425,6 +1535,54 @@ export interface components {
             addedAt: string;
             /** @description Whether artwork exists for this album. */
             hasCover: boolean;
+            /** @description Cached external enrichment from MusicBrainz, present on detail reads once fetched and `null` when never fetched. List responses omit it. */
+            enrichment?: components["schemas"]["AlbumEnrichment"] | null;
+        };
+        /**
+         * @description Cached MusicBrainz facts for an album from an explicit enrich action. Display only: it never replaces the album row's stored title or year.
+         * @example {
+         *       "source": "musicbrainz",
+         *       "musicbrainzId": "3a6f2e1c-9b7d-4a5e-8c6f-0d1e2f3a4b5c",
+         *       "title": "Selected Ambient Works 85-92",
+         *       "artistCredit": "Aphex Twin",
+         *       "firstReleaseDate": "1992-02-12",
+         *       "primaryType": "Album",
+         *       "secondaryTypes": [],
+         *       "tags": [
+         *         "ambient",
+         *         "electronic"
+         *       ],
+         *       "fetchedAt": "2026-12-14T10:16:00Z"
+         *     }
+         */
+        AlbumEnrichment: {
+            /**
+             * @description External source of the cached facts.
+             * @enum {string}
+             */
+            source: "musicbrainz";
+            /**
+             * Format: uuid
+             * @description MusicBrainz release-group identifier (MBID).
+             */
+            musicbrainzId: string;
+            /** @description Release-group title returned by MusicBrainz. */
+            title: string;
+            /** @description Artist credit string returned by MusicBrainz, or null. */
+            artistCredit: string | null;
+            /** @description First release date as returned (for example `1992-02-12`), or null. */
+            firstReleaseDate: string | null;
+            /** @description MusicBrainz release-group primary type (for example `Album`), or null. */
+            primaryType: string | null;
+            /** @description MusicBrainz secondary types (for example `Compilation`); empty when none. */
+            secondaryTypes: string[];
+            /** @description MusicBrainz tags returned for the release group; empty when none. */
+            tags: string[];
+            /**
+             * Format: date-time
+             * @description When the cached row was fetched.
+             */
+            fetchedAt: string;
         };
         /**
          * @description An artist row, either an album artist or a track-level performer.
@@ -1450,6 +1608,61 @@ export interface components {
             albumCount: number;
             /** @description Tracks crediting this artist in any role. */
             trackCount: number;
+            /** @description Cached external enrichment from MusicBrainz, present on detail reads once fetched and `null` when never fetched. List responses omit it. */
+            enrichment?: components["schemas"]["ArtistEnrichment"] | null;
+        };
+        /**
+         * @description Cached MusicBrainz facts for an artist from an explicit enrich action. Display only: it never replaces the artist row's stored name or sort name.
+         * @example {
+         *       "source": "musicbrainz",
+         *       "musicbrainzId": "f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f",
+         *       "name": "Aphex Twin",
+         *       "sortName": "Aphex Twin",
+         *       "type": "Person",
+         *       "area": "Cornwall",
+         *       "beginDate": "1971-08-18",
+         *       "endDate": null,
+         *       "disambiguation": null,
+         *       "tags": [
+         *         "ambient",
+         *         "electronic",
+         *         "idm"
+         *       ],
+         *       "fetchedAt": "2026-12-14T10:15:00Z"
+         *     }
+         */
+        ArtistEnrichment: {
+            /**
+             * @description External source of the cached facts.
+             * @enum {string}
+             */
+            source: "musicbrainz";
+            /**
+             * Format: uuid
+             * @description MusicBrainz artist identifier (MBID).
+             */
+            musicbrainzId: string;
+            /** @description Artist name returned by MusicBrainz. */
+            name: string;
+            /** @description Sort name returned by MusicBrainz, or null when absent. */
+            sortName: string | null;
+            /** @description MusicBrainz artist type (for example `Person` or `Group`), or null. */
+            type: string | null;
+            /** @description Area or origin returned by MusicBrainz, or null when absent. */
+            area: string | null;
+            /** @description Life or career start date as returned (for example `1971-08-18`), or null. */
+            beginDate: string | null;
+            /** @description Life or career end date as returned, or null. */
+            endDate: string | null;
+            /** @description MusicBrainz disambiguation comment, or null when absent. */
+            disambiguation: string | null;
+            /** @description MusicBrainz tags returned for the artist; empty when none. */
+            tags: string[];
+            /**
+             * Format: date-time
+             * @description When the cached row was fetched.
+             */
+            fetchedAt: string;
         };
         /**
          * @description A canonical genre. Aliases collapse into one row at import time, so clients never see raw spellings like `DnB` as separate genres.
@@ -2056,7 +2269,7 @@ export interface components {
             message: string;
         };
         /**
-         * @description Fatal import failure summary. Detailed logs stay on the server.
+         * @description Fatal import failure summary. Detailed logs stay on the server. `file_damaged` is unrecoverable corrupt or damaged audio; it is non-retryable.
          * @example {
          *       "code": "unsupported_codec",
          *       "message": "The file is encoded with WMA, which v1 cannot import."
@@ -2067,12 +2280,12 @@ export interface components {
              * @description Stable failure code.
              * @enum {string}
              */
-            code: "unsupported_codec" | "import_failed" | "duplicate_track" | "internal_error";
+            code: "unsupported_codec" | "file_damaged" | "import_failed" | "duplicate_track" | "internal_error";
             /** @description Human-readable explanation. */
             message: string;
         };
         /**
-         * @description Asynchronous import of one uploaded file. `progress` is a percentage (0-100), not a ratio. `partial` means the track was indexed but some metadata is missing, with `warnings` explaining what; `failed` always carries `error`.
+         * @description Asynchronous import of one uploaded file. `progress` is a percentage (0-100), not a ratio. `partial` means the track was indexed but some metadata is missing, with `warnings` explaining what; `failed` always carries `error`, and `file_damaged` is a non-retryable failed import whose audio could not be repaired.
          * @example {
          *       "importId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a91",
          *       "uploadId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a81",
@@ -2213,7 +2426,7 @@ export interface components {
             statsDetail: boolean;
             /** @description Cross-device playback resume endpoint is implemented. */
             multiDeviceResume: boolean;
-            /** @description Opt-in MusicBrainz enrichment (M3). */
+            /** @description Opt-in external metadata enrichment; true only when `ENABLE_ENRICHMENT` is enabled and `enrichment.musicbrainz` is advertised. */
             externalEnrichment: boolean;
             /** @description Recommendation surface (M4). */
             recommendations: boolean;
@@ -2290,7 +2503,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is not advertised by any server: metadata enrichment is deferred and no client may wait for it. A server implementing batch replay also advertises `playlists.mutations.replay`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is opt-in and advertised only when `ENABLE_ENRICHMENT` is enabled; `features.externalEnrichment` mirrors it. A server implementing batch replay also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -4806,6 +5019,53 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    enrichTrack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Track UUIDv7. */
+                trackId: components["parameters"]["TrackId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cached track enrichment. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "source": "musicbrainz",
+                     *       "musicbrainzId": "5c4b3a2d-1e0f-4a6b-9c8d-7e6f5a4b3c2d",
+                     *       "title": "Xtal",
+                     *       "artistCredit": "Aphex Twin",
+                     *       "lengthMs": 293000,
+                     *       "firstReleaseDate": "1992-02-12",
+                     *       "isrcs": [
+                     *         "GBBPJ9200001"
+                     *       ],
+                     *       "tags": [
+                     *         "ambient",
+                     *         "electronic"
+                     *       ],
+                     *       "fetchedAt": "2026-12-14T10:17:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TrackEnrichment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     deleteTracks: {
         parameters: {
             query?: never;
@@ -5253,6 +5513,51 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    enrichAlbum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Album UUIDv7. */
+                albumId: components["parameters"]["AlbumId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cached album enrichment. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "source": "musicbrainz",
+                     *       "musicbrainzId": "3a6f2e1c-9b7d-4a5e-8c6f-0d1e2f3a4b5c",
+                     *       "title": "Selected Ambient Works 85-92",
+                     *       "artistCredit": "Aphex Twin",
+                     *       "firstReleaseDate": "1992-02-12",
+                     *       "primaryType": "Album",
+                     *       "secondaryTypes": [],
+                     *       "tags": [
+                     *         "ambient",
+                     *         "electronic"
+                     *       ],
+                     *       "fetchedAt": "2026-12-14T10:16:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AlbumEnrichment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listArtists: {
         parameters: {
             query?: {
@@ -5364,6 +5669,54 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    enrichArtist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Artist UUIDv7. */
+                artistId: components["parameters"]["ArtistId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cached artist enrichment. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "source": "musicbrainz",
+                     *       "musicbrainzId": "f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f",
+                     *       "name": "Aphex Twin",
+                     *       "sortName": "Aphex Twin",
+                     *       "type": "Person",
+                     *       "area": "Cornwall",
+                     *       "beginDate": "1971-08-18",
+                     *       "endDate": null,
+                     *       "disambiguation": null,
+                     *       "tags": [
+                     *         "ambient",
+                     *         "electronic",
+                     *         "idm"
+                     *       ],
+                     *       "fetchedAt": "2026-12-14T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ArtistEnrichment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listGenres: {

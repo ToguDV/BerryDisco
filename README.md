@@ -67,13 +67,18 @@ A single-user backend in one Compose stack:
 - **Library:** cursor-paginated tracks, albums, artists and genres; tag edits; delete with an
   optional file removal; generated `search_doc` ready for M3.
 - **Upload:** two-step resumable chunks (8 MiB), sha256 dedupe, per-file import jobs, single-shot
-  multipart imports for scripts, and a worker that parses tags, extracts covers, moves files into
-  the canonical tree and indexes them transactionally.
+  multipart imports for scripts, and a worker that validates each assembled upload's audio stream
+  (silently repairing damaged FLAC losslessly and failing unrecoverable or non-FLAC corruption as
+  `file_damaged`, ADR-0025), parses tags, extracts covers, moves files into the canonical tree and
+  indexes them transactionally.
 - **Streaming:** original bytes with `Range`, `206`/`416`, `HEAD`, `ETag` and cover art.
 - **Playlists:** manual playlists with a full-permutation reorder, smart playlists with a closed
   rule vocabulary evaluated as SQL, and seeded collections (Recently added, Needs review, Never
   played, Lossless).
 - **Playback telemetry:** batched, idempotent play events deduped on `(deviceId, eventId)`.
+- **Metadata enrichment (opt-in):** explicit per-entity MusicBrainz lookups cached in
+  `metadata_enrichments`, off by default (`ENABLE_ENRICHMENT` plus `ENRICHMENT_CONTACT`, ADR-0024);
+  never automatic at import and no Cover Art Archive image download.
 - **Ops:** Postgres-only state, pg-boss jobs, readiness probe, GC, `rescan`/`reset-password`/
   `revoke-sessions`/`unblock` CLI, Docker image, Caddy TLS profile and a backup script.
 
@@ -84,7 +89,8 @@ success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
 player, playlists, smart rules, metadata review) plus the surfaces it ships from M3/M4: search,
-stats, organise library, shuffle and repeat, cross-device resume, recommendations and auto-update.
+stats, organise library, shuffle and repeat, cross-device resume, recommendations, auto-update,
+smart playlists from patterns and capability-gated MusicBrainz enrichment.
 The API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within
 `/api/v1` ([`docs/api/API.md`](docs/api/API.md) §12). The macOS and Windows installers ship
 unsigned — signing and notarisation stay owner-deferred exceptions — and what is and is not

@@ -35,7 +35,7 @@ test('offline: the banner appears, the retry restores the UI, nothing is queued'
     await waitForTracks(page);
 
     // Open the track detail panel while the API is still up, so the form has data to edit.
-    await page.getByRole('button', { name: trackTitle }).click();
+    await page.getByRole('button', { name: trackTitle, exact: true }).click();
     const panel = page.getByRole('region', { name: 'Track details' });
     await expect(panel.getByLabel('Album')).toHaveValue(albumTitle);
 
@@ -54,8 +54,7 @@ test('offline: the banner appears, the retry restores the UI, nothing is queued'
     await page.reload();
     await page.getByRole('heading', { name: 'All tracks' }).waitFor();
 
-    // Offline state: the sidebar badge flips and the route shows an error with a retry.
-    await expect(page.getByText(/·\s*offline/)).toBeVisible();
+    // Offline state: the route shows an error with a retry.
     const banner = page.getByRole('alert');
     await expect(banner).toContainText('No response from that address.');
     await expect(banner.getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -70,10 +69,8 @@ test('offline: the banner appears, the retry restores the UI, nothing is queued'
     await expect(page.getByRole('table', { name: 'All tracks' })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
 
-    // The sidebar badge is driven by the stats query (60 s staleTime), so the retry alone does
-    // not flip it back; a fresh render is the next point at which the shell refetches.
+    // A fresh render is the next point at which the shell refetches.
     await page.reload();
-    await expect(page.getByText(/·\s*online/)).toBeVisible();
     await waitForTracks(page);
 
     // Nothing was silently queued: the server never saw the rename attempt, the retried page

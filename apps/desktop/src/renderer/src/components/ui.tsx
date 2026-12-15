@@ -4,9 +4,10 @@ import {
   useRef,
   type ButtonHTMLAttributes,
   type ReactNode,
+  type SelectHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, LoaderCircle, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, LoaderCircle, X } from 'lucide-react';
 import { useUi } from '../store/ui';
 
 export function cx(...values: Array<string | false | null | undefined>): string {
@@ -59,6 +60,20 @@ export function IconButton({ label, size = 'md', className, children, ...rest }:
     >
       {children}
     </button>
+  );
+}
+
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement>;
+
+/** A native select with a token-coloured chevron; the platform arrow is hidden in CSS. */
+export function Select({ className, children, ...rest }: SelectProps): ReactNode {
+  return (
+    <span className="select-wrap">
+      <select className={cx('select', className)} {...rest}>
+        {children}
+      </select>
+      <ChevronDown className="icon-sm select-chevron" aria-hidden />
+    </span>
   );
 }
 

@@ -171,6 +171,7 @@ structured context, never a stack trace; `requestId` matches `X-Request-Id`.
 | `duplicate_track` | 409 | Digest already indexed; `details.existingTrackId`. | Link the existing track. |
 | `payload_too_large` | 413 | Exceeds `maxUploadBytes`, or a chunk exceeds 8 MiB. | Reject locally. |
 | `unsupported_codec` | 415 | Codec outside `limits.allowedCodecs`. | Reject with an explanation. |
+| `file_damaged` | — | Async import failure (`ImportJob.error.code`): unrecoverable corrupt or damaged audio; non-retryable (ADR-0025). | Do not retry; the upload row shows Damaged. |
 | `rate_limited` | 429 | Limit exceeded. | Wait `Retry-After`, then back off exponentially. |
 | `internal_error` | 500 | Unhandled server error. | Retry once with backoff; report `requestId`. |
 | `service_unavailable` | 503 | Dependency down, shutting down, or not ready. | Retry after `Retry-After`. |
@@ -246,6 +247,10 @@ scoring however high its `ts_rank` would have ranked.
 
 Resume after a crash or restart with `GET /uploads/{uploadId}` -> `receivedChunks`; upload only
 the missing indexes. Sessions expire after 48 hours of inactivity (404 on later use).
+
+An import that fails after completion ends with `ImportJob.status: failed` and
+`ImportJob.error.code`. `file_damaged` means the audio is corrupt or damaged and could not be
+repaired (ADR-0025); it is non-retryable and the upload list shows that row as Damaged.
 
 ```mermaid
 stateDiagram-v2
@@ -479,9 +484,11 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 `collections.smart`; `search`, `library.organise`, `stats.detail`, `playback.resume` and
 `recommendations` are served by current servers, and a server implementing the batch replay also
 advertises `playlists.mutations.replay` (§8.4); `transcode.cache` is M4 and opt-in.
-`enrichment.musicbrainz` is **not advertised by any server**: metadata enrichment stays deferred
-and no client may wait for it (`PRODUCT_SPEC.md` §6.1). The transcode cache and the recommendation
-surfaces are advertised independently: either can be on while the other is off.
+`enrichment.musicbrainz` is opt-in: it is advertised only when the server runs with
+`ENABLE_ENRICHMENT=true`, and `features.externalEnrichment` mirrors the flag. When it is absent
+the three enrich operations answer 404 `not_found` and no client may wait for it. The transcode
+cache, recommendation surfaces and enrichment are advertised independently: any can be on while
+the others are off.
 
 | Capability | Meaning |
 | --- | --- |
@@ -505,11 +512,13 @@ surfaces are advertised independently: either can be on while the other is off.
 | `playback.resume` | `GET /server/playback`: latest position per device/track for multi-device resume. |
 | `library.organise` | `GET /library/organise/plan` and `POST /library/organise/apply` exist; the apply moves files. Absent on a server without the action. |
 | `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
+| `enrichment.musicbrainz` | Opt-in external metadata enrichment from MusicBrainz (ADR-0024): `ENABLE_ENRICHMENT=true`; explicit per-entity action; result cached in `metadata_enrichments` and returned on detail reads; endpoints answer 404 `not_found` when disabled. |
 | `recommendations` | `GET /recommendations/radio`, `/forgotten` and `/discovery`; every row carries a `reason` (see §15). |
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
 `multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`) so a UI can hide a screen
-without parsing strings. Ignore unknown capabilities and feature keys.
+without parsing strings. `features.externalEnrichment` mirrors `ENABLE_ENRICHMENT` and the
+`enrichment.musicbrainz` capability. Ignore unknown capabilities and feature keys.
 
 The `stats.detail` rankings aggregate `play_events` at read time over an optional `[from, to)`
 window on event starts, ranked by `playCount` (default), `lastPlayedAt` or `totalMsPlayed`
@@ -544,6 +553,7 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Server | [`getYearInReviewStats`](./openapi.yaml) | `GET /server/stats/year-in-review` | Bearer | One UTC calendar year's totals, monthly buckets and top tracks. |
 | Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
+| Library | [`enrichTrack`](./openapi.yaml) | `POST /tracks/{trackId}/enrich` | Bearer | Explicit MusicBrainz lookup for one track; cached result (opt-in, 404 when disabled). |
 | Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |
 | Library | [`deleteTrack`](./openapi.yaml) | `DELETE /tracks/{trackId}` | Bearer | Delete the row; `?deleteFiles=false` by default. |
 | Library | [`deleteTracks`](./openapi.yaml) | `POST /tracks/delete` | Bearer | Delete up to 200 rows in one request; unknown ids come back in `missing` (see §8.2). |
@@ -553,8 +563,10 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Media | [`getTrackCover`](./openapi.yaml) | `GET /tracks/{trackId}/cover` | Bearer | Embedded cover art, 304-capable. |
 | Browse | [`listAlbums`](./openapi.yaml) | `GET /albums` | Bearer | Albums with `total`, filterable by artist and year. |
 | Browse | [`getAlbum`](./openapi.yaml) | `GET /albums/{albumId}` | Bearer | Album metadata and counts. |
+| Browse | [`enrichAlbum`](./openapi.yaml) | `POST /albums/{albumId}/enrich` | Bearer | Explicit MusicBrainz lookup for one album; cached result (opt-in, 404 when disabled). |
 | Browse | [`listArtists`](./openapi.yaml) | `GET /artists` | Bearer | Artists with album and track counts. |
 | Browse | [`getArtist`](./openapi.yaml) | `GET /artists/{artistId}` | Bearer | One artist. |
+| Browse | [`enrichArtist`](./openapi.yaml) | `POST /artists/{artistId}/enrich` | Bearer | Explicit MusicBrainz lookup for one artist; cached result (opt-in, 404 when disabled). |
 | Browse | [`listGenres`](./openapi.yaml) | `GET /genres` | Bearer | Canonical genres after alias normalisation. |
 | Browse | [`patchGenre`](./openapi.yaml) | `PATCH /genres/{genreId}` | Bearer | Rename a genre; the slug is immutable. |
 | Uploads | [`initUpload`](./openapi.yaml) | `POST /uploads` | Bearer | Open a session; 201 with chunk size and dedupe hints. |

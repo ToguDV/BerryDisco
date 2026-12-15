@@ -9,7 +9,7 @@ import { formatBytes, formatCount, plural } from '../lib/format';
 import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
 import { useUi } from '../store/ui';
 import { TrackTable } from '../components/TrackTable';
-import { Button, EmptyState, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
+import { Button, EmptyState, ErrorBanner, PageHeader, Select, SkeletonRows } from '../components/ui';
 
 export function TracksPage(): ReactNode {
   const [genreId, setGenreId] = useState('');
@@ -62,7 +62,7 @@ export function TracksPage(): ReactNode {
         }
         actions={
           <div className="filter-row">
-            <select
+            <Select
               aria-label="Genre"
               value={genreId}
               onChange={(event) => setGenreId(event.target.value)}
@@ -73,8 +73,8 @@ export function TracksPage(): ReactNode {
                   {genre.name}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="Format"
               value={codec}
               onChange={(event) => setCodec(event.target.value)}
@@ -85,7 +85,7 @@ export function TracksPage(): ReactNode {
                   {value.toUpperCase()}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         }
       />

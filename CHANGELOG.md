@@ -8,8 +8,87 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+### Added
+
+- **Opt-in MusicBrainz metadata enrichment (ADR-0024).** The server gains an explicit per-entity
+  enrichment action, off by default: `ENABLE_ENRICHMENT=false` advertises neither
+  `enrichment.musicbrainz` nor `features.externalEnrichment` and the three routes answer 404;
+  enabling requires a non-empty, non-placeholder `ENRICHMENT_CONTACT`. `POST
+  /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich` and `POST /tracks/{trackId}/enrich`
+  look up the entity's stored artist/album/title strings on MusicBrainz `ws/2` and cache the
+  normalised facts in `metadata_enrichments` (migration `0010_metadata_enrichment.sql`, composite
+  key `(entity_type, entity_id)`); detail reads include an optional `enrichment` object and list
+  responses omit it. Outbound requests follow SECURITY §6.6 (HTTPS only, exact host allow-list,
+  public DNS/IP on every hop, max 2 revalidated redirects, 5 s timeout, 10 MiB cap, 1 req/s,
+  required User-Agent); nothing runs at import and no Cover Art Archive image is downloaded in this
+  slice. The desktop shows a capability-gated Metadata panel on Artist, Album and Track detail with
+  one action labelled `Fetch from MusicBrainz` (or `Refresh from MusicBrainz` once cached). Tests:
+  `apps/api/src/lib/enrichment.test.ts`, `apps/api/test/integration/enrichment.test.ts`,
+  `apps/api/test/security/enrichment-ssrf.test.ts`, `apps/desktop/src/renderer/src/components/EnrichmentPanel.test.tsx`,
+  `pages/ArtistPage.test.tsx` and `lib/capabilities.test.ts`.
+- **Upload integrity validation and silent FLAC repair (ADR-0025).** Every assembled upload is
+  decode-validated with the hardened `ffmpeg` spawn (`-xerror`, `-protocol_whitelist file`, demuxer
+  from our own detection) before indexing. A damaged FLAC is losslessly re-encoded, re-validated
+  and indexed with its new `sha256`/size (tags and embedded cover preserved); an unrecoverable or
+  non-FLAC corrupt file fails with the non-retryable `file_damaged` code and the upload row shows
+  `Damaged` with the one-line message `This file is damaged and could not be repaired.` and no
+  Retry. A missing `ffmpeg` binary stays retryable `import_failed`, and library rescan remains
+  read-only. Tests: `apps/worker/src/audio-integrity.test.ts`,
+  `apps/worker/test/integration/import-integrity.test.ts`,
+  `apps/desktop/src/renderer/src/components/UploadRowItem.test.tsx`, `lib/errors.test.ts` and
+  `lib/upload-summary.test.ts`.
+- **Smart playlists from patterns in the desktop.** The Playlists page offers `From pattern`
+  (by artist, genre, decade, format, recently added, most played): the dialog builds a smart
+  playlist's rules with the existing closed vocabulary (`validateRules`), suggests a name, and
+  posts to the existing `POST /playlists` route. No new API endpoint or rule field. Tests:
+  `apps/desktop/src/renderer/src/lib/pattern-playlist.test.ts` and
+  `pages/PlaylistsPage.test.tsx`.
+- **Play/pause button on track thumbnails.** The track table shows a play/pause button over the
+  40 px thumbnail on row hover or focus-within (scrim `color.scrim.player`); it plays the row
+  without selecting it or opening details, and on the current playing row it swaps to the Pause
+  glyph with `aria-label` `Pause <title>`, pausing or resuming without restarting the queue (other
+  rows stay Play and switch the queue). Additive to the existing Enter and double-click play
+  paths. Covered by `TrackTable.test.tsx` (5 cases) and the `play` E2E journey.
+- **Global Space shortcut and hardware media keys.** `Space` toggles play/pause, now including
+  while a button, link, row or the document body has focus (the old handler ignored any target
+  inside a button or link); it still never fires while a text input, textarea, select or
+  contentEditable element has focus, and `preventDefault` stops a focused button from being
+  activated. `MediaPlayPause`, `MediaTrackNext`, `MediaTrackPrevious` and `MediaStop` are handled
+  directly, and the player bar registers Media Session actions (`play`, `pause`, `stop`,
+  `previoustrack`, `nexttrack`, `seekto`) plus `MediaMetadata` for OS media controls. Tests:
+  `apps/desktop/src/renderer/src/lib/keyboard.test.ts` (7 cases) and the `play` E2E journey.
+- **Telemetry queue test suite.** `apps/desktop/src/main/telemetry.test.ts` (6 cases) pins the
+  existing main-process queue: 10-event / 30 s batching as `POST recordPlaybackEvent` with
+  `deviceId` and `source: desktop`, deferred 429/5xx/network retries without dropping the batch,
+  clearing on `SignedOut`, and the 200-event cap dropping the oldest.
+
+### Changed
+
+- **Genre and Format filters restyled and aligned.** The Tracks page selects use the shared
+  token-only `Select` wrapper: native `<select>` with the input skin and a token-coloured
+  `ChevronDown`, options on `surface.overlay`; heights align with the other filter controls. No
+  token was added to `tokens.json`. Documented in `design/DESIGN_SYSTEM.md` §7.16.
+- **Sidebar server box removed.** The library badge at the bottom of the sidebar (server name,
+  version, online dot, track count) is gone; server identity, connection state, version,
+  capabilities and storage live on Settings → Server (`/server/info`). `design/DESIGN.md` §2/§3.1/
+  §9 and §7.3 of `docs/qa/TESTING.md` are updated, and `offline.spec.ts` no longer asserts a
+  sidebar online/offline badge.
+- **Contract, schema, docs and ADR sync.** `docs/api/openapi.yaml` and its generated types/route
+  table gain the three enrich operations, the enrichment schemas, `enrichment` on detail reads
+  and `file_damaged` in `ImportError.code`; `docs/api/API.md` documents both; migration
+  `0010_metadata_enrichment.sql` and `packages/db/src/schema-snapshot.json` add
+  `metadata_enrichments`. ADR-0024 and ADR-0025 are recorded and indexed; SECURITY §3.2/§6.5/§6.6/
+  §10/§11/R10, ARCHITECTURE §5/§6/§7/§8/§13, PRODUCT_SPEC §6.1/§7.3/§7.11/§11, ROADMAP M3,
+  TESTING (all categories and counts re-stated for 2026-12-14: 107 files / 947 cases), DEPLOYMENT
+  env vars, DESIGN.md and DESIGN_SYSTEM.md are synced.
+
 ### Fixed
 
+- **`Space` now works as play/pause when a button or link has focus.** The shell keyboard handler
+  used to return early for any target inside `button, a`, so a focused player, nav or toolbar
+  control swallowed the shortcut; the extracted `lib/keyboard.ts` decision gives `Space` to the
+  transport except on text fields and prevents the focused control from being activated. See the
+  Added entry above for the media keys.
 - **`pnpm dev:desktop` no longer shares the installed client's Electron profile.** A packaged
   build and `electron-vite dev` both resolve `app.getName()` to `@berrydisco/desktop` (package.json
   `name`, no `productName` in the packaged asar), so both defaulted to

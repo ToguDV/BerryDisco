@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import type { EnqueueFn } from '../src/context.js';
+import type { Enricher } from '../src/lib/enrichment.js';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
 import { organiseLibrary } from '../../worker/src/organise.js';
 import { writeTrackTags } from '../../worker/src/tag-write.js';
@@ -58,6 +59,8 @@ export interface HarnessOptions {
   logLevel?: AppConfig['LOG_LEVEL'];
   /** Extra config overrides, e.g. `{ METRICS_ENABLED: true, METRICS_TOKEN }`. */
   overrides?: Partial<AppConfig>;
+  /** Fake enricher for enrichment integration tests; never touches the network. */
+  enricher?: Enricher;
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -178,6 +181,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     enqueue,
     logger: options.logStream ? true : false,
     ...(options.logStream ? { loggerStream: options.logStream } : {}),
+    ...(options.enricher ? { enricher: options.enricher } : {}),
   });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const address = app.server.address();

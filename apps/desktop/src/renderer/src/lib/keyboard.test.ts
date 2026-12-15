@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { isTextInputTarget, shortcutForEvent, type ShortcutEvent } from './keyboard';
+
+function event(
+  target: EventTarget | null,
+  overrides: Partial<ShortcutEvent> = {},
+): ShortcutEvent {
+  return { code: '', key: '', target, ...overrides };
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K] {
+  return document.createElement(tag);
+}
+
+describe('isTextInputTarget', () => {
+  it('claims text fields, textareas, selects and contentEditable hosts', () => {
+    expect(isTextInputTarget(element('input'))).toBe(true);
+    expect(isTextInputTarget(element('textarea'))).toBe(true);
+    expect(isTextInputTarget(element('select'))).toBe(true);
+    const editable = element('div');
+    editable.setAttribute('contenteditable', 'true');
+    expect(isTextInputTarget(editable)).toBe(true);
+  });
+
+  it('leaves buttons, links, rows and the document body to the shortcuts', () => {
+    expect(isTextInputTarget(element('button'))).toBe(false);
+    expect(isTextInputTarget(element('a'))).toBe(false);
+    expect(isTextInputTarget(element('tr'))).toBe(false);
+    expect(isTextInputTarget(document.body)).toBe(false);
+    expect(isTextInputTarget(null)).toBe(false);
+  });
+});
+
+describe('shortcutForEvent', () => {
+  it('maps Space to toggle for a button or link without letting it activate', () => {
+    expect(shortcutForEvent(event(element('button'), { code: 'Space', key: ' ' }))).toBe('toggle');
+    expect(shortcutForEvent(event(element('a'), { code: 'Space', key: ' ' }))).toBe('toggle');
+    expect(shortcutForEvent(event(document.body, { code: 'Space', key: ' ' }))).toBe('toggle');
+  });
+
+  it('never claims Space from a text input, textarea, select or contentEditable', () => {
+    const editable = element('div');
+    editable.setAttribute('contenteditable', 'true');
+    for (const target of [
+      element('input'),
+      element('textarea'),
+      element('select'),
+      editable,
+    ]) {
+      expect(shortcutForEvent(event(target, { code: 'Space', key: ' ' }))).toBeNull();
+    }
+  });
+
+  it('ignores Space with alt/meta held and every repeated key', () => {
+    expect(
+      shortcutForEvent(event(element('button'), { code: 'Space', key: ' ', altKey: true })),
+    ).toBeNull();
+    expect(
+      shortcutForEvent(event(element('button'), { code: 'Space', key: ' ', metaKey: true })),
+    ).toBeNull();
+    expect(
+      shortcutForEvent(event(document.body, { code: 'Space', key: ' ', repeat: true })),
+    ).toBeNull();
+  });
+
+  it('drives the transport from media keys even while a text input has focus', () => {
+    const input = element('input');
+    expect(shortcutForEvent(event(input, { key: 'MediaPlayPause' }))).toBe('toggle');
+    expect(shortcutForEvent(event(input, { key: 'MediaTrackNext' }))).toBe('next');
+    expect(shortcutForEvent(event(input, { key: 'MediaTrackPrevious' }))).toBe('previous');
+    expect(shortcutForEvent(event(input, { key: 'MediaStop' }))).toBe('stop');
+  });
+
+  it('ignores repeated media keys and non-transport keys', () => {
+    expect(shortcutForEvent(event(document.body, { key: 'MediaPlayPause', repeat: true }))).toBeNull();
+    expect(shortcutForEvent(event(document.body, { key: 'q', code: 'KeyQ' }))).toBeNull();
+    expect(shortcutForEvent(event(document.body, { key: 'Escape', code: 'Escape' }))).toBeNull();
+  });
+});

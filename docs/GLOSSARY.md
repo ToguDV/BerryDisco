@@ -19,6 +19,7 @@ explains what we deliberately chose.
 | **Playlist** | A manually ordered list of tracks owned by the user. | Smart collections and playlists share a UI surface but not a storage shape. |
 | **Duplicate** | Two files with the same SHA-256. | The same song in FLAC and MP3 is **not** a duplicate; it is two tracks. |
 | **Needs review** | A collection of tracks whose metadata confidence is `low`. | A workflow, not a status column on the track. |
+| **Enrichment** | Facts fetched from MusicBrainz for one artist, album or track by an explicit user action, cached in `metadata_enrichments` and shown beside stored tags. | Opt-in and off by default (`ENABLE_ENRICHMENT`, ADR-0024); display-only, never written to tags or files, never fetched at import. |
 | **Metadata confidence** | `high` (tags complete), `medium` (some fallback), `low` (filename heuristics used). | Drives the "Needs review" collection. |
 | **Organise library** | The explicit, opt-in action that renames/moves files to the canonical tree. | Off by default; never runs implicitly. See ADR-0005. |
 | **Scan** | Indexing files already on disk under a configured library root, without moving them. | Distinct from **import** (bytes arriving). |
@@ -32,7 +33,7 @@ explains what we deliberately chose.
 | **Derived** | Any file the server produces: cover thumbnails, transcoded audio, waveforms. Disposable. | Lives in `<DATA_DIR>/derived`, keyed by content hash. |
 | **Inbox** | Staging directory for in-flight and recently completed uploads. | GC'd after 48 h; not a library location. |
 | **Chunk** | A slice of an upload (8 MiB default), addressed by index for resumability. | Idempotent per index. |
-| **Upload session** | The server-side record of a resumable upload: expected size, received bytes, hash. | Expires after 7 days of inactivity. |
+| **Upload session** | The server-side record of a resumable upload: expected size, received bytes, hash. | Expires after 48 hours of inactivity. |
 | **Import job** | The worker task that turns a completed upload (or a scan) into tracks. | Has its own status and warnings; not the same as the upload. |
 | **Direct play** | Serving the original file as-is because the client can decode it. | The default and fastest path. |
 | **Transcode** | Converting to a client-compatible format. A cached derivative in M4, never a live proxy in the MVP. | `ffmpeg`, keyed by `(sha256, profile)`. |
@@ -56,7 +57,7 @@ explains what we deliberately chose.
 
 | Term | Meaning here | Note |
 | --- | --- | --- |
-| **Contract** | `docs/api/openapi.yaml`, generated from Zod route schemas. | The single source for the desktop client. |
+| **Contract** | `docs/api/openapi.yaml`, hand-maintained; generated types and the desktop route table come from it (ADR-0014). | The single source for the desktop client. |
 | **Capability** | A string in `GET /server/info` describing a feature the server supports (`upload.chunked`, `stats.v1`). | Clients feature-gate on capabilities, never on version comparison. |
 | **Cursor** | Opaque pagination token encoding `(sortKey, id)`. | Not an offset; stable under inserts. |
 | **Idempotency key** | Client-supplied header making a creating POST replay-safe for 24 h. | Required on uploads and playlist mutations. |

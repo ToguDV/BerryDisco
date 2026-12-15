@@ -234,8 +234,16 @@ the loudest window the M4 analyser summarises per track, ADR-0012 amendment 2026
 only within the same suffix — changing this value re-analyses the library on the next sweep,
 because `done` rows whose suffix does not match the new value are re-enqueued and recomputed). Turning `TRANSCODE_ENABLED` on also
 adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
-`POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder `ADMIN_PASSWORD` are
-mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
+External metadata enrichment ([ADR-0024](../adr/0024-metadata-enrichment.md)) adds
+`ENABLE_ENRICHMENT` (`false` by default) and `ENRICHMENT_CONTACT` (empty by default; required
+non-empty and non-placeholder when `ENABLE_ENRICHMENT=true`, or the API refuses to boot — it is
+the contact in the required MusicBrainz `User-Agent: BerryDisco/<version> (<contact>)`). Off, no
+`enrichment.musicbrainz` capability is advertised and the three enrich routes answer 404; on, the
+server makes optional outbound HTTPS to `musicbrainz.org:443` (exact host allow-list, public-IP
+DNS guard, at most 2 revalidated redirects, 5 s timeout, 10 MiB cap, 1 request/second global
+rate limit; [SECURITY §6.6](../SECURITY.md)), so the host needs egress to it. No Cover Art
+Archive image is downloaded in this slice. `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder
+`ADMIN_PASSWORD` are mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
 only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
 consumed by no code path in v1: the manual rescan takes an explicit path (`pnpm cli rescan --path`),
 so the empty default in `.env.example` changes nothing.
