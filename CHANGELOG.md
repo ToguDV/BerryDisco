@@ -8,10 +8,17 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
-No version is tagged here: the tag decision is the owner's. The 30-day M2 dogfood is complete
-and was satisfactory (owner, 2026-12-10); macOS/Windows signing/notarisation remains an
-**owner-deferred exception** (TESTING §12.1) and nothing in this section claims it is signed. The
-Android physical-device exception is retired with the client (see Removed below).
+Nothing yet.
+
+## [1.0.0] - 2026-12-15
+
+First stable release, tagged at M2 exit ([`docs/product/ROADMAP.md`](docs/product/ROADMAP.md)
+M2): the desktop client connects, logs in, uploads, browses, plays, edits and organises a
+library against the server end to end. The 30-day M2 dogfood is complete and was satisfactory
+(owner, 2026-12-10). macOS/Windows signing and notarisation remains an **owner-deferred
+exception** ([`docs/qa/TESTING.md`](docs/qa/TESTING.md) §12.1) and nothing in this section claims
+a build is signed. The Android client is removed (see Removed below): BerryDisco ships one
+client, the Electron desktop app ([ADR-0023](docs/adr/0023-desktop-only-client.md)).
 
 ### Added
 
@@ -448,8 +455,6 @@ Android physical-device exception is retired with the client (see Removed below)
 
 - **Contract, security and storage surfaces now do what the documents say (2026-12-14 audit).** `assertSchemaCurrent()` refuses to boot when the database is ahead of the worker's migrations (ARCH-1); `If-Range` is honoured on `/stream` and `/download`, so a conditional range with a weak validator answers `200` with the whole file instead of a spliced `206` (ARCH-4); `Vary: Authorization` is emitted on every response and appended to `@fastify/cors`'s `Origin` (ARCH-5); CORS allows `range`/`if-range` and exposes `accept-ranges`; `POST /auth/refresh` is limited at 60/h per token family as SECURITY §5.3 and API §11 state, with a per-IP bucket of the same budget for a token that matches no row (ARCH-6); the boot and readiness storage checks write and unlink `DATA_DIR/.probe-<pid>` instead of `access(W_OK)` (DOC-4); the multipart and chunk-completion duplicate lookups consult `track_content_hashes` through `findTrackIdByContentHash()`, so a pre-tag-edit copy answers the documented `409 duplicate_track` at completion (ARCH-7); SQL moved out of `routes/` into `repositories/`.
 
-### Changed
-
 - **Every stated target now carries the 2 000-track reference scale the documents define.** The
   acceptance library was lowered from 20 000 to 2 000 tracks on 2026-12-12 (LOAD_TEST §1), but
   the scale survived where a document states a target rather than records a run: the SLO table
@@ -811,6 +816,39 @@ Android physical-device exception is retired with the client (see Removed below)
   on a device**: the owner deferred physical Android testing on 2026-12-10, so the SQLite
   statements and the migration to version 3 are the shipping set, exercised against the in-memory
   queue only (`TESTING.md` §8.4).
+
+### Upgrading
+
+- **Back up first.** Dump the database before pulling: migrations are forward-only, so a rollback
+  across a schema change needs the pre-upgrade dump (`docs/ops/DEPLOYMENT.md` §8.1, §8.3).
+- **Upgrade the `api` before the `worker`.** The API applies the migrations at boot inside
+  `pg_advisory_lock`; the worker refuses to start when the schema is ahead of its binary. Bring
+  `api` up, wait for `healthy`, then bring `worker` and `caddy` up
+  (`docs/ops/DEPLOYMENT.md` §8.2).
+- **Pin `BERRYDISCO_TAG=1.0.0`** in `.env`: `latest` is published, but consuming it means an
+  unattended `pull` can migrate the database.
+
+### Known issues
+
+- **Every desktop build is unsigned.** There is no macOS Developer ID or Windows code-signing
+  certificate, so macOS takes the manual-approval path and the updater shows its unsigned-build
+  dialog before an update installs (`docs/product/PRODUCT_SPEC.md` §6.1).
+- **No Android client and no APK.** The React Native client is removed
+  ([ADR-0023](docs/adr/0023-desktop-only-client.md)); releases ship the Linux `.deb` and AppImage,
+  the Windows `.exe` and the macOS `.dmg`, all unsigned.
+- **No stats screen yet.** Play events are captured and `GET /server/stats` answers counts, but
+  the stats UI is M3 work (`docs/product/PRODUCT_SPEC.md` §6.1).
+- **Optional features stay off by default:** the transcode cache needs `TRANSCODE_ENABLED` and
+  Prometheus metrics need `METRICS_ENABLED` plus `METRICS_TOKEN`; MusicBrainz enrichment and TOTP
+  are not shipped, and the upload bandwidth cap is deferred by the owner
+  (`docs/product/PRODUCT_SPEC.md` §6.1).
+- **The `visual` E2E baselines are stale (A8, owner-only):** the four committed screenshots were
+  taken before the bundled type faces landed, so `pnpm test:e2e:visual` is expected to diff until
+  they are re-taken in a visible window.
+- **The capped analysis sweep (A2) is still open**, and `docs/product/PRODUCT_SPEC.md` §6.1 lists
+  the remaining owner-only observations (Pi 5 numbers, clean-VPS first play, a real-install
+  rollback, a restore against the owner's backup target, the upgrade against a copy of the
+  dogfood database).
 
 ## [0.1.1] - 2026-12-09
 
