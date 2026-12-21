@@ -1,12 +1,22 @@
 import 'dotenv/config';
 import { mkdir } from 'node:fs/promises';
-import { loadConfig } from './config.js';
+import { loadConfig, type AppConfig } from './config.js';
 import { createSql, enabledQueues, migrate, startBoss } from '@berrydisco/db';
 import { ensureAdminUser } from './lib/auth.js';
+import { logConfigInvalid } from './lib/log-event.js';
 import { probeDataDir } from './lib/storage-probe.js';
 import { buildApp } from './app.js';
 
-const config = loadConfig();
+function loadConfigOrExit(): AppConfig {
+  try {
+    return loadConfig();
+  } catch (error) {
+    logConfigInvalid('berrydisco-api', error);
+    process.exit(1);
+  }
+}
+
+const config = loadConfigOrExit();
 const sql = createSql(config.DATABASE_URL, {
   max: config.DATABASE_POOL_MAX,
   applicationName: 'berrydisco-api',

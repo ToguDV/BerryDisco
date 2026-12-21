@@ -11,6 +11,8 @@
  * same time; see `importConcurrency()` for the memory ceiling on top of it.
  */
 import type { Job, JobResult } from 'pg-boss';
+import type { LogEvent } from '@berrydisco/contracts';
+import { JOB_RETRY_DELAY_SECONDS, JOB_RETRY_LIMIT } from '@berrydisco/db';
 
 /**
  * Hard ceiling on concurrent import handlers, independent of `WORKER_CONCURRENCY`.
@@ -136,16 +138,42 @@ export function createBatchHandler<T>(options: BatchHandlerOptions<T>): BatchHan
       // Retry this job only: pg-boss fails it, honours the queue's backoff, and leaves the rest of
       // the batch completed. A terminal failure never reaches this branch — the handlers record it
       // in `import_jobs` / `tracks.tag_write_status` and return normally.
-      logger?.warn(
-        {
-          jobId: job.id,
-          queue: options.queue,
-          retryCount: job.retryCount,
-          durationMs: Math.round(performance.now() - startedAt),
-          err: error,
-        },
-        'job failed; retrying this job only',
-      );
+      const durationMs = Math.round(performance.now() - startedAt);
+      const attempts = job.retryCount + 1;
+      const errorCode = jobErrorCode(error);
+      if (job.retryCount < JOB_RETRY_LIMIT) {
+        // pg-boss's backoff randomises inside `retryDelay * 2^(retryCount+1)` seconds; report the
+        // nominal delay on the same schedule.
+        const delayMs = JOB_RETRY_DELAY_SECONDS * 1000 * 2 ** Math.min(16, job.retryCount);
+        logger?.warn(
+          {
+            event: 'job.retry' satisfies LogEvent,
+            queue: options.queue,
+            jobId: job.id,
+            attempt: attempts,
+            delayMs,
+            errorCode,
+            retryCount: job.retryCount,
+            durationMs,
+            err: error,
+          },
+          'job failed; retrying this job only',
+        );
+      } else {
+        logger?.error(
+          {
+            event: 'job.dead_letter' satisfies LogEvent,
+            queue: options.queue,
+            jobId: job.id,
+            attempts,
+            errorCode,
+            retryCount: job.retryCount,
+            durationMs,
+            err: error,
+          },
+          'job failed permanently',
+        );
+      }
       return {
         id: job.id,
         status: 'failed',
@@ -204,4 +232,13 @@ export function createBatchHandler<T>(options: BatchHandlerOptions<T>): BatchHan
       }
     },
   };
+}
+
+/** Stable error code for a failed job log: the thrown error's `code` when it has one. */
+function jobErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && code.length > 0) return code;
+  }
+  return 'job_failed';
 }
