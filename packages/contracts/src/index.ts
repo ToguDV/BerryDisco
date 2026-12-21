@@ -83,23 +83,12 @@ export const CAPABILITIES = [
   'recommendations',
 ] as const;
 
-export type ErrorCode =
-  | 'invalid_request'
-  | 'validation_failed'
-  | 'unauthorized'
-  | 'token_expired'
-  | 'invalid_credentials'
-  | 'invalid_grant'
-  | 'forbidden'
-  | 'not_found'
-  | 'conflict'
-  | 'duplicate_track'
-  | 'payload_too_large'
-  | 'unsupported_codec'
-  | 'rate_limited'
-  | 'internal_error'
-  | 'service_unavailable'
-  | 'import_failed';
+/**
+ * Every error code the API contract defines (`Error.error.code` in
+ * docs/api/openapi.yaml), derived from the generated schema so a code added to
+ * the document propagates without a hand-maintained copy (ADR-0014).
+ */
+export type ErrorCode = Schema['Error']['error']['code'];
 
 // `android` is retained for refresh-token rows and play events stored before ADR-0023 removed
 // the Android client; no supported client sends it.
@@ -342,7 +331,8 @@ export const trackPatchSchema = z
   .strict()
   .refine((value) => Object.keys(value).length > 0, { message: 'at least one field is required' });
 
-export const genrePatchSchema = z.object({ name: z.string().min(1).max(200) }).strict();
+/** `PATCH /genres/{genreId}`: `GenrePatch.name` is 1-120 characters (openapi.yaml). */
+export const genrePatchSchema = z.object({ name: z.string().min(1).max(120) }).strict();
 
 /**
  * `POST /tracks/delete`: the batch the client selected. 200 is `MAX_PAGE_SIZE` on purpose — one
@@ -771,3 +761,4 @@ export function formatZodIssues(error: z.ZodError): { path: string; message: str
 }
 
 export * from './ipc.js';
+export * from './log-events.js';

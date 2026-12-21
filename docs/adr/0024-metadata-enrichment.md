@@ -124,8 +124,9 @@ that stay local, cached and separate from the user's tags.
 **Follow-up work**
 
 - ~~Add the `metadata_enrichments` migration, `schema-snapshot.json` update and `ARCHITECTURE.md`
-  §6 table description.~~ **Done 2026-12-14** (`0010_metadata_enrichment.sql`, snapshot 21 tables /
-  176 columns / 72 indexes; §6 also records delete, scan and GC cleanup).
+  §6 table description.~~ **Done 2026-12-14** (`0010_metadata_enrichment.sql`; the merged snapshot
+  holds 21 tables / 176 columns / 74 indexes together with the two `0010_audit_*` migrations; §6
+  also records delete, scan and GC cleanup).
 - ~~Implement the outbound client and SSRF/allow-list guard per [SECURITY](../SECURITY.md) §6.6,
   the three routes, the capability advertisement and the cache upsert.~~ **Done 2026-12-14**
   (guarded client in `apps/api/src/lib/enrichment.ts`, shared 10/min bucket, entity-row lock and

@@ -17,6 +17,7 @@ of them — open a PR that fixes whichever is wrong.
 | [`api/API.md`](api/API.md) | How do I call the API: auth, errors, pagination, uploads, streaming? | client devs, integrators | Accepted |
 | [`api/openapi.yaml`](api/openapi.yaml) | What exactly is the contract? | generated clients, integrators | Hand-maintained source |
 | [`qa/TESTING.md`](qa/TESTING.md) | What is tested at which layer, and what must never regress? | maintainer | Accepted |
+| [`qa/AUDIT_2026_12_20.md`](qa/AUDIT_2026_12_20.md) | What did the 2026-12-20 persistence, documentation and architecture audit find, what was refuted, and which guard holds each fix? | maintainer | Accepted |
 | [`ops/DEPLOYMENT.md`](ops/DEPLOYMENT.md) | How does a human install, upgrade, back up and move this? | operator | Accepted |
 | [`ops/CI_CD.md`](ops/CI_CD.md) | What runs on a PR, how do releases work? | maintainer | Accepted |
 | [`ops/OBSERVABILITY.md`](ops/OBSERVABILITY.md) | How do I find out why it is slow or broken? | maintainer, operator | Accepted |

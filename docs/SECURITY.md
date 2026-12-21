@@ -24,10 +24,11 @@ and sessions from the internet, a stolen device, and a hostile audio file**.
 | O6 | No data leaves the installation unless the owner asks | Self-hosting is a privacy promise, not a toggle |
 
 Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
-1. Every `/api/v1` route requires a valid access token except `POST /auth/login`, `GET /health`,
-   `GET /health/ready`, the public subset of `GET /server/info`, and `/auth/refresh` +
-   `/auth/logout`, which are authenticated by the refresh token in the body. Routes the contract
-   marks `x-berry-milestone: M3` answer `404 not_found` in v1 ([API §12](api/API.md)).
+1. Every `/api/v1` route requires a valid access token except `POST /auth/login`,
+   `POST /auth/refresh` and `GET /health`. `POST /auth/logout` requires the access token and the
+   refresh token in the body; `/auth/refresh` is authenticated by that token alone. `GET /metrics`
+   is outside the JSON contract and requires `METRICS_TOKEN` (§10). Routes the contract marks
+   `x-berry-milestone: M3` answer `404 not_found` in v1 ([API §12](api/API.md)).
 2. Every library path read or written came from `resolveLibraryPath()` (§6.1); inbox and derived
    paths are built from server ids/digests under their roots, never user strings, and a source test
    asserts no other module joins user input onto a data root.
@@ -150,7 +151,7 @@ keep it readable; it is drawn in words in §6.6.
 | 24 | Enrichment | SSRF via cover URL or redirect | I | Default-off (`ENABLE_ENRICHMENT=false`; `ENRICHMENT_CONTACT` required to enable); `createSafeEnrichmentHttpClient` in `apps/api/src/lib/enrichment.ts` enforces HTTPS, exact host allow-list, public DNS/IP on every hop, at most 2 revalidated redirects, 5 s timeout, 10 MiB cap, 1 req/s and sends only stored entity names; routes in `apps/api/src/routes/enrichment.ts` answer 404 while disabled; no cover image download exists | `apps/api/src/lib/enrichment.ts`, `apps/api/src/routes/enrichment.ts`, `packages/config/src/index.ts` |
 | 25 | Any | CSRF | S | **Not applicable**: no cookies, no ambient credential; a cross-origin form cannot set `Authorization`, JSON needs a preflight the allow-list rejects | §7.2 |
 | 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; the desktop client does not use CORS | §7.2 |
-| 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, 14-day retention | §7.6 |
+| 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, size-bounded json-file rotation | §7.6, §10 |
 | 28 | Ops | DB dump leaks via a published port or mounted volume | I | No `ports:` for postgres, `internal: true`, dumps 0600 outside `data/library` | §11 |
 | 29 | Ops | Backup repository stolen | I | restic encryption, repository off-host, password in a manager | §8, §11 |
 | 30 | Build | Dependency runs code at install time | E | `ignore-scripts=true` + allow-list, frozen lockfile, audit gate, digest pins | §9 |
@@ -287,7 +288,7 @@ fail), `audience: 'berrydisco-client'`, `clockTolerance: 60`, `maxTokenAge: '16m
 | At rest | `sha256(token)` hex, unique index. SHA-256 rather than Argon2 because 256 bits of entropy leave no dictionary to run and the lookup must be one indexed read |
 | TTL | 30 days. A rotation inherits the family root's `expires_at` (`min(now+30d, root.expires_at)`), so a session lives at most 30 days from login regardless of activity — one re-login per device per month |
 | Rotation | New token issued, old row gets `revoked_at = now()` and `rotated_from = old.id`, same transaction |
-| Reuse detection | A row with `revoked_at IS NOT NULL AND rotated_from IS NOT NULL` → revoke the whole family, emit `auth.refresh.reuse_detected` (sid, device, platform, UA), answer `401 invalid_grant` — identical to expiry, so the attacker learns nothing |
+| Reuse detection | A row with `revoked_at IS NOT NULL AND rotated_from IS NOT NULL` → revoke the whole family, emit `auth.token.reused` (deviceId, familyId), answer `401 invalid_grant` — identical to expiry, so the attacker learns nothing |
 | Logout | `revoked_at` set **without** `rotated_from`, so a clean logout never trips reuse detection |
 | Caching | `Cache-Control: no-store` on `/auth/login`, `/auth/refresh`, `/auth/logout` |
 
@@ -305,20 +306,26 @@ one place to look, and the contract wins if the two drift.
 | Surface | Limit | Window | Basis | What it actually protects |
 | --- | --- | --- | --- | --- |
 | `POST /auth/login` | 5 failed attempts | 15 min | client IP **and** `HMAC(email)` | credential stuffing |
+| `POST /auth/login` (burst) | 30 | 1 min | client IP | a password-guessing loop that never gets a failure row; spent before the hash is verified |
 | `POST /auth/refresh` | 60 | 1 h | token family | refresh churn |
 | Authenticated JSON reads | 600 | 1 min | account | a runaway UI poll loop |
 | `POST /uploads` | 3600 | 1 h | account | a retry loop creating sessions |
+| `POST /imports` | 60 | 1 h | account | a script looping single-shot multipart imports |
 | Open upload sessions | 64 | at once | account | staged bytes in the inbox |
 | Chunk `PUT` | 1200 | 1 h | upload session | a retry loop on one file |
 | `GET /imports/{id}` | 600 | 1 h | import job | a poll loop on one job |
 | `GET /imports?ids=` | 7200 | 1 h | account | a poll loop over a whole importing queue |
 | Stream, download, cover | 600 | 1 min | account | range and cover floods |
+| `POST /tracks/delete` | 60 | 1 min | account | a delete loop; each batch can remove up to 200 rows |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
-| `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
+| `GET /health` | 60 | 1 min | client IP | unauthenticated probing |
+| `GET /health/ready` | 60 | 1 min | account | a readiness poll loop; the route requires a bearer token (invariant 1) |
 | `GET /metrics` (scrape) | 120 | 1 min | client IP | a scraper loop; a valid token never pays the row below |
 | `GET /metrics` (failed token) | 30 | 1 min | client IP | token guessing: a wrong bearer answers `401` and spends this bucket, the 31st answers `429` |
 | `GET /search` | 120 | 1 min | account | query cost |
-| `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account (one shared bucket) | outbound MusicBrainz lookups (also serialized at 1 req/s) |
+| `GET /library/organise/plan` | 30 | 1 min | account | planning is a full-library read per call |
+| `POST /library/organise/apply` | 6 | 1 min | account | a retry loop queueing sweeps of the same library |
+| `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account | outbound MusicBrainz lookups (also serialized at 1 req/s) |
 
 The three enrich routes share one 10/min per-account bucket; with `ENABLE_ENRICHMENT=false` the
 flag is checked before that bucket, so every call answers 404 `not_found` with
@@ -417,7 +424,7 @@ a path in a message or a response.
 A `PathRejected` never becomes a user-visible error code. Client-supplied names do not reach this
 function at all (unknown fields are rejected with `422 validation_failed`,
 [API §4.5](api/API.md)), so a rejection on a stored path means the database or the filesystem was
-tampered with: answer `500 internal_error`, log `path.rejected` with the SHA-256 of the offending
+tampered with: answer `500 internal_error`, log `stored path rejected` with the SHA-256 of the offending
 input plus the failing step number, and never echo the path back.
 
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
@@ -719,7 +726,7 @@ everywhere.
 | `maxHeaderSize` | 64 KiB | Node's 16 KiB default is below the largest documented request (a 200-id delete batch URL is ~8 KB); 64 KiB covers every documented request while bounding per-connection header buffering. Requests over the cap answer 431 before routing (`apps/api/src/app.ts`) |
 | Chunk `PUT` | `chunkSizeBytes` (8 MiB) + 1 MiB via a counting stream | `bodyLimit` cannot police a streamed body |
 | `headersTimeout` | 10 s | Slowloris |
-| `requestTimeout` | 30 s (120 s on chunk and scan routes) | Bounded work per request |
+| `requestTimeout` | 30 s | Bounded work per request. Node enforces one server-wide bound and cannot raise it per route, so chunk `PUT`s share the 30 s limit (8 MiB in 30 s is ~2.2 Mbit/s); a library scan is a worker job with its own 600 s job timeout, not an HTTP request |
 | `keepAliveTimeout` | 72 s | Must exceed Caddy's 60 s upstream idle timeout, or clients see intermittent 502s |
 | `pluginTimeout` / `maxParamLength` | 10 s / 2048 | Fail fast on a hung plugin; the router bound stays well clear of 36-char UUID params so handler validation answers the documented 400 for over-long ids, not an undocumented 414 |
 | Graceful shutdown | 15 s | pino flush + pg-boss drain |
@@ -830,9 +837,13 @@ leaked too.
   in the background and never in bulk, and no Cover Art Archive image is downloaded in this slice.
 - **Play history is the most sensitive table.** It never appears in `/server/info`, never goes to a
   third party, and never ships in a bug-report bundle: a support request asks for logs, not a dump.
-- **Logs and PII.** Full client IPs are retained at most 14 days (log rotation) so rate-limit and
-  abuse investigations remain possible; no API exposes them. `original_filename` is logged only at
-  `debug` and only sanitised.
+- **Logs and PII.** The container runtime's `json-file` driver rotates the API and worker logs
+  at 10 MB × 3 files (`deploy/docker-compose.yml`, §7.6), which is a size bound and not a time
+  bound: on a quiet server the same 30 MB can span months, and once logs are shipped elsewhere
+  the retention policy is the operator's (§7.6). The full client IP is written at `info` on
+  every per-request log line (the `req` serializer keeps `remoteAddress`), so those local files
+  carry it until the rotation removes them, and no API exposes it. `original_filename` is never
+  logged; it is a sanitised display string only (§7.6).
 - **GDPR-shaped note.** The owner runs the server, is the only data subject, and is controller and
   processor at once: no third-party processor, no transfer, no profiling beyond the user's own
   statistics. Erasure is `rm` plus `DROP DATABASE`; portability is the readable `data/library` tree
@@ -871,8 +882,9 @@ Items 1–7 are mandatory before the first public exposure.
 12. **`TRUST_PROXY` = compose CIDR**, not `true` (§7.3).
 13. **Update cadence:** dependencies monthly, Electron/Chromium security releases within 14 days
     (§9), Postgres minors with the monthly rebuild.
-14. **Watch the right log events:** `auth.refresh.reuse_detected`, `auth.login.failed` spikes,
-    `path.rejected`, `checksum_mismatch`, 5xx bursts. One `reuse_detected` is a signal, not noise.
+14. **Watch the right log events:** `auth.token.reused`, `auth.login.failed` spikes,
+    `stored path rejected`, `stream.range_invalid`, `checksum_mismatch`, 5xx bursts. One
+    `auth.token.reused` is a signal, not noise.
 15. **Rate-limit at the edge too**; the in-app limiter is the last line, not the first.
 16. **Own the host:** unattended upgrades, no SSH password auth, no exposed admin panels, disk
     encryption if the device can walk away.

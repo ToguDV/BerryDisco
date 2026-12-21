@@ -35,65 +35,86 @@ export async function withIdempotency(
   sql: Sql,
   request: FastifyRequest,
   reply: FastifyReply,
-  handler: () => Promise<IdempotentResult>,
+  handler: (conn: Sql) => Promise<IdempotentResult>,
 ): Promise<FastifyReply> {
   const { key, requestHash } = readIdempotencyKey(request);
 
-  const existing = await sql<{
-    method: string;
-    path: string;
-    request_hash: string;
-    status_code: number;
-    response: unknown;
-  }[]>`
-    SELECT method, path, request_hash, status_code, response
-    FROM idempotency_keys
-    WHERE key = ${key} AND expires_at > now()
-  `;
+  // Two overlapping deliveries of one key used to both run the handler: each
+  // read no row, ran its work, and the loser only learned about the winner when
+  // its INSERT hit `ON CONFLICT DO NOTHING` — two upload sessions (one of them a
+  // silent open slot for 48 h), or two `import_jobs` rows and two
+  // `import.upload` sends for one upload. SECURITY §1 invariant 5: replaying a
+  // key never creates a second row.
+  //
+  // A session advisory lock on the key serialises the deliveries across API
+  // processes with nothing stateful outside Postgres (ADR-0003) and needs no
+  // schema change; Postgres releases it by itself when the connection dies, so
+  // a crash never leaves a claim behind. The lock lives on a reserved connection
+  // and the handler runs on that same connection: a delivery holds exactly one
+  // pool connection, so overlapping keys can never deadlock a pool of
+  // `DATABASE_POOL_MAX` connections by waiting for a second one while holding
+  // the first.
+  const conn = await sql.reserve();
+  let locked = false;
+  try {
+    await conn`SELECT pg_advisory_lock(hashtextextended(${key}, 0))`;
+    locked = true;
 
-  if (existing[0]) {
-    if (existing[0].request_hash !== requestHash) {
-      throw errors.conflict('This Idempotency-Key was used with a different request body.', {
-        reason: 'idempotency_key_payload_mismatch',
-      });
-    }
-    reply.header('idempotent-replay', 'true');
-    return reply.code(existing[0].status_code).send(existing[0].response);
-  }
-
-  const result = await handler();
-
-  const inserted = await sql<{ key: string }[]>`
-    INSERT INTO idempotency_keys
-      (key, method, path, request_hash, status_code, response, expires_at)
-    VALUES (
-      ${key}, ${request.method}, ${request.url}, ${requestHash}, ${result.status},
-      ${result.body === undefined ? null : sql.json(jsonValue(result.body))},
-      now() + interval '24 hours'
-    )
-    ON CONFLICT (key) DO NOTHING
-    RETURNING key
-  `;
-
-  if (!inserted[0]) {
-    const raced = await sql<{ request_hash: string; status_code: number; response: unknown }[]>`
-      SELECT request_hash, status_code, response FROM idempotency_keys WHERE key = ${key}
+    const existing = await conn<{
+      method: string;
+      path: string;
+      request_hash: string;
+      status_code: number;
+      response: unknown;
+    }[]>`
+      SELECT method, path, request_hash, status_code, response
+      FROM idempotency_keys
+      WHERE key = ${key} AND expires_at > now()
     `;
-    if (raced[0]) {
-      if (raced[0].request_hash !== requestHash) {
+
+    if (existing[0]) {
+      if (existing[0].request_hash !== requestHash) {
         throw errors.conflict('This Idempotency-Key was used with a different request body.', {
           reason: 'idempotency_key_payload_mismatch',
         });
       }
       reply.header('idempotent-replay', 'true');
-      return reply.code(raced[0].status_code).send(raced[0].response);
+      return reply.code(existing[0].status_code).send(existing[0].response);
     }
-  }
 
-  for (const [name, value] of Object.entries(result.headers ?? {})) {
-    reply.header(name, value);
+    const result = await handler(conn);
+
+    // The lock is held, so no other delivery of this key can be between its read
+    // and its write: a conflict here is an expired row being replaced, never a
+    // live one. A handler that throws skips this and consumes no key.
+    await conn`
+      INSERT INTO idempotency_keys
+        (key, method, path, request_hash, status_code, response, expires_at)
+      VALUES (
+        ${key}, ${request.method}, ${request.url}, ${requestHash}, ${result.status},
+        ${result.body === undefined ? null : conn.json(jsonValue(result.body))},
+        now() + interval '24 hours'
+      )
+      ON CONFLICT (key) DO UPDATE SET
+        method = EXCLUDED.method,
+        path = EXCLUDED.path,
+        request_hash = EXCLUDED.request_hash,
+        status_code = EXCLUDED.status_code,
+        response = EXCLUDED.response,
+        created_at = now(),
+        expires_at = EXCLUDED.expires_at
+    `;
+
+    for (const [name, value] of Object.entries(result.headers ?? {})) {
+      reply.header(name, value);
+    }
+    return reply.code(result.status).send(result.body);
+  } finally {
+    if (locked) {
+      await conn`SELECT pg_advisory_unlock(hashtextextended(${key}, 0))`.catch(() => undefined);
+    }
+    conn.release();
   }
-  return reply.code(result.status).send(result.body);
 }
 
 /**

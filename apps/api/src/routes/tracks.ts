@@ -6,7 +6,7 @@ import { sendJson } from '../lib/etag.js';
 import { withIdempotency } from '../lib/idempotency.js';
 import {
   deleteTrack,
-  deleteTracks,
+  deleteTracksOn,
   listTracks,
   patchTrack,
   requireTrack,
@@ -62,9 +62,9 @@ export function registerTrackRoutes(app: FastifyInstance, ctx: AppContext): void
     requireAuth(request);
     consume(ctx, `tracks:delete:${request.auth!.userId}`, 60, 60);
     const body = parseBody(tracksDeleteSchema, request.body);
-    return withIdempotency(ctx.sql, request, reply, async () => {
+    return withIdempotency(ctx.sql, request, reply, async (conn) => {
       const deleteFiles = body.deleteFiles === true;
-      const result = await deleteTracks(ctx.sql, body.trackIds, deleteFiles, ctx.libraryRoot);
+      const result = await deleteTracksOn(conn, body.trackIds, deleteFiles, ctx.libraryRoot);
       return { status: 200, body: { ...result, deleteFiles } };
     });
   });

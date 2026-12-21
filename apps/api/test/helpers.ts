@@ -61,6 +61,12 @@ export interface HarnessOptions {
   overrides?: Partial<AppConfig>;
   /** Fake enricher for enrichment integration tests; never touches the network. */
   enricher?: Enricher;
+  /**
+   * Wraps the harness `enqueue` so a test can observe or make a queue send fail
+   * (audit 2026-12-20: `import.upload` counts and enqueue failures). Additive:
+   * the default harness enqueue is unchanged.
+   */
+  wrapEnqueue?: (base: EnqueueFn) => EnqueueFn;
 }
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -174,11 +180,12 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   };
   // The worker's follow-up enqueue (import → derivative) uses the same function.
   workerCtx.enqueue = enqueue;
+  const appEnqueue: EnqueueFn = options.wrapEnqueue ? options.wrapEnqueue(enqueue) : enqueue;
 
   const app = await buildApp({
     sql,
     config,
-    enqueue,
+    enqueue: appEnqueue,
     logger: options.logStream ? true : false,
     ...(options.logStream ? { loggerStream: options.logStream } : {}),
     ...(options.enricher ? { enricher: options.enricher } : {}),

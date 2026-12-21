@@ -66,10 +66,10 @@ export default defineConfig({
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
       // Floors, not aspirations: the floors were set on 2026-12-14 under
-      // @vitest/coverage-v8 4.1.12 from the post-slice run. The 2026-12-21 final run
-      // measured 69.78% lines / 56.31% branches / 62.98% functions / 67.24% statements
-      // over 9207 lines / 6829 branches / 2145 functions / 10539 statements (111 files
-      // / 988 cases; the 2026-12-14 post-slice run measured 67.43/54.25/59.42/64.66 over
+      // @vitest/coverage-v8 4.1.12 from the post-slice run. The 2026-12-21 merged-tree run
+      // measured 70.11% lines / 56.83% branches / 63.18% functions / 67.54% statements
+      // over 9349 lines / 6890 branches / 2181 functions / 10697 statements (117 files
+      // / 1046 cases; the 2026-12-14 post-slice run measured 67.43/54.25/59.42/64.66 over
       // 107 files / 947 cases, and the pre-slice 2026-12-14 run 64.98/50.13/57.00/62.21
       // over 96 files / 821 cases). The functions floor rose from 55 to 56 in the
       // 2026-12-14 audit commit (the redaction helpers moved to `packages/redact` and the
@@ -124,10 +124,10 @@ export default defineConfig({
           functions: 82, // measured 83.33% (10/12)
           statements: 90, // measured 91.84% (90/98)
         },
-        // Measured 2026-12-21 after the fix pass under coverage-v8 4.1.12 (see the global
-        // note): lines 51.57% (2213/4291), statements 49.95% (2503/5011), branches
-        // 41.99% (1467/3494), functions 45.04% (545/1210). The line floor's slack is
-        // about 411 covered lines (42% of 4291 = 1802 against 2213 measured), so the
+        // Measured 2026-12-21 on the merged tree under coverage-v8 4.1.12 (see the global
+        // note): lines 52.27% (2245/4295), statements 50.61% (2538/5015), branches
+        // 42.60% (1491/3500), functions 45.37% (549/1210). The line floor's slack is
+        // about 441 covered lines (42% of 4295 = 1804 against 2245 measured), so the
         // floors stay at their conservative 42/32/35/40 values.
         'apps/desktop/**': {
           lines: 42,

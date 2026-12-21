@@ -123,16 +123,25 @@ are met (first `1.0.0`).
   artist), the enrichment schemas, `enrichment` on detail reads and `file_damaged` in
   `ImportError.code`; `docs/api/API.md` documents both plus the shared 10/min enrich bucket;
   migration `0010_metadata_enrichment.sql` and `packages/db/src/schema-snapshot.json` add
-  `metadata_enrichments` (snapshot now 21 tables / 176 columns / 72 indexes). ADR-0024 and ADR-0025
+  `metadata_enrichments` (snapshot now 21 tables / 176 columns / 74 indexes, including the two
+  `0010_audit_*` migrations' album-year indexes and `track_features` CHECKs). ADR-0024 and ADR-0025
   are recorded and indexed with completed follow-ups struck; ADR-0004 records the enrich bucket
   amendment; ADR-0021 and `docs/ops/DEPLOYMENT.md`/`OBSERVABILITY.md`/`.env.example` describe
   import decode validation/repair CPU and `MEDIA_THREADS` caps (pre-ADR-0025 per-700 MB estimates
   marked for re-measurement). SECURITY §3.1/§5.3/§6.5/§6.6/§10/§11/R10, ARCHITECTURE §2 D5/§5/§6/
   §7/§8/§13, PRODUCT_SPEC §6/§6.1/§7.3/§7.11/§11, ROADMAP M3, TESTING (all counts from
-  `npx vitest list`: 111 files / 988 cases, 68 unit + 16 security + 27 integration; jsdom census
+  `npx vitest list`: 117 files / 1046 cases, 73 unit + 17 security + 27 integration; jsdom census
   corrected to 12 jsdom files, keyboard included; 9 listed no-DOM files; desktop line-floor slack
-  ~411; coverage re-measured 2026-12-21 at global 69.78/56.31/62.98/67.24 and desktop
-  51.57/41.99/45.04/49.95), DESIGN.md/DESIGN_SYSTEM.md and DEPLOYMENT env vars are synced.
+  ~441; coverage re-measured 2026-12-21 at global 70.11/56.83/63.18/67.54 and desktop
+  52.27/42.60/45.37/50.61), DESIGN.md/DESIGN_SYSTEM.md and DEPLOYMENT env vars are synced.
+
+### Security
+
+- **`semver` 7.x overridden to 7.8.6 for GHSA-rfgr-cjwv-66j6.** The advisory (ReDoS in range
+  parsing, moderate, published 2026-12-21) covers `semver >=7.0.0 <7.8.6`; the desktop's
+  `electron-updater` and `electron-builder` trees carried 7.7.4. `pnpm-workspace.yaml` overrides
+  `semver@^7.0.0` to `^7.8.6`; the 5.x/6.x copies in `electron-builder`'s tree are outside the
+  range and keep their major. `pnpm audit:check`: 0 findings.
 
 ### Fixed
 
@@ -160,6 +169,36 @@ are met (first `1.0.0`).
   control swallowed the shortcut; the extracted `lib/keyboard.ts` decision gives `Space` to the
   transport except on text fields and prevents the focused control from being activated. See the
   Added entry above for the media keys.
+
+- **2026-12-20 persistence, documentation and architecture audit (17 findings, 1 refuted).** Six
+  finder agents across three axes reported 18 findings; each faced three adversarial refuters
+  (evidence, materiality, prior art) and 17 survived. Every surviving finding now has a guard test
+  that failed on `48ac86b` and passes on the fix; the evidence, reproduction commands and
+  resolutions are in [`docs/qa/AUDIT_2026_12_20.md`](docs/qa/AUDIT_2026_12_20.md). Code and data:
+  `withIdempotency` takes a Postgres session advisory lock on the Idempotency-Key and runs the
+  handler on the reserved connection, so two overlapping deliveries of one key leave one row and
+  one `import.upload` job (PERSIST-1); the chunk `PUT` commits `upload_chunks` only after the file
+  is renamed into place, inside one transaction (PERSIST-2); `markUploadCompleted` +
+  `createImportJob` are one transaction and a failed enqueue is compensated instead of leaving a
+  permanently `queued` job (PERSIST-3); `GET /uploads/{id}`, chunk `PUT` and `POST /complete`
+  answer the documented `404` for an expired or cancelled session every time, not only once
+  (ARCH-1); album lists sorted by year get the two `0010_audit_albums_index.sql` indexes, and
+  `track_features` gets the documented `done`/`failed` row CHECKs (PERSIST-4, PERSIST-5, 73
+  indexes in the snapshot); `ErrorCode` derives from the generated OpenAPI types instead of a
+  hand-written union missing `method_not_allowed` (ARCH-2); `genrePatchSchema` is bounded at 120
+  like the document (ARCH-3); `headersTimeout` 10 s, `requestTimeout` 30 s, `keepAliveTimeout`
+  72 s and `pluginTimeout` 10 s are installed instead of Node's defaults, and SECURITY §7.5 states
+  the installed `requestTimeout` because Node cannot raise it per route (ARCH-4); the desktop API
+  paths guard now resolves every renderer path literal against the generated route table
+  (ARCH-5); the fifteen OBSERVABILITY §3 log events are a closed `LOG_EVENTS` enum in
+  `packages/contracts` and are emitted with their documented levels and fields (DOC-1);
+  `GET /health/ready` is documented as the authenticated, per-account route it is (DOC-2); the dead
+  `LOG_RETENTION_DAYS` and `FFPROBE_PATH` knobs are gone and SECURITY §10 states the real json-file
+  rotation instead of a 14-day promise (DOC-3); PRODUCT_SPEC AC-06 names `401 invalid_grant` and
+  no `refresh_reuse_detected` (DOC-4); DESIGN §3.1 lists the router's real 16 routes and drops
+  the stale ADR-0007 gap (DOC-5); API §11, SECURITY §5.3 and TESTING §4.2 list every enforced rate
+  limit, with 429 tests for organise plan/apply, search and the tracks delete (DOC-6). Suite: 102
+  files / 879 cases green.
 - **`pnpm dev:desktop` no longer shares the installed client's Electron profile.** A packaged
   build and `electron-vite dev` both resolve `app.getName()` to `@berrydisco/desktop` (package.json
   `name`, no `productName` in the packaged asar), so both defaulted to

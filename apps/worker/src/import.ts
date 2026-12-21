@@ -5,10 +5,11 @@ import { dirname, join, relative, sep } from 'node:path';
 import type { AppConfig } from '@berrydisco/config';
 import type { JobEnvelope, QueueName, Sql, Tx } from '@berrydisco/db';
 import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
-import type { ImportWarning } from '@berrydisco/contracts';
+import type { ImportWarning, LogEvent } from '@berrydisco/contracts';
 import {
   canonicalRelativePath,
   detectAudio,
+  extensionOf,
   isAllowedExtension,
   normalizeGenreKey,
   normalizeNameKey,
@@ -65,6 +66,38 @@ interface IndexResult {
   warnings: ImportWarning[];
   status: 'succeeded' | 'partial';
   reused: boolean;
+  codec: string;
+  bytes: number;
+}
+
+/** Best-effort codec name for `import.started`, before the header is parsed. */
+function codecHint(filename: string): string {
+  switch (extensionOf(filename)) {
+    case 'flac':
+      return 'flac';
+    case 'mp3':
+      return 'mp3';
+    case 'm4a':
+      return 'aac';
+    case 'aac':
+      return 'aac';
+    case 'ogg':
+      return 'vorbis';
+    case 'opus':
+      return 'opus';
+    case 'wav':
+      return 'pcm';
+    case 'aiff':
+      return 'aiff';
+    case 'wma':
+      return 'wma';
+    case 'ape':
+      return 'ape';
+    case 'dsf':
+      return 'dsd';
+    default:
+      return extensionOf(filename) || 'unknown';
+  }
 }
 
 async function readHeader(path: string, bytes = 4096): Promise<Buffer> {
@@ -295,7 +328,14 @@ async function indexFile(
     const duplicate = await findTrackIdByContentHash(ctx.sql, sha256);
     if (duplicate) {
       if (mode === 'move') await rm(sourcePath, { force: true });
-      return { trackId: duplicate, warnings: [], status: 'succeeded', reused: true };
+      return {
+        trackId: duplicate,
+        warnings: [],
+        status: 'succeeded',
+        reused: true,
+        codec: 'unknown',
+        bytes: options.sizeBytes ?? 0,
+      };
     }
   }
 
@@ -396,6 +436,8 @@ async function indexFile(
       warnings: parsed.warnings,
       status: parsed.warnings.length > 0 ? 'partial' : 'succeeded',
       reused: false,
+      codec: parsed.codec,
+      bytes: fileSize,
     };
     // The derivative is a follow-up job, not part of the import: a slow encode must not hold the
     // import (AC-07) and a failed one must not fail a track that is already indexed (ADR-0021).
@@ -446,6 +488,7 @@ export async function importUpload(
   uploadId: string,
   retryCount: number,
   retryLimit: number,
+  jobId: string | null = null,
 ): Promise<void> {
   const imports = await ctx.sql<ImportRow[]>`
     SELECT id, upload_id, status FROM import_jobs WHERE id = ${importId}
@@ -469,15 +512,37 @@ export async function importUpload(
           error_message = 'The upload session no longer exists.', finished_at = now()
       WHERE id = ${importId}
     `;
+    ctx.logger.error(
+      {
+        event: 'import.failed' satisfies LogEvent,
+        importId,
+        jobId,
+        errorCode: 'import_failed',
+        attempt: retryCount + 1,
+      },
+      'import failed',
+    );
     return;
   }
 
+  const startedAt = performance.now();
   await ctx.sql`
     UPDATE import_jobs
     SET status = 'running', progress = 10, started_at = COALESCE(started_at, now()),
         attempts = attempts + 1
     WHERE id = ${importId}
   `;
+
+  ctx.logger.info(
+    {
+      event: 'import.started' satisfies LogEvent,
+      importId,
+      jobId,
+      codec: codecHint(upload.original_filename),
+      bytes: Number(upload.declared_size),
+    },
+    'import.started',
+  );
 
   const inbox = join(ctx.inboxRoot, upload.id);
   let repairedPath: string | null = null;
@@ -487,6 +552,18 @@ export async function importUpload(
       const existing = await findTrackIdByContentHash(ctx.sql, knownSha);
       if (existing) {
         await finish(ctx, importId, 'succeeded', existing, []);
+        ctx.logger.info(
+          {
+            event: 'import.succeeded' satisfies LogEvent,
+            importId,
+            jobId,
+            trackId: existing,
+            codec: codecHint(upload.original_filename),
+            bytes: Number(upload.declared_size),
+            durationMs: Math.round(performance.now() - startedAt),
+          },
+          'import.succeeded',
+        );
         await rm(inbox, { recursive: true, force: true });
         return;
       }
@@ -560,6 +637,18 @@ export async function importUpload(
     );
     repairedPath = null;
     await finish(ctx, importId, result.status, result.trackId, result.warnings);
+    ctx.logger.info(
+      {
+        event: 'import.succeeded' satisfies LogEvent,
+        importId,
+        jobId,
+        trackId: result.trackId,
+        codec: result.codec,
+        bytes: result.bytes,
+        durationMs: Math.round(performance.now() - startedAt),
+      },
+      'import.succeeded',
+    );
     await rm(inbox, { recursive: true, force: true });
   } catch (error) {
     if (repairedPath) {
@@ -580,7 +669,17 @@ export async function importUpload(
     if (terminal) {
       await finish(ctx, importId, 'failed', null, [], code, message);
       await rm(inbox, { recursive: true, force: true });
-      ctx.logger.warn({ importId, code, err: error }, 'import failed');
+      ctx.logger.error(
+        {
+          event: 'import.failed' satisfies LogEvent,
+          importId,
+          jobId,
+          errorCode: code,
+          attempt: retryCount + 1,
+          err: error,
+        },
+        'import failed',
+      );
     } else {
       await ctx.sql`
         UPDATE import_jobs SET status = 'queued', progress = 0 WHERE id = ${importId}
@@ -620,6 +719,7 @@ export async function scanLibrary(
   ctx: WorkerContext,
   root = ctx.libraryRoot,
 ): Promise<ScanResult> {
+  const startedAt = performance.now();
   const result: ScanResult = { imported: 0, skipped: 0, removed: 0, errors: [] };
   const seen = new Set<string>();
 
@@ -706,6 +806,18 @@ export async function scanLibrary(
   if (result.imported > 0 || result.removed > 0) {
     await analyzeImportedTables(ctx.sql);
   }
+  ctx.logger.info(
+    {
+      event: 'library.scan.done' satisfies LogEvent,
+      root: relative(ctx.libraryRoot, root) || '.',
+      added: result.imported,
+      updated: 0,
+      removed: result.removed,
+      skipped: result.skipped,
+      durationMs: Math.round(performance.now() - startedAt),
+    },
+    'library.scan.done',
+  );
   return result;
 }
 

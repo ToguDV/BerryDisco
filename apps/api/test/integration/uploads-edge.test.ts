@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixture } from '@berrydisco/test-utils';
 import { createHash } from 'node:crypto';
@@ -260,5 +261,276 @@ describe('upload edge cases', () => {
     expect(multi.status).toBe(200);
     const size = multi.headers.get('content-length');
     expect(Number(size)).toBeGreaterThan(10);
+  });
+});
+
+interface ErrorEnvelope {
+  error: { code: string; details?: Record<string, unknown> };
+}
+
+/**
+ * Audit 2026-12-20: PERSIST-A1 (chunk row committed before its file exists),
+ * PERSIST-A2 (completion, import job and enqueue not one unit) and ARCH-B3 (an
+ * expired or cancelled session answered 200/409 instead of the documented 404).
+ */
+describe('upload durability and session lifecycle', () => {
+  let h: Harness;
+  let token: string;
+  /** `import.upload` sends made through the app's enqueue since the last reset. */
+  let importEnqueues = 0;
+  let failNextImportEnqueue = false;
+
+  beforeAll(async () => {
+    h = await createHarness({
+      maxUploadBytes: 32 * 1024 * 1024,
+      wrapEnqueue: (base) => async (queue, data, options) => {
+        if (queue === 'import.upload') {
+          importEnqueues += 1;
+          if (failNextImportEnqueue) {
+            failNextImportEnqueue = false;
+            throw new Error('pg-boss unavailable');
+          }
+        }
+        return base(queue, data, options);
+      },
+    });
+    token = (await login(h.baseUrl)).accessToken;
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  function chunkHeaders(start: number, end: number, total: number): Record<string, string> {
+    return {
+      'content-type': 'application/octet-stream',
+      'content-range': `bytes ${start}-${end}/${total}`,
+    };
+  }
+
+  it('PERSIST-A1 commits no chunk row and no received bytes when the chunk file cannot be written', async () => {
+    const bytes = await readFile(fixture('02-mp3-track.mp3'));
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const init = await call<{ uploadId: string }>(h.baseUrl, 'POST', '/uploads', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body: { filename: '02-mp3-track.mp3', sizeBytes: bytes.length, sha256 },
+    });
+    expect(init.status).toBe(201);
+    const uploadId = init.body.uploadId;
+
+    // A read-only session directory makes the chunk write fail the way a full or
+    // unwritable disk does. The row and the byte counter used to be committed
+    // first, so the session then reported a chunk that was not on disk.
+    const dir = join(h.config.dataDir, 'inbox', uploadId);
+    await mkdir(dir, { recursive: true, mode: 0o750 });
+    await chmod(dir, 0o500);
+    let failed: Awaited<ReturnType<typeof call>>;
+    try {
+      failed = await call(h.baseUrl, 'PUT', `/uploads/${uploadId}/chunks/0`, {
+        token,
+        rawBody: bytes,
+        headers: chunkHeaders(0, bytes.length - 1, bytes.length),
+      });
+    } finally {
+      await chmod(dir, 0o750);
+    }
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+
+    const chunks = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM upload_chunks WHERE upload_id = ${uploadId} AND idx = 0
+    `;
+    expect(chunks[0]!.count).toBe(0);
+    const upload = await h.sql<{ bytes_received: string | number; status: string }[]>`
+      SELECT bytes_received, status FROM uploads WHERE id = ${uploadId}
+    `;
+    expect(Number(upload[0]!.bytes_received)).toBe(0);
+    expect(upload[0]!.status).toBe('open');
+    const session = await call<{ receivedChunks: number[]; receivedBytes: number }>(
+      h.baseUrl,
+      'GET',
+      `/uploads/${uploadId}`,
+      { token },
+    );
+    expect(session.status).toBe(200);
+    expect(session.body.receivedChunks).toEqual([]);
+    expect(session.body.receivedBytes).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
+
+    // Once the directory is writable again the same chunk is stored.
+    const retry = await call(h.baseUrl, 'PUT', `/uploads/${uploadId}/chunks/0`, {
+      token,
+      rawBody: bytes,
+      headers: chunkHeaders(0, bytes.length - 1, bytes.length),
+    });
+    expect(retry.status).toBe(204);
+    const stored = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM upload_chunks WHERE upload_id = ${uploadId} AND idx = 0
+    `;
+    expect(stored[0]!.count).toBe(1);
+  });
+
+  it('PERSIST-A1 repairs a chunk whose file went missing when the index is sent again', async () => {
+    const uploaded = await initAndUpload(h, token, '05-second-track.flac');
+    const target = join(h.config.dataDir, 'inbox', uploaded.uploadId, '0.part');
+    await rm(target);
+
+    const repair = await call(h.baseUrl, 'PUT', `/uploads/${uploaded.uploadId}/chunks/0`, {
+      token,
+      rawBody: uploaded.bytes,
+      headers: chunkHeaders(0, uploaded.size - 1, uploaded.size),
+    });
+    expect(repair.status).toBe(204);
+    await expect(stat(target)).resolves.toBeTruthy();
+
+    const complete = await call<{ importId: string }>(
+      h.baseUrl,
+      'POST',
+      `/uploads/${uploaded.uploadId}/complete`,
+      {
+        token,
+        headers: { 'idempotency-key': randomUUID() },
+        body: { sha256: uploaded.sha256 },
+      },
+    );
+    expect(complete.status).toBe(202);
+    const job = await waitForImport(h.baseUrl, token, complete.body.importId);
+    expect(['succeeded', 'partial']).toContain(job.status);
+  });
+
+  it('PERSIST-A2 leaves no queued import job and reopens the session when import.upload cannot be enqueued', async () => {
+    const uploaded = await initAndUpload(h, token, '01-test-track.flac');
+    importEnqueues = 0;
+    failNextImportEnqueue = true;
+    const key = randomUUID();
+    const failed = await call<ErrorEnvelope>(
+      h.baseUrl,
+      'POST',
+      `/uploads/${uploaded.uploadId}/complete`,
+      { token, headers: { 'idempotency-key': key }, body: { sha256: uploaded.sha256 } },
+    );
+    expect(failed.status).toBe(500);
+    expect(failed.body.error.code).toBe('internal_error');
+    expect(importEnqueues).toBe(1);
+
+    const upload = await h.sql<{ status: string }[]>`
+      SELECT status FROM uploads WHERE id = ${uploaded.uploadId}
+    `;
+    expect(upload[0]!.status).toBe('open');
+    const queued = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM import_jobs
+      WHERE upload_id = ${uploaded.uploadId} AND status = 'queued'
+    `;
+    expect(queued[0]!.count).toBe(0);
+    const jobs = await h.sql<{ status: string; error_code: string | null }[]>`
+      SELECT status, error_code FROM import_jobs WHERE upload_id = ${uploaded.uploadId}
+    `;
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]!.status).toBe('failed');
+    expect(jobs[0]!.error_code).toBe('internal_error');
+
+    // The thrown handler consumed no Idempotency-Key: the same request works now.
+    importEnqueues = 0;
+    const retried = await call<{ importId: string }>(
+      h.baseUrl,
+      'POST',
+      `/uploads/${uploaded.uploadId}/complete`,
+      { token, headers: { 'idempotency-key': key }, body: { sha256: uploaded.sha256 } },
+    );
+    expect(retried.status).toBe(202);
+    expect(retried.headers.get('idempotent-replay')).toBeNull();
+    expect(importEnqueues).toBe(1);
+    await waitForImport(h.baseUrl, token, retried.body.importId);
+
+    const live = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM import_jobs
+      WHERE upload_id = ${uploaded.uploadId} AND status <> 'failed'
+    `;
+    expect(live[0]!.count).toBe(1);
+    const stillQueued = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM import_jobs
+      WHERE upload_id = ${uploaded.uploadId} AND status IN ('queued', 'running')
+    `;
+    expect(stillQueued[0]!.count).toBe(0);
+  });
+
+  it('ARCH-B3 answers 404 for a cancelled session on GET, chunk PUT and complete', async () => {
+    const bytes = await readFile(fixture('06-aac-faststart.m4a'));
+    const init = await call<{ uploadId: string }>(h.baseUrl, 'POST', '/uploads', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body: { filename: '06-aac-faststart.m4a', sizeBytes: bytes.length },
+    });
+    expect(init.status).toBe(201);
+    const uploadId = init.body.uploadId;
+
+    const cancel = await call(h.baseUrl, 'DELETE', `/uploads/${uploadId}`, { token });
+    expect(cancel.status).toBe(204);
+
+    const get = await call<ErrorEnvelope>(h.baseUrl, 'GET', `/uploads/${uploadId}`, { token });
+    expect(get.status).toBe(404);
+    expect(get.body.error.code).toBe('not_found');
+    expect(get.body.error.details?.reason).toBe('upload_cancelled');
+
+    const chunk = await call<ErrorEnvelope>(h.baseUrl, 'PUT', `/uploads/${uploadId}/chunks/0`, {
+      token,
+      rawBody: bytes,
+      headers: chunkHeaders(0, bytes.length - 1, bytes.length),
+    });
+    expect(chunk.status).toBe(404);
+    expect(chunk.body.error.code).toBe('not_found');
+
+    const complete = await call<ErrorEnvelope>(
+      h.baseUrl,
+      'POST',
+      `/uploads/${uploadId}/complete`,
+      { token, headers: { 'idempotency-key': randomUUID() }, body: {} },
+    );
+    expect(complete.status).toBe(404);
+    expect(complete.body.error.code).toBe('not_found');
+
+    // Cancelling is still the documented idempotent 204 (`openapi.yaml` cancelUpload).
+    const again = await call(h.baseUrl, 'DELETE', `/uploads/${uploadId}`, { token });
+    expect(again.status).toBe(204);
+  });
+
+  it('ARCH-B3 answers 404 on every request after a session expires', async () => {
+    const bytes = await readFile(fixture('04-untagged.mp3'));
+    const init = await call<{ uploadId: string }>(h.baseUrl, 'POST', '/uploads', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body: { filename: '04-untagged.mp3', sizeBytes: bytes.length },
+    });
+    expect(init.status).toBe(201);
+    const uploadId = init.body.uploadId;
+    await h.sql`UPDATE uploads SET expires_at = now() - interval '1 hour' WHERE id = ${uploadId}`;
+
+    const first = await call<ErrorEnvelope>(h.baseUrl, 'GET', `/uploads/${uploadId}`, { token });
+    expect(first.status).toBe(404);
+    expect(first.body.error.details?.reason).toBe('upload_expired');
+
+    // The first request flips the row to `expired`; the next ones must stay 404
+    // instead of answering 200 with `status: 'expired'` or 409 upload_not_open.
+    const second = await call<ErrorEnvelope>(h.baseUrl, 'GET', `/uploads/${uploadId}`, { token });
+    expect(second.status).toBe(404);
+    expect(second.body.error.code).toBe('not_found');
+    expect(second.body.error.details?.reason).toBe('upload_expired');
+
+    const chunk = await call<ErrorEnvelope>(h.baseUrl, 'PUT', `/uploads/${uploadId}/chunks/0`, {
+      token,
+      rawBody: bytes,
+      headers: chunkHeaders(0, bytes.length - 1, bytes.length),
+    });
+    expect(chunk.status).toBe(404);
+    expect(chunk.body.error.code).toBe('not_found');
+
+    const complete = await call<ErrorEnvelope>(
+      h.baseUrl,
+      'POST',
+      `/uploads/${uploadId}/complete`,
+      { token, headers: { 'idempotency-key': randomUUID() }, body: {} },
+    );
+    expect(complete.status).toBe(404);
+    expect(complete.body.error.code).toBe('not_found');
   });
 });

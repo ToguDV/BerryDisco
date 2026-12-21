@@ -1,13 +1,25 @@
 import 'dotenv/config';
 import { mkdir } from 'node:fs/promises';
 import pino from 'pino';
-import { loadConfig, derivedDir, inboxDir, libraryDir } from '@berrydisco/config';
+import { loadConfig, derivedDir, inboxDir, libraryDir, type AppConfig } from '@berrydisco/config';
 import { assertSchemaCurrent, createSql, enabledQueues, QUEUES, startBoss } from '@berrydisco/db';
 import { MAX_PARALLEL_IMPORTS } from './batch.js';
+import { logConfigInvalid } from './lib/log-event.js';
 import { registerQueues, startTagWriteReaper, type TagWriteReaper } from './runtime.js';
 import type { WorkerContext } from './import.js';
 
-const config = loadConfig();
+function loadConfigOrExit(): AppConfig {
+  try {
+    return loadConfig();
+  } catch (error) {
+    // Configuration failed before the configured logger exists; pino's default level still
+    // emits fatal (60), and the helper logs key names only, never their values.
+    logConfigInvalid(pino({ base: { service: 'berrydisco-worker' } }), error);
+    process.exit(1);
+  }
+}
+
+const config = loadConfigOrExit();
 const logger = pino({
   level: config.LOG_LEVEL,
   base: { service: 'berrydisco-worker' },

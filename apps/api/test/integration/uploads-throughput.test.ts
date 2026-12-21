@@ -131,28 +131,42 @@ interface StatementCounter {
 /**
  * Records the text of every statement the API sends. `postgres` is a tagged-template
  * function, so one `apply` trap sees one round trip; functions are bound to the real
- * client so `sql.begin()` keeps working. Statements inside a transaction are not
- * counted, which is why the assertions below never wrap a chunk write in one.
+ * client so `sql.begin()` keeps working. Statements inside a transaction are counted
+ * too (audit 2026-12-20: a chunk write commits its row and its file together, so it
+ * runs in one); `BEGIN`/`COMMIT` are sent by the driver, not through a template, and
+ * are not in the list.
  */
 function countingSql(inner: Sql): StatementCounter {
   const statements: string[] = [];
-  const proxy = new Proxy(inner, {
-    apply(target, thisArg, args) {
-      const [first] = args as [unknown];
-      if (Array.isArray(first)) {
-        statements.push((first as string[]).join('?'));
-      } else {
-        statements.push('<unsafe>');
-      }
-      return Reflect.apply(target, thisArg, args);
-    },
-    get(target, property) {
-      const value = Reflect.get(target, property) as unknown;
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
+  const wrap = (client: Sql): Sql =>
+    new Proxy(client, {
+      apply(target, thisArg, args) {
+        const [first] = args as [unknown];
+        if (Array.isArray(first)) {
+          statements.push((first as string[]).join('?'));
+        } else {
+          statements.push('<unsafe>');
+        }
+        return Reflect.apply(target, thisArg, args);
+      },
+      get(target, property) {
+        const value = Reflect.get(target, property) as unknown;
+        if (property === 'begin' && typeof value === 'function') {
+          return (optionsOrFn: unknown, maybeFn?: unknown) => {
+            const fn = (typeof optionsOrFn === 'function' ? optionsOrFn : maybeFn) as (
+              tx: Sql,
+            ) => unknown;
+            const wrapped = (tx: unknown): unknown => fn(wrap(tx as Sql));
+            return typeof optionsOrFn === 'function'
+              ? (value as (cb: unknown) => unknown).call(target, wrapped)
+              : (value as (options: unknown, cb: unknown) => unknown).call(target, optionsOrFn, wrapped);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as unknown as Sql;
   return {
-    sql: proxy as unknown as Sql,
+    sql: wrap(inner),
     statements,
     reset: () => {
       statements.length = 0;

@@ -18,10 +18,6 @@ Two assumptions are inherited from `ARCHITECTURE.md` §8–§9 and must not be r
 2. **One account, one library.** Auth protects the library over a network; it never models
    tenancy or sharing.
 
-> Known documentation gap: `ARCHITECTURE.md` cites `adr/0007-client-state-and-offline.md`, which
-> is not yet in `docs/adr/`. Until it lands, §8.1 (Electron process boundaries) and §9 (state,
-> sync and consistency) are the operative text, and the rules below follow them literally.
-
 ---
 
 ## 1. Design principles
@@ -192,7 +188,7 @@ The desktop client exposes the content model (`tracks`, `albums`, `artists`, `ge
 │  Genres                       │   Album      240px art + track list          │
 │                               │   Artist     header + albums + tracks        │
 │  Needs review  (2)  filter    │   Playlist   header + ordered rows           │
-│  Search                       │   Collection rules + result rows             │
+│  Search                       │   Needs review  low-confidence rows           │
 │  Recommendations (capability) │   Search     grouped results by entity       │
 │                               │                                              │
 │ ── Playlists ──              │   Upload     drawer (over any route)         │
@@ -213,15 +209,16 @@ The desktop client exposes the content model (`tracks`, `albums`, `artists`, `ge
   Selection — Ctrl/Cmd+click a row, Ctrl/Cmd+A for the page; Delete opens the same dialog
 ```
 
-Routes are addressable (`/tracks`, `/albums/:id`, `/artists/:id`, `/genres/:slug`,
-`/playlists/:id`, `/collections/:id`, `/upload`, `/search`, `/stats`, `/organise`, `/for-you`,
-`/settings/*`) so that Back, deep links and window restore behave. Overlays (queue, upload
-drawer) are NOT routes: closing the drawer returns to the route underneath. Playlists and
-collections are MVP; Search, Stats, Organise and Recommendations are implemented and
-capability-gated: without the capability the nav item is hidden and the route redirects to
-Tracks, so an older server degrades by absence. Routes exist from day one so deep links never
-404 in a confusing way (§4). The desktop restores the last route on launch; nothing else about
-the UI is persisted.
+Routes are addressable, and are the ones the desktop router registers: `/` (redirects to
+`/tracks`), `/tracks`, `/albums`, `/albums/:albumId`, `/artists`, `/artists/:artistId`, `/genres`,
+`/genres/:genreId`, `/playlists`, `/playlists/:playlistId`, `/needs-review`, `/search`, `/stats`,
+`/organise`, `/for-you` and `/settings`, so that Back, deep links and window restore behave.
+Overlays (queue, upload drawer) are NOT routes: closing the drawer returns to the route
+underneath. Playlists and collections are MVP; Search, Stats, Organise and Recommendations are
+implemented and capability-gated: without the capability the nav item is hidden and the route
+redirects to Tracks, so an older server degrades by absence. Routes exist from day one so deep
+links never 404 in a confusing way (§4). The desktop restores the last route on launch; nothing
+else about the UI is persisted.
 
 ---
 

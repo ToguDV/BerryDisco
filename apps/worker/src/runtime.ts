@@ -55,6 +55,7 @@ export async function registerQueues(
         job.data.uploadId,
         job.retryCount,
         JOB_RETRY_LIMIT,
+        job.id,
       );
     },
   });

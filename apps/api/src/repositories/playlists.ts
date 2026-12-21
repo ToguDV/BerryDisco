@@ -379,7 +379,7 @@ async function playlistItemCount(sql: Sql, playlistId: string): Promise<number> 
   return Number(rows[0]?.count ?? 0);
 }
 
-async function addPlaylistItemsTx(
+export async function addPlaylistItemsTx(
   tx: Sql,
   playlistId: string,
   input: PlaylistItemsAdd,

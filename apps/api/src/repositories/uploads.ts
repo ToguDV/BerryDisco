@@ -3,6 +3,9 @@ import type { Sql, SqlFragment } from '@berrydisco/db';
 import { jsonValue, uuidv7 } from '@berrydisco/db';
 import { errors } from '../lib/errors.js';
 import { iso, requiredIso } from '../lib/time.js';
+import { inTransaction } from '../lib/tx.js';
+
+export { inTransaction };
 
 interface RawUploadRow {
   id: string;
@@ -127,6 +130,27 @@ export async function markUploadCompleted(
     SET status = 'completed', sha256_actual = ${sha256Actual}, completed_at = now(),
         duplicate_track_id = ${duplicateTrackId}
     WHERE id = ${id}
+  `;
+}
+
+/**
+ * Undo the completion `markUploadCompleted` committed when the `import.upload`
+ * send failed (audit 2026-12-20 PERSIST-A2). A chunk session goes back to
+ * `open` so the client's retry with the same Idempotency-Key completes it; a
+ * one-shot `POST /imports` session is `cancelled` because it has no resumable
+ * identity and the caller removes its staged file. Without this the upload was
+ * `completed` with an import job that nothing would ever run, and every retry
+ * answered 409 `upload_already_completed`.
+ */
+export async function resetUploadCompletion(
+  sql: Sql,
+  id: string,
+  status: 'open' | 'cancelled',
+): Promise<void> {
+  await sql`
+    UPDATE uploads
+    SET status = ${status}, completed_at = NULL
+    WHERE id = ${id} AND status = 'completed'
   `;
 }
 

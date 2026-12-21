@@ -224,7 +224,8 @@ match the proxy URL; it is not used to bind anything), `MAX_UPLOAD_MB` (default 
 the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,aiff`), `LOG_LEVEL`
 (`info`), `CORS_ORIGINS` (empty; the desktop client does not use CORS), `METRICS_ENABLED` (`false`),
 `METRICS_TOKEN` (empty; required ≥ 32 bytes when metrics are enabled, otherwise the API refuses to
-boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`false`, ADR-0021),
+boot). `PUID`/`PGID` (`1000`) are Compose substitution variables for the container `user:` line — the
+server never reads them and Zod does not know them. The transcode cache adds `TRANSCODE_ENABLED` (`false`, ADR-0021),
 `TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, caps
 `-threads` for import validation, FLAC repair and the transcode cache) and `FFMPEG_PATH` (empty =
 the `ffmpeg` in the image; parsed into `config.ffmpegPath`, default `ffmpeg` when empty — the
@@ -780,10 +781,11 @@ for `sftp:` is deleted.
 ### 12.6 `library.gc`
 
 Enqueued with `docker compose exec api node dist/cli.js gc` (the worker also runs one sweep at
-start). The worker logged this, with the pino envelope (`level`, `time`, `service`, `msg`) stripped:
+start). The worker logged this (`event: "library.gc.done"`), with the pino envelope (`level`, `time`,
+`service`, `msg`) stripped:
 
 ```json
-{"expiredUploads":1,"staleInboxDirs":1,"idempotencyKeys":0,"loginFailures":0,"refreshTokens":0,"orphanCovers":1,"importJobs":0}
+{"event":"library.gc.done","reapedInboxDirs":2,"reapedDerivedFiles":2,"bytesFreed":0,"expiredUploads":1,"staleInboxDirs":1,"idempotencyKeys":0,"loginFailures":0,"refreshTokens":0,"orphanCovers":1,"orphanDerivatives":0,"evictedDerivatives":0,"importJobs":0}
 ```
 
 | Fixture | Expected | Observed |

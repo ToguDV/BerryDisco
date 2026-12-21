@@ -1,5 +1,6 @@
 import { readdir, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import type { LogEvent } from '@berrydisco/contracts';
 import type { WorkerContext } from './import.js';
 import { evictTranscodeCache, listDerivatives } from './transcode-cache.js';
 
@@ -18,6 +19,18 @@ export interface GcResult {
 
 const INBOX_TTL_MS = 48 * 60 * 60 * 1000;
 
+/** Bytes a path occupies (recursing into directories), for the GC event's `bytesFreed`. */
+async function pathBytes(path: string): Promise<number> {
+  const info = await stat(path).catch(() => null);
+  if (!info) return 0;
+  if (!info.isDirectory()) return info.size;
+  let total = 0;
+  for (const entry of await readdir(path, { withFileTypes: true }).catch(() => [])) {
+    total += await pathBytes(join(path, entry.name));
+  }
+  return total;
+}
+
 export async function runGc(ctx: WorkerContext): Promise<GcResult> {
   const result: GcResult = {
     expiredUploads: 0,
@@ -31,6 +44,7 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     evictedDerivatives: 0,
     importJobs: 0,
   };
+  let bytesFreed = 0;
 
   const expired = await ctx.sql<{ id: string }[]>`
     UPDATE uploads SET status = 'expired'
@@ -39,7 +53,9 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
   `;
   result.expiredUploads = expired.length;
   for (const row of expired) {
-    await rm(join(ctx.inboxRoot, row.id), { recursive: true, force: true });
+    const path = join(ctx.inboxRoot, row.id);
+    bytesFreed += await pathBytes(path);
+    await rm(path, { recursive: true, force: true });
   }
 
   const inboxEntries = await readdir(ctx.inboxRoot, { withFileTypes: true }).catch(() => []);
@@ -48,6 +64,7 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     const path = join(ctx.inboxRoot, entry.name);
     const info = await stat(path).catch(() => null);
     if (info && Date.now() - info.mtimeMs > INBOX_TTL_MS) {
+      bytesFreed += await pathBytes(path);
       await rm(path, { recursive: true, force: true });
       result.staleInboxDirs += 1;
     }
@@ -128,6 +145,7 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
       // import has had time to commit its album row.
       if (!info || Date.now() - info.mtimeMs < 60 * 60 * 1000) continue;
       await unlink(join(dir, file)).catch(() => undefined);
+      bytesFreed += info.size;
       result.orphanCovers += 1;
     }
   }
@@ -145,12 +163,23 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     if (Date.now() - entry.mtimeMs < 60 * 60 * 1000) continue;
     await unlink(entry.path).catch(() => undefined);
     await rm(dirname(entry.path), { recursive: false }).catch(() => undefined);
+    bytesFreed += entry.bytes;
     result.orphanDerivatives += 1;
   }
-  result.evictedDerivatives = (
-    await evictTranscodeCache(ctx.derivedRoot, ctx.config.transcodeCacheMaxBytes)
-  ).evicted;
+  const sweep = await evictTranscodeCache(ctx.derivedRoot, ctx.config.transcodeCacheMaxBytes);
+  result.evictedDerivatives = sweep.evicted;
+  bytesFreed += sweep.freedBytes;
 
-  ctx.logger.info(result, 'library.gc finished');
+  ctx.logger.info(
+    {
+      event: 'library.gc.done' satisfies LogEvent,
+      reapedInboxDirs: result.expiredUploads + result.staleInboxDirs,
+      reapedDerivedFiles:
+        result.orphanCovers + result.orphanDerivatives + result.evictedDerivatives,
+      bytesFreed,
+      ...result,
+    },
+    'library.gc finished',
+  );
   return result;
 }

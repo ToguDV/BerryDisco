@@ -49,7 +49,7 @@ Ranked, because they explain almost every decision that follows.
 | --- | --- | --- |
 | D1 | **Self-hosting must stay boring.** One `docker compose up`, no Redis/Kafka/S3, no cloud account. | Postgres is the only stateful service. Job queue lives in Postgres. Files live on a bind mount. ([ADR-0003](adr/0003-postgres-only-state.md)) |
 | D2 | **Uploading from the client is the differentiator.** | Import is a first-class server pipeline with resumable uploads and per-file job state, not an admin-only folder scan. |
-| D3 | **The client must not drift from the contract.** | Contract-first: one OpenAPI document generates the TypeScript types the client consumes and the route table it calls. One `tokens.json` generates the CSS the renderer imports. ([ADR-0014](adr/0014-contract-source.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
+| D3 | **The client must not drift from the contract.** | Contract-first: one OpenAPI document generates the TypeScript types the client consumes and the route table `main` resolves every renderer request against; `api-paths.test.ts` resolves each hand-written renderer path literal against that table. One `tokens.json` generates the CSS the renderer imports. ([ADR-0014](adr/0014-contract-source.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
 | D4 | **Playback must start fast over a home uplink.** | Direct playback from the original file with HTTP `Range`; transcoding is a cache, never a proxy-only path. ([ADR-0005](adr/0005-audio-storage-and-streaming.md)) |
 | D5 | **The library is the user's data, not ours.** | Original files stay in their human-readable layout on disk; database is a rebuildable index. The library index tables can be reconstructed by rescanning `data/library`; user state and external caches such as `metadata_enrichments` (rebuilt only by an explicit fetch) are not. |
 | D6 | **Solo-maintainable.** | One TypeScript client. The server and the desktop app share one language, one contract generator and one token pipeline. ([ADR-0002](adr/0002-backend-runtime.md), [ADR-0023](adr/0023-desktop-only-client.md)) |
@@ -413,6 +413,15 @@ erDiagram
               text name
               bool is_smart
               jsonb rules }
+  collections { uuid id PK
+                text slug UK
+                text name
+                text description
+                bool is_smart
+                bool is_built_in
+                jsonb rules
+                timestamptz created_at
+                timestamptz updated_at }
   play_events { uuid id PK
                 uuid track_id FK
                 timestamptz started_at
@@ -525,9 +534,13 @@ Non-obvious choices:
   restricted to rows from the same analysis window as the seed, with the metadata ordering as the
   tie-break and the fallback when the seed track has no `done` row. Album- and artist-seeded radio
   keep the metadata ordering (ADR-0012).
-- **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
-  surface in the UI, no separate concept, and rules are validated by the same Zod schema the
-  API exposes.
+- **`collections` is its own table**, not a kind of playlist: `slug` (unique), `name`,
+  `description`, `is_smart`, `is_built_in` and `rules` JSONB (`0001_init.sql`, seeded by
+  `0002_seed_genres_and_collections.sql` with the built-in "Needs review" collection), served by
+  its own endpoints `GET /collections` and `GET /collections/{id}/tracks` (§7), which evaluate the
+  rules over `tracks` with the same Zod-validated rules schema the API exposes. `playlists` carry
+  their own `is_smart`/`rules` for user smart playlists; manual and smart playlists share one
+  table and one surface.
 - **`metadata_enrichments` is an opt-in external cache, not library metadata.** Keyed
   polymorphically by `(entity_type, entity_id)` with no foreign key (the entity lives in
   `artists`, `albums` or `tracks`) and one row per entity, rewritten only by a new explicit
