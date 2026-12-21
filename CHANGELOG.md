@@ -124,7 +124,9 @@ are met (first `1.0.0`).
   `ImportError.code`; `docs/api/API.md` documents both plus the shared 10/min enrich bucket;
   migration `0010_metadata_enrichment.sql` and `packages/db/src/schema-snapshot.json` add
   `metadata_enrichments` (snapshot now 21 tables / 176 columns / 74 indexes, including the two
-  `0010_audit_*` migrations' album-year indexes and `track_features` CHECKs). ADR-0024 and ADR-0025
+  `0010_audit_*` migrations' album-year indexes and `track_features` CHECKs); the additive
+  `file_damaged` enum widening is waived finding-by-finding in `scripts/oasdiff-err-ignore.txt`
+  alongside `method_not_allowed`. ADR-0024 and ADR-0025
   are recorded and indexed with completed follow-ups struck; ADR-0004 records the enrich bucket
   amendment; ADR-0021 and `docs/ops/DEPLOYMENT.md`/`OBSERVABILITY.md`/`.env.example` describe
   import decode validation/repair CPU and `MEDIA_THREADS` caps (pre-ADR-0025 per-700 MB estimates

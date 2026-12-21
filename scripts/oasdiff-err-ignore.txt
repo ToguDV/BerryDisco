@@ -268,3 +268,15 @@ PUT /uploads/{uploadId}/chunks/{index} added the new `method_not_allowed` enum v
 PUT /uploads/{uploadId}/chunks/{index} added the new `method_not_allowed` enum value to the `error/code` response property for the response status `413`
 PUT /uploads/{uploadId}/chunks/{index} added the new `method_not_allowed` enum value to the `error/code` response property for the response status `429`
 PUT /uploads/{uploadId}/chunks/{index} added the new `method_not_allowed` enum value to the `error/code` response property for the response status `500`
+
+# 2026-12-21 — one-time waiver for the `file_damaged` widening introduced by
+# ADR-0025 (feat/desktop-polish-enrichment-integrity): unrecoverable corrupt audio
+# adds a non-retryable `file_damaged` code to `ImportError.code`. Accepted additive
+# widening: API v1 requires clients to ignore unknown enum values and the desktop
+# errors.ts has a default line plus an explicit file_damaged case. oasdiff reports
+# the addition on the four import response shapes below; every other breaking check
+# still fails the job.
+GET /imports added the new `file_damaged` enum value to the `items/items/error/oneOf[#/components/schemas/ImportError]/code` response property for the response status `200`
+POST /imports added the new `file_damaged` enum value to the `error/oneOf[#/components/schemas/ImportError]/code` response property for the response status `202`
+GET /imports/{importId} added the new `file_damaged` enum value to the `error/oneOf[#/components/schemas/ImportError]/code` response property for the response status `200`
+POST /uploads/{uploadId}/complete added the new `file_damaged` enum value to the `error/oneOf[#/components/schemas/ImportError]/code` response property for the response status `202`

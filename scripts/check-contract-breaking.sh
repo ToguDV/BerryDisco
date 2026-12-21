@@ -12,9 +12,10 @@
 # point OASDIFF_BIN at one.
 #
 # Accepted findings live in `scripts/oasdiff-err-ignore.txt` (one line per
-# finding, with the reason in its header): currently the one-time
-# `method_not_allowed` response-enum widening from PR #30, which oasdiff
-# reports once per operation/status. Everything else still fails the job.
+# finding, with the reason in its header): the one-time `method_not_allowed`
+# response-enum widening from PR #30 and the `file_damaged` ImportError widening
+# from ADR-0025, which oasdiff reports once per operation/status. Everything
+# else still fails the job.
 set -euo pipefail
 
 BASE_REF="${1:-origin/main}"
