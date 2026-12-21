@@ -13,8 +13,9 @@ import { parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.j
 import { errors } from '../lib/errors.js';
 import { sendJson } from '../lib/etag.js';
 import { withIdempotency, withIdempotencyTransactional } from '../lib/idempotency.js';
+import { inTransaction } from '../lib/tx.js';
 import {
-  addPlaylistItems,
+  addPlaylistItemsTx,
   createPlaylist,
   deletePlaylist,
   getPlaylist,
@@ -36,8 +37,8 @@ export function registerPlaylistRoutes(app: FastifyInstance, ctx: AppContext): v
   app.post('/playlists', async (request, reply) => {
     requireAuth(request);
     const body = parseBody(playlistCreateSchema, request.body);
-    return withIdempotency(ctx.sql, request, reply, async () => {
-      const playlist = await createPlaylist(ctx.sql, {
+    return withIdempotency(ctx.sql, request, reply, async (conn) => {
+      const playlist = await createPlaylist(conn, {
         name: body.name,
         description: body.description,
         isSmart: body.isSmart === true,
@@ -94,9 +95,9 @@ export function registerPlaylistRoutes(app: FastifyInstance, ctx: AppContext): v
     requireAuth(request);
     const id = parseUuidParam((request.params as { playlistId: string }).playlistId, 'playlist');
     const body = parseBody(playlistItemsAddSchema, request.body);
-    return withIdempotency(ctx.sql, request, reply, async () => ({
+    return withIdempotency(ctx.sql, request, reply, async (conn) => ({
       status: 201,
-      body: await addPlaylistItems(ctx.sql, id, body),
+      body: await inTransaction(conn, () => addPlaylistItemsTx(conn, id, body)),
     }));
   });
 

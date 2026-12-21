@@ -25,6 +25,13 @@ import { parse } from 'yaml';
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const read = (relative: string): string => readFileSync(join(root, relative), 'utf8');
 
+/**
+ * A dated audit report is a point-in-time record: it quotes the defect it found (the missing
+ * error code, the stale "not yet in docs/adr" claim), so the document-vs-tree guards below skip
+ * it. The guards are about the living documents, not about the history of their mistakes.
+ */
+const isAuditReport = (file: string): boolean => /(^|\/)AUDIT_[^/]*\.md$/.test(file);
+
 function markdownFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
@@ -86,7 +93,9 @@ describe('docs truth: PRODUCT_SPEC names only contract error codes (DOC-B1)', ()
   });
 
   it('never mentions refresh_reuse_detected anywhere under docs/', () => {
-    const hits = markdownFiles('docs').filter((file) => read(file).includes('refresh_reuse_detected'));
+    const hits = markdownFiles('docs')
+      .filter((file) => !isAuditReport(file))
+      .filter((file) => read(file).includes('refresh_reuse_detected'));
     expect(hits).toEqual([]);
   });
 });
@@ -137,7 +146,7 @@ describe('docs truth: DESIGN §3.1 route list matches the desktop router (DOC-B2
 
 describe('docs truth: cited ADRs exist and no stale gap is claimed (DOC-B2)', () => {
   const ADR_PATH = /adr\/\d{4}-[a-z0-9-]+\.md/g;
-  const files = ['design/DESIGN.md', ...markdownFiles('docs')];
+  const files = ['design/DESIGN.md', ...markdownFiles('docs')].filter((file) => !isAuditReport(file));
 
   /** An ADR path may be written relative to the citing file, the repo root or `docs/`. */
   const resolves = (from: string, token: string): boolean =>

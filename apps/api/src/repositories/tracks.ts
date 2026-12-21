@@ -7,6 +7,7 @@ import { ApiError, errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { iso, requiredIso } from '../lib/time.js';
+import { inTransaction } from '../lib/tx.js';
 
 type Fragment = SqlFragment;
 
@@ -466,32 +467,45 @@ async function refreshSearchDoc(
   `;
 }
 
+async function deleteTrackRowsTx(tx: Sql, id: string, albumId: string): Promise<void> {
+  await tx`DELETE FROM tracks WHERE id = ${id}`;
+  const remaining = await tx<{ count: string }[]>`
+    SELECT count(*)::text AS count FROM tracks WHERE album_id = ${albumId}
+  `;
+  if (Number(remaining[0]?.count ?? 0) === 0) {
+    await tx`DELETE FROM albums WHERE id = ${albumId}`;
+  }
+}
+
+async function selectTrackForDelete(
+  sql: Sql,
+  id: string,
+): Promise<{ file_path: string; album_id: string } | undefined> {
+  const rows = await sql<{ file_path: string; album_id: string }[]>`
+    SELECT file_path, album_id FROM tracks WHERE id = ${id}
+  `;
+  return rows[0];
+}
+
+async function unlinkTrackFile(row: { file_path: string }, libraryRoot: string): Promise<void> {
+  const path = await resolveLibraryPath(libraryRoot, row.file_path);
+  await (await import('node:fs/promises')).unlink(path);
+}
+
 export async function deleteTrack(
   sql: Sql,
   id: string,
   deleteFiles: boolean,
   libraryRoot: string,
 ): Promise<void> {
-  const rows = await sql<{ file_path: string; album_id: string }[]>`
-    SELECT file_path, album_id FROM tracks WHERE id = ${id}
-  `;
-  const row = rows[0];
+  const row = await selectTrackForDelete(sql, id);
   if (!row) throw errors.notFound('The requested track does not exist.', { resource: 'track', id });
 
-  await sql.begin(async (tx) => {
-    await tx`DELETE FROM tracks WHERE id = ${id}`;
-    const remaining = await tx<{ count: string }[]>`
-      SELECT count(*)::text AS count FROM tracks WHERE album_id = ${row.album_id}
-    `;
-    if (Number(remaining[0]?.count ?? 0) === 0) {
-      await tx`DELETE FROM albums WHERE id = ${row.album_id}`;
-    }
-  });
+  await sql.begin(async (tx) => deleteTrackRowsTx(tx as unknown as Sql, id, row.album_id));
 
   if (deleteFiles) {
     try {
-      const path = await resolveLibraryPath(libraryRoot, row.file_path);
-      await (await import('node:fs/promises')).unlink(path);
+      await unlinkTrackFile(row, libraryRoot);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') throw error;
@@ -514,11 +528,50 @@ export async function deleteTracks(
   deleteFiles: boolean,
   libraryRoot: string,
 ): Promise<{ deleted: string[]; missing: string[] }> {
+  return runDeleteTracks(sql, ids, deleteFiles, libraryRoot, async (work) => {
+    await sql.begin(work);
+  });
+}
+
+/**
+ * The same batch on a connection the caller already owns (a reserved connection
+ * inside `withIdempotency`): `sql.begin()` does not exist there, so each row's
+ * transaction is opened with `inTransaction`, which keeps the request on the one
+ * connection it holds for its advisory lock.
+ */
+export async function deleteTracksOn(
+  conn: Sql,
+  ids: readonly string[],
+  deleteFiles: boolean,
+  libraryRoot: string,
+): Promise<{ deleted: string[]; missing: string[] }> {
+  return runDeleteTracks(conn, ids, deleteFiles, libraryRoot, async (work) => {
+    await inTransaction(conn, work);
+  });
+}
+
+async function runDeleteTracks(
+  sql: Sql,
+  ids: readonly string[],
+  deleteFiles: boolean,
+  libraryRoot: string,
+  inTx: (work: () => Promise<void>) => Promise<void>,
+): Promise<{ deleted: string[]; missing: string[] }> {
   const deleted: string[] = [];
   const missing: string[] = [];
   for (const id of new Set(ids)) {
     try {
-      await deleteTrack(sql, id, deleteFiles, libraryRoot);
+      const row = await selectTrackForDelete(sql, id);
+      if (!row) throw errors.notFound('The requested track does not exist.', { resource: 'track', id });
+      await inTx(() => deleteTrackRowsTx(sql, id, row.album_id));
+      if (deleteFiles) {
+        try {
+          await unlinkTrackFile(row, libraryRoot);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== 'ENOENT') throw error;
+        }
+      }
       deleted.push(id);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'not_found') {

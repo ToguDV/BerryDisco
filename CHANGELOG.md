@@ -10,6 +10,35 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **2026-12-20 persistence, documentation and architecture audit (17 findings, 1 refuted).** Six
+  finder agents across three axes reported 18 findings; each faced three adversarial refuters
+  (evidence, materiality, prior art) and 17 survived. Every surviving finding now has a guard test
+  that failed on `48ac86b` and passes on the fix; the evidence, reproduction commands and
+  resolutions are in [`docs/qa/AUDIT_2026_12_20.md`](docs/qa/AUDIT_2026_12_20.md). Code and data:
+  `withIdempotency` takes a Postgres session advisory lock on the Idempotency-Key and runs the
+  handler on the reserved connection, so two overlapping deliveries of one key leave one row and
+  one `import.upload` job (PERSIST-1); the chunk `PUT` commits `upload_chunks` only after the file
+  is renamed into place, inside one transaction (PERSIST-2); `markUploadCompleted` +
+  `createImportJob` are one transaction and a failed enqueue is compensated instead of leaving a
+  permanently `queued` job (PERSIST-3); `GET /uploads/{id}`, chunk `PUT` and `POST /complete`
+  answer the documented `404` for an expired or cancelled session every time, not only once
+  (ARCH-1); album lists sorted by year get the two `0010_audit_albums_index.sql` indexes, and
+  `track_features` gets the documented `done`/`failed` row CHECKs (PERSIST-4, PERSIST-5, 73
+  indexes in the snapshot); `ErrorCode` derives from the generated OpenAPI types instead of a
+  hand-written union missing `method_not_allowed` (ARCH-2); `genrePatchSchema` is bounded at 120
+  like the document (ARCH-3); `headersTimeout` 10 s, `requestTimeout` 30 s, `keepAliveTimeout`
+  72 s and `pluginTimeout` 10 s are installed instead of Node's defaults, and SECURITY §7.5 states
+  the installed `requestTimeout` because Node cannot raise it per route (ARCH-4); the desktop API
+  paths guard now resolves every renderer path literal against the generated route table
+  (ARCH-5); the fifteen OBSERVABILITY §3 log events are a closed `LOG_EVENTS` enum in
+  `packages/contracts` and are emitted with their documented levels and fields (DOC-1);
+  `GET /health/ready` is documented as the authenticated, per-account route it is (DOC-2); the dead
+  `LOG_RETENTION_DAYS` and `FFPROBE_PATH` knobs are gone and SECURITY §10 states the real json-file
+  rotation instead of a 14-day promise (DOC-3); PRODUCT_SPEC AC-06 names `401 invalid_grant` and
+  no `refresh_reuse_detected` (DOC-4); DESIGN §3.1 lists the router's real 16 routes and drops
+  the stale ADR-0007 gap (DOC-5); API §11, SECURITY §5.3 and TESTING §4.2 list every enforced rate
+  limit, with 429 tests for organise plan/apply, search and the tracks delete (DOC-6). Suite: 102
+  files / 879 cases green.
 - **`pnpm dev:desktop` no longer shares the installed client's Electron profile.** A packaged
   build and `electron-vite dev` both resolve `app.getName()` to `@berrydisco/desktop` (package.json
   `name`, no `productName` in the packaged asar), so both defaulted to

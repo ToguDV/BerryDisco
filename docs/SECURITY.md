@@ -150,7 +150,7 @@ keep it readable; it is drawn in words in §6.6.
 | 24 | Enrichment | SSRF via cover URL or redirect | I | No outbound enrichment exists in v1: `features.externalEnrichment` is `false` and `enrichment.musicbrainz` is never advertised | `apps/api/src/routes/server.ts` |
 | 25 | Any | CSRF | S | **Not applicable**: no cookies, no ambient credential; a cross-origin form cannot set `Authorization`, JSON needs a preflight the allow-list rejects | §7.2 |
 | 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; the desktop client does not use CORS | §7.2 |
-| 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, 14-day retention | §7.6 |
+| 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, size-bounded json-file rotation | §7.6, §10 |
 | 28 | Ops | DB dump leaks via a published port or mounted volume | I | No `ports:` for postgres, `internal: true`, dumps 0600 outside `data/library` | §11 |
 | 29 | Ops | Backup repository stolen | I | restic encryption, repository off-host, password in a manager | §8, §11 |
 | 30 | Build | Dependency runs code at install time | E | `ignore-scripts=true` + allow-list, frozen lockfile, audit gate, digest pins | §9 |
@@ -287,7 +287,7 @@ fail), `audience: 'berrydisco-client'`, `clockTolerance: 60`, `maxTokenAge: '16m
 | At rest | `sha256(token)` hex, unique index. SHA-256 rather than Argon2 because 256 bits of entropy leave no dictionary to run and the lookup must be one indexed read |
 | TTL | 30 days. A rotation inherits the family root's `expires_at` (`min(now+30d, root.expires_at)`), so a session lives at most 30 days from login regardless of activity — one re-login per device per month |
 | Rotation | New token issued, old row gets `revoked_at = now()` and `rotated_from = old.id`, same transaction |
-| Reuse detection | A row with `revoked_at IS NOT NULL AND rotated_from IS NOT NULL` → revoke the whole family, emit `auth.refresh.reuse_detected` (sid, device, platform, UA), answer `401 invalid_grant` — identical to expiry, so the attacker learns nothing |
+| Reuse detection | A row with `revoked_at IS NOT NULL AND rotated_from IS NOT NULL` → revoke the whole family, emit `auth.token.reused` (deviceId, familyId), answer `401 invalid_grant` — identical to expiry, so the attacker learns nothing |
 | Logout | `revoked_at` set **without** `rotated_from`, so a clean logout never trips reuse detection |
 | Caching | `Cache-Control: no-store` on `/auth/login`, `/auth/refresh`, `/auth/logout` |
 
@@ -418,7 +418,7 @@ a path in a message or a response.
 A `PathRejected` never becomes a user-visible error code. Client-supplied names do not reach this
 function at all (unknown fields are rejected with `422 validation_failed`,
 [API §4.5](api/API.md)), so a rejection on a stored path means the database or the filesystem was
-tampered with: answer `500 internal_error`, log `path.rejected` with the SHA-256 of the offending
+tampered with: answer `500 internal_error`, log `stored path rejected` with the SHA-256 of the offending
 input plus the failing step number, and never echo the path back.
 
 Consequence of step 9: **symlinks are unsupported anywhere under `data/library`**. Hardlinks are
@@ -795,8 +795,9 @@ Items 1–7 are mandatory before the first public exposure.
 12. **`TRUST_PROXY` = compose CIDR**, not `true` (§7.3).
 13. **Update cadence:** dependencies monthly, Electron/Chromium security releases within 14 days
     (§9), Postgres minors with the monthly rebuild.
-14. **Watch the right log events:** `auth.refresh.reuse_detected`, `auth.login.failed` spikes,
-    `path.rejected`, `checksum_mismatch`, 5xx bursts. One `reuse_detected` is a signal, not noise.
+14. **Watch the right log events:** `auth.token.reused`, `auth.login.failed` spikes,
+    `stored path rejected`, `stream.range_invalid`, `checksum_mismatch`, 5xx bursts. One
+    `auth.token.reused` is a signal, not noise.
 15. **Rate-limit at the edge too**; the in-app limiter is the last line, not the first.
 16. **Own the host:** unattended upgrades, no SSH password auth, no exposed admin panels, disk
     encryption if the device can walk away.
