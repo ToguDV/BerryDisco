@@ -28,6 +28,7 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['checksum_mismatch', 'The file changed while uploading.'],
   ['file_changed', 'The file changed while uploading.'],
   ['file_missing', 'That file is missing.'],
+  ['file_damaged', 'This file is damaged and could not be repaired.'],
   ['server_changed', 'Queued for a different server.'],
   ['import_timeout', 'The import is taking too long.'],
   ['import_failed', 'The server could not import that file.'],

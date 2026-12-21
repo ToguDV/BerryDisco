@@ -81,6 +81,17 @@ exists to stop a runaway UI poll loop, not to meter a transfer the user asked fo
 is thousands of such requests, and charging them to it starved the reads the interface needs to
 repaint. Browse, search, stream and session creation still pay for it.
 
+## Amendment 2026-12-14 — the enrichment bucket
+
+The three opt-in enrichment routes (`POST /artists/{artistId}/enrich`,
+`POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich`) share one **10 requests per
+60 s per-account** bucket. The 11th enabled call in the window answers `429 rate_limited` with a
+positive integer `Retry-After` in 1–60 s. A server with `ENABLE_ENRICHMENT=false` checks the flag
+before consuming that bucket, so every call answers `404 not_found` with
+`details.reason: enrichment_disabled` and spends no quota. The outbound lookups remain serialized
+at MusicBrainz's one request per second ([ADR-0024](0024-metadata-enrichment.md),
+[SECURITY](../SECURITY.md) §6.6).
+
 **Revisit if** the service stops being single-user (then a per-account quota is a product decision,
 not a guard), or if `maxUploadBytes` grows enough that 64 open sessions can plausibly exhaust the
 volume (then lower the cap or add a byte budget per account).

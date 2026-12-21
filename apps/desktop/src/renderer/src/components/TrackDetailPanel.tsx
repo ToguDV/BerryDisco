@@ -7,11 +7,13 @@ import { errorMessage } from '../lib/errors';
 import { formatBitrate, formatBytes, formatCount, formatDate, formatDuration, formatSampleRate } from '../lib/format';
 import { usePlayer } from '../store/player';
 import { hasRecommendations } from '../lib/recommendations';
+import { canEnrichMetadata } from '../lib/capabilities';
 import { useRadio } from '../hooks/useRadio';
 import { useSessionState } from '../lib/session';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
+import { EnrichmentPanel } from './EnrichmentPanel';
 import { Button, ErrorBanner, Field, IconButton, SkeletonRows } from './ui';
 
 export function TrackDetailPanel(): ReactNode {
@@ -284,6 +286,17 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
           </dd>
         </div>
       </dl>
+
+      {canEnrichMetadata(session?.serverInfo) ? (
+        <EnrichmentPanel
+          entityType="track"
+          entityId={track.id}
+          enrichment={track.enrichment ?? null}
+          onEnriched={() => {
+            void queryClient.invalidateQueries({ queryKey: ['track', track.id] });
+          }}
+        />
+      ) : null}
 
       <div className="detail-playlist">
         <span className="t-label-xs">Add to playlist</span>

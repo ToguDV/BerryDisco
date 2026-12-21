@@ -35,3 +35,11 @@ export function canViewStats(info: CapabilitySource | null | undefined): boolean
 export function canOrganiseLibrary(info: CapabilitySource | null | undefined): boolean {
   return hasServerCapability(info, 'library.organise');
 }
+
+/** Explicit MusicBrainz lookup surface: both the capability and `features.externalEnrichment`. */
+export function canEnrichMetadata(info: CapabilitySource | null | undefined): boolean {
+  return (
+    hasServerCapability(info, 'enrichment.musicbrainz') &&
+    hasServerFeature(info, 'externalEnrichment')
+  );
+}

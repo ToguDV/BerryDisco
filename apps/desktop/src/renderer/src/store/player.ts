@@ -10,6 +10,21 @@ export interface PlayQueueOptions {
   reasons?: ReadonlyMap<string, RecommendationReason>;
 }
 
+/** The part of the player bar's `<audio>` element transport commands need. */
+export interface PlayerAudioElement {
+  currentTime: number;
+}
+
+let playerAudio: PlayerAudioElement | null = null;
+
+/**
+ * Registers the element the player bar owns so `previous()` can restart the stream past
+ * three seconds no matter which path invoked it (button, shortcut or MediaSession).
+ */
+export function registerPlayerAudio(audio: PlayerAudioElement | null): void {
+  playerAudio = audio;
+}
+
 interface PlayerState {
   queue: Track[];
   index: number;
@@ -210,12 +225,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     previous: () => {
       const state = get();
-      if (state.currentMs > 3_000) {
+      const audio = playerAudio;
+      const positionMs =
+        audio && Number.isFinite(audio.currentTime) ? audio.currentTime * 1000 : state.currentMs;
+      if (positionMs > 3_000) {
+        if (audio) audio.currentTime = 0;
         set({ currentMs: 0, pendingSeekMs: null });
         return;
       }
       const target = stepInOrder(state, -1, false);
       if (target === null) {
+        if (audio) audio.currentTime = 0;
         set({ currentMs: 0, pendingSeekMs: null });
         return;
       }

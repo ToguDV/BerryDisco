@@ -340,58 +340,6 @@ img {
   min-height: var(--space-4);
 }
 
-.library-badge {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  padding: var(--space-3);
-  width: 100%;
-  border: var(--border-width-hairline) solid var(--color-border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
-  text-align: left;
-}
-
-.library-badge:hover {
-  border-color: var(--color-border-strong);
-}
-
-.status-dot {
-  width: var(--space-2);
-  height: var(--space-2);
-  border-radius: var(--radius-pill);
-  flex: none;
-}
-
-.status-dot.is-online {
-  background: var(--color-status-online);
-}
-
-.status-dot.is-offline {
-  background: var(--color-status-offline);
-}
-
-.library-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.library-host {
-  color: var(--color-text-primary);
-  font-size: var(--typography-title-sm-font-size);
-  line-height: var(--typography-title-sm-line-height);
-  font-weight: var(--typography-title-sm-font-weight);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.library-meta {
-  color: var(--color-text-tertiary);
-}
-
 /* ---------- Topbar ---------- */
 
 .topbar {
@@ -557,6 +505,59 @@ img {
 .rule-mode select:focus {
   background: var(--component-input-bg-focus);
   border-color: var(--component-input-border-focus);
+}
+
+/* Filter selects: same input skin, with a token-coloured chevron instead of the platform
+   arrow so the dark palette never shows a white native control. */
+.filter-row .select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: calc(var(--space-20) * 2);
+}
+
+.filter-row .select-wrap select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: var(--component-input-height);
+  min-width: calc(var(--space-20) * 2);
+  padding: 0 calc(var(--space-8) + var(--space-1)) 0 var(--space-3);
+  border: var(--border-width-hairline) solid var(--component-input-border);
+  border-radius: var(--component-input-radius);
+  background: var(--component-input-bg);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: background var(--motion-duration-instant) var(--motion-easing-standard),
+    border-color var(--motion-duration-instant) var(--motion-easing-standard);
+}
+
+.filter-row .select-wrap select:hover {
+  border-color: var(--color-border-strong);
+}
+
+.filter-row .select-wrap select:focus {
+  background: var(--component-input-bg-focus);
+  border-color: var(--component-input-border-focus);
+}
+
+.filter-row .select-wrap select:focus-visible {
+  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
+  outline-offset: var(--component-focus-ring-offset);
+}
+
+.filter-row .select-wrap select option {
+  background: var(--color-surface-overlay);
+  color: var(--color-text-primary);
+}
+
+.select-chevron {
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-tertiary);
+  pointer-events: none;
 }
 
 .field input::placeholder,
@@ -941,6 +942,38 @@ img {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
+}
+
+.track-art {
+  position: relative;
+  flex: none;
+}
+
+.track-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--color-scrim-player);
+  color: var(--color-text-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-fast) var(--motion-easing-standard);
+}
+
+.track-table tbody tr:hover .track-play,
+.track-table tbody tr:focus-within .track-play,
+.track-play:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.track-play:focus-visible {
+  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
+  outline-offset: var(--component-focus-ring-offset);
 }
 
 .track-main {
@@ -1898,7 +1931,9 @@ img {
 
 .toast {
   position: fixed;
-  left: var(--space-6);
+  /* Clear of the 248 px sidebar: the bottom-left nav item (Settings) must never sit under a
+     persistent toast after the library badge was removed from the sidebar footer. */
+  left: calc(var(--layout-desktop-sidebar-width) + var(--space-6));
   bottom: calc(var(--layout-desktop-player-bar-height) + var(--space-6));
   display: flex;
   align-items: center;
@@ -2244,6 +2279,20 @@ img {
   font-size: var(--typography-numeric-md-font-size);
 }
 
+/* ---------- Pattern playlists and enrichment ---------- */
+
+.pattern-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.enrichment-value {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Drag and drop ---------- */
 
 .drop-overlay {
@@ -2285,9 +2334,7 @@ img {
   .brand-name,
   .nav-label,
   .nav-heading,
-  .nav-count,
-  .library-host,
-  .library-meta {
+  .nav-count {
     display: none;
   }
 
@@ -2304,15 +2351,8 @@ img {
     padding: 0;
   }
 
-  .library-badge {
-    width: var(--size-control-md);
-    height: var(--size-control-md);
-    justify-content: center;
-    padding: 0;
-  }
-
-  .library-text {
-    display: none;
+  .toast {
+    left: calc(var(--layout-desktop-sidebar-width-collapsed) + var(--space-6));
   }
 
   .col-genre,

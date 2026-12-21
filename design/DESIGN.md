@@ -147,18 +147,14 @@ no screen may imply one.
 
 | Rule | Consequence in the UI |
 | --- | --- |
-| No account chrome | No avatar, no profile menu, no account switcher, no "signed in as". The sidebar footer is a **library badge**, not a user badge. |
+| No account chrome | No avatar, no profile menu, no account switcher, no "signed in as". The sidebar ends at Settings; there is no profile or footer identity element. |
 | No sharing affordances | No share sheet, no public links, no collaborator mentions, no "send to friend". |
 | No roles or permissions | No "admin" label, no owner/member distinction, no greyed-out admin-only controls. |
 | Devices, not people | Sessions are listed as devices with last-seen timestamps. A device is revoked to protect the library, not to manage a team. |
-| One library badge | A single pill: server name, connection state, and library size — `● pi5.lan · 9,214 tracks`. It is the only persistent identity element in the product. |
+| Server identity lives in Settings | Version, capabilities, limits and storage are read from `/server/info` and `/server/stats` on **Settings → Server** (cached info from the session snapshot; a failed fetch shows the query's error banner with Retry). There is no explicit online/offline status or last-checked timestamp in Settings, and the sidebar carries no library badge, server box or track-count footer (R4 subtraction). |
 | Sign-out is an access action | Wording: "Sign out of this device". It is a security action and a confirm, not a celebration. |
 | Errors are never social | Never "You don't have permission". The only actor is the server: "The server could not read that file." |
 | Undo beats permission | Because it is one person's data, the UI errs toward safe, reversible defaults and explicit undo rather than modal gates. |
-
-The library badge states, in this order: connection (`online` / `offline` / `syncing`), server
-host, track count. It is not a button that opens a profile; it opens **Settings → Server**,
-which is where `/server/info` (version, capabilities, storage) lives.
 
 **Empty state is a first-class first-run state.** A brand-new install has an empty library by
 definition. It offers exactly one action — upload — because R1 allows one action and no sentence.
@@ -183,7 +179,7 @@ The desktop client exposes the content model (`tracks`, `albums`, `artists`, `ge
 ┌───────────────────────────────┬──────────────────────────────────────────────┐
 │ SIDEBAR 248                   │ TOPBAR 56                                    │
 │                               │  [upload]                                  │
-│ ◉ brand mark   Library badge  ├──────────────────────────────────────────────┤
+│ ◉ brand mark                   ├──────────────────────────────────────────────┤
 │                               │                                              │
 │ ── Browse ──                  │  ROUTE CONTENT                               │
 │  Tracks        (default)      │                                              │
@@ -202,9 +198,7 @@ The desktop client exposes the content model (`tracks`, `albums`, `artists`, `ge
 │                               │                                              │
 │  Upload        (4)            │                                              │
 │  Stats                        │                                              │
-│ ─────────────────             │                                              │
-│  ● pi5.lan · 9,214 tracks     │                                              │
-│  412 GB used                  │                                              │
+│  Settings                     │                                              │
 ├───────────────────────────────┴──────────────────────────────────────────────┤
 │ PLAYER BAR 88  [56 art] title/artist | ⏮ ⏯ ⏭ | 1:12 ──────waveform──── 3:40 │
 │                                    | volume ── | queue (Q)                  │
@@ -239,30 +233,30 @@ open plan carries them. A screen marked M3 is present in navigation on day one b
 | --- | --- | --- | --- | --- | --- |
 | 1 | Connect | Point the client at a server; verify reachability | Connect | MVP | E: form, no library context · L: inline status row "Checking…" · Err: "No response from that address" + Test again |
 | 2 | Login | Authenticate against the known server | Sign in | MVP | L: button busy, fields locked · Err: `invalid_credentials` inline under fields |
-| 3 | Tracks | Default home; find and play anything | Play track | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table |
+| 3 | Tracks | Default home; find and play anything | Play track | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table · A play/pause button over the row thumbnail is revealed on row hover/focus-within as an additional pointer affordance: it shows Pause and pauses the current row while that row is playing, otherwise it shows Play and plays (or resumes) the row; Enter and double-click still play the row, and double-clicking the thumbnail button plays it instead of toggling it off |
 | 4 | Albums | Visual browse | Open album | MVP | E: "No albums yet" · L: 8 skeleton cards · Err: inline banner |
-| 5 | Album detail | Play or queue a whole album, or start radio from it; inspect metadata | Play album or Play radio | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back |
-| 6 | Artist detail | See an artist's albums and tracks; start radio from the artist | Play artist or Play radio | MVP | E: "No albums under this artist" · L: skeleton header |
+| 5 | Album detail | Play or queue a whole album, or start radio from it; inspect metadata | Play album or Play radio | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: a Metadata section shows cached MusicBrainz facts and one action, `Fetch from MusicBrainz` (or `Refresh from MusicBrainz` once a cache row exists); absent without either gate |
+| 6 | Artist detail | See an artist's albums and tracks; start radio from the artist | Play artist or Play radio | MVP | E: "No albums under this artist" · L: skeleton header · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: a Metadata section shows cached MusicBrainz facts and one action, `Fetch from MusicBrainz` (or `Refresh from MusicBrainz` once a cache row exists); absent without either gate |
 | 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
-| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line; a rejected reorder restores the previous order with one line (AC-28) |
+| 8 | Playlist detail | Ordered list, manual or smart | Play playlist | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line; a rejected reorder restores the previous order with one line (AC-28) · The Playlists page offers `From pattern`: six presets (by artist, genre, decade, format, recently added, most played) build a smart playlist's rules with the existing closed vocabulary and `POST /playlists`, with no new API |
 | 9 | Upload | Acquire music: dropzone, per-file queue | Add files | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
 | 10 | Metadata review | Fix low-confidence tags before they rot | Save changes | MVP | E: "Nothing to review" · Err: inline field errors |
 | 11 | Import results | Durable outcome of a batch | Open imported track | MVP | E: n/a · Err: listed per file with reason |
 | 12 | Player bar | Persistent transport + seek + volume; shuffle/repeat modes and the resume seek | Play / pause | MVP (modes M3) | L: disabled transport, no track · Err: "Could not play this file" in the bar with Retry |
 | 13 | Queue panel | Reorder, remove, see what is next | Reorder | MVP | E: "Nothing queued" · L: skeleton 4 rows |
 | 14 | Settings → Sessions | Revoke a lost device | Revoke | **M3 — not shipped** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
-| 15 | Settings → Server | `/server/info`: version, capabilities, storage | Re-check | MVP | L: skeleton · Err: unreachable, values shown as last known with timestamp |
+| 15 | Settings → Server | `/server/info`: version, capabilities, limits, storage | Re-check | MVP | L: skeleton · Cached info from the session snapshot has no timestamp · Err: the `/server/info` query's `ErrorBanner` with Retry when the fetch fails |
 | 16 | Needs review | Tracks with low metadata confidence | Review | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
-| 17 | Stats | Top tracks, albums and artists and the year in review, read-only | (read-only) | **M3 — shipped** | Gated on `stats.detail`; the nav item and route render nothing without it · the year-in-review section shows the year's totals, one monthly row per month with plays (titled by month name; zero months are omitted — a bare month number is neither a name nor a number with a unit, §1.1 R1/R4) and top tracks, and is absent for a year with no plays · the year section covers the server's current calendar year only (no year selector is shipped, so last year's review is not reachable) |
+| 17 | Stats | Top tracks, albums and artists and the year in review, read-only | (read-only) | **M3 — shipped** | Gated on both `stats.detail` and `features.statsDetail`; the nav item and route render nothing without either gate · the year-in-review section shows the year's totals, one monthly row per month with plays (titled by month name; zero months are omitted — a bare month number is neither a name nor a number with a unit, §1.1 R1/R4) and top tracks, and is absent for a year with no plays · the year section covers the server's current calendar year only (no year selector is shipped, so last year's review is not reachable) |
 | 18 | Search | Cross-entity query | Open result | **M3 — shipped** | Gated on the `search` capability (`features.search`); the nav item and route render nothing without it · E: `No results for "<query>"` echoes the query as data, shown only when Tracks, Albums and Artists are all empty · L: 6 skeleton rows · Err: banner with Retry |
 | 19 | Recommendations / mood collections | Content-based suggestions (`GET /recommendations/*`, capability `recommendations`) | Play track | **M4 — shipped** | Every row carries its reason as a badge (`Similar`, `You play`, `Rediscover`), never a sentence · a capability-gated `/for-you` route with the two labelled lists and `Play radio` in the track panel and on the album and artist pages · E: `Nothing forgotten` / `No discovery yet` / `Nothing similar` · Err: one line + Retry, never an empty list |
-| 20 | Track detail | File-level facts (format, bitrate, plays) and the row's two writes: remove, or add to a playlist | Remove from library | MVP | Right panel. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open |
+| 20 | Track detail | File-level facts (format, bitrate, plays), add to playlist and remove; capability-gated MusicBrainz facts | Remove from library | MVP | Right panel. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: a Metadata section shows cached MusicBrainz facts with `Fetch from MusicBrainz` / `Refresh from MusicBrainz`; absent without either gate |
 | 21 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | **M3 — shipped**, gated on `library.organise` | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. Settings → Library shows the plan (`from` → `to`) as the page list before any confirmation. Apply requires typing `ORGANISE` and is the only call that moves a file; a failed plan or apply renders Err with Retry and keeps the dialog open |
 
 One row is labelled and absent in v1: 14 (Sessions) exposes only `POST /auth/logout {allDevices:true}`
-and gains the per-device list with M3. The rest ship: 17 (stats) is gated on `stats.detail`, 18
-(search) on `features.search`, 19 (recommendations) on the `/for-you` route, and 21 (organise) is
-Settings → Library behind the typed `ORGANISE` gate.
+and gains the per-device list with M3. The rest ship: 17 (stats) is gated on `stats.detail` and
+`features.statsDetail`, 18 (search) on `features.search`, 19 (recommendations) on the `/for-you`
+route, and 21 (organise) is Settings → Library behind the typed `ORGANISE` gate.
 
 ---
 
@@ -367,8 +361,10 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
 
 ### 5.5 Playback and queue
 
-1. Activating a row (Enter, double-click) plays it and replaces the queue with the current
-   list **in the current sort order**, with the activated row as the starting index.
+1. Activating a row (Enter, double-click, or the thumbnail play button) plays it and replaces the queue with the current
+   list **in the current sort order**, with the activated row as the starting index. When that row is already the
+   current track, the thumbnail button shows Pause and toggles pause/resume without restarting the queue;
+   a double-click on the thumbnail plays the row and never leaves it current-but-paused.
 2. The stream is `GET /tracks/{id}/stream` with a `Range` request; artwork is fetched at the
    player-bar size. Playback state is local (Zustand + `<audio>` + Web Audio graph); the server
    only receives telemetry.
@@ -376,7 +372,10 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    the player: "Playing from *Vermilion Hours*".
 4. Seeking is optimistic: the thumb moves immediately, the request follows, and a failed seek
    snaps back with one inline line in the player bar ("Could not seek in this file").
-5. **Next/Previous** follow the queue. Previous restarts the current track when elapsed > 3 s.
+5. **Next/Previous** follow the queue. Previous restarts the current track when elapsed > 3 s. It uses
+the registered `<audio>` element, so the button, the `MediaTrackPrevious` shortcut and MediaSession
+`previoustrack` all reset `currentTime` to 0 and keep the current track (at queue start it also
+resets to 0 instead of stopping).
 6. Dragging reorder inside the queue is available; keyboard users get
    `Alt+↑/↓` on the focused row (WCAG 2.5.7: dragging always has a non-drag alternative).
 7. Playback telemetry is batched (10 events or 30 s) and posted to `/playback/events`. It never
@@ -422,7 +421,12 @@ server without `playback.resume` shows nothing.
    "Restarted" so progress appearing to go backwards is explained.
 6. **Disk full on the server.** The `complete` step fails; the row reads "The server is out of
    space. Free space in `data/inbox` and retry." with the technical code in `mono` beneath.
-7. Batch-level recovery: **Retry failed (2)** re-enters the pipeline for failed rows only;
+7. **Damaged file.** Every upload is decoded for corruption during import, before indexing
+   (ADR-0025). A repairable FLAC is silently repaired losslessly and imported with its new
+   digest; an unrecoverable or non-FLAC corrupt file ends `failed` with `file_damaged`, and its
+   row reads **Damaged** with the one-line message "This file is damaged and could not be
+   repaired." and no Retry. The failure is non-retryable, so `Retry failed` leaves that row out.
+8. Batch-level recovery: **Retry failed (2)** re-enters the pipeline for failed rows only;
    successfully imported rows are untouched. A digest of the batch ("3 imported, 2 failed") stays
    in the drawer footer until dismissed.
 
@@ -434,7 +438,9 @@ server without `playback.resume` shows nothing.
 
 | Key | Action | Notes |
 | --- | --- | --- |
-| `Space` | Play / pause | Never while a text input, textarea or select has focus |
+| `Space` | Play / pause | Never while a text input, textarea, select or contentEditable element has focus; works when a button, link, row or the document body has focus, and never activates the focused control; ignores Alt/Meta/Ctrl/Shift, repeats and IME composition |
+| Media Play/Pause, Media Next, Media Previous, Media Stop | Play/pause, next, previous, stop | Hardware media keys; when `navigator.mediaSession` exists the player bar's MediaSession handlers are the only transport path and DOM `Media*` keydown is ignored (no double invocation); without MediaSession the DOM keydown fallback works even while a text field or modal has focus |
+| OS media controls | Play, pause, stop, next, previous, seek | Media Session action handlers (`play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`) plus `MediaMetadata` (title, artist, album, cover) from the player bar, registered once; each action invokes its transport once, and Previous resets the audio element past 3 s |
 | `Enter` | Play focused row / activate | In tables, plays; on cards, opens |
 | `Shift+Enter` | Play next | Inserts after the current track |
 | `Ctrl/Cmd+Enter` | Add to queue | Appends, does not start |
@@ -446,16 +452,21 @@ server without `playback.resume` shows nothing.
 | `M` | Mute toggle | Restores previous level |
 | `/` | Focus search | Selects existing query |
 | `Esc` | Clear search, else clear the row selection, else close overlay | Never closes the window |
-| `U` | Toggle upload drawer | Works from any route |
-| `Q` | Toggle queue panel | |
+| `U` | Toggle upload drawer | Works from any route; ignores modifiers, repeats and IME composition, never fires from a text field |
+| `Q` | Toggle queue panel | Same guards as `U` |
 | `Ctrl/Cmd+A` | Select all rows in view | Enables bulk queue / remove |
 | `Ctrl/Cmd+click` | Toggle one row in the selection | `aria-selected` + the inline-start rule; the row's title still opens on a plain click |
 | `Delete` | Remove selected from library | Confirm dialog, see 6.3 |
 | `?` | Keyboard help sheet | Lists this table, read from `en.json` |
 | `Tab` / `Shift+Tab` | Move focus | Focus ring is always visible, never clipped |
 
-Rules: no single-letter shortcut fires while an input is focused; shortcuts are not remappable in
-the MVP but are documented in-app; the player keeps working when focus is anywhere.
+Rules: no single-letter shortcut fires while an input is focused; `Space` is not a single-letter
+shortcut and follows its own row (owned by text fields, never by buttons or links). The modal scrim
+blocks `Space`, `Q`, `U` and `Esc` while a dialog is open; when MediaSession is absent the DOM
+media-key fallback is evaluated before that guard so hardware keys still control transport while
+a modal or text field has focus (when MediaSession exists its handlers are the only path).
+Shortcuts are not remappable in the MVP but are documented in-app; the player keeps working when
+focus is anywhere.
 
 ### 6.2 Focus management
 
@@ -612,7 +623,9 @@ them.
   for row-level actions; 48 px is the standard, not the exception.
 - **Keyboard only** — every MVP flow is completable with the keyboard, including
   upload (file dialog), metadata review, queue reorder and confirm dialogs. No hover-only
-  affordance carries a unique action.
+  affordance carries a unique action: the track thumbnail's play/pause button is an additional
+  pointer affordance, revealed on row hover and focus-within and mirrored by Enter on the row and
+  double-click play; it shows Play when idle and Pause on the playing row.
 - **Reduced motion** — `prefers-reduced-motion: reduce` sets all
   durations to 0 ms: drawer slide, artwork crossfade, queue reorder all become cuts. Progress bars
   keep updating position (they are data, not decoration) but stop easing. No parallax, no marquee,
@@ -623,12 +636,11 @@ them.
   toggle reports `aria-expanded`; on track change a single `aria-live="polite"` announcement
   reads "Now playing: Nightshift Assembly by Halcyon Drift". Waveforms are `aria-hidden` and
   always sit inside a real range input — a drawn waveform is never the only way to seek.
-- **Colour is never the only signal.** Status, selection, "needs review", offline and upload
-  failure each carry an icon or a shape as well as a hue: offline = crossed-cloud glyph; needs
-  review = diamond glyph; playing = static three-bar mark + berry text; selected = berry 2 px
-  leading rule + `aria-selected`. A short word is shown only where the glyph alone is ambiguous
-  (R2). Red/green is never the sole difference between two states (deuteranopia-safe check in
-  review).
+- **Colour is never the only signal.** Status, selection, "needs review" and upload failure each
+  carry an icon or a shape as well as a hue: failure = alert glyph; needs review = diamond glyph;
+  playing = static three-bar mark + berry text; selected = berry 2 px leading rule +
+  `aria-selected`. A short word is shown only where the glyph alone is ambiguous (R2). Red/green is
+  never the sole difference between two states (deuteranopia-safe check in review).
 - **Text scaling** — the desktop supports 100–150 % OS scaling without loss of function.
   At 1.5×, table rows grow (row height becomes `max(48px, 1.5em
   line box)`), columns drop in the documented order (see §9), and no text is clipped or
@@ -648,8 +660,8 @@ Density comes from component padding tokens, never from ad-hoc values (`DESIGN_S
 
 | Viewport | Sidebar | Table | Columns shown | Queue | Topbar |
 | --- | --- | --- | --- | --- | --- |
-| **≥ 1280 px** | 248 px, labels + badges | 48 px comfortable rows, 40 px art | #, title+artist, album, genre, format, bitrate, duration, added (8) | 360 px docked overlay, pushes nothing | search 280 + genre + format + upload |
-| **1024–1279 px** | 72 px collapsed, icons + tooltips, library badge reduced to a dot | 48 px rows, 40 px art | #, title+artist, album, bitrate, duration (5) | 360 px overlay with scrim | search 220 as icon-expand, filters in one "Filters" button |
+| **≥ 1280 px** | 248 px, labels + count badges | 48 px comfortable rows, 40 px art | #, title+artist, album, genre, format, bitrate, duration, added (8) | 360 px docked overlay, pushes nothing | search 280 + genre + format + upload |
+| **1024–1279 px** | 72 px collapsed, icons + tooltips | 48 px rows, 40 px art | #, title+artist, album, bitrate, duration (5) | 360 px overlay with scrim | search 220 as icon-expand, filters in one "Filters" button |
 | **< 1024 px** (resize artefact only; the window enforces 1024×720) | overlay drawer, closed by default | 48 px rows, single column: art + title/artist + duration | 3 | full-width overlay | search icon only |
 
 Column drop order when space is short: genre → added → format → album → bitrate. The title
@@ -695,7 +707,9 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
     ramp (R3). This bans the former brand gradient, coloured shadows, blur decoration and shimmer.
 15. **No hamburger menu.** A 248 px sidebar is cheaper than a click.
 16. **No hover-only affordance** for anything that changes state; hover reveals are limited to
-    row actions that also appear on focus and on selection.
+    row actions that also appear on focus and on selection. The thumbnail play/pause button
+    follows this rule: it is additive to Enter/double-click play and revealed on row hover and
+    focus-within, showing Play or Pause to match the row's playback state.
 17. **No "consume your library" gamification.** No streaks, no listening goals, no badges for
     behaviour.
 18. **No uppercase body copy, no letter-spaced lowercase.** Case is a typographic token

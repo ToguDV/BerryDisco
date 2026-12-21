@@ -38,7 +38,7 @@ Copy [`0000-template.md`](0000-template.md).
 | [0003](0003-postgres-only-state.md) | Postgres as the only stateful service | Accepted | Infra |
 | [0004](0004-single-user-auth.md) | Single-user authentication | Accepted | Security |
 | [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted (amended by 0021) | Media |
-| [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted | Domain |
+| [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted (amended by 0024) | Domain |
 | [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted (amended by 0018 and 0023) | Clients |
 | [0008](0008-contract-first-api.md) | Contract-first API | Superseded by 0014 | API |
 | [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted (amended by 0018 and 0023) | Design |
@@ -56,3 +56,5 @@ Copy [`0000-template.md`](0000-template.md).
 | [0021](0021-transcode-cache.md) | Transcode cache: `media.derivative` job, served derivative, opt-in switch | Accepted | Media |
 | [0022](0022-desktop-auto-update.md) | Desktop auto-update through electron-updater, gated on an unsigned-build dialog | Accepted | Clients |
 | [0023](0023-desktop-only-client.md) | Desktop-only client: remove the Android client | Accepted | Clients |
+| [0024](0024-metadata-enrichment.md) | External metadata enrichment with MusicBrainz | Accepted | Domain |
+| [0025](0025-import-integrity-repair.md) | Import integrity checks and silent FLAC repair | Accepted | Media |

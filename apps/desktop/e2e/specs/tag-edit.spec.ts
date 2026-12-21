@@ -102,7 +102,7 @@ test('tag edit: the album rename reaches the file in place and never moves it', 
     await albumCard.click();
 
     await expect(page.getByRole('heading', { name: originalTitle })).toBeVisible();
-    await page.getByRole('button', { name: trackTitle }).click();
+    await page.getByRole('button', { name: trackTitle, exact: true }).click();
 
     const panel = page.getByRole('region', { name: 'Track details' });
     await expect(panel.getByLabel('Album')).toHaveValue(originalTitle);

@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@berrydisco/contracts';
 import { TrackTable } from './TrackTable';
-import { usePlayer } from '../store/player';
+import { currentTrack, usePlayer } from '../store/player';
+import { useUi } from '../store/ui';
 
 // Artwork only needs the media base URL; without a cover it renders a monogram. Stubbing the
 // session hook keeps the Electron bridge (`window.berry`) out of a component test.
@@ -82,6 +83,7 @@ afterEach(() => {
 
 beforeEach(() => {
   usePlayer.getState().clearQueue();
+  useUi.getState().closePanel();
 });
 
 describe('TrackTable selection bar', () => {
@@ -125,5 +127,86 @@ describe('TrackTable selection bar', () => {
     expect(screen.getByRole('heading', { name: 'Remove 2 tracks?' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('heading', { name: 'Remove 2 tracks?' })).toBeNull();
+  });
+});
+
+describe('TrackTable thumbnail play button', () => {
+  it('plays the row without selecting it or opening details, then toggles Pause/Play', () => {
+    renderTable();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }));
+
+    let state = usePlayer.getState();
+    expect(state.queue.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(true);
+    expect(row('a').getAttribute('aria-selected')).toBe('false');
+    expect(useUi.getState().panel).toBeNull();
+
+    // The current row's control becomes Pause and pauses without dropping the queue.
+    const pauseAlpha = screen.getByRole('button', { name: 'Pause Alpha' });
+    expect(screen.queryByRole('button', { name: 'Play Alpha' })).toBeNull();
+    fireEvent.click(pauseAlpha);
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(false);
+    expect(state.queue.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+
+    // The paused current row returns to Play and resumes instead of restarting the queue.
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(true);
+    expect(state.queue.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+
+    // Another row's Play button switches the current track and becomes its own Pause button.
+    fireEvent.click(screen.getByRole('button', { name: 'Play Beta' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.isPlaying).toBe(true);
+    expect(screen.getByRole('button', { name: 'Pause Beta' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Play Alpha' })).toBeTruthy();
+  });
+
+  it('does not toggle selection when the thumbnail button is ctrl-clicked', () => {
+    renderTable();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }), { ctrlKey: true });
+
+    expect(currentTrack(usePlayer.getState())?.id).toBe('a');
+    expect(row('a').getAttribute('aria-selected')).toBe('false');
+    expect(screen.queryByText(/tracks? selected/)).toBeNull();
+  });
+
+  it('double-clicking the thumbnail plays the row instead of leaving it paused', () => {
+    renderTable();
+
+    // A dblclick on an idle row's thumbnail plays that row directly.
+    fireEvent.dblClick(screen.getByRole('button', { name: 'Play Beta' }));
+    let state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.isPlaying).toBe(true);
+
+    // Full double-click sequence on another idle row: click 1 starts it; click 2 (detail 2)
+    // must not toggle the now-current row off, and dblclick keeps it playing.
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Alpha' }), { detail: 2 });
+    fireEvent.dblClick(screen.getByRole('button', { name: 'Pause Alpha' }));
+
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(true);
+    expect(state.queue.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+
+    // Current playing row: double-click restarts/keeps it playing, never paused.
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Alpha' }), { detail: 1 });
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Alpha' }), { detail: 2 });
+    fireEvent.dblClick(screen.getByRole('button', { name: 'Pause Alpha' }));
+
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(true);
   });
 });

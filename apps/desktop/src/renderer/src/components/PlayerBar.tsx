@@ -14,9 +14,9 @@ import {
 } from 'lucide-react';
 import type { TelemetryEventInput } from '@berrydisco/contracts';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
-import { streamUrl } from '../lib/media';
+import { coverUrl, streamUrl } from '../lib/media';
 import { formatDuration } from '../lib/format';
-import { currentTrack, usePlayer } from '../store/player';
+import { currentTrack, registerPlayerAudio, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
 import { IconButton, cx } from './ui';
@@ -143,6 +143,82 @@ export function PlayerBar(): ReactNode {
     if (audio) audio.volume = volume;
   }, [volume]);
 
+  // The store's Previous command is audio-aware; it resets this element past three seconds.
+  useEffect(() => {
+    registerPlayerAudio(audioRef.current);
+    return () => registerPlayerAudio(null);
+  }, []);
+
+  // OS media controls and hardware media keys. Guarded because the bridge is absent in
+  // tests and older runtimes; every handler reads the store or the audio element at call
+  // time, so registering once keeps it stable across tracks and unmount clears it.
+  useEffect(() => {
+    const mediaSession = typeof navigator === 'undefined' ? undefined : navigator.mediaSession;
+    if (!mediaSession) return;
+    const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
+      [
+        'play',
+        () => {
+          const state = usePlayer.getState();
+          if (currentTrack(state)) state.setPlaying(true);
+        },
+      ],
+      ['pause', () => usePlayer.getState().setPlaying(false)],
+      ['stop', () => usePlayer.getState().setPlaying(false)],
+      ['previoustrack', () => usePlayer.getState().previous()],
+      ['nexttrack', () => usePlayer.getState().next()],
+      [
+        'seekto',
+        (details) => {
+          if (typeof details.seekTime !== 'number' || !Number.isFinite(details.seekTime)) return;
+          const ms = Math.max(0, details.seekTime * 1000);
+          usePlayer.getState().seek(ms);
+          const audio = audioRef.current;
+          if (audio) audio.currentTime = ms / 1000;
+        },
+      ],
+    ];
+    for (const [action, handler] of handlers) {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Chromium rejects actions it does not implement; the rest still register.
+      }
+    }
+    return () => {
+      for (const [action] of handlers) {
+        try {
+          mediaSession.setActionHandler(action, null);
+        } catch {
+          // Same unsupported-action guard as registration.
+        }
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const mediaSession = typeof navigator === 'undefined' ? undefined : navigator.mediaSession;
+    if (!mediaSession) return;
+    if (!track) {
+      mediaSession.metadata = null;
+      return;
+    }
+    const artworkUrl = track.hasCover ? coverUrl(mediaBaseUrl, track.id) : null;
+    const metadata: MediaMetadataInit = {
+      title: track.title,
+      artist: track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName,
+      album: track.albumTitle,
+      artwork: artworkUrl ? [{ src: artworkUrl }] : [],
+    };
+    mediaSession.metadata =
+      typeof MediaMetadata === 'undefined'
+        ? (metadata as unknown as MediaMetadata)
+        : new MediaMetadata(metadata);
+    return () => {
+      mediaSession.metadata = null;
+    };
+  }, [track, mediaBaseUrl]);
+
   useEffect(() => {
     const onVisibility = (): void => {
       if (document.visibilityState === 'hidden') void window.berry.telemetry.flush();
@@ -163,16 +239,6 @@ export function PlayerBar(): ReactNode {
     const audio = audioRef.current;
     seek(value);
     if (audio) audio.currentTime = Math.max(0, value / 1000);
-  };
-
-  const onPrevious = (): void => {
-    const audio = audioRef.current;
-    if (audio && audio.currentTime > 3) {
-      audio.currentTime = 0;
-      seek(0);
-      return;
-    }
-    previous();
   };
 
   const retry = (): void => {
@@ -273,7 +339,7 @@ export function PlayerBar(): ReactNode {
             type="button"
             className="transport-btn"
             aria-label="Previous track"
-            onClick={onPrevious}
+            onClick={previous}
             disabled={!track}
           >
             <SkipBack className="icon" aria-hidden />

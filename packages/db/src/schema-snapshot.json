@@ -856,6 +856,89 @@
     },
     {
       "schema": "public",
+      "name": "metadata_enrichments",
+      "columns": [
+        {
+          "name": "entity_type",
+          "position": 1,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "entity_id",
+          "position": 2,
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "source",
+          "position": 3,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "musicbrainz_id",
+          "position": 4,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "payload",
+          "position": 5,
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "fetched_at",
+          "position": 6,
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        }
+      ],
+      "indexes": [
+        {
+          "name": "metadata_enrichments_pkey",
+          "unique": true,
+          "definition": "CREATE UNIQUE INDEX metadata_enrichments_pkey ON public.metadata_enrichments USING btree (entity_type, entity_id)"
+        }
+      ],
+      "constraints": [
+        {
+          "name": "metadata_enrichments_pkey",
+          "type": "PRIMARY KEY",
+          "columns": [
+            "entity_type",
+            "entity_id"
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "public",
       "name": "play_events",
       "columns": [
         {

@@ -8,6 +8,135 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+### Added
+
+- **Opt-in MusicBrainz metadata enrichment (ADR-0024).** The server gains an explicit per-entity
+  enrichment action, off by default: `ENABLE_ENRICHMENT=false` omits the `enrichment.musicbrainz`
+  capability, reports the required boolean `features.externalEnrichment: false`, and the three
+  routes answer 404 `not_found` with `details.reason: enrichment_disabled`; the flag is checked
+  before the shared rate-limit bucket, so a disabled server spends no quota. Enabling requires a
+  non-empty, non-placeholder, single-line printable-ASCII `ENRICHMENT_CONTACT` of at most 200
+  characters after trim. `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich` and
+  `POST /tracks/{trackId}/enrich` look up only the selected entity's stored names on MusicBrainz
+  `ws/2` (artist name; album title and credited artist; track title and credited artist, no album
+  title) and cache the normalised facts in `metadata_enrichments` (migration
+  `0010_metadata_enrichment.sql`, composite key `(entity_type, entity_id)`); MBIDs are validated
+  as UUIDs, track `lengthMs` is normalised to a non-negative safe integer or `null`, and detail
+  reads include an optional `enrichment` object while list responses omit it. Outbound requests
+  follow SECURITY §6.6 (HTTPS only, exact host allow-list, public DNS/IP on every hop — IPv6
+  global unicast `2000::/3` only, rejecting NAT64/6to4/Teredo/benchmarking/ORCHID/`3fff::/20`/
+  `5f00::/16` and other special-use ranges — max 2 revalidated redirects, 5 s timeout, 10 MiB
+  cap, 1 req/s, required User-Agent). The enabled routes share one 10 requests/60 s per-account
+  bucket (11th call `429 rate_limited` with integer `Retry-After` 1–60 s); API track/album deletes,
+  rescan removals and `library.gc` clear cache rows (`GcResult.orphanEnrichments`), and an
+  in-flight lookup locks its entity row `FOR KEY SHARE` so a concurrent delete answers 404 and
+  stores no orphan row. `decodeStoredEnrichment` treats the `fetched_at` column as authoritative.
+  Nothing runs at import and no Cover Art Archive image is downloaded. The desktop shows the
+  Metadata panel only when both `enrichment.musicbrainz` and `features.externalEnrichment` are
+  present, keyed by entity id, resetting facts/errors and ignoring stale prior-entity responses.
+  Tests: `apps/api/src/lib/enrichment.test.ts` (23), `apps/api/src/repositories/enrichment.test.ts`
+  (2), `apps/api/test/integration/enrichment.test.ts` (13),
+  `apps/api/test/security/enrichment-ssrf.test.ts` (12), `packages/config/src/config.test.ts` (13),
+  `components/EnrichmentPanel.test.tsx` (12), `pages/ArtistPage.test.tsx` (7) and
+  `lib/capabilities.test.ts` (5).
+- **Upload integrity validation and silent FLAC repair (ADR-0025).** Every assembled upload runs
+  `preflightTrackLimits` (duration, sample rate, channels; over-limit values fail before ffmpeg as
+  non-retryable `import_failed` — `track_too_long`, `sample_rate_too_high`,
+  `channels_unsupported`; unparseable metadata continues to validation and `parse_timeout` stays
+  retryable) and then decode-validates with the hardened `ffmpeg` spawn (`-xerror`,
+  `-protocol_whitelist file`, demuxer from our own detection, decoder `-threads <MEDIA_THREADS>`
+  and `-t <maxTrackDurationSec>` before `-i`; `parseTrack` uses the configured duration limit). A
+  damaged FLAC is losslessly repaired with the same caps (encoder `-threads` after `-c:a flac`)
+  into a temporary file beside the staged upload in `data/inbox/<uploadId>/`, re-validated, then
+  moved into the library with its new `sha256`/size and tags/cover/duration preserved; re-uploading
+  the pre-repair bytes repairs again to the same digest and dedupes against the existing track
+  (same `trackId`, one row and one file). Unrecoverable or non-FLAC corrupt files fail with
+  non-retryable `file_damaged` and the upload row shows `Damaged` with the one-line message `This
+  file is damaged and could not be repaired.` and no Retry. Infrastructure failures (spawn error
+  or missing binary, validation/repair/recheck timeout `ETIMEDOUT`, external signal kill including
+  `SIGKILL`, `ENOSPC`/`EACCES`/`EROFS`/`EIO`/`ENOMEM`/`EMFILE` stderr, non-`ENOENT` stat/hash
+  errors) throw `IntegrityUnavailableError` → retryable `import_failed`, never `file_damaged`, and
+  no repair runs after a validation timeout or signal kill; `timedOut` is set only by our own
+  timer. Library rescan remains read-only and now clears removed track/album cache rows. Tests:
+  `apps/worker/src/audio-integrity.test.ts` (32),
+  `apps/worker/test/integration/import-integrity.test.ts` (11),
+  `apps/worker/test/integration/import-analyze.test.ts` (2),
+  `components/UploadRowItem.test.tsx` (1), `lib/errors.test.ts` (39) and
+  `lib/upload-summary.test.ts` (5).
+- **Smart playlists from patterns in the desktop.** The Playlists page offers `From pattern`
+  (by artist, genre, decade, format, recently added, most played): the dialog builds a smart
+  playlist's rules with the existing closed vocabulary (`validateRules`), suggests a name bounded
+  to 200 characters (`PLAYLIST_NAME_MAX`; long single artist falls back to `By artist: 1 artist`,
+  long genres to `By genre: N genre(s)`), validates the trimmed name with `playlistCreateSchema`
+  and shows inline field errors (`A playlist needs a name.`, `Playlist names are at most 200
+  characters.`), `aria-invalid` and `maxLength={200}`. One submit lock allows one in-flight POST;
+  one idempotency key is reused for retries of the same payload and changed when name/rules
+  change; inputs disable while busy while Cancel/Close/Escape stay enabled and closing/unmounting
+  drops the response, toast, invalidation, `onSaved` and error updates. Posts to the existing
+  `POST /playlists`; no new endpoint or rule field. Tests:
+  `apps/desktop/src/renderer/src/lib/pattern-playlist.test.ts` (15),
+  `components/PatternPlaylistDialog.test.tsx` (4) and `pages/PlaylistsPage.test.tsx` (3).
+- **Play/pause button on track thumbnails.** The track table shows a play/pause button over the
+  40 px thumbnail on row hover or focus-within (scrim `color.scrim.player`); it plays the row
+  without selecting it or opening details, and on the current playing row it swaps to the Pause
+  glyph with `aria-label` `Pause <title>`, pausing or resuming without restarting the queue (other
+  rows stay Play and switch the queue). A second click of a double-click (`detail > 1`) is ignored
+  and the button's double-click plays the row, so double-clicking the thumbnail never leaves an
+  idle row current-but-paused. Additive to the existing Enter and double-click play paths.
+  Covered by `TrackTable.test.tsx` (6 cases) and the `play` E2E journey.
+- **Global Space shortcut and hardware media keys.** `Space` toggles play/pause while a button,
+  link, row or the document body has focus (the old handler ignored any target inside a button or
+  link), never from a text input, textarea, select or contentEditable element, ignoring
+  Alt/Meta/Ctrl/Shift, repeats and IME composition, and `preventDefault` stops a focused control
+  from being activated. MediaSession handlers registered once in the player bar (`play`,
+  `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`) plus `MediaMetadata` are the
+  authoritative hardware/OS media path when `navigator.mediaSession` exists; DOM `Media*` keydown
+  is ignored there (no double invocation) and remains the fallback only without MediaSession,
+  working even while a text field or modal scrim has focus. `previous()` uses the registered
+  `<audio>` element so button, shortcut and MediaSession `previoustrack` all reset `currentTime`
+  to 0 past 3 s (and at queue start) while keeping the current track. `Q`/`U` obey the same
+  text-input, modifier, repeat and composition guards. Tests: `App.test.tsx` (4),
+  `components/PlayerBar.test.tsx` (2), `lib/keyboard.test.ts` (11), `store/player.test.ts` (15)
+  and the `play` E2E journey.
+- **Telemetry queue test suite.** `apps/desktop/src/main/telemetry.test.ts` (6 cases) pins the
+  existing main-process queue: 10-event / 30 s batching as `POST recordPlaybackEvent` with
+  `deviceId` and `source: desktop`, deferred 429/5xx/network retries without dropping the batch,
+  clearing on `SignedOut`, and the 200-event cap dropping the oldest.
+
+### Changed
+
+- **Genre and Format filters restyled and aligned.** The Tracks page selects use the shared
+  token-only `Select` wrapper: native `<select>` with the input skin and a token-coloured
+  `ChevronDown`, options on `surface.overlay`; heights align with the other filter controls. No
+  token was added to `tokens.json`. Documented in `design/DESIGN_SYSTEM.md` §7.16. The collapsed
+  sidebar toast offset now uses `space.6` matching DESIGN_SYSTEM §7.10.
+- **Sidebar server box removed.** The library badge at the bottom of the sidebar (server name,
+  version, online dot, track count) is gone; server identity (name, address, version), limits,
+  capabilities, codecs and storage live on Settings → Server from `/server/info` and
+  `/server/stats` (cached info comes from the session snapshot and a failed fetch shows the
+  query's error banner with Retry; there is no explicit online/offline status or last-checked
+  timestamp). `design/DESIGN.md`, `design/DESIGN_SYSTEM.md`, `design/mockup.html` annotations,
+  `CHANGELOG.md` and §7.3 of `docs/qa/TESTING.md` are corrected, and `offline.spec.ts` no longer
+  asserts a sidebar online/offline badge.
+- **Contract, schema, docs and ADR sync.** `docs/api/openapi.yaml` and its generated types/route
+  table gain the three enrich operations (with `enrichTrack` narrowed to stored title and credited
+  artist), the enrichment schemas, `enrichment` on detail reads and `file_damaged` in
+  `ImportError.code`; `docs/api/API.md` documents both plus the shared 10/min enrich bucket;
+  migration `0010_metadata_enrichment.sql` and `packages/db/src/schema-snapshot.json` add
+  `metadata_enrichments` (snapshot now 21 tables / 176 columns / 74 indexes, including the two
+  `0010_audit_*` migrations' album-year indexes and `track_features` CHECKs); the additive
+  `file_damaged` enum widening is waived finding-by-finding in `scripts/oasdiff-err-ignore.txt`
+  alongside `method_not_allowed`. ADR-0024 and ADR-0025
+  are recorded and indexed with completed follow-ups struck; ADR-0004 records the enrich bucket
+  amendment; ADR-0021 and `docs/ops/DEPLOYMENT.md`/`OBSERVABILITY.md`/`.env.example` describe
+  import decode validation/repair CPU and `MEDIA_THREADS` caps (pre-ADR-0025 per-700 MB estimates
+  marked for re-measurement). SECURITY §3.1/§5.3/§6.5/§6.6/§10/§11/R10, ARCHITECTURE §2 D5/§5/§6/
+  §7/§8/§13, PRODUCT_SPEC §6/§6.1/§7.3/§7.11/§11, ROADMAP M3, TESTING (all counts from
+  `npx vitest list`: 117 files / 1046 cases, 73 unit + 17 security + 27 integration; jsdom census
+  corrected to 12 jsdom files, keyboard included; 9 listed no-DOM files; desktop line-floor slack
+  ~441; coverage re-measured 2026-12-21 at global 70.11/56.83/63.18/67.54 and desktop
+  52.27/42.60/45.37/50.61), DESIGN.md/DESIGN_SYSTEM.md and DEPLOYMENT env vars are synced.
+
 ### Security
 
 - **`semver` 7.x overridden to 7.8.6 for GHSA-rfgr-cjwv-66j6.** The advisory (ReDoS in range
@@ -17,6 +146,31 @@ are met (first `1.0.0`).
   range and keep their major. `pnpm audit:check`: 0 findings.
 
 ### Fixed
+
+- **Enrichment gate, cache lifecycle and outbound guard.** The disabled check now precedes quota
+  consumption (every disabled call answers 404 `enrichment_disabled`), the three enabled routes
+  share one 10/min per-account bucket with a tested 429/`Retry-After` contract, `ENRICHMENT_CONTACT`
+  rejects CR/LF, control and non-printable bytes at boot, IPv6 outbound validation rejects NAT64,
+  6to4, Teredo, benchmarking, ORCHID and other special-use ranges, MusicBrainz MBIDs are UUIDs and
+  `lengthMs` is normalised, `fetched_at` column wins over payload timestamp, and track/album
+  deletion, rescan and GC clear cache rows while an in-flight lookup racing a delete returns 404
+  without writing an orphan. Tests listed in Added above.
+- **Import integrity classification and limits.** Validation/repair timeouts, external signal
+  kills, infrastructure stderr markers and failed stat/hash reads are retryable `import_failed`
+  instead of non-retryable `file_damaged`, never trigger a repair after a validation kill/timeout,
+  and both ffmpeg passes now carry `MEDIA_THREADS`/`maxTrackDurationSec` caps while preflight
+  limits reject over-limit uploads before decoding. Tests listed in Added above.
+- **Desktop media keys, Previous, shortcuts, thumbnails and stale panels.** MediaSession is the
+  single authoritative transport path (DOM fallback suppressed to avoid double invocation), the
+  Previous command resets the real audio element past 3 s, Space/q/u refuse modifiers, repeats
+  and IME composition while DOM media-key fallback still works through an open modal, thumbnail
+  double-click plays instead of toggling off, `EnrichmentPanel` is keyed and ignores stale entity
+  responses, and the collapsed-sidebar toast offset matches `space.6`. Tests listed in Added.
+- **`Space` now works as play/pause when a button or link has focus.** The shell keyboard handler
+  used to return early for any target inside `button, a`, so a focused player, nav or toolbar
+  control swallowed the shortcut; the extracted `lib/keyboard.ts` decision gives `Space` to the
+  transport except on text fields and prevents the focused control from being activated. See the
+  Added entry above for the media keys.
 
 - **2026-12-20 persistence, documentation and architecture audit (17 findings, 1 refuted).** Six
   finder agents across three axes reported 18 findings; each faced three adversarial refuters

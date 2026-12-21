@@ -18,7 +18,7 @@ import {
 import type { Collection, Playlist, ServerStats } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { canSearch, canViewStats } from '../lib/capabilities';
-import { formatCount, hostOf, plural } from '../lib/format';
+import { formatCount } from '../lib/format';
 import { useSessionState } from '../lib/session';
 import { hasRecommendations } from '../lib/recommendations';
 import { useUploadActiveCount } from '../hooks/useUploads';
@@ -110,7 +110,6 @@ export function Sidebar(): ReactNode {
 
   const needsReview = collections.data?.items.find((collection) => collection.slug === 'needs-review');
   const recommendations = hasRecommendations(session?.serverInfo ?? undefined);
-  const online = stats.isSuccess;
   const trackCount = stats.data?.trackCount ?? 0;
 
   return (
@@ -178,19 +177,6 @@ export function Sidebar(): ReactNode {
         <NavItem to="/stats" icon={<ChartNoAxesColumn className="icon" />} label="Stats" />
       ) : null}
       <NavItem to="/settings" icon={<Settings className="icon" />} label="Settings" />
-
-      <button type="button" className="library-badge" onClick={() => navigate('/settings')}>
-        <span className={cx('status-dot', online ? 'is-online' : 'is-offline')} aria-hidden />
-        <span className="library-text">
-          <span className="library-host">
-            {session?.serverInfo?.name ?? hostOf(session?.serverUrl ?? null)}
-          </span>
-          <span className="library-meta t-numeric-md">
-            {session?.serverInfo ? `v${session.serverInfo.version} · ` : ''}
-            {plural(trackCount, 'track')} · {online ? 'online' : 'offline'}
-          </span>
-        </span>
-      </button>
 
       {creating ? (
         <PlaylistDialog

@@ -29,8 +29,9 @@ Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
    refresh token in the body; `/auth/refresh` is authenticated by that token alone. `GET /metrics`
    is outside the JSON contract and requires `METRICS_TOKEN` (§10). Routes the contract marks
    `x-berry-milestone: M3` answer `404 not_found` in v1 ([API §12](api/API.md)).
-2. Every path read or written came from `resolveLibraryPath()` (§6.1); a source test asserts no
-   other module joins user input onto a data root.
+2. Every library path read or written came from `resolveLibraryPath()` (§6.1); inbox and derived
+   paths are built from server ids/digests under their roots, never user strings, and a source test
+   asserts no other module joins user input onto a data root.
 3. No password, token, `JWT_SECRET`, `Authorization` header, or refresh value reaches a log, an
    error body, or a crash report.
 4. Defaults are closed: metrics off, crash reporting off, CORS allow-list empty, Postgres
@@ -112,10 +113,10 @@ flowchart LR
 | B2 proxy ↔ api | HTTP on the compose net | trusted transport, **not** identity | `TRUST_PROXY` pinned to the proxy CIDR (§7.3) |
 | B3 api/worker ↔ postgres | SQL | **trusted** | Port never published, `internal: true` network |
 | B4 api/worker ↔ volume | `fs` syscalls | trusted code, **untrusted content** | §6.1, `O_NOFOLLOW`, no shell |
-| B5 worker ↔ third parties | outbound HTTPS | **untrusted response** | Opt-in, host allow-list, private-IP guard (§6.6) |
+| B5 api ↔ third parties | outbound HTTPS | **untrusted response** | Opt-in, host allow-list, public-IP guard (§6.6) |
 
 B4 is the boundary usually assumed safe and is not: paths and bytes are different trust domains,
-and both are attacker-influenced. B5 (worker to third-party APIs) is left out of the diagram to
+and both are attacker-influenced. B5 (API to third-party APIs) is left out of the diagram to
 keep it readable; it is drawn in words in §6.6.
 
 ### 3.2 STRIDE over the main flows
@@ -147,7 +148,7 @@ keep it readable; it is drawn in words in §6.6.
 | 21 | Delete | Destructive delete by a stolen session, no undo | T/R | Same auth as edits; deletion logged with `sha256` and relative path; recovery is the backup | §13 R6 |
 | 22 | Scan | `LIBRARY_SCAN_ROOTS` pointing at `/`, `/proc`, `/etc` | I | Parsed and consumed by no code path in v1: there is no scan trigger, and the manual rescan takes `--path`, which must stay inside `data/library` | `packages/config/src/index.ts`, `apps/api/src/cli.ts`, `apps/worker/src/import.ts` |
 | 23 | Scan | Symlink farm exfiltrating host files | I | Walker uses `lstat`, never follows, counts skips; only allow-listed extensions opened | `apps/worker/src/import.ts` |
-| 24 | Enrichment | SSRF via cover URL or redirect | I | No outbound enrichment exists in v1: `features.externalEnrichment` is `false` and `enrichment.musicbrainz` is never advertised | `apps/api/src/routes/server.ts` |
+| 24 | Enrichment | SSRF via cover URL or redirect | I | Default-off (`ENABLE_ENRICHMENT=false`; `ENRICHMENT_CONTACT` required to enable); `createSafeEnrichmentHttpClient` in `apps/api/src/lib/enrichment.ts` enforces HTTPS, exact host allow-list, public DNS/IP on every hop, at most 2 revalidated redirects, 5 s timeout, 10 MiB cap, 1 req/s and sends only stored entity names; routes in `apps/api/src/routes/enrichment.ts` answer 404 while disabled; no cover image download exists | `apps/api/src/lib/enrichment.ts`, `apps/api/src/routes/enrichment.ts`, `packages/config/src/index.ts` |
 | 25 | Any | CSRF | S | **Not applicable**: no cookies, no ambient credential; a cross-origin form cannot set `Authorization`, JSON needs a preflight the allow-list rejects | §7.2 |
 | 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; the desktop client does not use CORS | §7.2 |
 | 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, size-bounded json-file rotation | §7.6, §10 |
@@ -324,6 +325,11 @@ one place to look, and the contract wins if the two drift.
 | `GET /search` | 120 | 1 min | account | query cost |
 | `GET /library/organise/plan` | 30 | 1 min | account | planning is a full-library read per call |
 | `POST /library/organise/apply` | 6 | 1 min | account | a retry loop queueing sweeps of the same library |
+| `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account | outbound MusicBrainz lookups (also serialized at 1 req/s) |
+
+The three enrich routes share one 10/min per-account bucket; with `ENABLE_ENRICHMENT=false` the
+flag is checked before that bucket, so every call answers 404 `not_found` with
+`details.reason: enrichment_disabled` and spends no quota.
 
 `POST /auth/refresh` is keyed on the token family (`refresh-family:<family_id>`), resolved from
 `refresh_tokens.token_hash` before the attempt is spent. A token that matches no row has no family
@@ -540,32 +546,107 @@ scan (36 MP) is over it and loses its cover. Tests: SEC-23 in
 `apps/api/test/security/cover-bomb.test.ts` (end to end through the API, with the RSS bound) and the
 16 MP boundary in `apps/worker/test/metadata-cover.test.ts`.
 
-`ffmpeg` (M4 transcodes and analysis decodes, cover fallback), no exceptions:
-- `spawn(ffmpegBin, argv, { shell: false, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000,
-  killSignal: 'SIGKILL', env: { PATH }, cwd: tmpDir })`. Never `exec`, never a template string.
-- Input is always the absolute path from `resolveLibraryPath()`. Starting with `/` means it cannot
-  be parsed as an option: no `-i` payload injection, no format override.
+`ffmpeg` (import validation and FLAC repair, M4 transcodes and analysis decodes, cover fallback),
+no exceptions:
+- `spawn(ffmpegBin, argv, { shell: false, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH },
+  cwd: tmpDir })` with our own wall-clock SIGKILL timer (120 s default), never `exec`, never a
+  template string. The import-integrity spawn (`runFfmpegHardened`) uses the same contract and an
+  explicit `timedOut` flag set only when its own timer fires; an external signal kill keeps
+  `timedOut: false` and the signal.
+- Inputs are absolute paths: library decodes and transcodes pass the path from
+  `resolveLibraryPath()`; import validation/repair reads the assembled absolute path under
+  `data/inbox/<uploadId>/`. Starting with `/` means it cannot be parsed as an option: no `-i`
+  payload injection, no format override.
 - Fixed prefix `-nostdin -hide_banner -loglevel error -nostats -protocol_whitelist file`. The
   whitelist removes `http`, `tcp`, `concat`, `gopher`, so a crafted container cannot make ffmpeg
   open a URL.
-- Demuxer taken from our own detection (`-f flac`), output capped with `-t 14400`, `-threads 1`
-  (`MEDIA_THREADS`, default 1).
-- Transcode jobs run at worker concurrency 1 so a Pi 5 cannot be pinned by four jobs.
-- Output only inside `derived/transcode/{sha256}/`: ffmpeg writes `.part-{uuid}` and
+- Demuxer taken from our own detection (`-f flac`), never the filename extension. Transcodes and
+  analysis cap with `-t` (`maxTrackDurationSec`/300 s) and `-threads <MEDIA_THREADS>` (default 1).
+- Import integrity (ADR-0025) uses `runFfmpegHardened` in `apps/worker/src/audio-integrity.ts`:
+  validation passes `-xerror`, `-protocol_whitelist file`, a demuxer from our own detection
+  (`integrityDemuxer`), decoder `-threads <MEDIA_THREADS>` and `-t <maxTrackDurationSec>` before
+  `-i`, and `-map 0:a:0 -f null -`. The only repair is a lossless FLAC re-encode (`-map 0
+  -map_metadata 0 -c:a flac -c:v copy`) with the same decoder caps before `-i` and encoder
+  `-threads <MEDIA_THREADS>` after `-c:a flac`, written to a temporary `.repaired-<uuid>.flac`
+  beside the staged upload in `data/inbox/<uploadId>/`, re-validated with the capped decode check,
+  then moved into `library/` by normal indexing; any failure removes the temporary file. Before
+  ffmpeg, `preflightTrackLimits` (metadata with `skipCovers`) rejects over-limit duration, sample
+  rate (> 768 kHz) or channels (> 8) as non-retryable `import_failed` (`track_too_long`,
+  `sample_rate_too_high`, `channels_unsupported`) without spawning; unparseable metadata is
+  ignored so corrupt files still validate/repair, and a metadata read timeout stays retryable
+  `parse_timeout`.
+- Infrastructure classification: spawn errors (including `ENOENT`), validation/repair/recheck
+  timeouts (`ETIMEDOUT` from our timer), external signal kills (including `SIGKILL`), ffmpeg
+  infrastructure stderr markers (`ENOSPC`, `EACCES`, `EROFS`, `EIO`, `ENOMEM`, `EMFILE`) and
+  failed `stat`/SHA-256 reads with a non-`ENOENT` filesystem error throw `IntegrityUnavailableError`
+  and retry as `import_failed`, never `file_damaged`. A validation timeout or signal kill never
+  triggers repair; `DamagedFileError` is only an actual input decode/encode failure or a missing or
+  empty repaired output with no infrastructure code.
+- Transcode jobs run at `batchSize: 1`; imports can run up to `WORKER_CONCURRENCY` (max 4)
+  concurrently, each ffmpeg process capped by `MEDIA_THREADS` and `maxTrackDurationSec`. Keep
+  `MEDIA_THREADS=1` on a Pi 5.
+- Transcode output only inside `derived/transcode/{sha256}/`: ffmpeg writes `.part-{uuid}` and
   the worker `rename()`s it over the profile name, so a half-written file is never visible and
   nothing ever writes into `library/`. The analysis decode uses the same invocation shape with
-  `-t 300` and a 1 MiB margin over the 300 s × 44.1 kHz × 4 B PCM ceiling
-  (`apps/worker/src/features/decode.ts`).
+  `-t 300`, writes to stdout (no output file) and enforces a 1 MiB margin over the 300 s ×
+  44.1 kHz × 4 B PCM ceiling (`apps/worker/src/features/decode.ts`).
 
 ### 6.6 Outbound requests
 
-`ENABLE_ENRICHMENT=false` by default. When enabled: HTTPS only; host in `["musicbrainz.org",
-"coverartarchive.org"]`; the resolved address must not be private, loopback, link-local, CGNAT, or
-ULA (checked on every hop, max 2 redirects); 5 s timeout; 10 MiB cap; `User-Agent: BerryDisco/<version>
-(<contact>)` as MusicBrainz requires; 1 request/second. Only the artist/album/title strings the user
-selected are sent. `LIBRARY_SCAN_ROOTS` needs no such machinery because those are **paths, never
-URLs**: absolute, existing, under a mounted volume, not `/`, `/proc`, `/sys`, `/dev`, and not a
-parent of the database directory. A bad root is a fatal config error at boot.
+The server's only outbound HTTP is opt-in MusicBrainz enrichment (ADR-0024), implemented in
+`apps/api/src/lib/enrichment.ts` and mounted by `apps/api/src/routes/enrichment.ts`.
+`ENABLE_ENRICHMENT=false` by default; setting it true requires a non-empty, non-placeholder,
+single-line printable-ASCII (bytes `0x20`–`0x7E`, no CR/LF/control/non-ASCII)
+`ENRICHMENT_CONTACT` of at most 200 characters after trim, or `packages/config/src/index.ts`
+refuses to boot. With the flag off, the `enrichment.musicbrainz` capability is absent, the
+required boolean `features.externalEnrichment` is `false`, and the three enrich routes answer
+404 `not_found` with `details.reason: enrichment_disabled`. The flag is checked before the shared
+10/min per-account bucket, so a disabled server answers 404 to every call without spending quota.
+
+When enabled, every request goes through `createSafeEnrichmentHttpClient()`:
+- HTTPS only; URL credentials and any port other than the default 443 are refused
+  (`validateEnrichmentUrl()`).
+- Exact host allow-list: `musicbrainz.org` and `coverartarchive.org` (`ENRICHMENT_ALLOWED_HOSTS`).
+- DNS is resolved for every hop and every resolved address must be globally routable
+  (`resolvePublicAddress()` / `isPublicIpAddress()`): IPv4 excludes private, loopback,
+  link-local, CGNAT, unspecified and reserved ranges; IPv6 permits only global unicast
+  `2000::/3` and rejects special-use sub-ranges (`2001::/23` including Teredo, benchmarking and
+  ORCHID, `2001:db8::/32`, `2002::/16` 6to4, `3fff::/20`) and everything outside `2000::/3` (NAT64
+  `64:ff9b::/96` and `64:ff9b:1::/48`, SRv6 `5f00::/16`, discard `100::/64`, ULA, link-local,
+  multicast, IPv4-mapped and IPv4-compatible forms). The socket connects to the validated address
+  while SNI and the Host header use the allow-listed hostname, so there is no second lookup and no
+  rebinding window.
+- At most 2 redirects (`ENRICHMENT_MAX_REDIRECTS`), each hop revalidated for scheme, credentials,
+  host and address.
+- 5 s timeout (`ENRICHMENT_TIMEOUT_MS`), 10 MiB response cap (`ENRICHMENT_MAX_RESPONSE_BYTES`,
+  enforced on `Content-Length` and streamed bytes) and a serialized 1 request/second limiter shared
+  globally (`SerializedRateLimiter`); the three HTTP routes share a 10/min per-account bucket (§5.3).
+- `User-Agent: BerryDisco/<version> (<contact>)` (`musicBrainzUserAgent()`), as MusicBrainz
+  requires.
+- Response data is validated at the boundary: MusicBrainz identifiers (records and search result
+  ids) must be UUIDs and a track's `lengthMs` becomes a non-negative safe integer or `null`;
+  malformed upstream data is `invalid_response` → 503 `service_unavailable`, never persisted.
+- Only the selected entity's stored names are sent (`getArtistEnrichmentSource()`,
+  `getAlbumEnrichmentSource()` and `getTrackEnrichmentSource()` in
+  `apps/api/src/repositories/enrichment.ts`): an artist's stored name; an album's stored title and
+  credited artist; a track's stored title and credited artist (falling back to the album artist
+  when there is no track credit, and sending no album title). No audio, file path, library id or
+  listening history. Cover art images are not downloaded in this slice; only MusicBrainz `ws/2`
+  JSON lookups are made.
+
+Tests: `apps/api/test/security/enrichment-ssrf.test.ts` pins the scheme, host, port and credential
+refusals, every blocked address family (including NAT64/6to4/Teredo/benchmarking/ORCHID/3fff/5f00),
+per-hop DNS, redirect and timeout/size limits and the default-off capability/feature and 11-call
+404s; `apps/api/test/integration/enrichment.test.ts` pins the capability gate, the three routes,
+the shared 10/min bucket (429 `rate_limited` + `Retry-After`), the in-flight delete race (404,
+no cache row), deletion cleanup and the `metadata_enrichments` cache read and write;
+`apps/api/src/lib/enrichment.test.ts` pins mapping, UUID/`lengthMs` validation, IPv6 special-use
+refusals and client limits; `apps/api/src/repositories/enrichment.test.ts` pins `fetched_at`
+authority over the payload timestamp.
+
+`LIBRARY_SCAN_ROOTS` needs no such machinery because those are **paths, never URLs**: absolute,
+existing, under a mounted volume, not `/`, `/proc`, `/sys`, `/dev`, and not a parent of the
+database directory. A bad root is a fatal config error at boot.
 
 ## 7. HTTP surface hardening
 
@@ -746,10 +827,14 @@ leaked too.
   (`packages/config/src/config.test.ts`), so "enabled but open" is not a reachable state.
 - **What leaves the device by default:** the login request and library, stream and playback requests
   to the user's own server. Nothing else, and no exception for "anonymous usage statistics".
-- **MusicBrainz / Cover Art Archive enrichment** ([ADR-0006](adr/0006-metadata-and-classification.md))
-  is opt-in per action, strictly outbound, and visibly so: the UI states that artist, album and
-  title are sent to a public service, because a query string is itself a disclosure of taste. Never
-  bulk, never in the background.
+- **MusicBrainz enrichment** ([ADR-0006](adr/0006-metadata-and-classification.md),
+  [ADR-0024](adr/0024-metadata-enrichment.md)) is opt-in per action and off by default
+  (`ENABLE_ENRICHMENT=false`). The button label is the visible disclosure — `Fetch from
+  MusicBrainz`, or `Refresh from MusicBrainz` once a cache row exists — because a query string is
+  itself a disclosure of taste. A lookup sends only the selected entity's stored names — an
+  artist's name; an album's title and credited artist; a track's title and credited artist (no
+  album title) — to MusicBrainz through the guarded client (§6.6); it never runs at import, never
+  in the background and never in bulk, and no Cover Art Archive image is downloaded in this slice.
 - **Play history is the most sensitive table.** It never appears in `/server/info`, never goes to a
   third party, and never ships in a bug-report bundle: a support request asks for logs, not a dump.
 - **Logs and PII.** The container runtime's `json-file` driver rotates the API and worker logs
@@ -789,9 +874,11 @@ Items 1–7 are mandatory before the first public exposure.
 9. **Non-root container with `no-new-privileges`** (§9). Verify: `docker compose exec api id` shows
    uid 10001.
 10. **No docker socket in any container.** Verify: `docker compose config | grep -c docker.sock` → `0`.
-11. **Disable what you do not use:** keep `METRICS_ENABLED=false` (the default) and enrichment
-    absent (it is not implemented; §6.6 is the contract for when it lands), and set
-    `BERRYDISCO_CLI_DISABLED=1` if recovery should go through `psql`.
+11. **Disable what you do not use:** keep `METRICS_ENABLED=false` (the default) and
+    `ENABLE_ENRICHMENT=false` (the default); enabling enrichment requires a non-empty,
+    non-placeholder, single-line printable-ASCII `ENRICHMENT_CONTACT` of at most 200 characters
+    after trim (§6.6), and the server refuses to boot without one. Set `BERRYDISCO_CLI_DISABLED=1`
+    if recovery should go through `psql`.
 12. **`TRUST_PROXY` = compose CIDR**, not `true` (§7.3).
 13. **Update cadence:** dependencies monthly, Electron/Chromium security releases within 14 days
     (§9), Postgres minors with the monthly rebuild.
@@ -835,7 +922,7 @@ Items 1–7 are mandatory before the first public exposure.
 | R7 | HS256 plus a shared secret means replicas must share `JWT_SECRET` | One container by design ([ADR-0004](adr/0004-single-user-auth.md)) | Documented constraint; RS256/EdDSA if horizontal scaling ever arrives |
 | R8 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when no real keyring backend is available (`TokenStore.init`, §4.1 E10) |
 | R9 | `ffmpeg`, `music-metadata`, `sharp` have a CVE history | No pure-TypeScript stack decodes these formats correctly | Worker-only parsing, pins, timeouts, memory caps, non-root, read-only rootfs, monthly rebuilds |
-| R10 | Enrichment discloses taste to MusicBrainz when enabled | The only way to get accurate metadata for untagged files | Off by default, per-import opt-in, explicit disclosure, host allow-list |
+| R10 | Enrichment discloses taste to MusicBrainz when enabled | The only way to get accurate metadata for untagged files | Off by default, per-action opt-in, explicit disclosure in the button label, host allow-list, outbound guard (§6.6) |
 | R11 | No WAF: a malformed flood can degrade the server | Another service to operate, and a WAF is bypassable | Edge rate limiting, CrowdSec, small surface, cheap-to-reject parsing |
 | R12 | An authenticated client can fill the disk with 2 GiB uploads | It could also delete the library; the account is the boundary | Per-device concurrency cap, inbox GC, configurable ceiling, disk monitoring |
 | R13 | Access tokens carry no `iss` claim | Not needed for one issuer, and adding it forces a re-login | `aud` plus pinned `alg`; add `iss` if a second issuer ever exists |

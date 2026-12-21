@@ -3,6 +3,12 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { useFileDrop, UploadsProvider } from './hooks/useUploads';
 import { useUploadSkips } from './hooks/useUploadSkips';
+import {
+  isTextInputTarget,
+  letterShortcutForEvent,
+  mediaShortcutForEvent,
+  shortcutForEvent,
+} from './lib/keyboard';
 import { useAutoUpdateSync, useSessionState } from './lib/session';
 import { usePlayer } from './store/player';
 import { useUi } from './store/ui';
@@ -31,15 +37,83 @@ import { OrganisePage } from './pages/OrganisePage';
 import { ForYouPage } from './pages/ForYouPage';
 import { SettingsPage } from './pages/SettingsPage';
 
-function isTextTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName.toLowerCase();
-  return (
-    tag === 'input' ||
-    tag === 'textarea' ||
-    tag === 'select' ||
-    target.isContentEditable
-  );
+function hasMediaSession(): boolean {
+  return typeof navigator !== 'undefined' && Boolean(navigator.mediaSession);
+}
+
+/**
+ * Global shell shortcuts (`design/DESIGN.md` §6.1), exported so the modal guard, modifier
+ * guards and media-key fallback are testable without mounting every route.
+ */
+export function useShellShortcuts(): void {
+  const toggle = usePlayer((state) => state.toggle);
+  const setPlaying = usePlayer((state) => state.setPlaying);
+  const next = usePlayer((state) => state.next);
+  const previous = usePlayer((state) => state.previous);
+  const toggleUpload = useUi((state) => state.toggleUpload);
+  const openQueue = useUi((state) => state.openQueue);
+  const closePanel = useUi((state) => state.closePanel);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const media = mediaShortcutForEvent(event);
+      if (media !== null) {
+        // MediaSession handlers in PlayerBar are the authoritative hardware-key path; a
+        // Chromium/Windows key press can also deliver a DOM keydown, which must not run the
+        // transport a second time. Keep the DOM path as the fallback where MediaSession is
+        // absent, including while a modal is open.
+        if (hasMediaSession()) return;
+        event.preventDefault();
+        if (media === 'toggle') toggle();
+        else if (media === 'next') next();
+        else if (media === 'previous') previous();
+        else setPlaying(false);
+        return;
+      }
+      if (document.querySelector('.modal-scrim')) return;
+      const shortcut = shortcutForEvent(event);
+      // Space must never activate a focused button or link; preventDefault even on a
+      // repeated key so holding it cannot click the control under the caret.
+      const spaceEligible =
+        event.code === 'Space' &&
+        !isTextInputTarget(event.target) &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.isComposing;
+      if (spaceEligible || shortcut !== null) event.preventDefault();
+      if (shortcut === 'toggle') {
+        toggle();
+        return;
+      }
+      if (shortcut === 'next') {
+        next();
+        return;
+      }
+      if (shortcut === 'previous') {
+        previous();
+        return;
+      }
+      if (shortcut === 'stop') {
+        setPlaying(false);
+        return;
+      }
+      const letter = letterShortcutForEvent(event);
+      if (letter === 'queue') {
+        openQueue();
+        return;
+      }
+      if (letter === 'upload') {
+        toggleUpload();
+        return;
+      }
+      if (isTextInputTarget(event.target) || event.isComposing || event.altKey || event.metaKey) return;
+      if (event.key === 'Escape') closePanel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closePanel, next, openQueue, previous, setPlaying, toggle, toggleUpload]);
 }
 
 function Shell(): ReactNode {
@@ -47,10 +121,7 @@ function Shell(): ReactNode {
   // Files the picker refused: one line per selection, never a failed row each.
   useUploadSkips();
   useAutoUpdateSync();
-  const toggle = usePlayer((state) => state.toggle);
-  const toggleUpload = useUi((state) => state.toggleUpload);
-  const openQueue = useUi((state) => state.openQueue);
-  const closePanel = useUi((state) => state.closePanel);
+  useShellShortcuts();
 
   // Built once: a drawer opening, a queue panel or a toast must not re-create the route
   // tree. <Routes> subscribes to the router itself, so navigation still works.
@@ -91,31 +162,6 @@ function Shell(): ReactNode {
     ),
     [],
   );
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (isTextTarget(event.target) || event.altKey || event.metaKey) return;
-      if (document.querySelector('.modal-scrim')) return;
-      if (event.code === 'Space') {
-        const target = event.target;
-        if (target instanceof HTMLElement && target.closest('button, a')) return;
-        event.preventDefault();
-        toggle();
-        return;
-      }
-      if (event.key === 'q' || event.key === 'Q') {
-        openQueue();
-        return;
-      }
-      if (event.key === 'u' || event.key === 'U') {
-        toggleUpload();
-        return;
-      }
-      if (event.key === 'Escape') closePanel();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closePanel, openQueue, toggle, toggleUpload]);
 
   return (
     <div className="app">

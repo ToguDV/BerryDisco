@@ -5,11 +5,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Album, Artist, ServerInfo, SessionState, Track } from '@berrydisco/contracts';
 
-const api = vi.hoisted(() => ({ get: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), request: vi.fn() }));
 const sessionHolder = vi.hoisted(() => ({ current: undefined as SessionState | undefined }));
 
 vi.mock('../lib/api', () => ({
   get: api.get,
+  request: api.request,
   queryString: (params: Record<string, string | number | boolean | null | undefined>) => {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
@@ -93,12 +94,18 @@ const albumFixture: Album = {
   hasCover: false,
 };
 
-function serverInfo(recommendations: boolean): ServerInfo {
+type EnrichmentGate = 'off' | 'capability-only' | 'feature-only' | 'on';
+
+function serverInfo(recommendations: boolean, enrichment: EnrichmentGate = 'off'): ServerInfo {
+  const capabilities = [
+    ...(recommendations ? ['recommendations'] : []),
+    ...(enrichment === 'on' || enrichment === 'capability-only' ? ['enrichment.musicbrainz'] : []),
+  ];
   return {
     name: 'BerryDisco',
     version: '0.1.1',
     apiVersion: 'v1',
-    capabilities: recommendations ? ['recommendations'] : [],
+    capabilities,
     limits: { maxUploadBytes: 1, allowedCodecs: [], maxTrackDurationSec: 1 },
     features: {
       uploadResume: true,
@@ -110,7 +117,7 @@ function serverInfo(recommendations: boolean): ServerInfo {
       search: false,
       statsDetail: false,
       multiDeviceResume: false,
-      externalEnrichment: false,
+      externalEnrichment: enrichment === 'on' || enrichment === 'feature-only',
       recommendations: false,
       totp: false,
     },
@@ -122,12 +129,12 @@ let radioImpl: () => Promise<unknown> = async () => ({
 });
 let artistImpl: () => Promise<unknown> = async () => artistFixture;
 
-function renderArtist(recommendations: boolean) {
+function renderArtist(recommendations: boolean, enrichment: EnrichmentGate = 'off') {
   sessionHolder.current = {
     signedIn: true,
     serverUrl: 'http://localhost:4310',
     user: null,
-    serverInfo: serverInfo(recommendations),
+    serverInfo: serverInfo(recommendations, enrichment),
     deviceId: 'device-1',
     encryptionAvailable: true,
     mediaBaseUrl: null,
@@ -148,6 +155,7 @@ function renderArtist(recommendations: boolean) {
 
 beforeEach(() => {
   api.get.mockReset();
+  api.request.mockReset();
   usePlayer.getState().clearQueue();
   radioImpl = async () => ({ items: [{ track: track('t-2'), reason: 'similar_to' }] });
   artistImpl = async () => artistFixture;
@@ -207,5 +215,25 @@ describe('ArtistPage radio', () => {
 
     expect(await screen.findByText('That item is no longer in your library.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+});
+
+describe('ArtistPage enrichment gating', () => {
+  it('shows Fetch from MusicBrainz when capability and externalEnrichment are on', async () => {
+    renderArtist(false, 'on');
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fetch from MusicBrainz' })).toBeTruthy();
+  });
+
+  it('hides the enrichment action when the feature flag is off', async () => {
+    renderArtist(false, 'capability-only');
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fetch from MusicBrainz' })).toBeNull();
+  });
+
+  it('hides the enrichment action when the capability is absent', async () => {
+    renderArtist(false, 'feature-only');
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fetch from MusicBrainz' })).toBeNull();
   });
 });

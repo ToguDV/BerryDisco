@@ -1,4 +1,4 @@
-import type { SmartRules, Track, TrackQuery } from '@berrydisco/contracts';
+import type { SmartRules, Track, TrackEnrichment, TrackQuery } from '@berrydisco/contracts';
 import type { Sql, SqlFragment, Tx } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
 import { cleanDisplayName, normalizeNameKey, resolveLibraryPath, sortName } from '@berrydisco/fs';
@@ -8,6 +8,7 @@ import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { iso, requiredIso } from '../lib/time.js';
 import { inTransaction } from '../lib/tx.js';
+import { decodeStoredEnrichment } from './enrichment.js';
 
 type Fragment = SqlFragment;
 
@@ -43,6 +44,8 @@ export interface RawTrackRow {
   updated_at: Date | string;
   cover_sha256: string | null;
   sort_value?: string | number | Date | null;
+  enrichment_payload?: unknown;
+  enrichment_fetched_at?: Date | string | null;
 }
 
 export interface TrackPage {
@@ -121,6 +124,16 @@ export function mapTrack(row: RawTrackRow): Track {
     addedAt: requiredIso(row.added_at),
     updatedAt: requiredIso(row.updated_at),
     hasCover: Boolean(row.cover_sha256),
+  };
+}
+
+function mapTrackDetail(row: RawTrackRow): Track {
+  return {
+    ...mapTrack(row),
+    enrichment: decodeStoredEnrichment<TrackEnrichment>(
+      row.enrichment_payload,
+      row.enrichment_fetched_at,
+    ),
   };
 }
 
@@ -264,12 +277,15 @@ export async function listTracks(sql: Sql, filters: TrackFilters): Promise<Track
 
 export async function getTrack(sql: Sql, id: string): Promise<Track | null> {
   const rows = await sql<RawTrackRow[]>`
-    SELECT ${SELECT_TRACK(sql)}, NULL AS sort_value
+    SELECT ${SELECT_TRACK(sql)}, NULL AS sort_value,
+           me.payload AS enrichment_payload, me.fetched_at AS enrichment_fetched_at
     ${FROM_TRACK(sql)}
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'track' AND me.entity_id = t.id
     WHERE t.id = ${id}
     LIMIT 1
   `;
-  return rows[0] ? mapTrack(rows[0]) : null;
+  return rows[0] ? mapTrackDetail(rows[0]) : null;
 }
 
 export async function requireTrack(sql: Sql, id: string): Promise<Track> {
@@ -430,7 +446,14 @@ export async function patchTrack(
         SELECT count(*)::text AS count FROM tracks WHERE album_id = ${current.album_id}
       `;
       if (Number(remaining[0]?.count ?? 0) === 0) {
+        // Delete the entity before its enrichment row: a concurrent enrich holds a KEY SHARE
+        // lock on the album until its upsert commits, so the album delete waits and the
+        // enrichment delete after it sees and removes that row.
         await tx`DELETE FROM albums WHERE id = ${current.album_id}`;
+        await tx`
+          DELETE FROM metadata_enrichments
+          WHERE entity_type = 'album' AND entity_id = ${current.album_id}
+        `;
       }
     }
 
@@ -468,12 +491,17 @@ async function refreshSearchDoc(
 }
 
 async function deleteTrackRowsTx(tx: Sql, id: string, albumId: string): Promise<void> {
+  // Delete entity rows before their cache rows: a concurrent enrich holds FOR KEY SHARE on the
+  // entity until its upsert commits, so the enrichment delete after it sees that row and removes
+  // it instead of allowing a late orphan.
   await tx`DELETE FROM tracks WHERE id = ${id}`;
+  await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'track' AND entity_id = ${id}`;
   const remaining = await tx<{ count: string }[]>`
     SELECT count(*)::text AS count FROM tracks WHERE album_id = ${albumId}
   `;
   if (Number(remaining[0]?.count ?? 0) === 0) {
     await tx`DELETE FROM albums WHERE id = ${albumId}`;
+    await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'album' AND entity_id = ${albumId}`;
   }
 }
 

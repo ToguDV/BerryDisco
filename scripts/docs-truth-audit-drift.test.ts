@@ -48,14 +48,23 @@ interface OpenApiDoc {
       Error?: {
         properties?: { error?: { properties?: { code?: { enum?: string[] } } } };
       };
+      ImportError?: {
+        properties?: { code?: { enum?: string[] } };
+      };
     };
   };
 }
 
 const openapi = parse(read('docs/api/openapi.yaml')) as OpenApiDoc;
-const errorCodes = new Set(
+const topLevelErrorCodes = new Set(
   openapi.components?.schemas?.Error?.properties?.error?.properties?.code?.enum ?? [],
 );
+// Import jobs carry their own closed failure enum (`ImportError.code`); `file_damaged` is valid
+// there while not being a top-level `Error.code`, so PRODUCT_SPEC §7 may name codes from either.
+const importErrorCodes = new Set(
+  openapi.components?.schemas?.ImportError?.properties?.code?.enum ?? [],
+);
+const errorCodes = new Set([...topLevelErrorCodes, ...importErrorCodes]);
 
 const snapshot = JSON.parse(read('packages/db/src/schema-snapshot.json')) as {
   tables: { name: string; columns: { name: string }[] }[];
@@ -69,8 +78,9 @@ describe('docs truth: PRODUCT_SPEC names only contract error codes (DOC-B1)', ()
   const section7 = /^## 7\. [\s\S]*?(?=^## 8\. )/m.exec(productSpec)?.[0] ?? '';
 
   it('reads the Error.code enum from the contract', () => {
-    expect(errorCodes.size).toBeGreaterThanOrEqual(10);
-    expect(errorCodes.has('invalid_grant')).toBe(true);
+    expect(topLevelErrorCodes.size).toBeGreaterThanOrEqual(10);
+    expect(topLevelErrorCodes.has('invalid_grant')).toBe(true);
+    expect(importErrorCodes.has('file_damaged')).toBe(true);
     expect(section7.length).toBeGreaterThan(2000);
   });
 

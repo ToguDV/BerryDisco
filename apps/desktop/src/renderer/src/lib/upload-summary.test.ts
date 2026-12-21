@@ -66,9 +66,10 @@ describe('the upload summary', () => {
       row({ id: 'c', status: 'failed', errorCode: 'path_outside_library' }),
       row({ id: 'd', status: 'failed', errorCode: null }),
       row({ id: 'e', status: 'done', errorCode: 'checksum_mismatch' }),
+      row({ id: 'f', status: 'failed', errorCode: 'file_damaged' }),
     ]);
 
-    expect(summary.failedCount).toBe(4);
+    expect(summary.failedCount).toBe(5);
     expect(summary.retryableIds).toEqual(['a', 'b']);
   });
 

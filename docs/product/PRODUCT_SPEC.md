@@ -127,7 +127,7 @@ M0 is this documentation set; it ships nothing executable.
 | **M0 — Documentation** | Product spec, roadmap, architecture, ADRs, API contract, design system, ops/security/QA docs, mockups | Everything executable |
 | **M1 — Backend MVP** | Fastify API + worker + Postgres in Compose; auth (account seeded from env at boot); upload → import pipeline; library read API (tracks/albums/artists/genres); playlists and smart collections (CRUD, item order, rule evaluation); Range streaming; play-event ingestion (no stats surface yet); CLI for password reset and library rescan; frozen `/api/v1` contract | The client (M2), text search (M3), stats surfaces (M3), transcoding (M4) |
 | **M2 — Client MVP** | The Electron desktop client: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue, playlist create/reorder and smart-collection rules form, batched play-event capture | Auto-update (M3), search (M3), stats surfaces (M3) |
-| **M3 — Library UX** | Text search, play stats surfaces, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume between desktop installs | Audio analysis (M4), transcoding (M4), recommendations (M4) |
+| **M3 — Library UX** | Text search, play stats surfaces, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume between desktop installs; owner-requested post-1.0 slices shipped 2026-12-14: opt-in MusicBrainz metadata enrichment ([ADR-0024](../adr/0024-metadata-enrichment.md)) and upload-integrity validation with silent FLAC repair ([ADR-0025](../adr/0025-import-integrity-repair.md)) | Audio analysis (M4), transcoding (M4), recommendations (M4) |
 | **M4 — Analysis and recommendations** | Audio feature extraction (`essentia.js`), transcode cache for ALAC/APE/WMA/DSD, recommendation surfaces built on features + play history | Anything that adds a stateful service; cloud enrichment as a default |
 
 ### 6.1 Deferral register
@@ -154,7 +154,8 @@ Other documents link to this section (§6.1) or to the owning document;
 | Auto-update (Electron) | → M3, **shipped in the desktop client** (2026-12-10) | M2 shipped an installer; the update channel and the rollback story are [ADR-0022](../adr/0022-desktop-auto-update.md). Builds stay unsigned (owner exception), so an update installs only after the explicit unsigned-build dialog. |
 | Upload bandwidth cap (and client chunk tuning) | **Owner-only.** → post-1.0, **deferred by the owner** (2026-12-10) | Per-file retry shipped with the M3 upload engine: two files in flight and three attempts per network step (`UploadEngineOptions` in `apps/desktop/src/main/upload-engine.ts`, `MAX_ATTEMPTS = 3`), and the chunk size is the server's 8 MiB from the upload session, so there is no client-side chunk tuning left to do. A cap needs a specified setting — a rate, whether it is per client or per server, and what happens to a transfer already in flight — before there is anything to implement; a hard-coded client throttle would be an invented number. Nothing on the wire changes when it lands. |
 | "Organise library" (rename files to canonical tree) | → M3, **shipped in the API and the desktop client** (2026-12-10) | Renaming user files is destructive, so the action is explicit: a dry-run plan, a typed confirmation, and the server never moves files it did not upload unless the user asked for the action ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The desktop surface is the Organise page (`OrganisePage.tsx`): the dry run lists the capped plan's `from` → `to` entries and moves nothing, a zero-move plan shows `Library organised`, a failed plan or apply shows an error banner with Retry, and apply becomes available only after typing `ORGANISE` (`canApplyOrganise` in `lib/organise.ts`). The E2E journey `organise: the dry-run moves nothing and apply waits for the typed word` covers the gate. |
-| Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, optional, **not shipped** (2026-12-10) | Adds a network dependency and rate limits to import. Only justified if the "needs review" share of a real library stays above 15% after M2 dogfooding; no server advertises `enrichment.musicbrainz`. |
+| Metadata enrichment (MusicBrainz / Cover Art Archive) | → M3, **shipped opt-in** (2026-12-14) | [ADR-0024](../adr/0024-metadata-enrichment.md): off by default (`ENABLE_ENRICHMENT=false`), when off the capability `enrichment.musicbrainz` is absent and `features.externalEnrichment` is `false`; enabling requires a non-empty, non-placeholder, single-line printable-ASCII `ENRICHMENT_CONTACT` of at most 200 characters after trim. Enrichment is an explicit per-entity action (`POST /artists/{id}/enrich`, `/albums/{id}/enrich`, `/tracks/{id}/enrich`) cached in `metadata_enrichments`; nothing is fetched at import and no Cover Art Archive image is downloaded in this slice (only MusicBrainz `ws/2` JSON lookups under [SECURITY §6.6](../SECURITY.md)). |
+| Upload integrity validation and silent FLAC repair | → M3, **shipped** (2026-12-14) | [ADR-0025](../adr/0025-import-integrity-repair.md): every assembled upload runs a metadata limit preflight and a hardened `ffmpeg` decode validation before indexing, capped by `MEDIA_THREADS`/`maxTrackDurationSec`; a repairable FLAC is losslessly repaired and re-indexed with its new digest while rescan stays read-only. Unrecoverable or non-FLAC corrupt files fail as non-retryable `file_damaged`; infrastructure failures (missing binary, timeout, signal kill, filesystem error) retry as `import_failed`. |
 | TOTP second factor | → post-1.0 | Designed for in ADR-0004, disabled row shown in the UI. Single-user server behind TLS has a smaller threat surface than the work implies. |
 | Prometheus `/metrics` | → M3, **shipped opt-in** (2026-12-10) | `METRICS_ENABLED=true` plus a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Logs plus `/health/ready` are enough to operate one instance without it ([ADR-0011](../adr/0011-observability-and-backups.md)). |
 | Read-only web player (PWA) | → beyond M4 | Competes for maintenance with the desktop client for a use case it already covers, and a browser surface changes the auth and CORS boundary ([ADR-0023](../adr/0023-desktop-only-client.md)). Open question in [`../ARCHITECTURE.md`](../ARCHITECTURE.md) §12. |
@@ -233,7 +234,7 @@ source of truth.
 - **AC-07** Given a 40 MB FLAC, when the owner drops it on the upload surface, then per-file
   progress advances monotonically, the import reaches a terminal `succeeded` or `partial` within 60 s on a LAN, and the track is
   visible in the library without a manual refresh. (40 MB ≈ 6.4 s of transfer at 50 Mbit/s; the
-  rest of the budget is tag parsing, cover extraction and indexing.)
+  rest of the budget is decode validation, tag parsing, cover extraction and indexing.)
 - **AC-08** Given a folder of 120 MP3s totalling 500 MB, when it is queued, then every file has a
   visible state (`queued`, `uploading`, `importing`, `done`, `failed`), at least two uploads run
   concurrently, aggregate progress equals bytes sent over bytes expected ±2%, and quitting and
@@ -246,6 +247,12 @@ source of truth.
   any bytes, and if the limit is hit server-side anyway the response is 413 `payload_too_large`
   with `details.maxUploadBytes`; an over-long file is accepted for upload and rejected at import
   with the reason on the import record.
+
+Uploads are also validated for corruption after chunk assembly and checksum verification, before
+indexing ([ADR-0025](../adr/0025-import-integrity-repair.md)). A repairable FLAC is silently
+repaired losslessly and imported with its new digest and size; an unrecoverable or non-FLAC
+corrupt file fails as `file_damaged` (non-retryable) and the upload list shows the row as
+**Damaged** with a one-line message and no Retry.
 
 ### 7.4 Duplicate detection
 
@@ -349,6 +356,11 @@ source of truth.
   request, and the queue no longer contains them. When the owner keeps the file instead, the row
   leaves the index, no file is unlinked, and a rescan brings the track back (ADR-0019).
 
+The desktop Playlists page offers `From pattern`: presets by artist, genre, decade, format,
+recently added and most played build a smart playlist's rules with the existing closed rule
+vocabulary and the existing `POST /playlists` route. No new API endpoint or rule field exists for
+patterns.
+
 ## 8. Non-goals
 
 Hard list. Adding one is a product change requiring an ADR, not a feature request.
@@ -426,7 +438,7 @@ differentiator is not working) and **does the owner reopen the client without be
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | **AGPL-3.0 deters appliance vendors** ([ADR-0013](../adr/0013-license.md), accepted) | A NAS vendor that refuses AGPL cannot bundle the server; a hosted fork must publish its changes, which is the intent | Licensing is settled: AGPL-3.0-only for the whole repository ([`LICENSE`](../../LICENSE)). A commercial exception is negotiated with the copyright holders, never a silent relicense; revisit only if an integration becomes real. |
-| **Metadata quality** — 10% of a real library has absent or wrong tags; users blame the product | "It filed my album under Unknown Artist" is the fastest way to lose the persona | Filename fallback, metadata confidence, a "Needs review" collection, in-client `PATCH`, and genre aliases ([ADR-0006](../adr/0006-metadata-and-classification.md)). Optional MusicBrainz enrichment only if the low-confidence share stays > 15% after M2. |
+| **Metadata quality** — 10% of a real library has absent or wrong tags; users blame the product | "It filed my album under Unknown Artist" is the fastest way to lose the persona | Filename fallback, metadata confidence, a "Needs review" collection, in-client `PATCH`, and genre aliases ([ADR-0006](../adr/0006-metadata-and-classification.md)). Optional MusicBrainz enrichment is an explicit per-entity action, off by default (`ENABLE_ENRICHMENT`, [ADR-0024](../adr/0024-metadata-enrichment.md)); it never runs at import. |
 | **Hosting security** — the server is often on a public port | A single-user server with a weak password and no TLS is a file-disclosure incident | Caddy TLS profile in Compose, no insecure defaults (`JWT_SECRET` and `POSTGRES_PASSWORD` mandatory, boot refuses examples), Argon2id, login rate limits, upload allow-list, `no-new-privileges` ([`../SECURITY.md`](../SECURITY.md)). |
 | **Scope creep** — every conversation suggests "just add" search/web/share/social | Misses M2 and ships nothing usable | Non-goals above are normative; deferral register says where each idea went; a new stateful service or endpoint family needs an ADR. Milestone exit requires every AC, no partial credit. |
 | **Solo maintainer burnout** | Project stalls at 70%, which is worse than not starting | Fixed scope per milestone, M3/M4 explicitly negotiable after 1.0, effort estimates with 30% buffer ([`ROADMAP.md`](ROADMAP.md)), no external deadline, and a 1.0 that is useful without stats or recommendations. |

@@ -106,6 +106,8 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         // M4 capability, advertised only when the operator enabled the cache (ADR-0021). A client
         // that sees it may expect ALAC/APE/WMA/DSD to be accepted and streamed as a derivative.
         ...(ctx.config.TRANSCODE_ENABLED ? ['transcode.cache'] : []),
+        // Opt-in MusicBrainz enrichment (ADR-0024): advertised only while ENABLE_ENRICHMENT is on.
+        ...(ctx.config.enableEnrichment ? ['enrichment.musicbrainz'] : []),
       ],
       limits: {
         maxUploadBytes: ctx.config.maxUploadBytes,
@@ -122,7 +124,7 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         search: true,
         statsDetail: true,
         multiDeviceResume: true,
-        externalEnrichment: false,
+        externalEnrichment: ctx.config.enableEnrichment,
         recommendations: true,
         totp: false,
       },

@@ -12,6 +12,7 @@ export interface GcResult {
   refreshTokens: number;
   orphanCovers: number;
   orphanDerivatives: number;
+  orphanEnrichments: number;
   evictedDerivatives: number;
   importJobs: number;
 }
@@ -39,6 +40,7 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     refreshTokens: 0,
     orphanCovers: 0,
     orphanDerivatives: 0,
+    orphanEnrichments: 0,
     evictedDerivatives: 0,
     importJobs: 0,
   };
@@ -103,6 +105,24 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     SELECT count(*)::int AS count FROM deleted
   `;
   result.importJobs = Number(jobs[0]?.count ?? 0);
+
+  // External metadata cache (`metadata_enrichments`, ADR-0024) has no FK/cascade: a row whose
+  // artist, album or track no longer exists is an orphan. Deletes/imports clear their own rows;
+  // this sweep catches races and out-of-band removals so the cache cannot outlive its entity.
+  const enrichments = await ctx.sql<{ count: number }[]>`
+    WITH deleted AS (
+      DELETE FROM metadata_enrichments me
+      WHERE (me.entity_type = 'artist'
+             AND NOT EXISTS (SELECT 1 FROM artists a WHERE a.id = me.entity_id))
+         OR (me.entity_type = 'album'
+             AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.id = me.entity_id))
+         OR (me.entity_type = 'track'
+             AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.id = me.entity_id))
+      RETURNING 1
+    )
+    SELECT count(*)::int AS count FROM deleted
+  `;
+  result.orphanEnrichments = Number(enrichments[0]?.count ?? 0);
 
   const referenced = new Set(
     (

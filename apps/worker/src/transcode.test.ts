@@ -332,4 +332,48 @@ describe('runDerivativeJob', () => {
     expect(swept.orphanDerivatives).toBe(1);
     await expect(stat(track.derivedPath)).rejects.toThrow();
   });
+  it('library.gc sweeps orphan metadata_enrichments rows for missing artists, albums and tracks', async () => {
+    const track = await seedTrack(
+      'flac',
+      'flac',
+      '01-test-track.flac',
+      'Cache Artist/Cache Album/07 Cache.flac',
+    );
+    const rows = await sql<{ album_id: string; artist_id: string }[]>`
+      SELECT t.album_id, al.album_artist_id AS artist_id
+      FROM tracks t JOIN albums al ON al.id = t.album_id
+      WHERE t.id = ${track.trackId}
+    `;
+    const { album_id: albumId, artist_id: artistId } = rows[0]!;
+    const present = [
+      ['artist', artistId],
+      ['album', albumId],
+      ['track', track.trackId],
+    ] as const;
+    const orphanIds = [uuidv7(), uuidv7(), uuidv7()];
+    const orphanTypes = ['artist', 'album', 'track'] as const;
+    const all = [
+      ...present,
+      ...orphanTypes.map((entityType, index) => [entityType, orphanIds[index]!] as const),
+    ];
+    for (const [entityType, entityId] of all) {
+      await sql`
+        INSERT INTO metadata_enrichments
+          (entity_type, entity_id, source, musicbrainz_id, payload)
+        VALUES (
+          ${entityType}, ${entityId}, 'musicbrainz', '11111111-1111-8111-8111-111111111111',
+          ${sql.json({ source: 'musicbrainz' })}
+        )
+      `;
+    }
+
+    const swept = await runGc(context());
+    expect(swept.orphanEnrichments).toBe(3);
+    const remaining = await sql<{ entity_type: string; entity_id: string }[]>`
+      SELECT entity_type, entity_id FROM metadata_enrichments
+    `;
+    expect(remaining.map((row) => `${row.entity_type}:${row.entity_id}`).sort()).toEqual(
+      present.map(([entityType, entityId]) => `${entityType}:${entityId}`).sort(),
+    );
+  });
 });

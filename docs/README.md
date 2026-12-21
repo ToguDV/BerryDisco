@@ -9,13 +9,13 @@ of them — open a PR that fixes whichever is wrong.
 | File | Answers | Audience | Status |
 | --- | --- | --- | --- |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | What are the parts, how do they talk, what are the flows, what does the data look like? | everyone | Accepted |
-| [`adr/`](adr/README.md) | Why is it built this way, and what was rejected? | everyone | 14 accepted, 2 proposed, 2 superseded |
+| [`adr/`](adr/README.md) | Why is it built this way, and what was rejected? | everyone | 22 accepted, 3 superseded |
 | [`SECURITY.md`](SECURITY.md) | What are we defending, from whom, and how is it hardened? | maintainer, operator | Accepted |
 | [`GLOSSARY.md`](GLOSSARY.md) | What does "collection" mean here, as opposed to "playlist"? | everyone | Living |
 | [`product/PRODUCT_SPEC.md`](product/PRODUCT_SPEC.md) | Who is it for, what is the MVP, what is explicitly out? | product, maintainer | Accepted |
 | [`product/ROADMAP.md`](product/ROADMAP.md) | What ships when, and what is the exit criterion? | everyone | Living |
 | [`api/API.md`](api/API.md) | How do I call the API: auth, errors, pagination, uploads, streaming? | client devs, integrators | Accepted |
-| [`api/openapi.yaml`](api/openapi.yaml) | What exactly is the contract? | generated clients, integrators | Generated |
+| [`api/openapi.yaml`](api/openapi.yaml) | What exactly is the contract? | generated clients, integrators | Hand-maintained source |
 | [`qa/TESTING.md`](qa/TESTING.md) | What is tested at which layer, and what must never regress? | maintainer | Accepted |
 | [`qa/AUDIT_2026_12_20.md`](qa/AUDIT_2026_12_20.md) | What did the 2026-12-20 persistence, documentation and architecture audit find, what was refuted, and which guard holds each fix? | maintainer | Accepted |
 | [`ops/DEPLOYMENT.md`](ops/DEPLOYMENT.md) | How does a human install, upgrade, back up and move this? | operator | Accepted |

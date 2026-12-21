@@ -35,7 +35,10 @@ design/tokens.json  (DTCG, normative, hand-edited)
   `platform.mobile` with the Android client ([ADR-0023](../docs/adr/0023-desktop-only-client.md)).
   The restraint policy in `DESIGN.md` §1.1 (R1–R5) removed the `gradient` group and the accent
   shadow token, and added the flat `color.artwork.1–6` palette for cover placeholders. A build
-  against 1.1.0 must rebuild.
+  against 1.1.0 must rebuild. Version 1.3.0 is unchanged by the 2026-12-14 desktop-polish,
+  enrichment and import-integrity slice: the filter select, thumbnail play button, pattern
+  playlist dialog and enrichment panel reuse existing semantic and component tokens and add no
+  token.
 
 ### 1.2 Naming
 
@@ -112,9 +115,9 @@ Escape hatches are not offered; if a value is missing, add a token.
 | `accent.berry.600` | dropzone border, inset outlines, progress track accent | text, filled buttons with dark labels |
 | `accent.berry.700` | 1 px inset outline on a pressed berry fill | shadows, anything the user reads |
 | `accent.violet.*` | upload progress, stats series, secondary emphasis | success/error meaning |
-| `accent.teal.*` | waveform fill, offline badge, download ring | success (use `semantic.success`) |
+| `accent.teal.*` | waveform fill, download ring | success (use `semantic.success`) |
 | `semantic.*` | status text, status icons, destructive fills | branding, charts series |
-| `status.*` | connection state dot + label | general purpose emphasis |
+| `status.*` | defined status colours (reserved; the sidebar connection badge using them was removed, and Settings → Server shows no explicit online/offline dot) | general purpose emphasis |
 | `scrim.*` | modal and player backdrops | any surface that stays visible |
 
 ### 2.2 Forbidden combinations (hard rules)
@@ -163,7 +166,7 @@ Escape hatches are not offered; if a value is missing, add a token.
 | focus ring berry.400 | canvas / overlay | 7.58 / 6.16 | yes (needs 3:1) |
 | border.strong #3A3245 | surface | 1.52 | separators only, never an input boundary |
 | border.control #665C74 | canvas / surface | 3.15 / 2.96 | input outlines, with a persistent label |
-| status.offline #7C7389 | raised | 3.89 | icon only, with a text label |
+| status.offline #7C7389 | raised | 3.89 | icon only; no current UI binding (sidebar badge removed) |
 | selected row surface.selected #2A1724 | primary / secondary / tertiary | 15.19 / 7.30 / 4.60 | yes |
 
 ### 2.4 Resolved defects (tokens v1.1.0)
@@ -425,16 +428,24 @@ remove the icon's meaning).
 
 ### 7.5 Track table row
 
-Anatomy: index or playing indicator (32 wide, `numeric-md` tertiary) · artwork 40 (`radius.xs`) ·
-title (`title-sm`, primary) over artist (`body-sm`, secondary) · album (`body-md`, secondary,
-truncated) · genre (badge-less `body-sm` tertiary) · format (`numeric-md`, e.g. `FLAC 24/96`) ·
-bitrate (`numeric-md`) · duration (`numeric-md`, right-aligned) · row actions on hover/focus
-(Add to queue, More).
+Anatomy: index or playing indicator (32 wide, `numeric-md` tertiary) · artwork 40 (`radius.xs`) with
+an overlaid icon-only play/pause button (16 px `Play` glyph with accessible name `Play <title>`, or `Pause` glyph with `Pause <title>` while that row is the playing track) · title (`title-sm`, primary) over artist (`body-sm`, secondary) · album (`body-md`,
+secondary, truncated) · genre (badge-less `body-sm` tertiary) · format (`numeric-md`, e.g. `FLAC
+24/96`) · bitrate (`numeric-md`) · duration (`numeric-md`, right-aligned) · row actions on
+hover/focus (Add to queue, More).
 Height 48 comfortable / 36 compact. Divider 1 px `border.subtle` between rows only (not above the
 first). Hover `raised`; selected `surface.selected` #2A1724 + 2 px berry.500 inline-start rule + `aria-selected`;
 playing: **static** 3-bar mark (no animation, no equaliser loop) + berry.500 title, text stays
 primary elsewhere. The title/artist pair is the row's **only** secondary line and it carries data
 (`Halcyon Drift · 6:12`), never a status phrase or a caption (R1, R5).
+The thumbnail play/pause button is an additional pointer affordance over the artwork:
+`color.scrim.player` fill, `radius.xs`, `text.primary` glyph, hidden at rest (`opacity: 0`, no
+pointer events) and revealed on row hover, row `focus-within` or its own `focus-visible`,
+transitioning opacity with `motion.duration.fast` / `motion.easing.standard`. It plays the row
+without selecting it or opening details; when that row is the current track it swaps to the
+`Pause` glyph with `aria-label` `Pause <title>` and toggles pause/resume without restarting the
+queue, returning to `Play` on pause or when another track becomes current. `Enter` on the focused
+row and double-click still play, so no action is hover-only.
 Keyboard: roving tabindex, `↑/↓`, `Home/End`, `Enter` play, `Shift+Enter` play next,
 `Ctrl/Cmd+Enter` queue.
 Do: keep duration right-aligned in a fixed-width mono column. Don't: colour a row by file format;
@@ -458,7 +469,7 @@ Don't: crop the artwork to a circle; overlay text on artwork.
 Badge (read-only status): height 20, radius `pill`, padding-x 8, `label-md`, bg `surface.overlay`,
 text `text.secondary`. Semantic variants add a 6 px dot or a 14 px icon and use the semantic text
 colour on the same neutral background — never a filled red/green pill.
-Tones: neutral, success, warning, danger, info, berry (active filter), teal (offline).
+Tones: neutral, success, warning, danger, info, berry (active filter), teal.
 Chip (interactive filter): height 28, radius `pill`, border `border.strong`,
 text `text.secondary`; selected: `surface.overlay` bg, 1 px berry.400 border, text primary, leading
 check icon.
@@ -499,8 +510,10 @@ tooltip) · meta line (`numeric-md` 11–13, data only: `FLAC · 34.2 MB` then
 Height 72.
 States: `queued`, `hashing`, `uploading`, `paused`, `retrying`
 (`Retrying · 8 s`), `processing` (indeterminate bar, `Processing`), `done` (success check + Open),
-`failed` (one danger line ≤ 12 words + Retry/Remove icon buttons), `duplicate` (neutral
-`Already in library` + Open), `cancelled`.
+`failed` (danger line ≤ 12 words + Retry where the error code is retryable + Remove), `failed`
+with `file_damaged` (alert icon, state word **Damaged**, the one-line message `This file is
+damaged and could not be repaired.`, no Retry), `duplicate` (neutral `Already in library` + Open),
+`cancelled`.
 Do: keep failed rows until dismissed; show bytes *and* percent; keep the filename visible while
 processing; hold the reason to one line. Don't: red-fill the row; auto-dismiss a done row in
 under 4 s; use a per-file modal; animate progress with easing; print a second sentence under a
@@ -511,8 +524,10 @@ failed row (a codec roadmap is documentation, not a row).
 Anatomy: 20 px icon · message (`body-md`, **one line, ≤ 4 words**) · optional action (text button,
 a verb) · dismiss. No subtext, no secondary line, no detail sentence — the durable record lives in
 the import results, not in the toast (R1).
-Position: bottom-left, 24 px above the player bar, 16 px from the edge. Surface `overlay`, 1 px
-`border.subtle`, shadow 2, radius `md`, padding `space.3 space.4`, z `toast`.
+Position: bottom-left of the content area (clear of the 248 px sidebar, or the 72 px collapsed
+sidebar), 24 px above the player bar and `space.6` from the content edge, so a persistent toast
+never covers the sidebar's Settings item. Surface `overlay`, 1 px `border.subtle`, shadow 2,
+radius `md`, padding `space.3 space.4`, z `toast`.
 Timing: 6 s default, 8 s with an action, **errors persist** until dismissed. Max one visible,
 queued behind it, 3 s minimum between.
 A11y: `role="status"`, `aria-live="polite"`; destructive confirmations never live only here.
@@ -589,6 +604,61 @@ Repeat cycles off → all → one, and the accessible name states the mode (`Rep
 stays `Shuffle` with `aria-selected` carrying on/off.
 Do: keep the glyph only — no badge, no counter, no tooltip sentence. Don't: announce the mode with
 a toast, or hide the control when the mode is off.
+
+### 7.16 Filter select
+
+The Genre and Format filters on Tracks use the native `<select>` wrapped by a token-styled
+chevron (`Select` in `components/ui.tsx`). Anatomy: the field skin of §7.2 (`component.input.height`,
+`component.input.border`, `component.input.radius`, `component.input.bg`, text `text.primary`,
+padding-left `space.3`, padding-right `calc(space.8 + space.1)`) · a 16 px `ChevronDown`
+(`select-chevron`) at `space.3` from the right edge, vertically centred, `text.tertiary`,
+`pointer-events: none`, `aria-hidden`; the platform arrow is hidden with `appearance: none` so the
+dark palette never shows a white native control. Options paint `surface.overlay` with
+`text.primary`. States: rest, hover (`border.strong`), focus (`component.input.bg-focus`,
+`component.input.border-focus`), focus-visible (the standard focus ring), open (native list).
+Transition: background and border with `motion.duration.instant` / `motion.easing.standard`.
+Do: keep the native `<select>` semantics and an `aria-label` (`Genre`, `Format`). Don't: build a
+custom dropdown; restyle the options' type or add a second chevron.
+
+### 7.17 Enrichment panel
+
+Shown on Album, Artist and Track detail only when both the `enrichment.musicbrainz`
+capability and `features.externalEnrichment: true` are present. Anatomy: a `.section` with
+`.section-head` — heading `Metadata` (`title-sm`) and one secondary button labelled
+`Fetch from MusicBrainz` (no cached row) or `Refresh from MusicBrainz` (cached row) · an optional
+one-line `ErrorBanner` · a fact list reusing `.stat-list` / `.stat-row`: label (`body-md`) on the
+left and value (`body-md`, `.enrichment-value`, right-aligned, `overflow-wrap: anywhere`) on the
+right. Null and empty facts are omitted; tags and ISRCs join with `, `; track length formats as a
+duration; there are no external links. States: never fetched (button + no list), cached (facts +
+`Refresh from MusicBrainz`), loading (button spinner, `aria-busy`), error (one line —
+`No MusicBrainz match was found.` on `not_found`, `MusicBrainz did not answer.` on
+`service_unavailable`, the shared UI line otherwise), absent (capability or feature flag missing).
+The panel is keyed by entity id at both call sites (`ArtistPage`, `AlbumPage`): an entity change
+resets facts, error and busy state, and an in-flight success or error from the previous entity is
+ignored (request sequence plus mounted/entity guard).
+No new tokens: the panel uses the existing section, stat-list, button and error-banner tokens.
+
+### 7.18 Pattern playlist dialog
+
+Opened by `From pattern` on the Playlists page. Anatomy: the standard §7.11 Modal (`wide`) titled
+`New playlist from pattern`; fields `Name` (prefilled with the pattern's suggested name, editable,
+`maxLength` 200) and `Pattern` (`By artist`, `By genre`, `By decade`, `By format`, `Recently added`,
+`Most played`), then the pattern's own picker — a `.picker-list` of checkbox rows for artist or
+genre (wrapper `.pattern-picker`: flex column, gap `space.2`), or a single field select for the
+decade, format, time range or play threshold; footer `Cancel` and the primary `Create playlist`.
+Name is trimmed and validated against `playlistCreateSchema`; invalid values show an inline field
+error (`A playlist needs a name.` / `Playlist names are at most 200 characters.`), set
+`aria-invalid`, and keep `Create playlist` disabled. Generated names stay within the same 200
+characters (`PLAYLIST_NAME_MAX`): a single long artist falls back to `By artist: 1 artist`, and
+long genre joins fall back to `By genre: N genre(s)`. One submit lock and one idempotency key per
+identical payload attempt (a retry reuses the key; a changed name or rules gets a new key); inputs,
+selects and checkboxes are disabled while busy while `Cancel`, Close and Escape stay enabled.
+Closing or unmounting while a request is in flight resets the mutation and drops its response — no
+toast, `onSaved`, invalidation or error update after close. States: `Create playlist` disabled until
+the pattern is valid and the name passes; inline `ErrorBanner` when the create request fails;
+existing empty states for an empty artist or genre picker. It builds a smart playlist's closed rule
+vocabulary client-side and posts to the existing `POST /playlists`; no new endpoint or visual token
+exists for it.
 
 ---
 

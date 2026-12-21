@@ -8,6 +8,7 @@ import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import type { ImportWarning, LogEvent } from '@berrydisco/contracts';
 import {
   canonicalRelativePath,
+  detectAudio,
   extensionOf,
   isAllowedExtension,
   normalizeGenreKey,
@@ -19,7 +20,8 @@ import {
   sortName,
   UnsupportedCodecError,
 } from '@berrydisco/fs';
-import { parseTrack, type AlbumHint } from './metadata.js';
+import { DamagedFileError, ensureImportableAudio } from './audio-integrity.js';
+import { parseTrack, preflightTrackLimits, type AlbumHint } from './metadata.js';
 import { enqueueDerivative } from './transcode.js';
 
 export interface WorkerLogger {
@@ -340,6 +342,7 @@ async function indexFile(
   const header = await readHeader(sourcePath);
   const parsed = await parseTrack(sourcePath, filename, header, ctx.derivedRoot, hint, {
     allowTranscodeCodecs: ctx.config.TRANSCODE_ENABLED,
+    maxDurationSec: ctx.config.maxTrackDurationSec,
   });
 
   let relativePath: string;
@@ -446,9 +449,15 @@ async function indexFile(
   }
 }
 
-function errorCodeFor(error: unknown): { code: 'unsupported_codec' | 'import_failed'; message: string } {
+function errorCodeFor(error: unknown): {
+  code: 'unsupported_codec' | 'file_damaged' | 'import_failed';
+  message: string;
+} {
   if (error instanceof UnsupportedCodecError) {
     return { code: 'unsupported_codec', message: error.message };
+  }
+  if (error instanceof DamagedFileError) {
+    return { code: 'file_damaged', message: 'The file is damaged and could not be repaired.' };
   }
   const message = error instanceof Error ? error.message : 'Import failed';
   if (message.startsWith('unsupported_codec:')) {
@@ -536,6 +545,7 @@ export async function importUpload(
   );
 
   const inbox = join(ctx.inboxRoot, upload.id);
+  let repairedPath: string | null = null;
   try {
     const knownSha = upload.sha256_actual ?? upload.sha256_declared;
     if (knownSha) {
@@ -580,18 +590,52 @@ export async function importUpload(
     }
     await writeProgress(45, true);
 
+    const header = await readHeader(assembled.path);
+    const detected = detectAudio(upload.original_filename, header, {
+      allowTranscodeCodecs: ctx.config.TRANSCODE_ENABLED,
+    });
+    // Check duration/rate/channel limits from metadata before spending a full decode on the
+    // file: an over-limit upload is a parse-limit failure, not a decode timeout or damage.
+    await preflightTrackLimits(assembled.path, ctx.config.maxTrackDurationSec);
+    const importable = await ensureImportableAudio({
+      source: assembled.path,
+      container: detected.container,
+      codec: detected.codec,
+      binary: ctx.config.ffmpegPath || 'ffmpeg',
+      threads: ctx.config.MEDIA_THREADS,
+      maxDurationSec: ctx.config.maxTrackDurationSec,
+      sha256: assembled.sha256,
+      size: assembled.size,
+    });
+    let sourcePath = assembled.path;
+    let sourceSha256 = assembled.sha256;
+    let sourceSize = assembled.size;
+    let duplicateChecked = knownSha !== null;
+    if (importable.repaired) {
+      // A repaired FLAC has a new digest and size; the duplicate lookup must run on those bytes
+      // and the original staged file is no longer the payload (ADR-0025).
+      sourcePath = importable.path;
+      sourceSha256 = importable.sha256;
+      sourceSize = importable.size;
+      duplicateChecked = false;
+      repairedPath = importable.path;
+      await rm(assembled.path, { force: true });
+    }
+
     const hint = (upload.album_hint ?? {}) as AlbumHint;
     const result = await indexFile(
       ctx,
-      assembled.path,
-      assembled.sha256,
+      sourcePath,
+      sourceSha256,
       upload.original_filename,
       hint,
       'move',
-      // The digest was resolved above, and the transaction's `ON CONFLICT` covers the
-      // window since; `assembled.size` is the byte count of the file just written.
-      { duplicateChecked: knownSha !== null, sizeBytes: assembled.size },
+      // The digest was resolved above (or re-resolved on a repaired file), and the
+      // transaction's `ON CONFLICT` covers the window since; `sourceSize` is the byte
+      // count of the file being indexed (assembled or repaired).
+      { duplicateChecked, sizeBytes: sourceSize },
     );
+    repairedPath = null;
     await finish(ctx, importId, result.status, result.trackId, result.warnings);
     ctx.logger.info(
       {
@@ -607,10 +651,15 @@ export async function importUpload(
     );
     await rm(inbox, { recursive: true, force: true });
   } catch (error) {
+    if (repairedPath) {
+      await rm(repairedPath, { force: true }).catch(() => undefined);
+      repairedPath = null;
+    }
     const { code, message } = errorCodeFor(error);
     const reason = error instanceof Error ? error.message : '';
     const nonRetryable =
       code === 'unsupported_codec' ||
+      code === 'file_damaged' ||
       reason === 'checksum_mismatch' ||
       reason === 'track_too_long' ||
       reason === 'sample_rate_too_high' ||
@@ -727,14 +776,30 @@ export async function scanLibrary(
     `;
     for (const track of tracks) {
       if (!seen.has(track.file_path)) {
-        await ctx.sql`DELETE FROM tracks WHERE id = ${track.id}`;
+        await ctx.sql.begin(async (tx) => {
+          // `metadata_enrichments` has no FK/cascade (ADR-0024): clear the removed track's
+          // cached lookup in the same transaction as the row it belongs to.
+          await tx`
+            DELETE FROM metadata_enrichments
+            WHERE entity_type = 'track' AND entity_id = ${track.id}
+          `;
+          await tx`DELETE FROM tracks WHERE id = ${track.id}`;
+        });
         result.removed += 1;
       }
     }
     await ctx.sql`
-      DELETE FROM albums WHERE NOT EXISTS (
-        SELECT 1 FROM tracks t WHERE t.album_id = albums.id
+      WITH removed AS (
+        DELETE FROM albums WHERE NOT EXISTS (
+          SELECT 1 FROM tracks t WHERE t.album_id = albums.id
+        )
+        RETURNING id
+      ), cleared AS (
+        DELETE FROM metadata_enrichments
+        WHERE entity_type = 'album'
+          AND entity_id IN (SELECT id FROM removed)
       )
+      SELECT id FROM removed
     `;
   }
 

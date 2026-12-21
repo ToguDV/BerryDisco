@@ -217,6 +217,11 @@ const BUCKET_ROWS: Record<string, { surface: string; basis: string }> = {
   metrics: { surface: '`GET /metrics` (scrape)', basis: 'client ip' },
   organise: { surface: '`GET /library/organise/plan`', basis: 'account' },
   'organise:apply': { surface: '`POST /library/organise/apply`', basis: 'account' },
+  enrich: {
+    surface:
+      '`POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich`',
+    basis: 'account',
+  },
   playback: { surface: '`POST /playback/events`', basis: 'device' },
   search: { surface: '`GET /search`', basis: 'account' },
   health: { surface: '`GET /health`', basis: 'client ip' },

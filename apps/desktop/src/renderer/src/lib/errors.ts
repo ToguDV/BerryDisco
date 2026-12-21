@@ -56,6 +56,8 @@ export function errorMessage(code: string | null | undefined): string {
       return 'The file changed while uploading.';
     case 'file_missing':
       return 'That file is missing.';
+    case 'file_damaged':
+      return 'This file is damaged and could not be repaired.';
     case 'server_changed':
       return 'Queued for a different server.';
     case 'import_timeout':

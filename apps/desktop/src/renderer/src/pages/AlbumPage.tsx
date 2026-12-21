@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ListPlus, Play, Radio } from 'lucide-react';
 import type { Album, Track } from '@berrydisco/contracts';
@@ -8,19 +8,23 @@ import { errorMessage } from '../lib/errors';
 import { formatBytes, formatCount, formatDuration, formatSampleRate, plural } from '../lib/format';
 import { usePlayer } from '../store/player';
 import { hasRecommendations } from '../lib/recommendations';
+import { canEnrichMetadata } from '../lib/capabilities';
 import { useSessionState } from '../lib/session';
 import { useRadio } from '../hooks/useRadio';
 import { Artwork } from '../components/Artwork';
+import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { TrackTable } from '../components/TrackTable';
 import { Button, ErrorBanner, SkeletonRows } from '../components/ui';
 
 export function AlbumPage(): ReactNode {
   const { albumId = '' } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
   const session = useSessionState();
   const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
+  const showEnrichment = canEnrichMetadata(session?.serverInfo);
 
   const album = useQuery({
     queryKey: ['album', albumId],
@@ -137,6 +141,18 @@ export function AlbumPage(): ReactNode {
         <ErrorBanner
           message={errorMessage(tracksQuery.error instanceof Error ? tracksQuery.error.message : null)}
           onRetry={() => void tracksQuery.refetch()}
+        />
+      ) : null}
+
+      {showEnrichment ? (
+        <EnrichmentPanel
+          key={albumId}
+          entityType="album"
+          entityId={albumId}
+          enrichment={value.enrichment ?? null}
+          onEnriched={() => {
+            void queryClient.invalidateQueries({ queryKey: ['album', albumId] });
+          }}
         />
       ) : null}
 

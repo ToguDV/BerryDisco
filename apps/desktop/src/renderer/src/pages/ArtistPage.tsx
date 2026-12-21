@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ListPlus, Mic2, Play, Radio } from 'lucide-react';
 import type { Album, Artist } from '@berrydisco/contracts';
@@ -9,19 +9,23 @@ import { formatCount, plural } from '../lib/format';
 import { usePlayer } from '../store/player';
 import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
 import { hasRecommendations } from '../lib/recommendations';
+import { canEnrichMetadata } from '../lib/capabilities';
 import { useSessionState } from '../lib/session';
 import { useRadio } from '../hooks/useRadio';
 import { AlbumArtwork } from '../components/Artwork';
+import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { TrackTable } from '../components/TrackTable';
 import { Button, EmptyState, ErrorBanner, SkeletonRows } from '../components/ui';
 
 export function ArtistPage(): ReactNode {
   const { artistId = '' } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
   const session = useSessionState();
   const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
+  const showEnrichment = canEnrichMetadata(session?.serverInfo);
 
   const artist = useQuery({
     queryKey: ['artist', artistId],
@@ -125,6 +129,18 @@ export function ArtistPage(): ReactNode {
           onRetry={() => {
             void albums.refetch();
             void tracks.refetch();
+          }}
+        />
+      ) : null}
+
+      {showEnrichment ? (
+        <EnrichmentPanel
+          key={artistId}
+          entityType="artist"
+          entityId={artistId}
+          enrichment={value.enrichment ?? null}
+          onEnriched={() => {
+            void queryClient.invalidateQueries({ queryKey: ['artist', artistId] });
           }}
         />
       ) : null}

@@ -195,7 +195,7 @@ the Android client ([ADR-0023](../adr/0023-desktop-only-client.md)).
 - Stats: per-track, per-album, per-artist, year-in-review style aggregate; `playCount` and
   `lastPlayedAt` derived from `play_events`. The year-in-review aggregate now has a consumer
   in the desktop Stats page, which renders its totals, its monthly rows (months with plays,
-  titled by month name) and its top tracks, behind `stats.detail`.
+  titled by month name) and its top tracks, behind `stats.detail` and `features.statsDetail`.
 - Playback and upload polish: shuffle/repeat modes, parallel chunk tuning, per-file retry, and a
   bandwidth cap. Shipped: shuffle/repeat and per-file retry (2 files in flight, 3 attempts per
   network step per file, `UploadEngineOptions` in `apps/desktop/src/main/upload-engine.ts`,
@@ -215,6 +215,15 @@ the Android client ([ADR-0023](../adr/0023-desktop-only-client.md)).
   position as a one-shot toast and reports `positionMs` with every listen (2026-12-10). Writes stay
   online-only: with the Android client removed there is no offline playlist queue
   ([ADR-0023](../adr/0023-desktop-only-client.md)).
+- Owner-requested post-1.0 slices shipped 2026-12-14: **opt-in MusicBrainz metadata enrichment**
+  ([ADR-0024](../adr/0024-metadata-enrichment.md)) — `ENABLE_ENRICHMENT=false` by default,
+  `ENRICHMENT_CONTACT` required to enable it, an explicit per-entity action on artists, albums and
+  tracks cached in `metadata_enrichments`, capability `enrichment.musicbrainz` (both the capability
+  and `features.externalEnrichment` gate the desktop action), no import-time lookup and no Cover
+  Art Archive image download; and **upload integrity validation with silent FLAC repair**
+  ([ADR-0025](../adr/0025-import-integrity-repair.md)) — every assembled upload is decode-validated
+  before indexing, a repairable FLAC is losslessly repaired and re-indexed with its new digest,
+  and unrecoverable or non-FLAC corrupt files fail as `file_damaged` (shown as `Damaged`).
 
 **Exit criteria**
 
@@ -249,8 +258,11 @@ the Android client ([ADR-0023](../adr/0023-desktop-only-client.md)).
    throughput and responsiveness; **the case-insensitive volume is not proven here** — the host's
   ext4 is case-sensitive, so that half rests on `packages/fs/src/organise.test.ts`.*
 
-**Not in M3:** audio analysis, transcoding, recommendations, cloud metadata enrichment unless the
-metadata-quality gate in `PRODUCT_SPEC.md` §11 is triggered.
+**Not in M3:** audio analysis, transcoding, recommendations, cloud metadata enrichment as a default
+or automatic at import. MusicBrainz enrichment shipped on 2026-12-14 as an owner-requested
+post-1.0, opt-in slice ([ADR-0024](../adr/0024-metadata-enrichment.md)); upload integrity
+validation and silent FLAC repair shipped the same day
+([ADR-0025](../adr/0025-import-integrity-repair.md)).
 
 ### M4 — Analysis and recommendations
 

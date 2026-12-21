@@ -71,8 +71,9 @@ The rules that come with it:
    any more is an orphan and is reaped after an hour, like an orphan cover.
 5. **ffmpeg is a runtime dependency of the worker image.** `deploy/Dockerfile` installs the
    distribution `ffmpeg`; `FFMPEG_PATH` overrides the binary and `MEDIA_THREADS` is passed as
-   `-threads`. The job runs at `batchSize: 1` because ffmpeg is the only CPU-heavy consumer; an
-   import and a transcode can still overlap (different processes).
+   `-threads`. This job runs at `batchSize: 1`. Since ADR-0025 up to four concurrent imports also
+   spawn ffmpeg decode validation and FLAC repair (each capped by `MEDIA_THREADS` and
+   `maxTrackDurationSec`), so the single-flight derivative encode stays bounded beside them.
 
 The trade-off accepted: enabling the cache changes import acceptance and doubles the audio bytes
 on disk for the affected tracks, in exchange for those libraries becoming playable without a

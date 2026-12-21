@@ -15,9 +15,9 @@ One user, one server, on hardware they own. No on-call rotation, no SLO review, 
    diagnose a failed import with `docker compose logs worker | grep <importId>`, the logs are wrong.
 2. **Metrics are opt-in.** `METRICS_ENABLED=false` by default, and `curl /metrics` is useful without
    Prometheus. Shipping a metrics *stack* is out of scope for the MVP.
-3. **No phone-home.** No analytics endpoint, no update ping, no crash ingestion server. The only
-   unrequested outbound traffic is the ACME certificate request and (M3) opt-in metadata enrichment
-   ([ADR-0006](../adr/0006-metadata-and-classification.md)).
+3. **No phone-home.** No analytics endpoint, no update ping, no crash ingestion server. The server
+   makes no outbound request by default; the only outbound traffic is the ACME certificate request
+   from Caddy and opt-in MusicBrainz enrichment (off by default, ADR-0024, [SECURITY §6.6](../SECURITY.md)).
 4. **Diagnosis must survive the container.** stdout only, no log files in the image, no state that
    disappears on `docker compose down`. Rotation is Docker's job (`logging: max-size`).
 
@@ -260,8 +260,13 @@ docker compose logs worker | jq -r 'select(.event=="import.succeeded") | .durati
   | awk '{s+=$1; n++} END {print n" imports, avg "s/n" ms"}'
 ```
 
-If the average rises after a disk or OS change, suspect the whole-file SHA-256 before the tag parser
-— it is the I/O-bound part ([`DEPLOYMENT.md`](DEPLOYMENT.md) §7).
+If the average rises after a disk or OS change, separate the I/O parts (whole-file SHA-256, tag
+parse, cover work) from the ffmpeg parts: every non-duplicate import now also runs a metadata limit
+preflight and a full ffmpeg decode validation, and a damaged FLAC a repair encode plus
+re-validation (ADR-0025). `import.succeeded` `durationMs` therefore includes decode CPU bounded by
+`MEDIA_THREADS` and `maxTrackDurationSec`; up to `WORKER_CONCURRENCY` (max 4) imports can spawn
+ffmpeg concurrently while the transcode cache stays one encode at a time. Check
+`WORKER_CONCURRENCY` and `MEDIA_THREADS` before blaming disk ([`DEPLOYMENT.md`](DEPLOYMENT.md) §7).
 
 ## 8. Client-side observability
 

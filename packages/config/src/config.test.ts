@@ -29,6 +29,67 @@ describe('analysis window configuration', () => {
   });
 });
 
+describe('enrichment configuration', () => {
+  it('is off by default with an empty contact', () => {
+    const config = loadConfig(baseEnv);
+    expect(config.enableEnrichment).toBe(false);
+    expect(config.enrichmentContact).toBe('');
+  });
+
+  it('refuses to enable enrichment without a non-empty contact', () => {
+    expect(() => loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'true' })).toThrow(
+      /ENRICHMENT_CONTACT/,
+    );
+    expect(() =>
+      loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'true', ENRICHMENT_CONTACT: '   ' }),
+    ).toThrow(/ENRICHMENT_CONTACT/);
+  });
+
+  it('refuses a placeholder contact when enrichment is enabled', () => {
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        ENABLE_ENRICHMENT: 'true',
+        ENRICHMENT_CONTACT: 'admin@example.com',
+      }),
+    ).toThrow(/placeholder/);
+  });
+
+  it('accepts enabled enrichment with a real contact and trims it', () => {
+    const config = loadConfig({
+      ...baseEnv,
+      ENABLE_ENRICHMENT: 'true',
+      ENRICHMENT_CONTACT: '  ops@berrydisco.app  ',
+    });
+    expect(config.enableEnrichment).toBe(true);
+    expect(config.enrichmentContact).toBe('ops@berrydisco.app');
+  });
+
+  it('rejects contacts with CR/LF, control or non-printable characters', () => {
+    for (const contact of [
+      'ops@berrydisco.app\nX-Injected: 1',
+      'ops@berrydisco.app\r',
+      'ops@berrydisco.app\x00',
+      'ops@berrydisco.app\t',
+      'ops@berrydisco.app\x7f',
+      'ops@berrydisco.app é',
+    ]) {
+      expect(
+        () =>
+          loadConfig({
+            ...baseEnv,
+            ENABLE_ENRICHMENT: 'true',
+            ENRICHMENT_CONTACT: contact,
+          }),
+        JSON.stringify(contact),
+      ).toThrow(/ENRICHMENT_CONTACT/);
+    }
+    expect(() => loadConfig({ ...baseEnv, ENRICHMENT_CONTACT: 'line\nbreak' })).toThrow(
+      /ENRICHMENT_CONTACT/,
+    );
+  });
+});
+
 describe('metrics configuration', () => {
   it('is off by default and needs no token', () => {
     const config = loadConfig(baseEnv);

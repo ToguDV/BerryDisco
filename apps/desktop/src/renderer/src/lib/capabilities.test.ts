@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerInfo } from '@berrydisco/contracts';
-import { canOrganiseLibrary, canSearch, canViewStats } from './capabilities';
+import { canEnrichMetadata, canOrganiseLibrary, canSearch, canViewStats } from './capabilities';
 
 function info(overrides: Partial<ServerInfo> = {}): ServerInfo {
   return {
@@ -33,6 +33,7 @@ describe('desktop capability gating', () => {
     expect(canSearch(null)).toBe(false);
     expect(canViewStats(undefined)).toBe(false);
     expect(canOrganiseLibrary(null)).toBe(false);
+    expect(canEnrichMetadata(undefined)).toBe(false);
   });
 
   it('shows search only when capability and flag agree', () => {
@@ -59,5 +60,18 @@ describe('desktop capability gating', () => {
   it('shows organise only under library.organise', () => {
     expect(canOrganiseLibrary(info({ capabilities: ['library.organise'] }))).toBe(true);
     expect(canOrganiseLibrary(info({ capabilities: ['search'] }))).toBe(false);
+  });
+
+  it('shows enrichment only when capability and externalEnrichment agree', () => {
+    const on = info({
+      capabilities: ['enrichment.musicbrainz'],
+      features: { ...info().features, externalEnrichment: true },
+    });
+    expect(canEnrichMetadata(on)).toBe(true);
+    expect(canEnrichMetadata(info({ capabilities: ['enrichment.musicbrainz'] }))).toBe(false);
+    expect(
+      canEnrichMetadata(info({ features: { ...info().features, externalEnrichment: true } })),
+    ).toBe(false);
+    expect(canEnrichMetadata(info({ capabilities: ['search'] }))).toBe(false);
   });
 });
