@@ -222,10 +222,11 @@ source of truth.
   performs exactly one refresh, retries the original request, and the owner sees no error; ten
   concurrent 401s produce one refresh call, not ten.
 - **AC-06** Given a refresh token revoked on another device, when the client refreshes, then it
-  receives 401 with `token_expired` (or `refresh_reuse_detected` when the token was rotated),
-  wipes both tokens, lands on the login screen with an explicit message, and leaves no partially
-  authenticated UI state. Replaying a rotated refresh token revokes the token family
-  ([ADR-0004](../adr/0004-single-user-auth.md)).
+  receives 401 `invalid_grant` — the same answer for unknown, expired, revoked and reused tokens,
+  deliberately indistinguishable so a stolen-token replay cannot tell whether detection fired
+  ([`../api/API.md`](../api/API.md) §3.3, [ADR-0004](../adr/0004-single-user-auth.md)) — wipes both
+  tokens, lands on the login screen with an explicit message, and leaves no partially
+  authenticated UI state. Replaying a rotated refresh token revokes the token family.
 
 ### 7.3 Upload: one FLAC and a folder of MP3s, with progress and resume
 
@@ -446,9 +447,10 @@ Open questions, tracked here until they get an ADR:
 4. **Second locale** — English only at MVP; the client keeps its copy in pure modules rather than in
    components, so a locale table is a file plus a lookup before a second locale is a refactor
    ([`../ARCHITECTURE.md`](../ARCHITECTURE.md) §10). No commitment on which locale is second.
-5. **Storage-exhaustion error code** — `openapi.yaml` has no code for "data volume full". Decide
-   before M1 freezes the contract: a 409 `conflict` with `details.freeBytes`, or a new
-   `insufficient_storage` code. AC-24 does not depend on which wins.
+5. **Storage-exhaustion error code** — `openapi.yaml` has no `Error.code` for "data volume full".
+   The server answers `409 conflict` with `details.reason: insufficient_storage` and
+   `details.freeBytes` (`apps/api/src/lib/uploads.ts`), which is what AC-24 needs; promoting the
+   reason to its own `Error.code` would be a contract change, and AC-24 does not depend on it.
 
 ## 12. Glossary
 
