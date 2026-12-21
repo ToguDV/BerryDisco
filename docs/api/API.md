@@ -593,19 +593,29 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | Scope | Limit | Window | Basis |
 | --- | --- | --- | --- |
 | `POST /auth/login` | 5 failed attempts | 15 min | IP + account |
+| `POST /auth/login` (burst) | 30 | 1 min | client IP |
 | `POST /auth/refresh` | 60 | 1 h | token family |
 | Authenticated JSON reads | 600 | 1 min | account |
 | `POST /uploads` | 3600 | 1 h | account |
+| `POST /imports` | 60 | 1 h | account |
 | Open upload sessions | 64 | at once | account |
 | Chunk `PUT` | 1200 | 1 h | upload session |
 | `GET /imports/{id}` | 600 | 1 h | import job |
 | `GET /imports?ids=` | 7200 | 1 h | account |
 | Stream, download, cover | 600 | 1 min | account |
+| `POST /tracks/delete` | 60 | 1 min | account |
 | `POST /playback/events` | 60 batches | 1 min | device |
-| `/health`, `/health/ready` | 60 | 1 min | IP |
+| `GET /health` | 60 | 1 min | client IP |
+| `GET /health/ready` | 60 | 1 min | account |
 | `GET /search` | 120 | 1 min | account |
 | `GET /library/organise/plan` | 30 | 1 min | account |
 | `POST /library/organise/apply` | 6 | 1 min | account |
+
+The two `POST /auth/login` rows are separate mechanisms: a burst bucket before the password is
+verified, and the failed-attempt lockout in Postgres ([SECURITY §5.3](../SECURITY.md)). `GET /metrics`
+is outside this JSON contract (§13) and carries its own per-IP buckets, restated in SECURITY
+§5.3. `GET /health/ready` requires a bearer token and is budgeted per account; only `GET /health`
+is unauthenticated and per client IP.
 
 Chunk `PUT`s and `GET /imports/{id}` are budgeted per session or per job and do **not** consume the
 600/min read window, so a long import does not starve the reads the interface needs. The batch poll

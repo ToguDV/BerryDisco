@@ -435,14 +435,21 @@ comes back.
 | `POST /uploads`, 3600/h per account | The bucket holds 3600 consumptions and rejects the 3601st (asserted on `RateLimiter`, the object the route uses: 3601 HTTP requests are not a test) | `rate-limits.test.ts`::«does not starve a several-hundred-file import of session slots», «rate-limits the hourly bucket only at its real limit» |
 | Open upload sessions, 64 at once | 120 files imported one after another never see a 429; the 65th concurrently open session answers `429` with `details.reason: too_many_open_sessions` and `Retry-After`; a slot freed by `DELETE /uploads/{id}` is reusable immediately | `rate-limits.test.ts`::«caps concurrently open sessions instead of the hourly rate» |
 | Chunk `PUT`, 1200/h per session, and `GET /imports/{id}`, 600/h per job | 700 chunk `PUT`s and 560 import polls inside a minute produce no 429 — the shared read window no longer meters transfers | `integration/uploads-throughput.test.ts`::«transfer traffic does not drain the read window» (two cases) |
-| `/health`, 60/min per IP | The 61st probe from one IP is limited | `rate-limits.test.ts`::«health probe window» |
+| `POST /tracks/delete`, 60/min per account | The 61st batch delete is `429 rate_limited` with `Retry-After`; the sixty allowed batches carry a real body and answer `200` with the unknown id in `missing` | `rate-limits.test.ts`::«tracks delete window» |
+| `GET /search`, 120/min per account | The 121st search is `429 rate_limited` with `Retry-After` | `rate-limits.test.ts`::«search window» |
+| `GET /library/organise/plan`, 30/min per account | The 31st plan is `429 rate_limited` with `Retry-After` | `rate-limits.test.ts`::«organise plan window» |
+| `POST /library/organise/apply`, 6/min per account | The 7th apply is `429 rate_limited` with `Retry-After`; the six allowed calls carry a valid `confirm` body and answer `202` | `rate-limits.test.ts`::«organise apply window» |
+| `/health`, 60/min per client IP | The 61st probe from one IP is limited; `/health` is the only unauthenticated health route | `rate-limits.test.ts`::«health probe window» |
 | `POST /auth/login`, 5 failed per 15 min | SEC-06 | `login-lockout.test.ts` |
 | `POST /auth/refresh`, 60/h per token family | 60 successful rotations of one family pass and the 61st is `429 rate_limited` with `Retry-After`; a second login is another family and stays 200 | `rate-limits.test.ts`::«rate-limits the 61st refresh of one token family and leaves another family alone» |
 
 One limit is asserted by mechanism rather than by count: the `POST /playback/events` 60/min
 per-device limit has the same shape as the account bucket already asserted in `rate-limits.test.ts`.
 The chunk `PUT` and import-poll limits are now reachable over HTTP, because transfers no longer
-consume the shared read window.
+consume the shared read window. `GET /health/ready` (60/min per account) requires a bearer token
+and carries the same account-bucket shape as that read window; it is not a container healthcheck.
+The surfaces, their limits and their bases are pinned to `docs/api/API.md` §11 and
+`docs/SECURITY.md` §5.3 by `scripts/docs-truth-audit-limits.test.ts`.
 
 ## 5. Contract testing
 

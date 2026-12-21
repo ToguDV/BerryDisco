@@ -3,9 +3,15 @@
  *
  *   Authenticated JSON reads   600 / min   per account   (the preHandler bucket)
  *   `POST /uploads`          3600 / h     per account   (ADR-0004 amendment)
+ *   `POST /imports`            60 / h     per account
  *   open upload sessions       64         at once       per account
  *   `GET /imports/{id}`       600 / h     per import job
+ *   `POST /tracks/delete`      60 / min   per account
+ *   `GET /search`             120 / min   per account
+ *   `GET /library/organise/plan` 30 / min per account
+ *   `POST /library/organise/apply` 6 / min per account
  *   `/health`                  60 / min   per client IP
+ *   `/health/ready`            60 / min   per account   (authenticated)
  *   `POST /auth/login`          5 failed  per IP and per HMAC(email)  -> SEC-06
  *
  * `RateLimiter` is in-process by design (§5.3), so a restart clears the
@@ -249,4 +255,131 @@ describe('health probe window', () => {
     }
     expect(limited).toBe(61);
   }, 60_000);
+});
+
+describe('organise plan window', () => {
+  let h: Harness;
+  let token: string;
+
+  beforeAll(async () => {
+    h = await createHarness();
+    token = (await login(h.baseUrl)).accessToken;
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 31st GET /library/organise/plan with code and Retry-After', async () => {
+    for (let index = 1; index <= 30; index += 1) {
+      const response = await call(h.baseUrl, 'GET', '/library/organise/plan', { token });
+      expect(response.status, `plan ${index}`).toBe(200);
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'GET', '/library/organise/plan', { token });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    const retryAfter = Number(limited.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+  }, 60_000);
+});
+
+describe('organise apply window', () => {
+  let h: Harness;
+  let token: string;
+
+  beforeAll(async () => {
+    h = await createHarness();
+    token = (await login(h.baseUrl)).accessToken;
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 7th POST /library/organise/apply with code and Retry-After', async () => {
+    // Consume runs before the body check, so each of the six allowed calls must carry a valid
+    // body to prove it is the bucket — not a 422 — that rejects the seventh.
+    for (let index = 1; index <= 6; index += 1) {
+      const response = await call(h.baseUrl, 'POST', '/library/organise/apply', {
+        token,
+        body: { confirm: true },
+      });
+      expect(response.status, `apply ${index}`).toBe(202);
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'POST', '/library/organise/apply', {
+      token,
+      body: { confirm: true },
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    const retryAfter = Number(limited.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+  }, 60_000);
+});
+
+describe('search window', () => {
+  let h: Harness;
+  let token: string;
+
+  beforeAll(async () => {
+    h = await createHarness();
+    token = (await login(h.baseUrl)).accessToken;
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 121st GET /search with code and Retry-After', async () => {
+    for (let index = 1; index <= 120; index += 1) {
+      const response = await call(h.baseUrl, 'GET', '/search?q=silence', { token });
+      expect(response.status, `search ${index}`).toBe(200);
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'GET', '/search?q=silence', { token });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    const retryAfter = Number(limited.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+  }, 120_000);
+});
+
+describe('tracks delete window', () => {
+  let h: Harness;
+  let token: string;
+
+  beforeAll(async () => {
+    h = await createHarness();
+    token = (await login(h.baseUrl)).accessToken;
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 61st POST /tracks/delete with code and Retry-After', async () => {
+    // The id does not exist: an allowed batch answers 200 with the id in `missing`, so a 4xx
+    // here would mean the body or the idempotency key, not the bucket, rejected the call.
+    const body = { trackIds: ['0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a99'] };
+    for (let index = 1; index <= 60; index += 1) {
+      const response = await call(h.baseUrl, 'POST', '/tracks/delete', {
+        token,
+        headers: { 'idempotency-key': randomUUID() },
+        body,
+      });
+      expect(response.status, `delete ${index}`).toBe(200);
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'POST', '/tracks/delete', {
+      token,
+      headers: { 'idempotency-key': randomUUID() },
+      body,
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    const retryAfter = Number(limited.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+  }, 120_000);
 });
