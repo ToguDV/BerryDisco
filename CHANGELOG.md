@@ -8,6 +8,14 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+### Security
+
+- **`semver` 7.x overridden to 7.8.6 for GHSA-rfgr-cjwv-66j6.** The advisory (ReDoS in range
+  parsing, moderate, published 2026-12-21) covers `semver >=7.0.0 <7.8.6`; the desktop's
+  `electron-updater` and `electron-builder` trees carried 7.7.4. `pnpm-workspace.yaml` overrides
+  `semver@^7.0.0` to `^7.8.6`; the 5.x/6.x copies in `electron-builder`'s tree are outside the
+  range and keep their major. `pnpm audit:check`: 0 findings.
+
 ### Fixed
 
 - **2026-12-20 persistence, documentation and architecture audit (17 findings, 1 refuted).** Six
