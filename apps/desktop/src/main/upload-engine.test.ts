@@ -68,24 +68,28 @@ function statusPollIds(call: Call): string[] | null {
     .filter((id) => id.length > 0);
 }
 
+function importJob(importId: string, overrides: Partial<ImportJob> = {}): ImportJob {
+  return {
+    importId,
+    uploadId: null,
+    status: 'queued',
+    progress: 0,
+    trackId: null,
+    warnings: [],
+    error: null,
+    createdAt: '2026-12-06T01:58:46.069Z',
+    startedAt: null,
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
 /** One `ImportJob` per requested id, all in `status`: the batch endpoint's shape. */
 function pollAnswer(call: Call, status: ImportJob['status'], overrides: Partial<ImportJob> = {}): ApiResponse {
   return response({
     status: 200,
     data: {
-      items: (statusPollIds(call) ?? []).map((importId) => ({
-        importId,
-        uploadId: null,
-        status,
-        progress: 0,
-        trackId: null,
-        warnings: [],
-        error: null,
-        createdAt: '2026-12-06T01:58:46.069Z',
-        startedAt: null,
-        finishedAt: null,
-        ...overrides,
-      })),
+      items: (statusPollIds(call) ?? []).map((importId) => importJob(importId, { status, ...overrides })),
     },
   });
 }
@@ -913,6 +917,129 @@ describe('UploadEngine', () => {
     expect(result.retried).toBe(0);
     expect(engine.list()).toEqual([]);
     expect(deltas).toEqual([]);
+    await engine.close();
+  });
+
+  /**
+   * Audit 2026-12-20 ARCH-B3. A session that expired or was cancelled answers
+   * 404 on every request now (`openapi.yaml` getUpload, uploadChunk,
+   * completeUpload), so `/complete` answers 404 instead of 409 upload_not_open.
+   * The row has to carry the code `Retry failed` resets the session for
+   * (`upload_session_lost`); `not_found` would keep the dead uploadId and fail
+   * every retry the same way.
+   */
+  it('treats a 404 from complete as a lost session, so a retry starts a fresh one', async () => {
+    const id = randomUUID();
+    const seedKey = randomUUID();
+    await seed(2, [
+      {
+        ...storedRow({
+          id,
+          status: 'queued',
+          uploadId: SESSION.uploadId,
+          idempotencyKey: seedKey,
+          sha256: 'b'.repeat(64),
+          receivedChunks: [0, 1, 2],
+          receivedBytes: 20,
+          bytesSent: 20,
+        }),
+        chunkRanges: [[0, 19]],
+      },
+    ]);
+    let completes = 0;
+    const { engine, calls } = await engineWith((call) => {
+      if (call.operation === 'getUpload') {
+        return response({
+          status: 200,
+          data: { ...SESSION, receivedChunks: [0, 1, 2], receivedBytes: 20 },
+        });
+      }
+      if (call.operation === 'completeUpload') {
+        completes += 1;
+        if (completes === 1) {
+          return response({
+            status: 404,
+            error: {
+              code: 'not_found',
+              status: 404,
+              requestId: null,
+              details: { resource: 'upload', reason: 'upload_expired' },
+            },
+          });
+        }
+        return response({ status: 202, data: importJob(IMPORT_ID) });
+      }
+      if (call.operation === 'initUpload') return response({ status: 201, data: SESSION });
+      return response({ status: 204 });
+    });
+
+    await engine.addPaths([]);
+    await waitFor(() => engine.list().some((row) => row.status === 'failed'));
+    expect(completes).toBe(1);
+    const failed = engine.list().find((row) => row.id === id)!;
+    expect(failed.errorCode).toBe('upload_session_lost');
+    // No chunk was resent: the session list said all three were already stored.
+    expect(calls.some((call) => call.operation === 'uploadChunk')).toBe(false);
+
+    const before = calls.length;
+    await engine.retry(id);
+    await waitFor(() => calls.slice(before).some((call) => call.operation === 'initUpload'));
+    const init = calls.slice(before).find((call) => call.operation === 'initUpload')!;
+    // A fresh session key: the dead session's key is not reused.
+    const header = (init.options.headers as Record<string, string>)['idempotency-key'];
+    expect(header).toBeTruthy();
+    expect(header).not.toBe(seedKey);
+    await engine.close();
+  });
+
+  /**
+   * Audit 2026-12-20 PERSIST-A1. `/complete` answers 400 `upload_incomplete`
+   * when the session's chunk index is full but a file is missing on disk. That
+   * failure is not something a retried `/complete` can fix: the engine used to
+   * fail the row with `invalid_request`, keep the uploadId and fail again on
+   * every `Retry failed`. It is a lost session; the retry must re-upload.
+   */
+  it('treats a 400 upload_incomplete from complete as a lost session', async () => {
+    const id = randomUUID();
+    await seed(2, [
+      {
+        ...storedRow({
+          id,
+          status: 'queued',
+          uploadId: SESSION.uploadId,
+          sha256: 'b'.repeat(64),
+          receivedChunks: [0, 1, 2],
+          receivedBytes: 20,
+          bytesSent: 20,
+        }),
+        chunkRanges: [[0, 19]],
+      },
+    ]);
+    const { engine } = await engineWith((call) => {
+      if (call.operation === 'getUpload') {
+        return response({
+          status: 200,
+          data: { ...SESSION, receivedChunks: [0, 1, 2], receivedBytes: 20 },
+        });
+      }
+      if (call.operation === 'completeUpload') {
+        return response({
+          status: 400,
+          error: {
+            code: 'invalid_request',
+            status: 400,
+            requestId: null,
+            details: { reason: 'upload_incomplete' },
+          },
+        });
+      }
+      return response({ status: 204 });
+    });
+
+    await engine.addPaths([]);
+    await waitFor(() => engine.list().some((row) => row.status === 'failed'));
+    const failed = engine.list().find((row) => row.id === id)!;
+    expect(failed.errorCode).toBe('upload_session_lost');
     await engine.close();
   });
 });
