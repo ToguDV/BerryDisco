@@ -638,7 +638,7 @@ everywhere.
 | `maxHeaderSize` | 64 KiB | Node's 16 KiB default is below the largest documented request (a 200-id delete batch URL is ~8 KB); 64 KiB covers every documented request while bounding per-connection header buffering. Requests over the cap answer 431 before routing (`apps/api/src/app.ts`) |
 | Chunk `PUT` | `chunkSizeBytes` (8 MiB) + 1 MiB via a counting stream | `bodyLimit` cannot police a streamed body |
 | `headersTimeout` | 10 s | Slowloris |
-| `requestTimeout` | 30 s (120 s on chunk and scan routes) | Bounded work per request |
+| `requestTimeout` | 30 s | Bounded work per request. Node enforces one server-wide bound and cannot raise it per route, so chunk `PUT`s share the 30 s limit (8 MiB in 30 s is ~2.2 Mbit/s); a library scan is a worker job with its own 600 s job timeout, not an HTTP request |
 | `keepAliveTimeout` | 72 s | Must exceed Caddy's 60 s upstream idle timeout, or clients see intermittent 502s |
 | `pluginTimeout` / `maxParamLength` | 10 s / 2048 | Fail fast on a hung plugin; the router bound stays well clear of 36-char UUID params so handler validation answers the documented 400 for over-long ids, not an undocumented 414 |
 | Graceful shutdown | 15 s | pino flush + pg-boss drain |
