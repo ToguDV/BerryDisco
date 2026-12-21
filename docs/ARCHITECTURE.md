@@ -371,6 +371,15 @@ erDiagram
               text name
               bool is_smart
               jsonb rules }
+  collections { uuid id PK
+                text slug UK
+                text name
+                text description
+                bool is_smart
+                bool is_built_in
+                jsonb rules
+                timestamptz created_at
+                timestamptz updated_at }
   play_events { uuid id PK
                 uuid track_id FK
                 timestamptz started_at
@@ -477,9 +486,13 @@ Non-obvious choices:
   restricted to rows from the same analysis window as the seed, with the metadata ordering as the
   tie-break and the fallback when the seed track has no `done` row. Album- and artist-seeded radio
   keep the metadata ordering (ADR-0012).
-- **Smart collections are `playlists` with `is_smart = true` and a `rules` JSONB** — same
-  surface in the UI, no separate concept, and rules are validated by the same Zod schema the
-  API exposes.
+- **`collections` is its own table**, not a kind of playlist: `slug` (unique), `name`,
+  `description`, `is_smart`, `is_built_in` and `rules` JSONB (`0001_init.sql`, seeded by
+  `0002_seed_genres_and_collections.sql` with the built-in "Needs review" collection), served by
+  its own endpoints `GET /collections` and `GET /collections/{id}/tracks` (§7), which evaluate the
+  rules over `tracks` with the same Zod-validated rules schema the API exposes. `playlists` carry
+  their own `is_smart`/`rules` for user smart playlists; manual and smart playlists share one
+  table and one surface.
 
 - **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
   decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s — the decode cap, unchanged), then

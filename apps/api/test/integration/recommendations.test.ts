@@ -402,12 +402,13 @@ describe('recommendations with analysed tracks (ADR-0012 signal 1)', () => {
     embedding: number[],
     analyzerVersion: string,
   ): Promise<void> {
+    // ARCHITECTURE §6: a `done` row always carries the complete feature set (CHECK-enforced).
     await sql`
       INSERT INTO track_features (
-        track_id, status, bpm, energy, loudness, danceability, embedding,
+        track_id, status, bpm, key, scale, energy, valence, loudness, danceability, embedding,
         source, analyzer_version, attempts
       ) VALUES (
-        ${track}, 'done', 120, 0.5, -8, 0.5, ${embedding},
+        ${track}, 'done', 120, 'C', 'major', 0.5, 0.5, -8, 0.5, ${embedding},
         'signal-fallback', ${analyzerVersion}, 1
       )
     `;

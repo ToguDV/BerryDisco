@@ -131,6 +131,16 @@
           "name": "albums_title_trgm_idx",
           "unique": false,
           "definition": "CREATE INDEX albums_title_trgm_idx ON public.albums USING gin (title_key gin_trgm_ops)"
+        },
+        {
+          "name": "albums_year_desc_idx",
+          "unique": false,
+          "definition": "CREATE INDEX albums_year_desc_idx ON public.albums USING btree (year DESC NULLS LAST, id DESC)"
+        },
+        {
+          "name": "albums_year_idx",
+          "unique": false,
+          "definition": "CREATE INDEX albums_year_idx ON public.albums USING btree (year, id)"
         }
       ],
       "constraints": [
