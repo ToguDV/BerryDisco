@@ -1614,6 +1614,19 @@ export class UploadEngine {
         return null;
       }
     }
+    // A session that expired or was cancelled answers 404 on every route now
+    // (`openapi.yaml` completeUpload). Neither is fixable by sending `/complete`
+    // again with the same uploadId, so the row fails the way a lost session
+    // fails and `Retry failed` starts a fresh session and re-uploads the chunks.
+    if (response.status === 404) {
+      throw new UploadFailure('upload_session_lost', 'upload');
+    }
+    // The server's chunk index is full but a chunk file is not on disk (PERSIST-A1
+    // audit 2026-12-20). Retrying `/complete` reuses the same uploadId and the
+    // same `receivedChunks` and fails forever; re-sending the chunks repairs it.
+    if (response.status === 400 && response.error?.details?.reason === 'upload_incomplete') {
+      throw new UploadFailure('upload_session_lost', 'upload');
+    }
     if (response.error) throw new UploadFailure(response.error.code, 'upload');
     throw new UploadFailure('internal_error', 'upload');
   }

@@ -130,6 +130,49 @@ export async function markUploadCompleted(
   `;
 }
 
+/**
+ * Undo the completion `markUploadCompleted` committed when the `import.upload`
+ * send failed (audit 2026-12-20 PERSIST-A2). A chunk session goes back to
+ * `open` so the client's retry with the same Idempotency-Key completes it; a
+ * one-shot `POST /imports` session is `cancelled` because it has no resumable
+ * identity and the caller removes its staged file. Without this the upload was
+ * `completed` with an import job that nothing would ever run, and every retry
+ * answered 409 `upload_already_completed`.
+ */
+export async function resetUploadCompletion(
+  sql: Sql,
+  id: string,
+  status: 'open' | 'cancelled',
+): Promise<void> {
+  await sql`
+    UPDATE uploads
+    SET status = ${status}, completed_at = NULL
+    WHERE id = ${id} AND status = 'completed'
+  `;
+}
+
+/**
+ * Run `work` inside one transaction on a connection the caller already owns.
+ *
+ * `sql.begin()` takes a fresh connection from the pool. Inside `withIdempotency`
+ * the request already holds its connection for the key's advisory lock and
+ * overlapping same-key deliveries each hold one, so asking the pool for a second
+ * one is how a pool of `DATABASE_POOL_MAX` connections starves; `reserve()`'s
+ * connection does not expose `begin()`, hence the explicit statements. The
+ * callback must do all its SQL on `sql` (the connection it was given).
+ */
+export async function inTransaction<T>(sql: Sql, work: () => Promise<T>): Promise<T> {
+  await sql.unsafe('BEGIN');
+  try {
+    const result = await work();
+    await sql.unsafe('COMMIT');
+    return result;
+  } catch (error) {
+    await sql.unsafe('ROLLBACK').catch(() => undefined);
+    throw error;
+  }
+}
+
 export type ChunkWriteOutcome =
   | { outcome: 'stored'; bytesReceived: number }
   | { outcome: 'existing-identical' }
