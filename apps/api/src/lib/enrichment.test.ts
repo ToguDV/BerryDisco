@@ -155,6 +155,37 @@ describe('MusicBrainz mapping', () => {
       EnrichmentUnavailableError,
     );
   });
+
+  it('rejects non-UUID MusicBrainz ids in every mapper', () => {
+    const invalid = [
+      () => mapArtistEnrichment({ ...ARTIST_LOOKUP, id: 'not-a-uuid' }, FETCHED_AT),
+      () => mapAlbumEnrichment({ ...ALBUM_LOOKUP, id: 'not-a-uuid' }, FETCHED_AT),
+      () => mapTrackEnrichment({ ...TRACK_LOOKUP, id: 'not-a-uuid' }, FETCHED_AT),
+    ];
+    for (const map of invalid) {
+      let caught: unknown;
+      try {
+        map();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(EnrichmentUnavailableError);
+      expect((caught as EnrichmentUnavailableError).reason).toBe('invalid_response');
+    }
+  });
+
+  it('normalizes track lengthMs to a non-negative integer or null', () => {
+    const lengthOf = (length: unknown): number | null =>
+      mapTrackEnrichment({ ...TRACK_LOOKUP, length }, FETCHED_AT).lengthMs;
+    expect(lengthOf(0)).toBe(0);
+    expect(lengthOf(293000)).toBe(293000);
+    expect(lengthOf(-1)).toBeNull();
+    expect(lengthOf(293000.5)).toBeNull();
+    expect(lengthOf(Number.NaN)).toBeNull();
+    expect(lengthOf(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(lengthOf('293000')).toBeNull();
+    expect(lengthOf(null)).toBeNull();
+  });
 });
 
 describe('outbound address, host and URL policy', () => {
@@ -205,6 +236,16 @@ describe('outbound address, host and URL policy', () => {
       '::ffff:8.8.8.8',
       '2001:db8::1',
       '100::1',
+      '64:ff9b::7f00:1',
+      '64:ff9b::808:808',
+      '64:ff9b:1::1',
+      '2002:7f00:1::1',
+      '2001::1',
+      '2001:2::1',
+      '2001:10::1',
+      '2001:20::1',
+      '3fff::1',
+      '5f00::1',
       'fe80::1%eth0',
       'not-an-ipv6',
     ]) {
@@ -552,5 +593,26 @@ describe('MusicBrainz client request construction', () => {
     await expect(enricher.lookupArtist({ name: 'Nobody' })).rejects.toBeInstanceOf(
       EnrichmentNotFoundError,
     );
+  });
+
+  it('rejects a search result whose MBID is not a UUID as an invalid response', async () => {
+    const transport: OutboundTransport = async () => ({
+      statusCode: 200,
+      headers: {},
+      body: (async function* () {
+        yield Buffer.from(JSON.stringify({ artists: [{ id: 'not-a-uuid' }] }));
+      })(),
+      destroy: () => undefined,
+    });
+    const enricher = createMusicBrainzEnricher({
+      contact: 'ops@berrydisco.app',
+      dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      transport,
+      rateLimiter: new SerializedRateLimiter(0),
+    });
+    await expect(enricher.lookupArtist({ name: 'Aphex Twin' })).rejects.toMatchObject({
+      name: 'EnrichmentUnavailableError',
+      reason: 'invalid_response',
+    });
   });
 });

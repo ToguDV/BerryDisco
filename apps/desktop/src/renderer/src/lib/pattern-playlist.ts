@@ -42,6 +42,13 @@ export interface PatternPlaylist {
 
 export type PatternPlaylistResult = PatternPlaylist | { error: string };
 
+/** `playlistCreateSchema.name` caps at 200 characters in `packages/contracts`. */
+export const PLAYLIST_NAME_MAX = 200;
+
+function boundedName(preferred: string, fallback: string): string {
+  return preferred.length <= PLAYLIST_NAME_MAX ? preferred : fallback;
+}
+
 function uniqueArtists(values: readonly string[] | undefined): string[] {
   const seen = new Set<string>();
   const artists: string[] = [];
@@ -90,7 +97,10 @@ export function buildPatternPlaylist(
       const artists = uniqueArtists(values.artists);
       if (artists.length === 0) return missing('Select at least one artist.');
       if (artists.length > 50) return missing('Select at most 50 artists.');
-      name = artists.length === 1 ? `By artist: ${artists[0]}` : `By artist: ${artists.length} artists`;
+      name =
+        artists.length === 1
+          ? boundedName(`By artist: ${artists[0]}`, 'By artist: 1 artist')
+          : `By artist: ${artists.length} artists`;
       rules = { all: [{ field: 'artist', op: 'in', value: artists }] };
       break;
     }
@@ -98,7 +108,9 @@ export function buildPatternPlaylist(
       const genres = uniqueGenres(values.genres);
       if (genres.length === 0) return missing('Select at least one genre.');
       if (genres.length > 50) return missing('Select at most 50 genres.');
-      name = `By genre: ${genres.map((genre) => genre.name).join(', ')}`;
+      const genreNames = genres.map((genre) => genre.name).join(', ');
+      const countLabel = `${genres.length} ${genres.length === 1 ? 'genre' : 'genres'}`;
+      name = boundedName(`By genre: ${genreNames}`, `By genre: ${countLabel}`);
       rules = { all: [{ field: 'genre', op: 'in', value: genres.map((genre) => genre.slug) }] };
       break;
     }

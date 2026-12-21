@@ -4,7 +4,7 @@ import type {
   MetadataEnrichment,
   TrackEnrichment,
 } from '@berrydisco/contracts';
-import { jsonValue, type Sql } from '@berrydisco/db';
+import { jsonValue, type Sql, type Tx } from '@berrydisco/db';
 import { iso } from '../lib/time.js';
 
 export type EnrichmentEntityType = 'artist' | 'album' | 'track';
@@ -38,7 +38,7 @@ export function decodeStoredEnrichment<T extends MetadataEnrichment>(
     typeof record.fetchedAt === 'string' && !Number.isNaN(Date.parse(record.fetchedAt))
       ? record.fetchedAt
       : null;
-  const timestamp = payloadTimestamp ?? iso(fetchedAt) ?? null;
+  const timestamp = iso(fetchedAt) ?? payloadTimestamp ?? null;
   if (!timestamp) return null;
   return { ...record, fetchedAt: timestamp } as T;
 }
@@ -75,7 +75,7 @@ export async function getEnrichment(
 }
 
 export async function upsertEnrichment(
-  sql: Sql,
+  sql: Sql | Tx,
   entityType: EnrichmentEntityType,
   entityId: string,
   enrichment: MetadataEnrichment,
@@ -97,6 +97,57 @@ export async function upsertEnrichment(
       payload = EXCLUDED.payload,
       fetched_at = EXCLUDED.fetched_at
   `;
+}
+
+/**
+ * Locks the referenced entity row for the rest of the transaction. The share lock conflicts
+ * with DELETE, so a concurrent entity deletion either commits before this check (and we return
+ * false instead of writing an orphan cache row) or waits until the enrichment upsert commits
+ * and then removes the row with the entity.
+ */
+export async function lockEnrichmentEntity(
+  tx: Tx,
+  entityType: EnrichmentEntityType,
+  entityId: string,
+): Promise<boolean> {
+  switch (entityType) {
+    case 'artist': {
+      const rows = await tx<{ id: string }[]>`
+        SELECT id FROM artists WHERE id = ${entityId} FOR KEY SHARE
+      `;
+      return rows.length > 0;
+    }
+    case 'album': {
+      const rows = await tx<{ id: string }[]>`
+        SELECT id FROM albums WHERE id = ${entityId} FOR KEY SHARE
+      `;
+      return rows.length > 0;
+    }
+    case 'track': {
+      const rows = await tx<{ id: string }[]>`
+        SELECT id FROM tracks WHERE id = ${entityId} FOR KEY SHARE
+      `;
+      return rows.length > 0;
+    }
+  }
+}
+
+/**
+ * Persists one enrichment only while the entity row still exists, in a short transaction that
+ * locks the row with `FOR KEY SHARE` before upserting. Returns false when the entity was deleted
+ * while the lookup was in flight.
+ */
+export async function storeEnrichmentIfEntityExists(
+  sql: Sql,
+  entityType: EnrichmentEntityType,
+  entityId: string,
+  enrichment: MetadataEnrichment,
+): Promise<boolean> {
+  return sql.begin(async (tx) => {
+    if (!(await lockEnrichmentEntity(tx, entityType, entityId))) return false;
+    await upsertEnrichment(tx, entityType, entityId, enrichment);
+    return true;
+  });
 }
 
 export interface ArtistEnrichmentSource {

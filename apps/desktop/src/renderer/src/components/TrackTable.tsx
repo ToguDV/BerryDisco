@@ -157,12 +157,18 @@ const TrackRow = memo(
                 aria-label={thumbnailLabel}
                 onClick={(event) => {
                   event.stopPropagation();
+                  // The second click of a double-click must not undo the first one (idle row
+                  // plays on click 1, then click 2 used to toggle the now-current row off).
+                  if (event.detail > 1) return;
                   // The row under the playhead toggles pause/resume without restarting the
                   // queue; any other row starts its list at that row.
                   if (isCurrent) toggle();
                   else onPlay(index);
                 }}
-                onDoubleClick={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => {
+                  event.stopPropagation();
+                  onPlay(index);
+                }}
               >
                 {playing ? (
                   <Pause className="icon-sm" aria-hidden />

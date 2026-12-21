@@ -27,10 +27,13 @@ export interface RegisteredQueues {
 }
 
 /**
- * Registers every consumer. `import.upload` is the only queue that runs jobs in parallel: it is
- * I/O-bound on hashing, tag parsing and one insert transaction per file. `import.scan` walks a
- * shared tree and `library.gc` is a single sweep, so both stay at `batchSize: 1`; `tags.write`
- * rewrites one file per job and would only add write contention.
+ * Registers every consumer. `import.upload` is the only queue that runs jobs in parallel: each
+ * import hashes and parses tags, validates the full audio stream with ffmpeg (and re-encodes a
+ * damaged FLAC once for repair) before one insert transaction per file. Up to
+ * `MAX_PARALLEL_IMPORTS` (4) imports can run ffmpeg concurrently; `MEDIA_THREADS` caps each
+ * process and `batch.ts` bounds the memory. `import.scan` walks a shared tree and `library.gc`
+ * is a single sweep, so both stay at `batchSize: 1`; `tags.write` rewrites one file per job and
+ * would only add write contention.
  */
 export async function registerQueues(
   boss: PgBoss,
@@ -128,8 +131,8 @@ export async function registerQueues(
   // Transcode is opt-in (ADR-0021). Registering the consumer only when the operator enabled the
   // cache means a disabled worker does not poll a queue nothing enqueues, and a job left over from
   // an enabled run stays queued instead of being silently completed as a no-op. `batchSize: 1`:
-  // ffmpeg is the only CPU-heavy consumer in this process, and one encode at a time is what a Pi
-  // can hold next to an import.
+  // imports already run ffmpeg decode validation and FLAC repair for up to four concurrent
+  // files, so one derivative encode at a time keeps the extra CPU bounded beside them.
   if (ctx.config.TRANSCODE_ENABLED) {
     await boss.work<{ trackId: string; profile?: string }>(
       QUEUES.mediaDerivative,

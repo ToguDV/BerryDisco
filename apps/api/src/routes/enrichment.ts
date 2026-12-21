@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { MetadataEnrichment } from '@berrydisco/contracts';
 import type { AppContext } from '../context.js';
 import { consume, parseUuidParam, requireAuth } from '../context.js';
 import { errors } from '../lib/errors.js';
@@ -11,7 +12,7 @@ import {
   getAlbumEnrichmentSource,
   getArtistEnrichmentSource,
   getTrackEnrichmentSource,
-  upsertEnrichment,
+  storeEnrichmentIfEntityExists,
   type EnrichmentEntityType,
 } from '../repositories/enrichment.js';
 
@@ -46,12 +47,32 @@ async function runLookup<T>(
   }
 }
 
+async function storeEnrichment(
+  ctx: AppContext,
+  entityType: EnrichmentEntityType,
+  entityId: string,
+  enrichment: MetadataEnrichment,
+): Promise<void> {
+  const stored = await storeEnrichmentIfEntityExists(
+    ctx.sql,
+    entityType,
+    entityId,
+    enrichment,
+  );
+  if (!stored) {
+    throw errors.notFound(`The requested ${entityType} does not exist.`, {
+      resource: entityType,
+      id: entityId,
+    });
+  }
+}
+
 export function registerEnrichmentRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post('/artists/:artistId/enrich', async (request, reply) => {
     requireAuth(request);
+    if (!ctx.config.enableEnrichment) throw enrichmentDisabled();
     const id = parseUuidParam((request.params as { artistId: string }).artistId, 'artist');
     consume(ctx, `enrich:${request.auth!.userId}`, 10, 60);
-    if (!ctx.config.enableEnrichment) throw enrichmentDisabled();
 
     const source = await getArtistEnrichmentSource(ctx.sql, id);
     if (!source) {
@@ -60,15 +81,15 @@ export function registerEnrichmentRoutes(app: FastifyInstance, ctx: AppContext):
     const enrichment = await runLookup(request, ctx, 'artist', id, (enricher) =>
       enricher.lookupArtist({ name: source.name }),
     );
-    await upsertEnrichment(ctx.sql, 'artist', id, enrichment);
+    await storeEnrichment(ctx, 'artist', id, enrichment);
     return reply.code(200).send(enrichment);
   });
 
   app.post('/albums/:albumId/enrich', async (request, reply) => {
     requireAuth(request);
+    if (!ctx.config.enableEnrichment) throw enrichmentDisabled();
     const id = parseUuidParam((request.params as { albumId: string }).albumId, 'album');
     consume(ctx, `enrich:${request.auth!.userId}`, 10, 60);
-    if (!ctx.config.enableEnrichment) throw enrichmentDisabled();
 
     const source = await getAlbumEnrichmentSource(ctx.sql, id);
     if (!source) {
@@ -77,15 +98,15 @@ export function registerEnrichmentRoutes(app: FastifyInstance, ctx: AppContext):
     const enrichment = await runLookup(request, ctx, 'album', id, (enricher) =>
       enricher.lookupAlbum({ title: source.title, artist: source.artist }),
     );
-    await upsertEnrichment(ctx.sql, 'album', id, enrichment);
+    await storeEnrichment(ctx, 'album', id, enrichment);
     return reply.code(200).send(enrichment);
   });
 
   app.post('/tracks/:trackId/enrich', async (request, reply) => {
     requireAuth(request);
+    if (!ctx.config.enableEnrichment) throw enrichmentDisabled();
     const id = parseUuidParam((request.params as { trackId: string }).trackId, 'track');
     consume(ctx, `enrich:${request.auth!.userId}`, 10, 60);
-    if (!ctx.config.enableEnrichment) throw enrichmentDisabled();
 
     const source = await getTrackEnrichmentSource(ctx.sql, id);
     if (!source) {
@@ -94,7 +115,7 @@ export function registerEnrichmentRoutes(app: FastifyInstance, ctx: AppContext):
     const enrichment = await runLookup(request, ctx, 'track', id, (enricher) =>
       enricher.lookupTrack({ title: source.title, artist: source.artist }),
     );
-    await upsertEnrichment(ctx.sql, 'track', id, enrichment);
+    await storeEnrichment(ctx, 'track', id, enrichment);
     return reply.code(200).send(enrichment);
   });
 }

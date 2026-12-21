@@ -41,14 +41,12 @@ afterEach(() => {
 
 describe('UploadRowItem damaged rows', () => {
   it('labels a file_damaged row Damaged with the one-line error and no retry', () => {
-    const { container } = render(
-      <UploadRowItem row={row({ errorCode: 'file_damaged' })} {...handlers} />,
-    );
+    render(<UploadRowItem row={row({ errorCode: 'file_damaged' })} {...handlers} />);
 
     expect(screen.getByText('Damaged')).toBeTruthy();
     expect(screen.queryByText('Failed')).toBeNull();
     expect(screen.getByText('This file is damaged and could not be repaired.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry upload' })).toBeNull();
-    expect(container.querySelector('.upload-status-icon.status-failed svg')).not.toBeNull();
+    expect(screen.getByTitle('file_damaged')).toBeTruthy();
   });
 });

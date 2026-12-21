@@ -2352,7 +2352,7 @@ img {
   }
 
   .toast {
-    left: calc(var(--layout-desktop-sidebar-width-collapsed) + var(--space-4));
+    left: calc(var(--layout-desktop-sidebar-width-collapsed) + var(--space-6));
   }
 
   .col-genre,

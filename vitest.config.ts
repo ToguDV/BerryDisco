@@ -65,15 +65,16 @@ export default defineConfig({
       ],
       reporter: ['text', 'json-summary', 'lcov'],
       reportsDirectory: 'coverage',
-      // Floors, not aspirations: each number is the value measured with
-      // `vitest run --coverage` on 2026-12-14 under @vitest/coverage-v8 4.1.12. The
-      // post-slice run measured 67.43% lines / 54.25% branches / 59.42% functions /
-      // 64.66% statements over 9052 lines / 6722 branches / 2112 functions / 10355
-      // statements (107 files / 947 cases; the pre-slice 2026-12-14 run measured
-      // 64.98/50.13/57.00/62.21 over 96 files / 821 cases). The functions floor rose
-      // from 55 to 56 in the 2026-12-14 audit commit (the redaction helpers moved to
-      // `packages/redact` and the SQL moved out of `routes/`, so the measured axis rose);
-      // the other three kept their conservative slack and remain green after the slice.
+      // Floors, not aspirations: the floors were set on 2026-12-14 under
+      // @vitest/coverage-v8 4.1.12 from the post-slice run. The 2026-12-21 final run
+      // measured 69.78% lines / 56.31% branches / 62.98% functions / 67.24% statements
+      // over 9207 lines / 6829 branches / 2145 functions / 10539 statements (111 files
+      // / 988 cases; the 2026-12-14 post-slice run measured 67.43/54.25/59.42/64.66 over
+      // 107 files / 947 cases, and the pre-slice 2026-12-14 run 64.98/50.13/57.00/62.21
+      // over 96 files / 821 cases). The functions floor rose from 55 to 56 in the
+      // 2026-12-14 audit commit (the redaction helpers moved to `packages/redact` and the
+      // SQL moved out of `routes/`, so the measured axis rose); the other three kept
+      // their conservative slack and remain green.
       // The floors set on 2026-12-11 (59/76/81/59, desktop 33/74/67/33,
       // stream.ts 86/87/100/86) were measured under coverage-v8 3.2.x counting
       // (921 functions / 4027 branches / 19 498 lines) and do not reproduce under
@@ -123,11 +124,11 @@ export default defineConfig({
           functions: 82, // measured 83.33% (10/12)
           statements: 90, // measured 91.84% (90/98)
         },
-        // Measured 2026-12-14 after the slice under coverage-v8 4.1.12 (see the global
-        // note): lines 46.70% (1965/4208), statements 44.71% (2192/4903), branches
-        // 37.88% (1293/3413), functions 39.09% (466/1192). The line floor's slack is
-        // 198 covered lines (42% of 4208 = 1767 against 1965 measured), so the floors
-        // stay at their conservative 42/32/35/40 values.
+        // Measured 2026-12-21 after the fix pass under coverage-v8 4.1.12 (see the global
+        // note): lines 51.57% (2213/4291), statements 49.95% (2503/5011), branches
+        // 41.99% (1467/3494), functions 45.04% (545/1210). The line floor's slack is
+        // about 411 covered lines (42% of 4291 = 1802 against 2213 measured), so the
+        // floors stay at their conservative 42/32/35/40 values.
         'apps/desktop/**': {
           lines: 42,
           branches: 32,

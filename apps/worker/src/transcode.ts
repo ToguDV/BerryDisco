@@ -4,8 +4,10 @@
  * The job is idempotent by construction. The target path is content-addressed
  * (`derived/transcode/{sha256}/{profile}.{ext}`), so running it twice is a cache hit, and a
  * missing derivative means the stream keeps serving the original (AC-21 stays intact until the
- * derivative exists). ffmpeg is a child process on purpose: a decode that hangs must not take the
- * worker event loop with it, and `MEDIA_THREADS` is the only CPU knob the operator needs.
+ * derivative exists). ffmpeg is a child process on purpose: an encode that hangs must not take
+ * the worker event loop with it. `MEDIA_THREADS` caps this encode's threads and the import
+ * validation/repair ffmpeg spawns alike; the derivative consumer stays at one job at a time
+ * while up to four imports can decode/repair concurrently (ADR-0025).
  */
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';

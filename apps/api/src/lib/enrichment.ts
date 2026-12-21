@@ -6,6 +6,7 @@ import {
   type ArtistEnrichment,
   type TrackEnrichment,
 } from '@berrydisco/contracts';
+import { isUuid } from '@berrydisco/db';
 
 /**
  * Opt-in outbound metadata enrichment (ADR-0024, docs/SECURITY.md §6.6).
@@ -183,28 +184,20 @@ function parseIpv6(input: string): number[] | null {
 
 function isPublicIpv6(groups: number[]): boolean {
   const g = groups as [number, number, number, number, number, number, number, number];
-  // :: unspecified and ::1 loopback.
-  if (g.every((part) => part === 0)) return false;
-  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0 && g[6] === 0 && g[7] === 1) {
-    return false;
-  }
-  // fc00::/7 unique local addresses.
-  if ((g[0] & 0xfe00) === 0xfc00) return false;
-  // fe80::/10 link-local.
-  if ((g[0] & 0xffc0) === 0xfe80) return false;
-  // fec0::/10 deprecated site-local.
-  if ((g[0] & 0xffc0) === 0xfec0) return false;
-  // ff00::/8 multicast.
-  if ((g[0] & 0xff00) === 0xff00) return false;
-  // ::ffff:0:0/96 IPv4-mapped and ::/96 IPv4-compatible: rejected outright so the
-  // guard cannot be bypassed by a mapped loopback/private form.
-  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0) {
-    if (g[4] === 0xffff || (g[4] === 0 && (g[5] === 0xffff || g[5] === 0))) return false;
-  }
+  // Global unicast is 2000::/3 (RFC 4291). Everything else is special-purpose or unallocated
+  // for public lookups: unspecified/loopback, IPv4-mapped/compatible, NAT64 (64:ff9b::/96 and
+  // 64:ff9b:1::/48), discard-only 100::/64, SRv6 5f00::/16, ULA, link-local, deprecated
+  // site-local and multicast.
+  if ((g[0] & 0xe000) !== 0x2000) return false;
+  // 2001::/23 IETF protocol assignments: Teredo (2001::/32), benchmarking (2001:2::/48),
+  // ORCHID (2001:10::/28), ORCHIDv2 (2001:20::/28) and the other assigned sub-ranges.
+  if (g[0] === 0x2001 && (g[1] & 0xfe00) === 0) return false;
   // 2001:db8::/32 documentation.
   if (g[0] === 0x2001 && g[1] === 0x0db8) return false;
-  // 100::/64 discard-only.
-  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return false;
+  // 2002::/16 6to4: rejected outright, including embedded public IPv4 forms.
+  if (g[0] === 0x2002) return false;
+  // 3fff::/20 documentation.
+  if (g[0] === 0x3fff && (g[1] & 0xf000) === 0) return false;
   return true;
 }
 
@@ -588,6 +581,11 @@ function requireString(value: unknown): string {
   return value;
 }
 
+function requireUuid(value: unknown): string {
+  if (!isUuid(value)) throw new EnrichmentUnavailableError('invalid_response');
+  return value;
+}
+
 function nullableString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
@@ -645,7 +643,7 @@ export function mapArtistEnrichment(lookup: unknown, fetchedAt: string): ArtistE
   const lifeSpan = asOptionalRecord(record['life-span']);
   return {
     source: 'musicbrainz',
-    musicbrainzId: requireString(record.id),
+    musicbrainzId: requireUuid(record.id),
     name: requireString(record.name),
     sortName: nullableString(record['sort-name']),
     type: nullableString(record.type),
@@ -662,7 +660,7 @@ export function mapAlbumEnrichment(lookup: unknown, fetchedAt: string): AlbumEnr
   const record = asRecord(lookup);
   return {
     source: 'musicbrainz',
-    musicbrainzId: requireString(record.id),
+    musicbrainzId: requireUuid(record.id),
     title: requireString(record.title),
     artistCredit: mapArtistCredit(record['artist-credit']),
     firstReleaseDate: nullableString(record['first-release-date']),
@@ -676,12 +674,14 @@ export function mapAlbumEnrichment(lookup: unknown, fetchedAt: string): AlbumEnr
 export function mapTrackEnrichment(lookup: unknown, fetchedAt: string): TrackEnrichment {
   const record = asRecord(lookup);
   const length = record.length;
+  const lengthMs =
+    typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 ? length : null;
   return {
     source: 'musicbrainz',
-    musicbrainzId: requireString(record.id),
+    musicbrainzId: requireUuid(record.id),
     title: requireString(record.title),
     artistCredit: mapArtistCredit(record['artist-credit']),
-    lengthMs: typeof length === 'number' && Number.isFinite(length) ? length : null,
+    lengthMs,
     firstReleaseDate: earliestReleaseDate(record.releases),
     isrcs: mapStringArray(record.isrcs),
     tags: mapTags(record.tags),
@@ -723,11 +723,7 @@ function firstSearchResultId(
   if (!Array.isArray(collection)) throw new EnrichmentUnavailableError('invalid_response');
   if (collection.length === 0) throw new EnrichmentNotFoundError();
   const first = asOptionalRecord(collection[0]);
-  const id = first?.id;
-  if (typeof id !== 'string' || id.length === 0) {
-    throw new EnrichmentUnavailableError('invalid_response');
-  }
-  return id;
+  return requireUuid(first?.id);
 }
 
 export interface Enricher {

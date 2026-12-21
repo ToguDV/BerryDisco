@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { isTextInputTarget, shortcutForEvent, type ShortcutEvent } from './keyboard';
+import {
+  isTextInputTarget,
+  letterShortcutForEvent,
+  mediaShortcutForEvent,
+  shortcutForEvent,
+  type ShortcutEvent,
+} from './keyboard';
 
 function event(
   target: EventTarget | null,
@@ -52,7 +58,7 @@ describe('shortcutForEvent', () => {
     }
   });
 
-  it('ignores Space with alt/meta held and every repeated key', () => {
+  it('ignores Space with alt/meta/ctrl/shift held and every repeated key', () => {
     expect(
       shortcutForEvent(event(element('button'), { code: 'Space', key: ' ', altKey: true })),
     ).toBeNull();
@@ -60,7 +66,21 @@ describe('shortcutForEvent', () => {
       shortcutForEvent(event(element('button'), { code: 'Space', key: ' ', metaKey: true })),
     ).toBeNull();
     expect(
+      shortcutForEvent(event(element('button'), { code: 'Space', key: ' ', ctrlKey: true })),
+    ).toBeNull();
+    expect(
+      shortcutForEvent(event(element('button'), { code: 'Space', key: ' ', shiftKey: true })),
+    ).toBeNull();
+    expect(
       shortcutForEvent(event(document.body, { code: 'Space', key: ' ', repeat: true })),
+    ).toBeNull();
+  });
+
+  it('ignores Space while an IME composition is active', () => {
+    expect(
+      shortcutForEvent(
+        event(element('button'), { code: 'Space', key: ' ', isComposing: true }),
+      ),
     ).toBeNull();
   });
 
@@ -76,5 +96,30 @@ describe('shortcutForEvent', () => {
     expect(shortcutForEvent(event(document.body, { key: 'MediaPlayPause', repeat: true }))).toBeNull();
     expect(shortcutForEvent(event(document.body, { key: 'q', code: 'KeyQ' }))).toBeNull();
     expect(shortcutForEvent(event(document.body, { key: 'Escape', code: 'Escape' }))).toBeNull();
+  });
+
+  it('maps media keys on their own so the shell can prefer MediaSession', () => {
+    expect(mediaShortcutForEvent(event(element('input'), { key: 'MediaPlayPause' }))).toBe('toggle');
+    expect(mediaShortcutForEvent(event(document.body, { key: 'MediaTrackNext' }))).toBe('next');
+    expect(mediaShortcutForEvent(event(document.body, { key: 'Space', code: 'Space' }))).toBeNull();
+    expect(mediaShortcutForEvent(event(document.body, { key: 'MediaStop', repeat: true }))).toBeNull();
+  });
+});
+
+describe('letterShortcutForEvent', () => {
+  it('maps plain q/u regardless of case and refuses modifiers, repeats and composition', () => {
+    expect(letterShortcutForEvent(event(document.body, { key: 'q' }))).toBe('queue');
+    expect(letterShortcutForEvent(event(document.body, { key: 'Q' }))).toBe('queue');
+    expect(letterShortcutForEvent(event(document.body, { key: 'u' }))).toBe('upload');
+    expect(letterShortcutForEvent(event(document.body, { key: 'U' }))).toBe('upload');
+    expect(letterShortcutForEvent(event(document.body, { key: 'q', ctrlKey: true }))).toBeNull();
+    expect(letterShortcutForEvent(event(document.body, { key: 'u', shiftKey: true }))).toBeNull();
+    expect(letterShortcutForEvent(event(document.body, { key: 'q', repeat: true }))).toBeNull();
+    expect(letterShortcutForEvent(event(document.body, { key: 'u', isComposing: true }))).toBeNull();
+  });
+
+  it('never claims q/u from a text input', () => {
+    expect(letterShortcutForEvent(event(element('input'), { key: 'q' }))).toBeNull();
+    expect(letterShortcutForEvent(event(element('textarea'), { key: 'u' }))).toBeNull();
   });
 });

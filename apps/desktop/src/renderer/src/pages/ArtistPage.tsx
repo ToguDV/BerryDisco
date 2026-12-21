@@ -135,6 +135,7 @@ export function ArtistPage(): ReactNode {
 
       {showEnrichment ? (
         <EnrichmentPanel
+          key={artistId}
           entityType="artist"
           entityId={artistId}
           enrichment={value.enrichment ?? null}

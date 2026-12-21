@@ -16,7 +16,7 @@ import type { TelemetryEventInput } from '@berrydisco/contracts';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
 import { coverUrl, streamUrl } from '../lib/media';
 import { formatDuration } from '../lib/format';
-import { currentTrack, usePlayer } from '../store/player';
+import { currentTrack, registerPlayerAudio, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
 import { IconButton, cx } from './ui';
@@ -143,6 +143,12 @@ export function PlayerBar(): ReactNode {
     if (audio) audio.volume = volume;
   }, [volume]);
 
+  // The store's Previous command is audio-aware; it resets this element past three seconds.
+  useEffect(() => {
+    registerPlayerAudio(audioRef.current);
+    return () => registerPlayerAudio(null);
+  }, []);
+
   // OS media controls and hardware media keys. Guarded because the bridge is absent in
   // tests and older runtimes; every handler reads the store or the audio element at call
   // time, so registering once keeps it stable across tracks and unmount clears it.
@@ -159,19 +165,7 @@ export function PlayerBar(): ReactNode {
       ],
       ['pause', () => usePlayer.getState().setPlaying(false)],
       ['stop', () => usePlayer.getState().setPlaying(false)],
-      [
-        'previoustrack',
-        () => {
-          const audio = audioRef.current;
-          const state = usePlayer.getState();
-          if (audio && audio.currentTime > 3) {
-            audio.currentTime = 0;
-            state.seek(0);
-            return;
-          }
-          state.previous();
-        },
-      ],
+      ['previoustrack', () => usePlayer.getState().previous()],
       ['nexttrack', () => usePlayer.getState().next()],
       [
         'seekto',
@@ -245,16 +239,6 @@ export function PlayerBar(): ReactNode {
     const audio = audioRef.current;
     seek(value);
     if (audio) audio.currentTime = Math.max(0, value / 1000);
-  };
-
-  const onPrevious = (): void => {
-    const audio = audioRef.current;
-    if (audio && audio.currentTime > 3) {
-      audio.currentTime = 0;
-      seek(0);
-      return;
-    }
-    previous();
   };
 
   const retry = (): void => {
@@ -355,7 +339,7 @@ export function PlayerBar(): ReactNode {
             type="button"
             className="transport-btn"
             aria-label="Previous track"
-            onClick={onPrevious}
+            onClick={previous}
             disabled={!track}
           >
             <SkipBack className="icon" aria-hidden />

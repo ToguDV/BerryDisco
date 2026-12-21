@@ -225,10 +225,12 @@ the proxy body limit), `ALLOWED_CODECS` (default `flac,mp3,m4a,aac,ogg,opus,wav,
 (`info`), `CORS_ORIGINS` (empty; the desktop client does not use CORS), `METRICS_ENABLED` (`false`),
 `METRICS_TOKEN` (empty; required ≥ 32 bytes when metrics are enabled, otherwise the API refuses to
 boot), `PUID`/`PGID` (`1000`). The transcode cache adds `TRANSCODE_ENABLED` (`false`, ADR-0021),
-`TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, passed to
-ffmpeg) and `FFMPEG_PATH` (empty = the `ffmpeg` in the image; parsed into `config.ffmpegPath`,
-default `ffmpeg` when empty — the worker's binary for M4 analysis decoding and any other ffmpeg
-work; leave empty to use the image's binary), `ANALYSIS_WINDOW_SECONDS` (`20`, range 10–300:
+`TRANSCODE_CACHE_MAX_MB` (`4096`, enforced by LRU eviction), `MEDIA_THREADS` (`1`, caps
+`-threads` for import validation, FLAC repair and the transcode cache) and `FFMPEG_PATH` (empty =
+the `ffmpeg` in the image; parsed into `config.ffmpegPath`, default `ffmpeg` when empty — the
+worker's binary for import integrity validation/repair, M4 analysis decoding and the transcode
+cache; leave empty to use the image's binary), `MAX_TRACK_DURATION_SEC` (`14400`, the `-t`/parse
+limit on import validation and repair), `ANALYSIS_WINDOW_SECONDS` (`20`, range 10–300:
 the loudest window the M4 analyser summarises per track, ADR-0012 amendment 2026-12-10;
 `300` is whole-decode; rows are marked `+window<N>s` in `analyzer_version` and are comparable
 only within the same suffix — changing this value re-analyses the library on the next sweep,
@@ -236,12 +238,15 @@ because `done` rows whose suffix does not match the new value are re-enqueued an
 adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
 External metadata enrichment ([ADR-0024](../adr/0024-metadata-enrichment.md)) adds
 `ENABLE_ENRICHMENT` (`false` by default) and `ENRICHMENT_CONTACT` (empty by default; required
-non-empty and non-placeholder when `ENABLE_ENRICHMENT=true`, or the API refuses to boot — it is
-the contact in the required MusicBrainz `User-Agent: BerryDisco/<version> (<contact>)`). Off, no
-`enrichment.musicbrainz` capability is advertised and the three enrich routes answer 404; on, the
-server makes optional outbound HTTPS to `musicbrainz.org:443` (exact host allow-list, public-IP
-DNS guard, at most 2 revalidated redirects, 5 s timeout, 10 MiB cap, 1 request/second global
-rate limit; [SECURITY §6.6](../SECURITY.md)), so the host needs egress to it. No Cover Art
+non-empty, non-placeholder, single-line printable ASCII and ≤200 characters after trim when
+`ENABLE_ENRICHMENT=true`, or the API refuses to boot — it is the contact in the required
+MusicBrainz `User-Agent: BerryDisco/<version> (<contact>)`). Off, the server omits the
+`enrichment.musicbrainz` capability, reports `features.externalEnrichment: false`, and the three
+enrich routes answer 404 `not_found` (`details.reason: enrichment_disabled`) before spending the
+shared 10/min per-account bucket; on, the server makes optional outbound HTTPS to
+`musicbrainz.org:443` (exact host allow-list, public-IP DNS guard, at most 2 revalidated
+redirects, 5 s timeout, 10 MiB cap, 1 request/second global rate limit, 10/min per account on the
+routes; [SECURITY §6.6](../SECURITY.md)), so the host needs egress to it. No Cover Art
 Archive image is downloaded in this slice. `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder
 `ADMIN_PASSWORD` are mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
 only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
@@ -414,18 +419,26 @@ is ">40 tracks/min on a Pi 5" ([ARCHITECTURE §10](../ARCHITECTURE.md)).
 | 1 TB+ | 40k+ | NAS + SSD for `pgdata` | 4 GB | 4 cores | 1.3× |
 
 Overhead is `derived/` plus upload staging; `pgdata` stays under ~1 GB at 40k tracks. Put `pgdata` on
-the fastest device; `library` can be slow and large. Import is I/O-bound (tag parse plus SHA-256 over
-the whole file): ~40/min on a Pi 5, 150–300/min on an x86 NAS for small MP3s, 4–10 s for a 700 MB
-FLAC. Transcoded formats (M4) cost about one core per concurrent job, once per track — a cache
-write, not a per-play cost ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)). The image
-bundles `ffmpeg` (~90 MB) and runs at most one encode at a time (`media.derivative`,
-[ADR-0021](../adr/0021-transcode-cache.md)); size `TRANSCODE_CACHE_MAX_MB` against the free space
-of the data volume, not against the library.
+the fastest device; `library` can be slow and large. Every non-duplicate import now runs a
+pre-decode metadata limit check (`maxTrackDurationSec`, sample rate, channels) and a full `ffmpeg`
+decode validation; a damaged FLAC gets a lossless repair encode and a re-validation before indexing
+(ADR-0025). Imports are therefore no longer purely I/O-bound: up to `WORKER_CONCURRENCY` (≤4)
+imports can spawn ffmpeg concurrently, each capped by `MEDIA_THREADS` threads and
+`maxTrackDurationSec` (`-t`). The pre-ADR-0025 throughput estimates — ~40/min on a Pi 5, 150–300/min
+on an x86 NAS for small MP3s, 4–10 s for a 700 MB FLAC — predate decode validation and need
+re-measuring on the reference host. Transcoded formats (M4) cost about one core per concurrent job,
+once per track — a cache write, not a per-play cost ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)).
+The image bundles `ffmpeg` (~90 MB); `media.derivative` stays single-flight (`batchSize: 1`,
+[ADR-0021](../adr/0021-transcode-cache.md)) so at most one derivative encode runs beside the
+imports and decode validations, each process bounded by `MEDIA_THREADS`. Size
+`TRANSCODE_CACHE_MAX_MB` against the free space of the data volume, not against the library.
 
 `WORKER_CONCURRENCY` is the number of imports one worker process runs at the same time (pg-boss
 batch size, settled per job), clamped to 4 in code. One in-flight import can hold a 16 MiB embedded
 cover decoded by sharp (~60 MB) plus a few MB of parsed tags, so 4 jobs is ~300 MB of headroom against
-the 1 GB worker limit, and behaviour scales in that window:
+the 1 GB worker limit, and behaviour scales in that window. Each in-flight import may also spawn an
+ffmpeg decode-validation or repair process; keep `MEDIA_THREADS=1` on a Pi 5 so the concurrent
+processes do not oversubscribe its cores (ADR-0025):
 
 | Host RAM | vCPU | `WORKER_CONCURRENCY` | Why |
 | --- | --- | --- | --- |
@@ -436,8 +449,9 @@ the 1 GB worker limit, and behaviour scales in that window:
 On `SIGTERM` the worker stops fetching, waits 8 s for the batch in flight, then fails anything still
 running so it is retried on the next start (the inbox chunks are still there; re-assembly rewrites
 the file from scratch). Docker's default `stop_grace_period` is 10 s, above that grace. If you import
-700 MB FLACs and would rather wait than retry, set `stop_grace_period: 30s` on the `worker` service
-and start it from the result above — do not raise them independently.
+700 MB FLACs (decode validation and a possible repair encode add wall time) and would rather wait
+than retry, set `stop_grace_period: 30s` on the `worker` service and start it from the result above
+— do not raise them independently.
 
 ## 8. Upgrades
 
@@ -614,7 +628,7 @@ not. Complete removal is `docker compose down -v` (deletes `pgdata` and the Cadd
 | `413` on a large upload | proxy body limit below `MAX_UPLOAD_MB` | raise `request_body max_size` / `client_max_body_size` / Traefik body middleware |
 | `416` on seek, or seeks restart at 0 | proxy rewrote `Range`/`If-Range`, or a header filter stripped `Accept-Ranges` | §5 |
 | Decode errors in the desktop player for FLAC | proxy gzip on `audio/*` | disable compression for audio |
-| One core pinned at 100 % | (M4) transcode cache miss | expected on first play; limit worker CPU or pre-warm |
+| One core pinned at 100 % | an import's ffmpeg decode validation/FLAC repair (up to `WORKER_CONCURRENCY`, each `MEDIA_THREADS` threads), or (M4) transcode cache miss | expected while validation/repair or a derivative encode runs; lower `WORKER_CONCURRENCY`/keep `MEDIA_THREADS=1` per §7; a transcode cache miss is expected on first play (limit worker CPU or pre-warm) |
 | `database files are incompatible with server` | Postgres major changed under `pgdata` | restart old image, then §8.4 |
 | `relation "tracks" does not exist` in worker logs | worker started before the API migrated | §8, upgrade order |
 | Library shows fewer tracks than files on disk | files added outside the app | trigger `import.scan` — note the entry point for a manual rescan is not part of the v1 HTTP contract ([ARCHITECTURE §7](../ARCHITECTURE.md)) |

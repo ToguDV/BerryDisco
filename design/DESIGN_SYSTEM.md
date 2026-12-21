@@ -115,9 +115,9 @@ Escape hatches are not offered; if a value is missing, add a token.
 | `accent.berry.600` | dropzone border, inset outlines, progress track accent | text, filled buttons with dark labels |
 | `accent.berry.700` | 1 px inset outline on a pressed berry fill | shadows, anything the user reads |
 | `accent.violet.*` | upload progress, stats series, secondary emphasis | success/error meaning |
-| `accent.teal.*` | waveform fill, offline badge, download ring | success (use `semantic.success`) |
+| `accent.teal.*` | waveform fill, download ring | success (use `semantic.success`) |
 | `semantic.*` | status text, status icons, destructive fills | branding, charts series |
-| `status.*` | connection state dot + label | general purpose emphasis |
+| `status.*` | defined status colours (reserved; the sidebar connection badge using them was removed, and Settings → Server shows no explicit online/offline dot) | general purpose emphasis |
 | `scrim.*` | modal and player backdrops | any surface that stays visible |
 
 ### 2.2 Forbidden combinations (hard rules)
@@ -166,7 +166,7 @@ Escape hatches are not offered; if a value is missing, add a token.
 | focus ring berry.400 | canvas / overlay | 7.58 / 6.16 | yes (needs 3:1) |
 | border.strong #3A3245 | surface | 1.52 | separators only, never an input boundary |
 | border.control #665C74 | canvas / surface | 3.15 / 2.96 | input outlines, with a persistent label |
-| status.offline #7C7389 | raised | 3.89 | icon only, with a text label |
+| status.offline #7C7389 | raised | 3.89 | icon only; no current UI binding (sidebar badge removed) |
 | selected row surface.selected #2A1724 | primary / secondary / tertiary | 15.19 / 7.30 / 4.60 | yes |
 
 ### 2.4 Resolved defects (tokens v1.1.0)
@@ -469,7 +469,7 @@ Don't: crop the artwork to a circle; overlay text on artwork.
 Badge (read-only status): height 20, radius `pill`, padding-x 8, `label-md`, bg `surface.overlay`,
 text `text.secondary`. Semantic variants add a 6 px dot or a 14 px icon and use the semantic text
 colour on the same neutral background — never a filled red/green pill.
-Tones: neutral, success, warning, danger, info, berry (active filter), teal (offline).
+Tones: neutral, success, warning, danger, info, berry (active filter), teal.
 Chip (interactive filter): height 28, radius `pill`, border `border.strong`,
 text `text.secondary`; selected: `surface.overlay` bg, 1 px berry.400 border, text primary, leading
 check icon.
@@ -622,8 +622,8 @@ custom dropdown; restyle the options' type or add a second chevron.
 
 ### 7.17 Enrichment panel
 
-Shown on Album, Artist and Track detail only when the server advertises both
-`enrichment.musicbrainz` and `features.externalEnrichment`. Anatomy: a `.section` with
+Shown on Album, Artist and Track detail only when both the `enrichment.musicbrainz`
+capability and `features.externalEnrichment: true` are present. Anatomy: a `.section` with
 `.section-head` — heading `Metadata` (`title-sm`) and one secondary button labelled
 `Fetch from MusicBrainz` (no cached row) or `Refresh from MusicBrainz` (cached row) · an optional
 one-line `ErrorBanner` · a fact list reusing `.stat-list` / `.stat-row`: label (`body-md`) on the
@@ -633,20 +633,32 @@ duration; there are no external links. States: never fetched (button + no list),
 `Refresh from MusicBrainz`), loading (button spinner, `aria-busy`), error (one line —
 `No MusicBrainz match was found.` on `not_found`, `MusicBrainz did not answer.` on
 `service_unavailable`, the shared UI line otherwise), absent (capability or feature flag missing).
+The panel is keyed by entity id at both call sites (`ArtistPage`, `AlbumPage`): an entity change
+resets facts, error and busy state, and an in-flight success or error from the previous entity is
+ignored (request sequence plus mounted/entity guard).
 No new tokens: the panel uses the existing section, stat-list, button and error-banner tokens.
 
 ### 7.18 Pattern playlist dialog
 
 Opened by `From pattern` on the Playlists page. Anatomy: the standard §7.11 Modal (`wide`) titled
-`New playlist from pattern`; fields `Name` (prefilled with the pattern's suggested name and
-editable) and `Pattern` (`By artist`, `By genre`, `By decade`, `By format`, `Recently added`,
+`New playlist from pattern`; fields `Name` (prefilled with the pattern's suggested name, editable,
+`maxLength` 200) and `Pattern` (`By artist`, `By genre`, `By decade`, `By format`, `Recently added`,
 `Most played`), then the pattern's own picker — a `.picker-list` of checkbox rows for artist or
 genre (wrapper `.pattern-picker`: flex column, gap `space.2`), or a single field select for the
 decade, format, time range or play threshold; footer `Cancel` and the primary `Create playlist`.
-States: `Create playlist` disabled until the pattern is valid and the name is non-empty; inline
-`ErrorBanner` when the create request fails; existing empty states for an empty artist or genre
-picker. It builds a smart playlist's closed rule vocabulary client-side and posts to the existing
-`POST /playlists`; no new endpoint or visual token exists for it.
+Name is trimmed and validated against `playlistCreateSchema`; invalid values show an inline field
+error (`A playlist needs a name.` / `Playlist names are at most 200 characters.`), set
+`aria-invalid`, and keep `Create playlist` disabled. Generated names stay within the same 200
+characters (`PLAYLIST_NAME_MAX`): a single long artist falls back to `By artist: 1 artist`, and
+long genre joins fall back to `By genre: N genre(s)`. One submit lock and one idempotency key per
+identical payload attempt (a retry reuses the key; a changed name or rules gets a new key); inputs,
+selects and checkboxes are disabled while busy while `Cancel`, Close and Escape stay enabled.
+Closing or unmounting while a request is in flight resets the mutation and drops its response — no
+toast, `onSaved`, invalidation or error update after close. States: `Create playlist` disabled until
+the pattern is valid and the name passes; inline `ErrorBanner` when the create request fails;
+existing empty states for an empty artist or genre picker. It builds a smart playlist's closed rule
+vocabulary client-side and posts to the existing `POST /playlists`; no new endpoint or visual token
+exists for it.
 
 ---
 

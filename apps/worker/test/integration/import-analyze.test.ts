@@ -85,4 +85,44 @@ describe('import.scan ANALYZE (A16)', () => {
     expect(second).toMatchObject({ imported: 0, skipped: 1, removed: 0 });
     expect(statements).toEqual([]);
   });
+
+  it('clears track and album metadata_enrichments rows when a rescan removes them', async () => {
+    await copyFile(fixture(AUDIO), join(ctx.libraryRoot, AUDIO));
+    const first = await scanLibrary(ctx);
+    expect(first.imported).toBe(1);
+
+    const rows = await sql<{ track_id: string; album_id: string; artist_id: string }[]>`
+      SELECT t.id AS track_id, t.album_id, al.album_artist_id AS artist_id
+      FROM tracks t JOIN albums al ON al.id = t.album_id
+      LIMIT 1
+    `;
+    const { track_id: trackId, album_id: albumId, artist_id: artistId } = rows[0]!;
+    const enrichments = [
+      ['artist', artistId],
+      ['album', albumId],
+      ['track', trackId],
+    ] as const;
+    for (const [entityType, entityId] of enrichments) {
+      await sql`
+        INSERT INTO metadata_enrichments
+          (entity_type, entity_id, source, musicbrainz_id, payload)
+        VALUES (
+          ${entityType}, ${entityId}, 'musicbrainz', '11111111-1111-8111-8111-111111111111',
+          ${sql.json({ source: 'musicbrainz' })}
+        )
+      `;
+    }
+
+    await rm(join(ctx.libraryRoot, AUDIO));
+    statements.length = 0;
+    const removed = await scanLibrary(ctx);
+    expect(removed).toMatchObject({ imported: 0, skipped: 0, removed: 1 });
+    expect(statements).toEqual(BULK_TABLES.map((table) => `ANALYZE ${table}`));
+
+    const remaining = await sql<{ entity_type: string; entity_id: string }[]>`
+      SELECT entity_type, entity_id FROM metadata_enrichments
+    `;
+    expect(remaining).toEqual([{ entity_type: 'artist', entity_id: artistId }]);
+    expect((await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM albums`)[0]!.count).toBe(0);
+  });
 });

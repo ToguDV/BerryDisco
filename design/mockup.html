@@ -1390,7 +1390,7 @@ svg{display:block}
     <div class="frame-block" id="stats">
       <div class="frame-cap">
         <b>2.5 Stats dashboard — M3</b>
-        <span>Shipped as three ranked sections (Top tracks, Top albums, Top artists), gated on the <code>stats.detail</code> capability; it renders lists, not charts.</span>
+        <span>Shipped as three ranked sections (Top tracks, Top albums, Top artists), gated on the <code>stats.detail</code> capability and <code>features.statsDetail</code>; it renders lists, not charts.</span>
         <span class="tag badge badge-teal">M3</span>
       </div>
       <div class="desk">
@@ -1634,9 +1634,9 @@ svg{display:block}
   </div>
 
   <div class="notes">
-    <div class="note"><span class="id">A1</span><p><b>No account chrome, no sidebar badge.</b> Server identity, connection state and storage live on Settings → Server; the sidebar carries navigation only.</p></div>
+    <div class="note"><span class="id">A1</span><p><b>No account chrome, no sidebar badge.</b> Server identity, version, capabilities, limits and storage live on Settings → Server from cached <code>/server/info</code> and <code>/server/stats</code>; a failed fetch shows the query error banner, and there is no explicit online/offline status or last-checked timestamp. The sidebar carries navigation only.</p></div>
     <div class="note"><span class="id">A2</span><p><b>48 px rows, 40 px thumbnails.</b> Density buys about 40 tracks per screen; compact mode drops the artwork column instead of shrinking the token.</p></div>
-    <div class="note"><span class="id">A3</span><p><b>Two accents, two jobs.</b> Berry is action and position, violet is progress and analysis, teal is waveform and offline.</p></div>
+    <div class="note"><span class="id">A3</span><p><b>Two accents, two jobs.</b> Berry is action and position, violet is progress and analysis, teal is waveform and download ring.</p></div>
     <div class="note"><span class="id">A4</span><p><b>Player bar sits on sunken.</b> It is structure, not a layer: 88 px with a hairline and no shadow.</p></div>
     <div class="note"><span class="id">A5</span><p><b>Near-black on berry, never white.</b> <code>text.on-accent</code> measures 5.57:1 on berry.500; white measures 3.51:1 and fails AA.</p></div>
     <div class="note"><span class="id">A6</span><p><b>Pressed primary is <code>#EB6698</code>, a real token.</b> It measures 6.42:1 with its own label, where berry.600 measured 3.71:1 and failed.</p></div>

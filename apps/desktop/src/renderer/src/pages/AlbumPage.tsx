@@ -146,6 +146,7 @@ export function AlbumPage(): ReactNode {
 
       {showEnrichment ? (
         <EnrichmentPanel
+          key={albumId}
           entityType="album"
           entityId={albumId}
           enrichment={value.enrichment ?? null}

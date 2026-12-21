@@ -323,7 +323,7 @@ export interface paths {
         put?: never;
         /**
          * Fetch and cache MusicBrainz metadata for a track
-         * @description Explicit user action that looks up the stored title, artist and album strings of this track on MusicBrainz and caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does a track with no MusicBrainz match. An upstream failure answers 503 `service_unavailable`; a successful lookup replaces the cached row for the track.
+         * @description Explicit user action that looks up the stored title and credited artist of this track on MusicBrainz and caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does a track with no MusicBrainz match. An upstream failure answers 503 `service_unavailable`; a successful lookup replaces the cached row for the track.
          */
         post: operations["enrichTrack"];
         delete?: never;

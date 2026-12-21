@@ -1,7 +1,13 @@
-import { useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mic2, Tags } from 'lucide-react';
-import type { Artist, Genre, Playlist } from '@berrydisco/contracts';
+import {
+  playlistCreateSchema,
+  type Artist,
+  type Genre,
+  type Playlist,
+  type SmartRules,
+} from '@berrydisco/contracts';
 import { get, newIdempotencyKey, queryString, request, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { plural } from '../lib/format';
@@ -10,6 +16,7 @@ import {
   DECADE_STARTS,
   FORMAT_CHOICES,
   PATTERN_DEFINITIONS,
+  PLAYLIST_NAME_MAX,
   PLAY_THRESHOLDS,
   buildPatternPlaylist,
   type FormatChoice,
@@ -36,7 +43,10 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
   const [days, setDays] = useState<number>(30);
   const [minPlays, setMinPlays] = useState<number>(5);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [nameTouched, setNameTouched] = useState(false);
+  const aliveRef = useRef(true);
+  const submitLockRef = useRef(false);
+  const attemptRef = useRef<{ key: string; fingerprint: string } | null>(null);
 
   const artists = useQuery({
     queryKey: ['artists', 'pattern-picker'],
@@ -67,7 +77,52 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
   const result = buildPatternPlaylist(pattern, values);
   const suggestedName = 'name' in result ? result.name : '';
   const name = customName ?? suggestedName;
-  const canSubmit = !('error' in result) && name.trim().length > 0;
+  const trimmedName = name.trim();
+  const nameCheck = playlistCreateSchema.safeParse({ name: trimmedName });
+  const nameError = nameCheck.success
+    ? null
+    : trimmedName.length === 0
+      ? 'A playlist needs a name.'
+      : `Playlist names are at most ${PLAYLIST_NAME_MAX} characters.`;
+  const showNameError =
+    nameError !== null && (nameTouched || customName !== null || trimmedName.length > 0);
+  const canSubmit = !('error' in result) && nameCheck.success;
+
+  const mutation = useMutation({
+    mutationFn: (payload: { name: string; rules: SmartRules; idempotencyKey: string }) =>
+      request<Playlist>(
+        'POST',
+        '/playlists',
+        { name: payload.name, isSmart: true, rules: payload.rules },
+        { idempotencyKey: payload.idempotencyKey },
+      ),
+    onSuccess: (saved) => {
+      submitLockRef.current = false;
+      attemptRef.current = null;
+      if (!aliveRef.current) return;
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      showToast('Playlist created');
+      onSaved(saved);
+    },
+    onError: (submitError) => {
+      submitLockRef.current = false;
+      if (!aliveRef.current) return;
+      setError(errorMessage(submitError instanceof Error ? submitError.message : null));
+    },
+  });
+  const resetMutationRef = useRef(mutation.reset);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      submitLockRef.current = false;
+      attemptRef.current = null;
+      resetMutationRef.current();
+    };
+  }, []);
+
+  const busy = mutation.isPending;
 
   const toggleArtist = (artistName: string): void => {
     setSelectedArtists((current) =>
@@ -83,50 +138,56 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
     );
   };
 
-  const submit = async (): Promise<void> => {
+  const close = (): void => {
+    aliveRef.current = false;
+    submitLockRef.current = false;
+    attemptRef.current = null;
+    mutation.reset();
+    onClose();
+  };
+
+  const submit = (): void => {
+    if (submitLockRef.current) return;
     setError(null);
     const outcome = buildPatternPlaylist(pattern, values);
     if ('error' in outcome) {
       setError(outcome.error);
       return;
     }
-    if (!name.trim()) {
-      setError(errorMessage('validation_failed'));
+    const nextName = name.trim();
+    const validatedName = playlistCreateSchema.safeParse({ name: nextName });
+    if (!validatedName.success) {
+      setNameTouched(true);
       return;
     }
-    setBusy(true);
-    try {
-      const saved = await request<Playlist>(
-        'POST',
-        '/playlists',
-        { name: name.trim(), isSmart: true, rules: outcome.rules },
-        { idempotencyKey: newIdempotencyKey() },
-      );
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
-      showToast('Playlist created');
-      onSaved(saved);
-    } catch (submitError) {
-      setError(errorMessage(submitError instanceof Error ? submitError.message : null));
-    } finally {
-      setBusy(false);
+    submitLockRef.current = true;
+    const body = { name: nextName, isSmart: true as const, rules: outcome.rules };
+    const fingerprint = JSON.stringify(body);
+    if (attemptRef.current?.fingerprint !== fingerprint) {
+      attemptRef.current = { key: newIdempotencyKey(), fingerprint };
     }
+    mutation.mutate({
+      name: nextName,
+      rules: outcome.rules,
+      idempotencyKey: attemptRef.current.key,
+    });
   };
 
   return (
     <Modal
       title="New playlist from pattern"
-      onClose={onClose}
+      onClose={close}
       wide
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={close}>
             Cancel
           </Button>
           <Button
             variant="primary"
             loading={busy}
             disabled={!canSubmit}
-            onClick={() => void submit()}
+            onClick={submit}
           >
             Create playlist
           </Button>
@@ -137,15 +198,25 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
         className="playlist-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          submit();
         }}
       >
-        <Field label="Name">
-          <input value={name} onChange={(event) => setCustomName(event.target.value)} />
+        <Field label="Name" error={showNameError ? nameError : null}>
+          <input
+            value={name}
+            maxLength={PLAYLIST_NAME_MAX}
+            disabled={busy}
+            aria-invalid={showNameError || undefined}
+            onChange={(event) => {
+              setNameTouched(true);
+              setCustomName(event.target.value);
+            }}
+          />
         </Field>
         <Field label="Pattern">
           <select
             value={pattern}
+            disabled={busy}
             onChange={(event) => setPattern(event.target.value as PlaylistPattern)}
           >
             {PATTERN_DEFINITIONS.map((definition) => (
@@ -176,6 +247,7 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
                       <input
                         type="checkbox"
                         checked={selectedArtists.includes(artist.name)}
+                        disabled={busy}
                         onChange={() => toggleArtist(artist.name)}
                       />
                       <span className="picker-main">
@@ -209,6 +281,7 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
                       <input
                         type="checkbox"
                         checked={selectedGenres.includes(genre.slug)}
+                        disabled={busy}
                         onChange={() => toggleGenre(genre.slug)}
                       />
                       <span className="picker-main">
@@ -224,7 +297,11 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
 
         {pattern === 'decade' ? (
           <Field label="Decade">
-            <select value={decadeStart} onChange={(event) => setDecadeStart(Number(event.target.value))}>
+            <select
+              value={decadeStart}
+              disabled={busy}
+              onChange={(event) => setDecadeStart(Number(event.target.value))}
+            >
               {DECADE_STARTS.map((start) => (
                 <option key={start} value={start}>
                   {start}s
@@ -236,7 +313,11 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
 
         {pattern === 'format' ? (
           <Field label="Format">
-            <select value={format} onChange={(event) => setFormat(event.target.value as FormatChoice)}>
+            <select
+              value={format}
+              disabled={busy}
+              onChange={(event) => setFormat(event.target.value as FormatChoice)}
+            >
               {FORMAT_CHOICES.map((choice) => (
                 <option key={choice.value} value={choice.value}>
                   {choice.label}
@@ -248,7 +329,11 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
 
         {pattern === 'added' ? (
           <Field label="Added">
-            <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
+            <select
+              value={days}
+              disabled={busy}
+              onChange={(event) => setDays(Number(event.target.value))}
+            >
               {ADDED_DAYS.map((option) => (
                 <option key={option} value={option}>
                   {option} days
@@ -260,7 +345,11 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
 
         {pattern === 'played' ? (
           <Field label="Plays">
-            <select value={minPlays} onChange={(event) => setMinPlays(Number(event.target.value))}>
+            <select
+              value={minPlays}
+              disabled={busy}
+              onChange={(event) => setMinPlays(Number(event.target.value))}
+            >
               {PLAY_THRESHOLDS.map((threshold) => (
                 <option key={threshold} value={threshold}>
                   {plural(threshold, 'play')}

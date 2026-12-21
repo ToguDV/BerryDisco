@@ -64,6 +64,30 @@ describe('enrichment configuration', () => {
     expect(config.enableEnrichment).toBe(true);
     expect(config.enrichmentContact).toBe('ops@berrydisco.app');
   });
+
+  it('rejects contacts with CR/LF, control or non-printable characters', () => {
+    for (const contact of [
+      'ops@berrydisco.app\nX-Injected: 1',
+      'ops@berrydisco.app\r',
+      'ops@berrydisco.app\x00',
+      'ops@berrydisco.app\t',
+      'ops@berrydisco.app\x7f',
+      'ops@berrydisco.app é',
+    ]) {
+      expect(
+        () =>
+          loadConfig({
+            ...baseEnv,
+            ENABLE_ENRICHMENT: 'true',
+            ENRICHMENT_CONTACT: contact,
+          }),
+        JSON.stringify(contact),
+      ).toThrow(/ENRICHMENT_CONTACT/);
+    }
+    expect(() => loadConfig({ ...baseEnv, ENRICHMENT_CONTACT: 'line\nbreak' })).toThrow(
+      /ENRICHMENT_CONTACT/,
+    );
+  });
 });
 
 describe('metrics configuration', () => {

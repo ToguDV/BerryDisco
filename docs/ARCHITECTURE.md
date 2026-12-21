@@ -51,7 +51,7 @@ Ranked, because they explain almost every decision that follows.
 | D2 | **Uploading from the client is the differentiator.** | Import is a first-class server pipeline with resumable uploads and per-file job state, not an admin-only folder scan. |
 | D3 | **The client must not drift from the contract.** | Contract-first: one OpenAPI document generates the TypeScript types the client consumes and the route table it calls. One `tokens.json` generates the CSS the renderer imports. ([ADR-0014](adr/0014-contract-source.md), [ADR-0009](adr/0009-design-token-pipeline.md)) |
 | D4 | **Playback must start fast over a home uplink.** | Direct playback from the original file with HTTP `Range`; transcoding is a cache, never a proxy-only path. ([ADR-0005](adr/0005-audio-storage-and-streaming.md)) |
-| D5 | **The library is the user's data, not ours.** | Original files stay in their human-readable layout on disk; database is a rebuildable index. Every table can be reconstructed by rescanning `data/library`. |
+| D5 | **The library is the user's data, not ours.** | Original files stay in their human-readable layout on disk; database is a rebuildable index. The library index tables can be reconstructed by rescanning `data/library`; user state and external caches such as `metadata_enrichments` (rebuilt only by an explicit fetch) are not. |
 | D6 | **Solo-maintainable.** | One TypeScript client. The server and the desktop app share one language, one contract generator and one token pipeline. ([ADR-0002](adr/0002-backend-runtime.md), [ADR-0023](adr/0023-desktop-only-client.md)) |
 
 ---
@@ -205,11 +205,19 @@ uplink *will* be interrupted, and restarting it is the difference between a usab
 demo. Small files (< 1 chunk) short-circuit to a single `PUT`. The single-shot convenience
 endpoint exists for scripts (`POST /imports`), documented as such.
 
-Before indexing, the worker validates the assembled upload's audio stream with the hardened
-`ffmpeg` spawn in `apps/worker/src/audio-integrity.ts` (ADR-0025). A clean decode indexes as
-before; damaged FLAC is losslessly re-encoded, re-validated and indexed with its new `sha256` and
-size; any other damaged or non-FLAC file fails with the non-retryable `file_damaged`, and a missing
-`ffmpeg` binary retries as `import_failed`. A library rescan never repairs existing files.
+Before indexing, the worker checks metadata limits (`preflightTrackLimits`, after `detectAudio`),
+then validates the assembled upload's audio stream with the hardened `ffmpeg` spawn in
+`apps/worker/src/audio-integrity.ts` (ADR-0025), with `MEDIA_THREADS`/`-t` caps before `-i`. An
+over-limit duration, sample rate or channel count fails before ffmpeg as non-retryable
+`import_failed` (`track_too_long` / `sample_rate_too_high` / `channels_unsupported`); unparseable
+metadata continues to validation so corrupt inputs still classify as damage, and a metadata read
+timeout stays retryable `parse_timeout`. A clean decode indexes as before; a damaged FLAC is
+losslessly re-encoded into a temporary file beside the staged upload, re-validated, and indexed
+with its new `sha256` and size; any other decoded-damaged or non-FLAC file fails with the
+non-retryable `file_damaged`. Infrastructure failures (spawn error, timeout, external signal kill,
+ENOSPC/EACCES/EROFS/EIO/ENOMEM/EMFILE stderr, or non-ENOENT stat/hash errors) retry as
+`import_failed`, never `file_damaged`, and a validation timeout or signal kill never triggers a
+repair pass. A library rescan never repairs existing files.
 
 ### 5.2 Streaming
 
@@ -254,19 +262,21 @@ in parallel, the others deliberately do not:
 
 | Queue | `batchSize` | Jobs in flight | Why |
 | --- | --- | --- | --- |
-| `import.upload` | `WORKER_CONCURRENCY` | up to `WORKER_CONCURRENCY`, max 4 | I/O bound: SHA-256, tag parse, cover resize, one insert transaction per file |
+| `import.upload` | `WORKER_CONCURRENCY` | up to `WORKER_CONCURRENCY`, max 4 | I/O plus ffmpeg: preflight metadata limits, SHA-256, full decode validation (and FLAC repair on damage, capped by `MEDIA_THREADS`/`-t`), tag parse, cover resize, one insert transaction per file |
 | `import.scan` | 1 | 1 | walks one tree; two scans would race over the same paths |
 | `tags.write` | 1 | 1 | rewrites one file per job; parallelism only adds write contention |
-| `library.gc` | 1 | 1 | one sweep, plus re-enqueue of lost `tags.write` jobs |
-| `media.derivative` | 1 | 1 | ffmpeg is the only CPU-heavy consumer; one encode at a time. Created and worked only when `TRANSCODE_ENABLED` is on |
+| `library.gc` | 1 | 1 | one sweep (including orphan `metadata_enrichments` rows), plus re-enqueue of lost `tags.write` jobs |
+| `media.derivative` | 1 | 1 | one derivative encode at a time beside up to four import validations/repairs; each ffmpeg process is capped by `MEDIA_THREADS`. Created and worked only when `TRANSCODE_ENABLED` is on |
 | `features.analyze` | 1 | 1 | CPU-bound WASM/decode work: one track at a time whatever the import concurrency is; jobs travel below priority 0 (priority -1) |
 
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
 throws is the only one retried, with the queue's backoff; a terminal failure (`unsupported_codec`,
-`file_damaged`, `checksum_mismatch`, `track_too_long`, `library_path_collision`, or retries
-exhausted) is written into `import_jobs` and the job is completed, because nothing is left to
-retry. The batch loop keeps
+`file_damaged`, `checksum_mismatch`, preflight `track_too_long` / `sample_rate_too_high` /
+`channels_unsupported`, `library_path_collision`, or retries exhausted) is written into
+`import_jobs` and the job is completed, because nothing is left to retry. Infrastructure failures
+(`IntegrityUnavailableError`) stay retryable `import_failed` until the retry budget ends. The
+batch loop keeps
 at most `batchSize` handlers running and never rejects, so one unhandled rejection cannot retry the
 batch or kill the process.
 
@@ -274,7 +284,9 @@ batch or kill the process.
 batch size), not "rows the worker walks sequentially". It is clamped to `MAX_PARALLEL_IMPORTS = 4`
 whatever the env value says: one in-flight import can hold a 16 MiB embedded cover decoded by sharp
 (~60 MB as RGB) plus a few MB of parsed tags, so 4 × ~70 MB fits the 1 GB worker limit in
-`deploy/docker-compose.yml` and 16 × 70 MB does not. The worker's SQL pool is
+`deploy/docker-compose.yml` and 16 × 70 MB does not. Each in-flight import also runs ffmpeg decode
+validation (and a repair encode for damaged FLAC) with decoder/encoder threads capped by
+`MEDIA_THREADS` and `-t` capped by `maxTrackDurationSec` (ADR-0025). The worker's SQL pool is
 `max(min(WORKER_CONCURRENCY, 4) + 2, 4)` connections: four for one import plus the GC sweep, one more
 per extra in-flight index transaction.
 
@@ -291,18 +303,23 @@ a given concurrency (`docs/qa/TESTING.md` §3.6).
 ### 5.5 Explicit metadata enrichment (opt-in)
 
 Enrichment never runs during import or on a timer (ADR-0024). With `ENABLE_ENRICHMENT=false` (the
-default) the server does not advertise `enrichment.musicbrainz` or `features.externalEnrichment`
-and the three enrich routes answer 404 `not_found`; enabling requires a non-empty, non-placeholder
-`ENRICHMENT_CONTACT`. A user action on one entity — `POST /artists/{artistId}/enrich`,
-`POST /albums/{albumId}/enrich` or `POST /tracks/{trackId}/enrich` — reads that entity's stored
-name/title/artist strings, performs a MusicBrainz `ws/2` JSON search and lookup through
+default) the server omits the `enrichment.musicbrainz` capability, reports the required boolean
+`features.externalEnrichment: false`, and the three enrich routes answer 404 `not_found` with
+`details.reason: enrichment_disabled`; the flag is checked before the shared rate-limit bucket, so
+a disabled server spends no quota. Enabling requires a non-empty, non-placeholder, single-line
+printable-ASCII `ENRICHMENT_CONTACT` (≤200 chars after trim). A user action on one entity — `POST
+/artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich` or `POST /tracks/{trackId}/enrich` —
+reads only that entity's stored names (artist name; album title and credited artist; track title
+and credited artist, no album title), performs a MusicBrainz `ws/2` JSON search and lookup through
 `createSafeEnrichmentHttpClient` (`apps/api/src/lib/enrichment.ts`, SECURITY §6.6), upserts one
 `metadata_enrichments` row keyed `(entity_type, entity_id)` and returns the cached object
-afterwards. A detail read (`GET /artists/{id}`, `/albums/{id}`, `/tracks/{id}`) carries an optional
-`enrichment` object decoded from that row, `null` when never fetched; list responses omit it.
-Enrichment is display-only and never modifies stored tags or audio files. A lookup with no match
-answers 404, an upstream failure answers 503, and Cover Art Archive image downloads are not part of
-this slice.
+afterwards. The three routes share one 10-request / 60 s per-account bucket (429 `rate_limited`
+with positive `Retry-After`); persisting locks the entity row `FOR KEY SHARE` in a short
+transaction so a concurrent delete answers 404 and writes no orphan row. A detail read (`GET
+/artists/{id}`, `/albums/{id}`, `/tracks/{id}`) carries an optional `enrichment` object decoded
+from that row, `null` when never fetched; list responses omit it. Enrichment is display-only and
+never modifies stored tags or audio files. A lookup with no match answers 404, an upstream
+failure answers 503, and Cover Art Archive image downloads are not part of this slice.
 
 ---
 
@@ -516,7 +533,12 @@ Non-obvious choices:
   `artists`, `albums` or `tracks`) and one row per entity, rewritten only by a new explicit
   fetch; it is not derived from files and a rescan never rebuilds it
   ([ADR-0024](adr/0024-metadata-enrichment.md)). The payload is display-only and never modifies
-  stored tags or audio; `deleteTrack` removes a track's cache row in the same transaction.
+  stored tags or audio; the `fetched_at` column is authoritative over the payload timestamp on
+  read. `patchTrack`/`deleteTrack` remove track rows and emptied-album rows in the same
+  transaction, `scanLibrary` clears removed track and emptied-album rows, and `library.gc` sweeps
+  orphan rows for all three entity types (`orphanEnrichments` in `GcResult`). An in-flight lookup
+  locks its entity row with `FOR KEY SHARE` before upserting, so a concurrent delete returns 404
+  and leaves no cache row.
 
 - **`track_features` is the M4 analysis row, written when a pg-boss round terminates.** The worker
   decodes each track with ffmpeg (mono, 44.1 kHz, first 300 s — the decode cap, unchanged), then
@@ -587,10 +609,12 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Recommendations | `GET /recommendations/radio`, `GET /recommendations/forgotten`, `GET /recommendations/discovery` — deterministic rows derived from the index and play history, each with a `reason` (M4) |
 | Search | `GET /search` — ranked `tsvector` + `pg_trgm`, grouped, one cursor per group |
 
-The three enrich endpoints are the opt-in MusicBrainz lookups (ADR-0024): they answer 404 while
-`ENABLE_ENRICHMENT=false` or when MusicBrainz has no match, 503 on an upstream failure, and only
-`GET` detail responses include an optional `enrichment` object read from `metadata_enrichments`
-(list responses omit it).
+The three enrich endpoints are the opt-in MusicBrainz lookups (ADR-0024): while
+`ENABLE_ENRICHMENT=false` the capability is absent, `features.externalEnrichment` is false and
+they answer 404 `not_found` (`details.reason: enrichment_disabled`) before spending the shared
+10/min per-account bucket; when enabled they answer 404 on no match, 429 on the 11th call in a
+minute, and 503 on an upstream failure. Only `GET` detail responses include an optional
+`enrichment` object read from `metadata_enrichments` (list responses omit it).
 
 Conventions worth stating in the architecture, not just the API doc: **cursor pagination**
 (`?cursor=&limit=`, opaque base64 of `(sort_key, id)`), **`If-None-Match` revalidation** on list
@@ -631,14 +655,14 @@ renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-a
 
 **Search, stats, organise and enrichment (M3, desktop).** Three capability-gated surfaces ship in
 the renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
-capability `stats.detail`) and Organise library (`GET /library/organise/plan` always first,
+capability `stats.detail` and `features.statsDetail`) and Organise library (`GET /library/organise/plan` always first,
 `POST /library/organise/apply` only behind a typed `ORGANISE` confirmation, capability
 `library.organise`). The gate is `/server/info` (`lib/capabilities.ts`): without the capability the
 nav item is hidden and the route redirects to Tracks, so an older server degrades by absence, never
 by a dead screen. The same gate hides the Metadata panel on Artist, Album and Track detail unless
-both `enrichment.musicbrainz` and `features.externalEnrichment` are advertised; its single action
-is labelled `Fetch from MusicBrainz` (or `Refresh from MusicBrainz` once cached). Server state is
-TanStack Query throughout; nothing moves on the dry-run.
+both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true` are present;
+its single action is labelled `Fetch from MusicBrainz` (or `Refresh from MusicBrainz` once cached).
+Server state is TanStack Query throughout; nothing moves on the dry-run.
 
 **Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes
 through `src/main/selection.ts`, which walks a folder with `lstat` (no symlinks, no dot-entries)
@@ -706,8 +730,8 @@ own device and finished listens, and offers the other installation's position as
 next installation has a position to offer. The `stats.detail` endpoints
 (`/server/stats/tracks|albums|artists|year-in-review`) aggregate the
 same log at read time; the artist identity is the credited performer with the album-artist
-fallback, matching `Track.artists`. Both are gated by the `stats.detail` / `playback.resume`
-capabilities in `/server/info`.
+fallback, matching `Track.artists`. Both are gated by the `stats.detail` + `features.statsDetail`
+and `playback.resume` capabilities/features in `/server/info`.
 
 ---
 

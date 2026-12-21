@@ -87,9 +87,20 @@ const envSchema = z.object({
   // External metadata enrichment (ADR-0024). Off by default: the v1 server does not advertise
   // `enrichment.musicbrainz` and the three enrich routes answer 404 not_found. Enabling it
   // requires ENRICHMENT_CONTACT, which becomes part of the MusicBrainz User-Agent
-  // (`SECURITY.md` §6.6).
+  // (`SECURITY.md` §6.6). The contact must be a single line of printable ASCII (no CR/LF or
+  // control characters) so every outbound header is valid.
   ENABLE_ENRICHMENT: bool.prefault('false'),
-  ENRICHMENT_CONTACT: z.string().trim().max(200).default(''),
+  ENRICHMENT_CONTACT: z
+    .string()
+    .refine((value) => /^[\x20-\x7e]*$/.test(value), {
+      message:
+        'ENRICHMENT_CONTACT must be a single line of printable ASCII characters (no CR, LF or control characters)',
+    })
+    .transform((value) => value.trim())
+    .refine((value) => value.length <= 200, {
+      message: 'ENRICHMENT_CONTACT must be at most 200 characters',
+    })
+    .default(''),
 });
 
 export type RawEnv = z.infer<typeof envSchema>;

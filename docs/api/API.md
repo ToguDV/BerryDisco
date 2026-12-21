@@ -250,7 +250,12 @@ the missing indexes. Sessions expire after 48 hours of inactivity (404 on later 
 
 An import that fails after completion ends with `ImportJob.status: failed` and
 `ImportJob.error.code`. `file_damaged` means the audio is corrupt or damaged and could not be
-repaired (ADR-0025); it is non-retryable and the upload list shows that row as Damaged.
+repaired (ADR-0025); it is non-retryable and the upload list shows that row as Damaged. A
+pre-decode check rejects an over-limit duration, sample rate (> 768 kHz) or channel count (> 8)
+as non-retryable `import_failed` before ffmpeg runs. Infrastructure failures during validation or
+repair (missing `ffmpeg`, spawn error, timeout, external signal kill, filesystem error) are
+retryable `import_failed`, never `file_damaged`; a validation timeout or signal kill never starts
+a repair.
 
 ```mermaid
 stateDiagram-v2
@@ -485,8 +490,14 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 `recommendations` are served by current servers, and a server implementing the batch replay also
 advertises `playlists.mutations.replay` (§8.4); `transcode.cache` is M4 and opt-in.
 `enrichment.musicbrainz` is opt-in: it is advertised only when the server runs with
-`ENABLE_ENRICHMENT=true`, and `features.externalEnrichment` mirrors the flag. When it is absent
-the three enrich operations answer 404 `not_found` and no client may wait for it. The transcode
+`ENABLE_ENRICHMENT=true` (its contact is a non-empty, non-placeholder, single-line printable-ASCII
+`ENRICHMENT_CONTACT` of at most 200 characters after trim), and `features.externalEnrichment`
+mirrors the flag. The flag is checked before the shared enrich rate-limit bucket, so with it off
+`features.externalEnrichment` is `false`, the three enrich operations answer 404 `not_found` with
+`details.reason: enrichment_disabled` on every call without spending quota, and no client may wait
+for the capability. The enrich lookups send only stored names of the selected entity: an artist's
+stored name; an album's stored title and credited artist; a track's stored title and credited
+artist (no album title). The transcode
 cache, recommendation surfaces and enrichment are advertised independently: any can be on while
 the others are off.
 
@@ -517,8 +528,9 @@ the others are off.
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
 `multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`) so a UI can hide a screen
-without parsing strings. `features.externalEnrichment` mirrors `ENABLE_ENRICHMENT` and the
-`enrichment.musicbrainz` capability. Ignore unknown capabilities and feature keys.
+without parsing strings. `features.externalEnrichment` is true only when `ENABLE_ENRICHMENT` is
+on and the `enrichment.musicbrainz` capability is advertised; it is `false` when disabled. Ignore
+unknown capabilities and feature keys.
 
 The `stats.detail` rankings aggregate `play_events` at read time over an optional `[from, to)`
 window on event starts, ranked by `playCount` (default), `lastPlayedAt` or `totalMsPlayed`
@@ -618,6 +630,7 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | `GET /search` | 120 | 1 min | account |
 | `GET /library/organise/plan` | 30 | 1 min | account |
 | `POST /library/organise/apply` | 6 | 1 min | account |
+| `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account (one shared bucket) |
 
 Chunk `PUT`s and `GET /imports/{id}` are budgeted per session or per job and do **not** consume the
 600/min read window, so a long import does not starve the reads the interface needs. The batch poll
@@ -626,7 +639,10 @@ budgeted per account: 7200 requests per hour is two a second, which is one tick 
 scheduler carrying up to 100 jobs, not one budget per job. Exceeding the
 open-session cap answers `429 rate_limited` with `details.reason: too_many_open_sessions` and a
 `Retry-After` of 30 s; a slot frees within seconds because the client that filled it either
-completes or `DELETE`s its session.
+completes or `DELETE`s its session. The three enrich routes share one 10/min per-account bucket;
+the 11th enabled call in the minute answers `429 rate_limited` with a positive integer
+`Retry-After` in 1–60 s. With `ENABLE_ENRICHMENT=false` the flag is checked first and every call
+answers 404 `not_found` (`details.reason: enrichment_disabled`), never 429.
 ## 12. Versioning and deprecation
 
 - The path is frozen at `/api/v1`; only additive changes are allowed within v1: new optional

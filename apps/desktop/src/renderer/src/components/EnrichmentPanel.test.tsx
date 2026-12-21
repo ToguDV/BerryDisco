@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AlbumEnrichment,
@@ -197,5 +197,109 @@ describe('EnrichmentPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fetch from MusicBrainz' }));
 
     expect(await screen.findByText('The server could not complete that.')).toBeTruthy();
+  });
+
+  it('resets facts and errors when the entity changes', async () => {
+    api.request.mockRejectedValueOnce(new Error('not_found'));
+    const { rerender } = render(
+      <EnrichmentPanel entityType="artist" entityId="artist-1" enrichment={artistEnrichment} />,
+    );
+
+    expect(screen.getByText('Cornwall')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh from MusicBrainz' }));
+    expect(await screen.findByText('No MusicBrainz match was found.')).toBeTruthy();
+
+    rerender(
+      <EnrichmentPanel entityType="album" entityId="album-2" enrichment={albumEnrichment} />,
+    );
+
+    expect(screen.queryByText('Cornwall')).toBeNull();
+    expect(screen.queryByText('No MusicBrainz match was found.')).toBeNull();
+    expect(screen.getByText('Compilation')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh from MusicBrainz' })).toBeTruthy();
+
+    rerender(<EnrichmentPanel entityType="album" entityId="album-3" enrichment={null} />);
+    expect(screen.queryByText('Compilation')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fetch from MusicBrainz' })).toBeTruthy();
+  });
+
+  it('ignores an in-flight response from the previous entity after entityId changes', async () => {
+    let resolveFirst: (value: ArtistEnrichment) => void = () => undefined;
+    api.request.mockImplementationOnce(
+      () =>
+        new Promise<ArtistEnrichment>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const onFirstEnriched = vi.fn();
+    const onSecondEnriched = vi.fn();
+    const { rerender } = render(
+      <EnrichmentPanel
+        entityType="artist"
+        entityId="artist-1"
+        enrichment={null}
+        onEnriched={onFirstEnriched}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Fetch from MusicBrainz' });
+    fireEvent.click(button);
+    await waitFor(() => expect(button.getAttribute('aria-busy')).toBe('true'));
+    expect(api.request).toHaveBeenCalledWith('POST', '/artists/artist-1/enrich');
+
+    rerender(
+      <EnrichmentPanel
+        entityType="album"
+        entityId="album-2"
+        enrichment={null}
+        onEnriched={onSecondEnriched}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Fetch from MusicBrainz' }).getAttribute('aria-busy'),
+    ).toBeNull();
+
+    await act(async () => {
+      resolveFirst(artistEnrichment);
+    });
+
+    expect(onFirstEnriched).not.toHaveBeenCalled();
+    expect(onSecondEnriched).not.toHaveBeenCalled();
+    expect(screen.queryByText('Cornwall')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fetch from MusicBrainz' })).toBeTruthy();
+  });
+
+  it('ignores an in-flight error from the previous entity after entityId changes', async () => {
+    let rejectFirst: (error: Error) => void = () => undefined;
+    api.request.mockImplementationOnce(
+      () =>
+        new Promise<ArtistEnrichment>((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+    );
+    const { rerender } = render(
+      <EnrichmentPanel entityType="artist" entityId="artist-1" enrichment={null} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch from MusicBrainz' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Fetch from MusicBrainz' }).getAttribute('aria-busy'),
+      ).toBe('true'),
+    );
+
+    rerender(
+      <EnrichmentPanel entityType="artist" entityId="artist-2" enrichment={null} />,
+    );
+
+    await act(async () => {
+      rejectFirst(new Error('not_found'));
+    });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('No MusicBrainz match was found.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Fetch from MusicBrainz' }).getAttribute('aria-busy')).toBeNull();
   });
 });

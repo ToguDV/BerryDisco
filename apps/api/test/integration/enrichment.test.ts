@@ -452,7 +452,7 @@ describe('enrichment routes with a fake enricher', () => {
     expect(response.body.error.message).toBe('MusicBrainz did not answer.');
   });
 
-  it('deletes cached track enrichment when the track is deleted', async () => {
+  it('deletes cached track and emptied-album enrichment when tracks are deleted', async () => {
     const before = await h.sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM metadata_enrichments
       WHERE entity_type = 'track' AND entity_id = ${FALLBACK_TRACK_ID}
@@ -472,6 +472,26 @@ describe('enrichment routes with a fake enricher', () => {
       WHERE entity_type = 'track' AND entity_id = ${TRACK_ID}
     `;
     expect(kept[0]!.count).toBe(1);
+
+    const albumBefore = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM metadata_enrichments
+      WHERE entity_type = 'album' AND entity_id = ${ALBUM_ID}
+    `;
+    expect(albumBefore[0]!.count).toBe(1);
+
+    const lastTrack = await call(h.baseUrl, 'DELETE', `/tracks/${TRACK_ID}`, { token });
+    expect(lastTrack.status).toBe(204);
+
+    const albums = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM albums WHERE id = ${ALBUM_ID}
+    `;
+    expect(albums[0]!.count).toBe(0);
+    const orphaned = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM metadata_enrichments
+      WHERE (entity_type = 'album' AND entity_id = ${ALBUM_ID})
+         OR (entity_type = 'track' AND entity_id = ${TRACK_ID})
+    `;
+    expect(orphaned[0]!.count).toBe(0);
   });
 });
 
@@ -506,5 +526,162 @@ describe('enrichment disabled by default', () => {
       expect(response.body.error.code, resource).toBe('not_found');
       expect(response.body.error.details?.reason, resource).toBe('enrichment_disabled');
     }
+  });
+
+  it('answers 404 on 11 calls to every enrich route without spending a rate limit', async () => {
+    const id = randomUUID();
+    for (const resource of ['artists', 'albums', 'tracks']) {
+      for (let attempt = 1; attempt <= 11; attempt += 1) {
+        const response = await call<{
+          error: { code: string; details?: { reason?: string } };
+        }>(h.baseUrl, 'POST', `/${resource}/${id}/enrich`, { token });
+        expect(response.status, `${resource} call ${attempt}`).toBe(404);
+        expect(response.body.error.code, `${resource} call ${attempt}`).toBe('not_found');
+        expect(response.body.error.details?.reason, `${resource} call ${attempt}`).toBe(
+          'enrichment_disabled',
+        );
+      }
+    }
+  });
+});
+
+describe('enrichment 10/min shared rate limit', () => {
+  let h: Harness;
+  let token: string;
+
+  beforeAll(async () => {
+    const state: FakeEnricherState = {
+      failure: 'none',
+      artistTag: 'ambient',
+      albumTag: 'ambient',
+      trackTag: 'ambient',
+      counter: 0,
+    };
+    const fake = createFakeEnricher(state);
+    h = await createHarness({
+      overrides: {
+        enableEnrichment: true,
+        enrichmentContact: 'ops@berrydisco.app',
+        ENABLE_ENRICHMENT: true,
+        ENRICHMENT_CONTACT: 'ops@berrydisco.app',
+      },
+      enricher: fake.enricher,
+    });
+    token = (await login(h.baseUrl)).accessToken;
+    await seedLibrary(h);
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('spends one bucket across artists, albums and tracks and limits the 11th request', async () => {
+    const targets = [
+      `/artists/${ARTIST_ID}/enrich`,
+      `/albums/${ALBUM_ID}/enrich`,
+      `/tracks/${TRACK_ID}/enrich`,
+    ] as const;
+    for (let index = 0; index < 10; index += 1) {
+      const path = targets[index % targets.length]!;
+      const response = await call(h.baseUrl, 'POST', path, { token });
+      expect(response.status, `request ${index + 1} to ${path}`).toBe(200);
+    }
+    for (const path of targets) {
+      const limited = await call<{ error: { code: string } }>(
+        h.baseUrl,
+        'POST',
+        path,
+        { token },
+      );
+      expect(limited.status, path).toBe(429);
+      expect(limited.body.error.code, path).toBe('rate_limited');
+      const retryAfter = Number(limited.headers.get('retry-after'));
+      expect(Number.isInteger(retryAfter), path).toBe(true);
+      expect(retryAfter, path).toBeGreaterThan(0);
+      expect(retryAfter, path).toBeLessThanOrEqual(60);
+    }
+  });
+});
+
+describe('enrichment lookup racing an entity deletion', () => {
+  let h: Harness;
+  let token: string;
+  let lookupStarted!: Promise<void>;
+  let releaseLookup!: () => void;
+
+  beforeAll(async () => {
+    let signalStarted!: () => void;
+    lookupStarted = new Promise<void>((resolve) => {
+      signalStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseLookup = resolve;
+    });
+    const enricher: Enricher = {
+      async lookupArtist(): Promise<ArtistEnrichment> {
+        throw new Error('unexpected artist lookup');
+      },
+      async lookupAlbum(): Promise<AlbumEnrichment> {
+        throw new Error('unexpected album lookup');
+      },
+      async lookupTrack({ title, artist }): Promise<TrackEnrichment> {
+        signalStarted();
+        await gate;
+        return {
+          source: 'musicbrainz',
+          musicbrainzId: '5c4b3a2d-1e0f-4a6b-9c8d-7e6f5a4b3c2d',
+          title,
+          artistCredit: artist,
+          lengthMs: 293000,
+          firstReleaseDate: '1992-02-12',
+          isrcs: ['GBBPJ9200001'],
+          tags: ['ambient'],
+          fetchedAt: '2026-12-14T10:00:00.000Z',
+        };
+      },
+    };
+    h = await createHarness({
+      overrides: {
+        enableEnrichment: true,
+        enrichmentContact: 'ops@berrydisco.app',
+        ENABLE_ENRICHMENT: true,
+        ENRICHMENT_CONTACT: 'ops@berrydisco.app',
+      },
+      enricher,
+    });
+    token = (await login(h.baseUrl)).accessToken;
+    await seedLibrary(h);
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('answers 404 and stores no cache row when the track is deleted during the lookup', async () => {
+    const pending = call<{ error: { code: string } }>(
+      h.baseUrl,
+      'POST',
+      `/tracks/${TRACK_ID}/enrich`,
+      { token },
+    );
+    await lookupStarted;
+    let deletedStatus = 0;
+    try {
+      const deleted = await call(h.baseUrl, 'DELETE', `/tracks/${TRACK_ID}`, { token });
+      deletedStatus = deleted.status;
+    } finally {
+      releaseLookup();
+    }
+    expect(deletedStatus).toBe(204);
+
+    const response = await pending;
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('not_found');
+
+    const rows = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM metadata_enrichments
+      WHERE entity_type = 'track' AND entity_id = ${TRACK_ID}
+    `;
+    expect(rows[0]!.count).toBe(0);
   });
 });

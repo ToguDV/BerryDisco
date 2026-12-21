@@ -107,6 +107,16 @@ const BLOCKED_ADDRESSES: Array<[string, number]> = [
   ['ff02::1', 6],
   ['::ffff:127.0.0.1', 6],
   ['::ffff:10.0.0.1', 6],
+  ['64:ff9b::7f00:1', 6],
+  ['64:ff9b::808:808', 6],
+  ['64:ff9b:1::1', 6],
+  ['2002:7f00:1::1', 6],
+  ['2001::1', 6],
+  ['2001:2::1', 6],
+  ['2001:10::1', 6],
+  ['2001:20::1', 6],
+  ['3fff::1', 6],
+  ['5f00::1', 6],
 ];
 
 describe('SECURITY §6.6 outbound guard', () => {
@@ -309,12 +319,16 @@ describe('ADR-0024 enrichment is off by default', () => {
       `/albums/${id}/enrich`,
       `/tracks/${id}/enrich`,
     ]) {
-      const response = await call<{
-        error: { code: string; details?: { reason?: string } };
-      }>(h.baseUrl, 'POST', path, { token });
-      expect(response.status, path).toBe(404);
-      expect(response.body.error.code, path).toBe('not_found');
-      expect(response.body.error.details?.reason, path).toBe('enrichment_disabled');
+      for (let attempt = 1; attempt <= 11; attempt += 1) {
+        const response = await call<{
+          error: { code: string; details?: { reason?: string } };
+        }>(h.baseUrl, 'POST', path, { token });
+        expect(response.status, `${path} request ${attempt}`).toBe(404);
+        expect(response.body.error.code, `${path} request ${attempt}`).toBe('not_found');
+        expect(response.body.error.details?.reason, `${path} request ${attempt}`).toBe(
+          'enrichment_disabled',
+        );
+      }
     }
   });
 });

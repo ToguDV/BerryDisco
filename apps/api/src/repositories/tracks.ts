@@ -445,7 +445,14 @@ export async function patchTrack(
         SELECT count(*)::text AS count FROM tracks WHERE album_id = ${current.album_id}
       `;
       if (Number(remaining[0]?.count ?? 0) === 0) {
+        // Delete the entity before its enrichment row: a concurrent enrich holds a KEY SHARE
+        // lock on the album until its upsert commits, so the album delete waits and the
+        // enrichment delete after it sees and removes that row.
         await tx`DELETE FROM albums WHERE id = ${current.album_id}`;
+        await tx`
+          DELETE FROM metadata_enrichments
+          WHERE entity_type = 'album' AND entity_id = ${current.album_id}
+        `;
       }
     }
 
@@ -495,13 +502,20 @@ export async function deleteTrack(
   if (!row) throw errors.notFound('The requested track does not exist.', { resource: 'track', id });
 
   await sql.begin(async (tx) => {
-    await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'track' AND entity_id = ${id}`;
+    // Delete the entity rows first so a concurrent enrich transaction holding FOR KEY SHARE
+    // serializes here, then remove the enrichment rows in the same transaction after it commits
+    // (no late upsert can survive the entity delete).
     await tx`DELETE FROM tracks WHERE id = ${id}`;
+    await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'track' AND entity_id = ${id}`;
     const remaining = await tx<{ count: string }[]>`
       SELECT count(*)::text AS count FROM tracks WHERE album_id = ${row.album_id}
     `;
     if (Number(remaining[0]?.count ?? 0) === 0) {
       await tx`DELETE FROM albums WHERE id = ${row.album_id}`;
+      await tx`
+        DELETE FROM metadata_enrichments
+        WHERE entity_type = 'album' AND entity_id = ${row.album_id}
+      `;
     }
   });
 

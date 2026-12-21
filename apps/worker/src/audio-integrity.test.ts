@@ -51,6 +51,7 @@ const FAILED: FfmpegRunResult = {
   stderr: '[flac @ 0x1] Error while decoding stream',
   timedOut: false,
 };
+const CAPS = { threads: 1, maxDurationSec: 14_400 } as const;
 
 interface CapturedCall {
   binary: string;
@@ -77,8 +78,8 @@ function sha256(data: Uint8Array): string {
 }
 
 describe('integrity argv (SECURITY §6.5 / ADR-0025)', () => {
-  it('pins the validation invocation exactly', () => {
-    expect(validationArgs('/data/inbox/u1/assembled.bin', 'flac')).toEqual([
+  it('pins the validation invocation exactly (threads, -t before -i)', () => {
+    expect(validationArgs('/data/inbox/u1/assembled.bin', 'flac', CAPS)).toEqual([
       '-nostdin',
       '-hide_banner',
       '-loglevel',
@@ -89,6 +90,10 @@ describe('integrity argv (SECURITY §6.5 / ADR-0025)', () => {
       'file',
       '-f',
       'flac',
+      '-threads',
+      '1',
+      '-t',
+      '14400',
       '-i',
       '/data/inbox/u1/assembled.bin',
       '-map',
@@ -99,8 +104,10 @@ describe('integrity argv (SECURITY §6.5 / ADR-0025)', () => {
     ]);
   });
 
-  it('pins the FLAC repair invocation exactly', () => {
-    expect(repairArgs('/data/inbox/u1/assembled.bin', '/data/inbox/u1/.repaired-x.flac')).toEqual([
+  it('pins the FLAC repair invocation exactly (decoder caps before -i, encoder threads)', () => {
+    expect(
+      repairArgs('/data/inbox/u1/assembled.bin', '/data/inbox/u1/.repaired-x.flac', CAPS),
+    ).toEqual([
       '-y',
       '-nostdin',
       '-hide_banner',
@@ -111,6 +118,10 @@ describe('integrity argv (SECURITY §6.5 / ADR-0025)', () => {
       'file',
       '-f',
       'flac',
+      '-threads',
+      '1',
+      '-t',
+      '14400',
       '-i',
       '/data/inbox/u1/assembled.bin',
       '-map',
@@ -119,12 +130,27 @@ describe('integrity argv (SECURITY §6.5 / ADR-0025)', () => {
       '0',
       '-c:a',
       'flac',
+      '-threads',
+      '1',
       '-c:v',
       'copy',
       '-f',
       'flac',
       '/data/inbox/u1/.repaired-x.flac',
     ]);
+  });
+
+  it('threads configured MEDIA_THREADS and maxTrackDurationSec into both argv builders', () => {
+    const caps = { threads: 4, maxDurationSec: 3600 };
+    const validate = validationArgs('/data/library/a.flac', 'flac', caps);
+    expect(validate[validate.indexOf('-threads') + 1]).toBe('4');
+    expect(validate[validate.indexOf('-t') + 1]).toBe('3600');
+    expect(validate.indexOf('-threads')).toBeLessThan(validate.indexOf('-i'));
+    expect(validate.indexOf('-t')).toBeLessThan(validate.indexOf('-i'));
+    const repair = repairArgs('/data/inbox/a.flac', '/data/inbox/out.flac', caps);
+    expect(repair.filter((arg, index) => arg === '-threads' && repair[index + 1] === '4')).toHaveLength(2);
+    expect(repair[repair.indexOf('-t') + 1]).toBe('3600');
+    expect(repair.indexOf('-threads')).toBeLessThan(repair.indexOf('-i'));
   });
 
   it('places the repair output beside the source as a fresh .flac path', () => {
@@ -140,10 +166,10 @@ describe('integrity argv (SECURITY §6.5 / ADR-0025)', () => {
 
   it('never interpolates an untrusted path into a shell command', () => {
     const hostile = "/data/inbox/a;$(touch /tmp/pwned) 'quoted' \"double\".bin";
-    const validate = validationArgs(hostile, 'flac');
+    const validate = validationArgs(hostile, 'flac', CAPS);
     expect(validate[validate.indexOf('-i') + 1]).toBe(hostile);
     expect(validate.filter((arg) => arg === hostile)).toHaveLength(1);
-    const repair = repairArgs(hostile, '/data/inbox/.repaired-1.flac');
+    const repair = repairArgs(hostile, '/data/inbox/.repaired-1.flac', CAPS);
     expect(repair[repair.indexOf('-i') + 1]).toBe(hostile);
     expect(repair.filter((arg) => arg === hostile)).toHaveLength(1);
   });
@@ -216,6 +242,7 @@ describe('ensureImportableAudio', () => {
     const fake = fakeFfmpeg(() => CLEAN);
 
     const result = await ensureImportableAudio({
+      ...CAPS,
       source,
       container: 'mp4',
       codec: 'aac',
@@ -234,7 +261,7 @@ describe('ensureImportableAudio', () => {
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0]!.binary).toBe('/opt/ffmpeg');
     expect(fake.calls[0]!.timeoutMs).toBe(INTEGRITY_TIMEOUT_MS);
-    expect(fake.calls[0]!.args).toEqual(validationArgs(resolve(source), 'mov'));
+    expect(fake.calls[0]!.args).toEqual(validationArgs(resolve(source), 'mov', CAPS));
   });
 
   it('computes sha256/size for a healthy file when the caller did not supply them', async () => {
@@ -245,6 +272,7 @@ describe('ensureImportableAudio', () => {
     const fake = fakeFfmpeg(() => CLEAN);
 
     const result = await ensureImportableAudio({
+      ...CAPS,
       source,
       container: 'flac',
       codec: 'flac',
@@ -267,6 +295,7 @@ describe('ensureImportableAudio', () => {
     const fake = fakeFfmpeg(() => CLEAN);
 
     const result = await ensureImportableAudio({
+      ...CAPS,
       source: relativeSource,
       container: 'flac',
       codec: 'flac',
@@ -293,11 +322,12 @@ describe('ensureImportableAudio', () => {
         // The corrupt input still makes ffmpeg report input decode errors while exiting 0.
         return { ...CLEAN, stderr: 'Error while decoding stream' };
       }
-      expect(call.args).toEqual(validationArgs(outputPath, 'flac'));
+      expect(call.args).toEqual(validationArgs(outputPath, 'flac', CAPS));
       return CLEAN;
     });
 
     const result = await ensureImportableAudio({
+      ...CAPS,
       source,
       container: 'flac',
       codec: 'flac',
@@ -306,7 +336,7 @@ describe('ensureImportableAudio', () => {
     });
 
     expect(fake.calls).toHaveLength(3);
-    expect(fake.calls[1]!.args).toEqual(repairArgs(resolve(source), outputPath));
+    expect(fake.calls[1]!.args).toEqual(repairArgs(resolve(source), outputPath, CAPS));
     expect(fake.calls[1]!.binary).toBe('ffmpeg-test');
     expect(dirname(outputPath)).toBe(dirname(resolve(source)));
     expect(basename(outputPath)).not.toBe(basename(source));
@@ -335,6 +365,7 @@ describe('ensureImportableAudio', () => {
 
     await expect(
       ensureImportableAudio({
+        ...CAPS,
         source,
         container: 'flac',
         codec: 'flac',
@@ -366,6 +397,7 @@ describe('ensureImportableAudio', () => {
 
       await expect(
         ensureImportableAudio({
+          ...CAPS,
           source,
           container: 'flac',
           codec: 'flac',
@@ -395,6 +427,7 @@ describe('ensureImportableAudio', () => {
 
     await expect(
       ensureImportableAudio({
+        ...CAPS,
         source,
         container: 'flac',
         codec: 'flac',
@@ -418,6 +451,7 @@ describe('ensureImportableAudio', () => {
     }));
 
     const caught = await ensureImportableAudio({
+      ...CAPS,
       source,
       container: 'mp3',
       codec: 'mp3',
@@ -444,6 +478,7 @@ describe('ensureImportableAudio', () => {
 
     await expect(
       ensureImportableAudio({
+        ...CAPS,
         source,
         container: 'mp3',
         codec: 'mp3',
@@ -462,6 +497,7 @@ describe('ensureImportableAudio', () => {
     });
 
     const caught = await ensureImportableAudio({
+      ...CAPS,
       source,
       container: 'flac',
       codec: 'flac',
@@ -486,6 +522,7 @@ describe('ensureImportableAudio', () => {
     });
 
     const caught = await ensureImportableAudio({
+      ...CAPS,
       source,
       container: 'flac',
       codec: 'flac',
@@ -497,9 +534,145 @@ describe('ensureImportableAudio', () => {
     await expect(stat(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('classifies a validation timeout as infrastructure and never attempts FLAC repair', async () => {
+    const dir = await tempDir();
+    const source = join(dir, 'assembled.bin');
+    await writeFile(source, Buffer.from('corrupt'));
+    const fake = fakeFfmpeg(() => ({
+      code: null,
+      signal: 'SIGKILL',
+      stderr: '',
+      timedOut: true,
+    }));
+
+    const caught = await ensureImportableAudio({
+      ...CAPS,
+      source,
+      container: 'flac',
+      codec: 'flac',
+      runFfmpeg: fake.runFfmpeg,
+    }).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(IntegrityUnavailableError);
+    expect(caught).not.toBeInstanceOf(DamagedFileError);
+    expect((caught as IntegrityUnavailableError).code).toBe('ETIMEDOUT');
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('classifies an external signal kill during validation as infrastructure, never repair', async () => {
+    const dir = await tempDir();
+    const source = join(dir, 'assembled.bin');
+    await writeFile(source, Buffer.from('corrupt'));
+    const fake = fakeFfmpeg(() => ({
+      code: null,
+      signal: 'SIGKILL',
+      stderr: '',
+      timedOut: false,
+    }));
+
+    const caught = await ensureImportableAudio({
+      ...CAPS,
+      source,
+      container: 'flac',
+      codec: 'flac',
+      runFfmpeg: fake.runFfmpeg,
+    }).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(IntegrityUnavailableError);
+    expect(caught).not.toBeInstanceOf(DamagedFileError);
+    expect((caught as IntegrityUnavailableError).code).toBe('SIGKILL');
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('classifies repair timeout, signal kill and ENOSPC as infrastructure and cleans output', async () => {
+    const failures: Array<{
+      name: string;
+      result: FfmpegRunResult;
+      code: string;
+    }> = [
+      {
+        name: 'repair timeout',
+        result: { code: null, signal: 'SIGKILL', stderr: '', timedOut: true },
+        code: 'ETIMEDOUT',
+      },
+      {
+        name: 'repair signal kill',
+        result: { code: null, signal: 'SIGKILL', stderr: '', timedOut: false },
+        code: 'SIGKILL',
+      },
+      {
+        name: 'repair ENOSPC',
+        result: {
+          code: 1,
+          signal: null,
+          stderr: 'Error opening output file x.flac: No space left on device',
+          timedOut: false,
+        },
+        code: 'ENOSPC',
+      },
+    ];
+    for (const failure of failures) {
+      const dir = await tempDir();
+      const source = join(dir, 'assembled.bin');
+      await writeFile(source, Buffer.from('corrupt'));
+      let outputPath = '';
+      const fake = fakeFfmpeg(async (call, index) => {
+        if (index === 0) return FAILED;
+        outputPath = call.args[call.args.length - 1]!;
+        await writeFile(outputPath, Buffer.from('partial-output'));
+        return failure.result;
+      });
+
+      const caught = await ensureImportableAudio({
+        ...CAPS,
+        source,
+        container: 'flac',
+        codec: 'flac',
+        runFfmpeg: fake.runFfmpeg,
+      }).catch((error: unknown) => error);
+
+      expect(caught, failure.name).toBeInstanceOf(IntegrityUnavailableError);
+      expect(caught, failure.name).not.toBeInstanceOf(DamagedFileError);
+      expect((caught as IntegrityUnavailableError).code, failure.name).toBe(failure.code);
+      expect(fake.calls, failure.name).toHaveLength(2);
+      await expect(stat(outputPath), failure.name).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  });
+
+  it('classifies a repaired-FLAC recheck timeout as infrastructure and cleans output', async () => {
+    const dir = await tempDir();
+    const source = join(dir, 'assembled.bin');
+    await writeFile(source, Buffer.from('corrupt'));
+    let outputPath = '';
+    const fake = fakeFfmpeg(async (call, index) => {
+      if (index === 0) return FAILED;
+      if (index === 1) {
+        outputPath = call.args[call.args.length - 1]!;
+        await writeFile(outputPath, Buffer.from('repaired'));
+        return CLEAN;
+      }
+      return { code: null, signal: 'SIGKILL', stderr: '', timedOut: true };
+    });
+
+    const caught = await ensureImportableAudio({
+      ...CAPS,
+      source,
+      container: 'flac',
+      codec: 'flac',
+      runFfmpeg: fake.runFfmpeg,
+    }).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(IntegrityUnavailableError);
+    expect(caught).not.toBeInstanceOf(DamagedFileError);
+    expect((caught as IntegrityUnavailableError).code).toBe('ETIMEDOUT');
+    expect(fake.calls).toHaveLength(3);
+    await expect(stat(outputPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('refuses a container/codec pair with no demuxer before spawning ffmpeg', async () => {
     const fake = fakeFfmpeg(() => CLEAN);
     const caught = await ensureImportableAudio({
+      ...CAPS,
       source: '/tmp/does-not-matter.zip',
       container: 'zip',
       codec: 'zip',
@@ -584,6 +757,12 @@ describe.skipIf(!darwinOrLinux)('runFfmpegHardened (SECURITY §6.5)', () => {
     expect(isDead(pid)).toBe(true);
   });
 
+  it('does not mark an external signal kill as its own timeout', async () => {
+    const fixtureBinary = await fakeBinary('kill -KILL $$');
+    const result = await runFfmpegHardened(fixtureBinary.binary, ['-version'], 5_000);
+    expect(result).toMatchObject({ code: null, signal: 'SIGKILL', timedOut: false });
+  });
+
   it('drains stderr and caps what it keeps', async () => {
     const fixtureBinary = await fakeBinary(
       `node -e "process.stderr.write('x'.repeat(200000))"\nexit 3`,
@@ -607,6 +786,7 @@ describe.skipIf(!darwinOrLinux)('runFfmpegHardened (SECURITY §6.5)', () => {
     expect((spawned as Error).message).not.toContain(dirname(missing));
 
     const caught = await ensureImportableAudio({
+      ...CAPS,
       source: fixture('01-test-track.flac'),
       container: 'flac',
       codec: 'flac',
@@ -635,6 +815,7 @@ describe.skipIf(!darwinOrLinux)('runFfmpegHardened (SECURITY §6.5)', () => {
         allowTranscodeCodecs: true,
       });
       const result = await ensureImportableAudio({
+        ...CAPS,
         source: path,
         container: detected.container,
         codec: detected.codec,

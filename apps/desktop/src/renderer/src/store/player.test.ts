@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Track } from '@berrydisco/contracts';
-import { buildShuffleOrder, currentTrack, usePlayer } from './player';
+import { buildShuffleOrder, currentTrack, registerPlayerAudio, usePlayer } from './player';
 
 function track(id: string, title = id, durationMs = 180_000): Track {
   return {
@@ -83,6 +83,26 @@ describe('linear playback (existing semantics)', () => {
     state().previous();
     expect(currentTrack(state())?.id).toBe('b');
     expect(state().currentMs).toBe(0);
+  });
+
+  it('previous resets the registered audio element past three seconds instead of advancing', () => {
+    const audio = { currentTime: 10 };
+    registerPlayerAudio(audio);
+    try {
+      state().playQueue(queue, 1, 'ctx');
+      state().setProgress(10_000, 180_000);
+      state().previous();
+      expect(audio.currentTime).toBe(0);
+      expect(currentTrack(state())?.id).toBe('b');
+      expect(state().currentMs).toBe(0);
+
+      audio.currentTime = 2;
+      state().setProgress(2_000, 180_000);
+      state().previous();
+      expect(currentTrack(state())?.id).toBe('a');
+    } finally {
+      registerPlayerAudio(null);
+    }
   });
 });
 

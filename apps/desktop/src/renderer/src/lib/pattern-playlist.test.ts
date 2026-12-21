@@ -98,6 +98,51 @@ describe('buildPatternPlaylist', () => {
     }
   });
 
+  it('keeps generated artist names within the 200-character playlist limit', () => {
+    const longArtist = 'A'.repeat(300);
+    const single = expectPlaylist(buildPatternPlaylist('artist', { artists: [longArtist] }));
+    expect(single.name).toBe('By artist: 1 artist');
+    expect(single.name.length).toBeLessThanOrEqual(200);
+    expect(single.rules).toEqual({ all: [{ field: 'artist', op: 'in', value: [longArtist] }] });
+
+    const atLimit = 'A'.repeat(200 - 'By artist: '.length);
+    expect(expectPlaylist(buildPatternPlaylist('artist', { artists: [atLimit] })).name).toBe(
+      `By artist: ${atLimit}`,
+    );
+    const oneOver = `${atLimit}A`;
+    expect(expectPlaylist(buildPatternPlaylist('artist', { artists: [oneOver] })).name).toBe(
+      'By artist: 1 artist',
+    );
+  });
+
+  it('falls back to a genre count when joined genre names exceed 200 characters', () => {
+    const genres = Array.from({ length: 50 }, (_, index) => ({
+      slug: `genre-${index}`,
+      name: `Genre Name ${String(index).padStart(2, '0')}`,
+    }));
+    const fifty = expectPlaylist(buildPatternPlaylist('genre', { genres }));
+    expect(fifty.name).toBe('By genre: 50 genres');
+    expect(fifty.name.length).toBeLessThanOrEqual(200);
+    expect(fifty.rules).toEqual({
+      all: [{ field: 'genre', op: 'in', value: genres.map((genre) => genre.slug) }],
+    });
+
+    const oneLong = expectPlaylist(
+      buildPatternPlaylist('genre', { genres: [{ slug: 'long', name: 'G'.repeat(300) }] }),
+    );
+    expect(oneLong.name).toBe('By genre: 1 genre');
+
+    const twoLong = expectPlaylist(
+      buildPatternPlaylist('genre', {
+        genres: [
+          { slug: 'a', name: 'A'.repeat(150) },
+          { slug: 'b', name: 'B'.repeat(150) },
+        ],
+      }),
+    );
+    expect(twoLong.name).toBe('By genre: 2 genres');
+  });
+
   it('returns an error when each pattern has no usable values', () => {
     expect(buildPatternPlaylist('artist', { artists: [] })).toEqual({
       error: 'Select at least one artist.',

@@ -255,8 +255,13 @@ docker compose logs worker | jq -r 'select(.event=="import.succeeded") | .durati
   | awk '{s+=$1; n++} END {print n" imports, avg "s/n" ms"}'
 ```
 
-If the average rises after a disk or OS change, suspect the whole-file SHA-256 before the tag parser
-— it is the I/O-bound part ([`DEPLOYMENT.md`](DEPLOYMENT.md) §7).
+If the average rises after a disk or OS change, separate the I/O parts (whole-file SHA-256, tag
+parse, cover work) from the ffmpeg parts: every non-duplicate import now also runs a metadata limit
+preflight and a full ffmpeg decode validation, and a damaged FLAC a repair encode plus
+re-validation (ADR-0025). `import.succeeded` `durationMs` therefore includes decode CPU bounded by
+`MEDIA_THREADS` and `maxTrackDurationSec`; up to `WORKER_CONCURRENCY` (max 4) imports can spawn
+ffmpeg concurrently while the transcode cache stays one encode at a time. Check
+`WORKER_CONCURRENCY` and `MEDIA_THREADS` before blaming disk ([`DEPLOYMENT.md`](DEPLOYMENT.md) §7).
 
 ## 8. Client-side observability
 

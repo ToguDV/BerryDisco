@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   AlbumEnrichment,
   ArtistEnrichment,
@@ -98,25 +98,54 @@ export function EnrichmentPanel({
   const [displayed, setDisplayed] = useState<MetadataEnrichment | null>(enrichment);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const entityKey = `${entityType}:${entityId}`;
+  const currentEntityRef = useRef(entityKey);
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  currentEntityRef.current = entityKey;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     setDisplayed(enrichment);
   }, [enrichment]);
 
+  useEffect(() => {
+    requestSeqRef.current += 1;
+    setDisplayed(enrichment);
+    setBusy(false);
+    setError(null);
+  }, [entityType, entityId]);
+
   const fetchMetadata = async (): Promise<void> => {
+    const entity = `${entityType}:${entityId}`;
+    const sequence = requestSeqRef.current + 1;
+    requestSeqRef.current = sequence;
     setError(null);
     setBusy(true);
+    const isCurrent = (): boolean =>
+      mountedRef.current &&
+      sequence === requestSeqRef.current &&
+      currentEntityRef.current === entity;
     try {
       const payload = await request<MetadataEnrichment>(
         'POST',
         enrichmentPath(entityType, entityId),
       );
+      if (!isCurrent()) return;
       setDisplayed(payload);
       onEnriched?.(payload);
     } catch (fetchError) {
+      if (!isCurrent()) return;
       setError(enrichmentErrorMessage(fetchError));
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   };
 

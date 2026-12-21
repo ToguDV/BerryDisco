@@ -62,11 +62,14 @@ function cleanText(value: string | undefined | null): string | null {
   return trimmed || null;
 }
 
-async function parseWithTimeout(path: string): Promise<Awaited<ReturnType<typeof parseFile>>> {
+async function parseWithTimeout(
+  path: string,
+  options: { skipCovers?: boolean } = {},
+): Promise<Awaited<ReturnType<typeof parseFile>>> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
-      parseFile(path, { duration: true, skipCovers: false }),
+      parseFile(path, { duration: true, skipCovers: options.skipCovers ?? false }),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(
           () => reject(new Error('parse_timeout')),
@@ -188,6 +191,53 @@ export interface ParseOptions {
    * fails with `unsupported_codec` because there is no way to play the file (ADR-0021).
    */
   allowTranscodeCodecs?: boolean;
+  /** Longest accepted audio duration in seconds (`limits.maxTrackDurationSec`). */
+  maxDurationSec?: number;
+}
+
+/** Defaults match `packages/config` and SECURITY §6.5's fixed media limits. */
+export const DEFAULT_MAX_DURATION_SEC = 4 * 60 * 60;
+export const MAX_SAMPLE_RATE_HZ = 768_000;
+export const MAX_CHANNELS = 8;
+
+/**
+ * Duration, sample rate and channel limits on parsed metadata (SECURITY §6.5). Shared by the
+ * pre-decode preflight and `parseTrack`, so an over-limit upload fails as `track_too_long`,
+ * `sample_rate_too_high` or `channels_unsupported` before ffmpeg spends a full decode on it.
+ */
+export function assertFormatLimits(
+  format: {
+    duration?: number | null;
+    sampleRate?: number | null;
+    numberOfChannels?: number | null;
+  },
+  maxDurationSec: number = DEFAULT_MAX_DURATION_SEC,
+): void {
+  const durationSec = format.duration ?? 0;
+  if (durationSec > maxDurationSec) throw new Error('track_too_long');
+  if ((format.sampleRate ?? 0) > MAX_SAMPLE_RATE_HZ) throw new Error('sample_rate_too_high');
+  if ((format.numberOfChannels ?? 0) > MAX_CHANNELS) throw new Error('channels_unsupported');
+}
+
+/**
+ * Reads metadata before decode validation so an over-limit file is rejected by its parsed
+ * format limits instead of a full ffmpeg pass (which could also time out and be retried as
+ * infrastructure). Unparseable metadata is not judged here: decode validation classifies a
+ * corrupt file as damage/repair, preserving `file_damaged` for corrupt inputs. A metadata parse
+ * timeout keeps the existing retryable `parse_timeout` classification.
+ */
+export async function preflightTrackLimits(
+  path: string,
+  maxDurationSec: number = DEFAULT_MAX_DURATION_SEC,
+): Promise<void> {
+  let metadata: Awaited<ReturnType<typeof parseFile>>;
+  try {
+    metadata = await parseWithTimeout(path, { skipCovers: true });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'parse_timeout') throw error;
+    return;
+  }
+  assertFormatLimits(metadata.format, maxDurationSec);
 }
 
 export async function parseTrack(
@@ -215,9 +265,7 @@ export async function parseTrack(
   }
 
   const durationSec = format.duration ?? 0;
-  if (durationSec > 4 * 60 * 60) throw new Error('track_too_long');
-  if ((format.sampleRate ?? 0) > 768_000) throw new Error('sample_rate_too_high');
-  if ((format.numberOfChannels ?? 0) > 8) throw new Error('channels_unsupported');
+  assertFormatLimits(format, options.maxDurationSec ?? DEFAULT_MAX_DURATION_SEC);
 
   const facts = filenameFacts(filename);
   const titleTag = cleanText(common.title);

@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import type { Dirent } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { JOB_RETRY_LIMIT, uuidv7, type Sql } from '@berrydisco/db';
@@ -60,7 +60,7 @@ afterAll(async () => {
   await cleanupDataDir();
 });
 
-beforeEach(async () => {
+async function resetState(): Promise<void> {
   await resetDatabase(sql);
   await seedAdmin(sql, ctx.config);
   await rm(ctx.libraryRoot, { recursive: true, force: true });
@@ -69,7 +69,46 @@ beforeEach(async () => {
   await mkdir(ctx.libraryRoot, { recursive: true });
   await mkdir(ctx.inboxRoot, { recursive: true });
   await mkdir(join(ctx.derivedRoot, 'cover'), { recursive: true });
+}
+
+beforeEach(async () => {
+  await resetState();
 });
+
+async function fakeFfmpegScript(
+  body: string,
+): Promise<{ path: string; cleanup: () => Promise<void> }> {
+  const dir = await mkdtemp(join(dataDir, 'fake-ffmpeg-'));
+  const path = join(dir, 'ffmpeg');
+  await writeFile(path, `#!/bin/sh\n${body}\n`, 'utf8');
+  await chmod(path, 0o755);
+  return { path, cleanup: () => rm(dir, { recursive: true, force: true }) };
+}
+
+/** A minimal PCM WAV header + silent frames for metadata-limit ordering tests. */
+function wavBytes(options: { sampleRate?: number; channels?: number } = {}): Buffer {
+  const sampleRate = options.sampleRate ?? 44_100;
+  const channels = options.channels ?? 1;
+  const bits = 16;
+  const blockAlign = (channels * bits) / 8;
+  const frames = 1024;
+  const dataSize = frames * blockAlign;
+  const bytes = Buffer.alloc(44 + dataSize);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(36 + dataSize, 4);
+  bytes.write('WAVE', 8);
+  bytes.write('fmt ', 12);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(channels, 22);
+  bytes.writeUInt32LE(sampleRate, 24);
+  bytes.writeUInt32LE(sampleRate * blockAlign, 28);
+  bytes.writeUInt16LE(blockAlign, 32);
+  bytes.writeUInt16LE(bits, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(dataSize, 40);
+  return bytes;
+}
 
 interface SeededUpload {
   uploadId: string;
@@ -129,6 +168,10 @@ interface TrackRow {
   file_path: string;
   codec: string;
   container: string;
+  year: number | null;
+  genre: string | null;
+  track_no: number;
+  duration_ms: number;
   artist: string;
   album: string;
   cover_sha256: string | null;
@@ -137,11 +180,13 @@ interface TrackRow {
 async function trackRows(): Promise<TrackRow[]> {
   return sql<TrackRow[]>`
     SELECT t.id, t.title, t.sha256, t.file_size, t.file_path, t.codec, t.container,
+           t.year, t.track_no, t.duration_ms, g.name AS genre,
            a.name AS artist, al.title AS album, al.cover_sha256
     FROM tracks t
     JOIN track_artists ta ON ta.track_id = t.id AND ta.position = 0
     JOIN artists a ON a.id = ta.artist_id
     JOIN albums al ON al.id = t.album_id
+    LEFT JOIN genres g ON g.id = t.genre_id
   `;
 }
 
@@ -263,7 +308,8 @@ describe('import.upload integrity validation and repair (ADR-0025)', () => {
       await importUpload(ctx, seeded.importId, seeded.uploadId, 0, JOB_RETRY_LIMIT);
 
       const finished = await job(seeded.importId);
-      expect(['succeeded', 'partial']).toContain(finished.status);
+      expect(finished.status).toBe('succeeded');
+      expect(finished.warnings).toEqual([]);
       expect(finished.error_code).toBeNull();
       expect(finished.track_id).toBeTruthy();
 
@@ -274,6 +320,12 @@ describe('import.upload integrity validation and repair (ADR-0025)', () => {
       expect(track.title).toBe('Test Track');
       expect(track.artist).toBe('Test Artist');
       expect(track.album).toBe('Test Album');
+      expect(track.year).toBe(2020);
+      expect(track.genre).toBe('Techno');
+      expect(track.track_no).toBe(1);
+      expect(track.duration_ms).toBeGreaterThan(0);
+      if (mode === 'flip') expect(track.duration_ms).toBeGreaterThan(1500);
+      expect(track.duration_ms).toBeLessThanOrEqual(2500);
       expect(track.cover_sha256).toBeTruthy();
       expect(track.codec).toBe('flac');
       expect(track.container).toBe('flac');
@@ -289,6 +341,22 @@ describe('import.upload integrity validation and repair (ADR-0025)', () => {
       expect(decoded.stderr).toBe('');
       expect(decoded.code).toBe(0);
       await expectInboxGone(seeded.uploadId);
+
+      // Compare the repaired row's cover and duration against a healthy import of the same fixture.
+      const repairedCover = track.cover_sha256;
+      const repairedDuration = track.duration_ms;
+      await resetState();
+      const healthyUpload = await seedUpload('01-test-track.flac', healthy);
+      await importUpload(ctx, healthyUpload.importId, healthyUpload.uploadId, 0, JOB_RETRY_LIMIT);
+      expect((await job(healthyUpload.importId)).status).toBe('succeeded');
+      const healthyTrack = (await trackRows())[0]!;
+      expect(healthyTrack.cover_sha256).toBeTruthy();
+      expect(repairedCover).toBe(healthyTrack.cover_sha256);
+      if (mode === 'flip') {
+        expect(Math.abs(repairedDuration - healthyTrack.duration_ms)).toBeLessThan(150);
+      } else {
+        expect(repairedDuration).toBeLessThan(healthyTrack.duration_ms);
+      }
     });
   }
 
@@ -424,5 +492,128 @@ describe('import.upload integrity validation and repair (ADR-0025)', () => {
     expect(await trackRows()).toHaveLength(0);
     expect(await libraryFiles()).toEqual([]);
     await expectInboxGone(seeded.uploadId);
+  });
+  it('classifies an external signal kill as retryable import_failed, never file_damaged', async () => {
+    const healthy = await readFile(fixture('01-test-track.flac'));
+    const killed = await fakeFfmpegScript('kill -KILL $$');
+    try {
+      const seeded = await seedUpload('01-test-track.flac', healthy);
+      const killedCtx: WorkerContext = {
+        ...ctx,
+        config: { ...ctx.config, ffmpegPath: killed.path },
+      };
+
+      await expect(
+        importUpload(killedCtx, seeded.importId, seeded.uploadId, 0, JOB_RETRY_LIMIT),
+      ).rejects.toBeInstanceOf(IntegrityUnavailableError);
+      const retrying = await job(seeded.importId);
+      expect(retrying.status).toBe('queued');
+      expect(retrying.error_code).toBeNull();
+      expect(retrying.attempts).toBe(1);
+      expect((await stat(join(ctx.inboxRoot, seeded.uploadId))).isDirectory()).toBe(true);
+
+      await importUpload(
+        killedCtx,
+        seeded.importId,
+        seeded.uploadId,
+        JOB_RETRY_LIMIT,
+        JOB_RETRY_LIMIT,
+      );
+      const terminal = await job(seeded.importId);
+      expect(terminal.status).toBe('failed');
+      expect(terminal.error_code).toBe('import_failed');
+      expect(terminal.error_message).toBe('The file could not be imported.');
+      expect(terminal.track_id).toBeNull();
+      expect(await trackRows()).toHaveLength(0);
+      await expectInboxGone(seeded.uploadId);
+    } finally {
+      await killed.cleanup();
+    }
+  });
+
+  it('classifies a repair ENOSPC failure as retryable import_failed, never file_damaged', async () => {
+    const healthy = await readFile(fixture('01-test-track.flac'));
+    const corrupt = corruptFlac(healthy, 'flip');
+    const enospc = await fakeFfmpegScript(
+      [
+        'for arg in "$@"; do',
+        '  if [ "$arg" = "-xerror" ]; then',
+        '    echo "invalid sync code" >&2',
+        '    exit 1',
+        '  fi',
+        'done',
+        'echo "Error opening output file: No space left on device" >&2',
+        'exit 1',
+      ].join('\n'),
+    );
+    try {
+      const seeded = await seedUpload('01-test-track.flac', corrupt);
+      const enospcCtx: WorkerContext = {
+        ...ctx,
+        config: { ...ctx.config, ffmpegPath: enospc.path },
+      };
+
+      await expect(
+        importUpload(enospcCtx, seeded.importId, seeded.uploadId, 0, JOB_RETRY_LIMIT),
+      ).rejects.toBeInstanceOf(IntegrityUnavailableError);
+      const retrying = await job(seeded.importId);
+      expect(retrying.status).toBe('queued');
+      expect(retrying.error_code).toBeNull();
+
+      await importUpload(
+        enospcCtx,
+        seeded.importId,
+        seeded.uploadId,
+        JOB_RETRY_LIMIT,
+        JOB_RETRY_LIMIT,
+      );
+      const terminal = await job(seeded.importId);
+      expect(terminal.status).toBe('failed');
+      expect(terminal.error_code).toBe('import_failed');
+      expect(terminal.error_message).toBe('The file could not be imported.');
+      expect(terminal.track_id).toBeNull();
+      expect(await trackRows()).toHaveLength(0);
+      expect(await libraryFiles()).toEqual([]);
+      await expectInboxGone(seeded.uploadId);
+    } finally {
+      await enospc.cleanup();
+    }
+  });
+
+  it('rejects over-limit duration, sample rate and channels before running ffmpeg', async () => {
+    const broken = join(dataDir, 'no-such-ffmpeg-for-limit-check');
+    const brokenCtx: WorkerContext = {
+      ...ctx,
+      config: { ...ctx.config, ffmpegPath: broken },
+    };
+
+    const longUpload = await seedUpload('01-test-track.flac', await readFile(fixture('01-test-track.flac')));
+    const durationCtx: WorkerContext = {
+      ...brokenCtx,
+      config: { ...brokenCtx.config, maxTrackDurationSec: 1 },
+    };
+    await importUpload(durationCtx, longUpload.importId, longUpload.uploadId, 0, JOB_RETRY_LIMIT);
+    const durationJob = await job(longUpload.importId);
+    expect(durationJob.status).toBe('failed');
+    expect(durationJob.error_code).toBe('import_failed');
+    expect(durationJob.error_message).toBe('The track exceeds limits.maxTrackDurationSec.');
+    await expectInboxGone(longUpload.uploadId);
+
+    const rateUpload = await seedUpload('rate.wav', wavBytes({ sampleRate: 768_001 }));
+    await importUpload(brokenCtx, rateUpload.importId, rateUpload.uploadId, 0, JOB_RETRY_LIMIT);
+    const rateJob = await job(rateUpload.importId);
+    expect(rateJob.status).toBe('failed');
+    expect(rateJob.error_code).toBe('import_failed');
+    expect(rateJob.error_message).toBe('The sample rate exceeds 768 kHz.');
+    await expectInboxGone(rateUpload.uploadId);
+
+    const channelsUpload = await seedUpload('channels.wav', wavBytes({ channels: 9 }));
+    await importUpload(brokenCtx, channelsUpload.importId, channelsUpload.uploadId, 0, JOB_RETRY_LIMIT);
+    const channelsJob = await job(channelsUpload.importId);
+    expect(channelsJob.status).toBe('failed');
+    expect(channelsJob.error_code).toBe('import_failed');
+    expect(channelsJob.error_message).toBe('The track has more than 8 channels.');
+    await expectInboxGone(channelsUpload.uploadId);
+    expect(await trackRows()).toHaveLength(0);
   });
 });
