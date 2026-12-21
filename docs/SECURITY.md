@@ -24,10 +24,11 @@ and sessions from the internet, a stolen device, and a hostile audio file**.
 | O6 | No data leaves the installation unless the owner asks | Self-hosting is a privacy promise, not a toggle |
 
 Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
-1. Every `/api/v1` route requires a valid access token except `POST /auth/login`, `GET /health`,
-   `GET /health/ready`, the public subset of `GET /server/info`, and `/auth/refresh` +
-   `/auth/logout`, which are authenticated by the refresh token in the body. Routes the contract
-   marks `x-berry-milestone: M3` answer `404 not_found` in v1 ([API §12](api/API.md)).
+1. Every `/api/v1` route requires a valid access token except `POST /auth/login`,
+   `POST /auth/refresh` and `GET /health`. `POST /auth/logout` requires the access token and the
+   refresh token in the body; `/auth/refresh` is authenticated by that token alone. `GET /metrics`
+   is outside the JSON contract and requires `METRICS_TOKEN` (§10). Routes the contract marks
+   `x-berry-milestone: M3` answer `404 not_found` in v1 ([API §12](api/API.md)).
 2. Every path read or written came from `resolveLibraryPath()` (§6.1); a source test asserts no
    other module joins user input onto a data root.
 3. No password, token, `JWT_SECRET`, `Authorization` header, or refresh value reaches a log, an
@@ -304,19 +305,25 @@ one place to look, and the contract wins if the two drift.
 | Surface | Limit | Window | Basis | What it actually protects |
 | --- | --- | --- | --- | --- |
 | `POST /auth/login` | 5 failed attempts | 15 min | client IP **and** `HMAC(email)` | credential stuffing |
+| `POST /auth/login` (burst) | 30 | 1 min | client IP | a password-guessing loop that never gets a failure row; spent before the hash is verified |
 | `POST /auth/refresh` | 60 | 1 h | token family | refresh churn |
 | Authenticated JSON reads | 600 | 1 min | account | a runaway UI poll loop |
 | `POST /uploads` | 3600 | 1 h | account | a retry loop creating sessions |
+| `POST /imports` | 60 | 1 h | account | a script looping single-shot multipart imports |
 | Open upload sessions | 64 | at once | account | staged bytes in the inbox |
 | Chunk `PUT` | 1200 | 1 h | upload session | a retry loop on one file |
 | `GET /imports/{id}` | 600 | 1 h | import job | a poll loop on one job |
 | `GET /imports?ids=` | 7200 | 1 h | account | a poll loop over a whole importing queue |
 | Stream, download, cover | 600 | 1 min | account | range and cover floods |
+| `POST /tracks/delete` | 60 | 1 min | account | a delete loop; each batch can remove up to 200 rows |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
-| `/health`, `/health/ready` | 60 | 1 min | client IP | unauthenticated probing |
+| `GET /health` | 60 | 1 min | client IP | unauthenticated probing |
+| `GET /health/ready` | 60 | 1 min | account | a readiness poll loop; the route requires a bearer token (invariant 1) |
 | `GET /metrics` (scrape) | 120 | 1 min | client IP | a scraper loop; a valid token never pays the row below |
 | `GET /metrics` (failed token) | 30 | 1 min | client IP | token guessing: a wrong bearer answers `401` and spends this bucket, the 31st answers `429` |
 | `GET /search` | 120 | 1 min | account | query cost |
+| `GET /library/organise/plan` | 30 | 1 min | account | planning is a full-library read per call |
+| `POST /library/organise/apply` | 6 | 1 min | account | a retry loop queueing sweeps of the same library |
 
 `POST /auth/refresh` is keyed on the token family (`refresh-family:<family_id>`), resolved from
 `refresh_tokens.token_hash` before the attempt is spent. A token that matches no row has no family
@@ -745,9 +752,13 @@ leaked too.
   bulk, never in the background.
 - **Play history is the most sensitive table.** It never appears in `/server/info`, never goes to a
   third party, and never ships in a bug-report bundle: a support request asks for logs, not a dump.
-- **Logs and PII.** Full client IPs are retained at most 14 days (log rotation) so rate-limit and
-  abuse investigations remain possible; no API exposes them. `original_filename` is logged only at
-  `debug` and only sanitised.
+- **Logs and PII.** The container runtime's `json-file` driver rotates the API and worker logs
+  at 10 MB × 3 files (`deploy/docker-compose.yml`, §7.6), which is a size bound and not a time
+  bound: on a quiet server the same 30 MB can span months, and once logs are shipped elsewhere
+  the retention policy is the operator's (§7.6). The full client IP is written at `info` on
+  every per-request log line (the `req` serializer keeps `remoteAddress`), so those local files
+  carry it until the rotation removes them, and no API exposes it. `original_filename` is never
+  logged; it is a sanitised display string only (§7.6).
 - **GDPR-shaped note.** The owner runs the server, is the only data subject, and is controller and
   processor at once: no third-party processor, no transfer, no profiling beyond the user's own
   statistics. Erasure is `rm` plus `DROP DATABASE`; portability is the readable `data/library` tree
