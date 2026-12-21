@@ -4,6 +4,7 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ZodError } from 'zod';
 import { uuidv7 } from '@berrydisco/db';
+import type { LogEvent } from '@berrydisco/contracts';
 import type { AppContext, EnqueueFn } from './context.js';
 import { consume, createContext } from './context.js';
 import type { AppConfig } from './config.js';
@@ -428,6 +429,23 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
     },
     { prefix: '/api/v1' },
   );
+
+  // OBSERVABILITY §3: one `http.request` line per response. `route` is the route template
+  // (`/api/v1/tracks/:id/stream`), never the URL, so a scan of unmatched paths stays one
+  // value and the query string cannot leak into the log.
+  app.addHook('onResponse', async (request, reply) => {
+    const statusCode = reply.statusCode;
+    const line = {
+      event: 'http.request' satisfies LogEvent,
+      method: request.method,
+      route: request.routeOptions.url ?? 'unmatched',
+      statusCode,
+      durationMs: reply.elapsedTime,
+    };
+    if (statusCode >= 500) request.log.error(line, 'request completed');
+    else if (statusCode >= 400) request.log.warn(line, 'request completed');
+    else request.log.info(line, 'request completed');
+  });
 
   return app;
 }

@@ -7,6 +7,7 @@ import {
   yearInReviewQuerySchema,
   type AlbumStatsList,
   type ArtistStatsList,
+  type LogEvent,
   type ServerInfo,
   type ServerStats,
   type TrackStatsList,
@@ -74,10 +75,15 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
 
     if (degraded) {
+      const readinessChecks = { ...checks, jobs: { ...checks.jobs, queued } };
+      request.log.warn(
+        { event: 'ready.failed' satisfies LogEvent, checks: readinessChecks },
+        'ready.failed',
+      );
       throw errors.unavailable('One or more dependencies are not ready.', {
         readiness: {
           status: 'degraded',
-          checks: { ...checks, jobs: { ...checks.jobs, queued } },
+          checks: readinessChecks,
         },
       });
     }

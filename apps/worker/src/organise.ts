@@ -1,5 +1,6 @@
 import { open, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { LogEvent } from '@berrydisco/contracts';
 import { listOrganiseTrackRows, setTrackFilePath, type OrganiseTrackRow } from '@berrydisco/db';
 import {
   ensureLibraryDirectory,
@@ -145,7 +146,7 @@ export async function organiseLibrary(ctx: WorkerContext): Promise<OrganiseOutco
     durationMs: Math.round(performance.now() - started),
   };
   ctx.logger.info(
-    { event: 'library.organise.done', ...outcome },
+    { event: 'library.organise.done' satisfies LogEvent, ...outcome },
     'library.organise.done',
   );
   return outcome;

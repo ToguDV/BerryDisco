@@ -757,3 +757,4 @@ export function formatZodIssues(error: z.ZodError): { path: string; message: str
 }
 
 export * from './ipc.js';
+export * from './log-events.js';

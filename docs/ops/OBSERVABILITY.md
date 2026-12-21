@@ -3,9 +3,9 @@
 > Status: documentation-first. The event and metric names below are the M1 contract; if the code
 > emits something else, one of the two is a bug.
 >
-> ARCHITECTURE §10 cites `docs/adr/0011-observability-and-backups.md`, and that file is **missing
-> from this tree** while remaining in the ADR index. Until it lands, [ARCHITECTURE §10](../ARCHITECTURE.md)
-> is normative and this document elaborates it. Backups: [`DEPLOYMENT.md`](DEPLOYMENT.md) §9.
+> [ADR-0011](../adr/0011-observability-and-backups.md) records the decision (structured logs,
+> readiness probes, restic backups, no metrics stack at MVP); [ARCHITECTURE §10](../ARCHITECTURE.md)
+> and this document elaborate it. Backups: [`DEPLOYMENT.md`](DEPLOYMENT.md) §9.
 
 ## 1. Philosophy
 
@@ -90,8 +90,13 @@ throughput on a Pi: enable, reproduce, disable (§7.1).
 
 **Never logged, at any level:** passwords or hashes, access/refresh tokens, the `Authorization`
 header, `JWT_SECRET`, `DATABASE_URL` (it embeds the password), request bodies for `/auth/*`,
-multipart bytes. IPs and absolute file paths are debug-only; `info` carries library-relative paths at
-most, because these logs get pasted into public issues ([ADR-0004](../adr/0004-single-user-auth.md)).
+multipart bytes. Absolute file paths are debug-only; `info` carries library-relative paths at most.
+The client IP does appear at `info` in `http.request` and `auth.login.*`, because per-IP rate
+limits and the failed-login lockout are diagnosed from it. Log files are rotated by the container
+runtime's `json-file` driver at 10 MB × 3 (`deploy/docker-compose.yml`); this document states no
+retention duration of its own. These logs get pasted into public issues, so keep credentials and
+tokens out ([ADR-0004](../adr/0004-single-user-auth.md),
+[ADR-0011](../adr/0011-observability-and-backups.md)).
 
 ## 5. Health, liveness, readiness
 
@@ -118,16 +123,16 @@ A degraded dependency answers `503` with the same `checks` under `error.details.
   and cannot log in. Do not expose it elsewhere, and do not add an auth bypass "for consistency".
 - `/health/ready` requires the bearer token; it is not a container healthcheck.
 
-Docker runs readiness on a 30 s interval with `start_period: 90s`
+Docker's compose healthcheck probes `/health` on a 30 s interval with `start_period: 90s`
 ([`DEPLOYMENT.md`](DEPLOYMENT.md) §3): migrations at boot mean the API is legitimately not ready for
 up to a minute on a cold Pi.
 
 Kubernetes is not a supported target ([`DEPLOYMENT.md`](DEPLOYMENT.md) §1). If you insist:
 
 ```yaml
-startupProbe:   { httpGet: { path: /api/v1/health,       port: 8080 }, failureThreshold: 30, periodSeconds: 3 }
-livenessProbe:  { httpGet: { path: /api/v1/health,       port: 8080 }, periodSeconds: 30, failureThreshold: 3 }
-readinessProbe: { httpGet: { path: /api/v1/health/ready, port: 8080 }, periodSeconds: 10, failureThreshold: 2, timeoutSeconds: 3 }
+# Readiness needs a bearer token: poll it from an operator script, not a container probe.
+startupProbe:  { httpGet: { path: /api/v1/health, port: 8080 }, failureThreshold: 30, periodSeconds: 3 }
+livenessProbe: { httpGet: { path: /api/v1/health, port: 8080 }, periodSeconds: 30, failureThreshold: 3 }
 ```
 
 One API replica only: the volume is `ReadWriteOnce` and the migration lock assumes a single writer.
