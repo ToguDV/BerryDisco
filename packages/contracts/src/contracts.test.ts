@@ -1,6 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import {
+  genrePatchSchema,
   ipcChannels,
+  type ErrorCode,
   playlistCreateSchema,
   smartRulesSchema,
   trackQuerySchema,
@@ -110,5 +116,69 @@ describe('the upload cancel-all channel', () => {
     };
     expect(uploadRowSchema.parse(row).retryAfterMs).toBe(2_580_000);
     expect(() => uploadRowSchema.parse({ ...row, retryAfterMs: -5 })).toThrow();
+  });
+});
+
+describe('the Error envelope error codes (openapi.yaml Error.error.code)', () => {
+  const repoRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+  const read = (relative: string): string => readFileSync(resolve(repoRoot, relative), 'utf8');
+
+  function documentedErrorCodes(): string[] {
+    const spec = parse(read('docs/api/openapi.yaml')) as {
+      components: {
+        schemas: {
+          Error: { properties: { error: { properties: { code: { enum: string[] } } } } };
+        };
+      };
+    };
+    return spec.components.schemas.Error.properties.error.properties.code.enum;
+  }
+
+  function generatedErrorCodes(): string[] {
+    const source = read('packages/contracts/src/generated/openapi.d.ts');
+    const union = /code: ("[a-z_]+"(?: \| "[a-z_]+")+);/.exec(source)?.[1] ?? '';
+    return [...union.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]!);
+  }
+
+  it('the generated Error.code union matches the document enum', () => {
+    expect(new Set(generatedErrorCodes())).toEqual(new Set(documentedErrorCodes()));
+  });
+
+  it('derives ErrorCode from the generated Error schema instead of a hand-written union', () => {
+    const source = read('packages/contracts/src/index.ts');
+    const declaration = /export type ErrorCode\s*=\s*([\s\S]*?);/.exec(source)?.[1] ?? '';
+    expect(declaration.trim()).toBe("Schema['Error']['error']['code']");
+    const documented = documentedErrorCodes();
+    expect(documented.length).toBeGreaterThan(0);
+    for (const code of documented) {
+      expect(declaration, `ErrorCode must not hand-list ${code}`).not.toContain(`'${code}'`);
+    }
+  });
+
+  it('the exported ErrorCode type accepts every documented code, including method_not_allowed', () => {
+    const documented = documentedErrorCodes();
+    const accepts = (code: ErrorCode): ErrorCode => code;
+    for (const code of documented) {
+      expect(accepts(code as ErrorCode)).toBe(code);
+    }
+    expect(documented).toContain('method_not_allowed');
+    expect(accepts('method_not_allowed')).toBe('method_not_allowed');
+  });
+
+  it('every code the API error factories emit is in the document enum', () => {
+    const documented = documentedErrorCodes();
+    const source = read('apps/api/src/lib/errors.ts');
+    const emitted = [...source.matchAll(/new ApiError\(\s*\d+\s*,\s*'([a-z_]+)'/g)].map(
+      (match) => match[1]!,
+    );
+    expect(emitted.length).toBeGreaterThan(0);
+    expect(emitted.filter((code) => !documented.includes(code))).toEqual([]);
+  });
+});
+
+describe('genrePatchSchema bounds (openapi.yaml GenrePatch.name maxLength 120)', () => {
+  it('rejects a genre name the document forbids', () => {
+    expect(() => genrePatchSchema.parse({ name: 'x'.repeat(121) })).toThrow();
+    expect(genrePatchSchema.parse({ name: 'x'.repeat(120) }).name).toHaveLength(120);
   });
 });

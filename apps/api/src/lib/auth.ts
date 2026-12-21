@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
-import type { AuthTokens, User } from '@berrydisco/contracts';
+import type { AuthTokens, LogEvent, User } from '@berrydisco/contracts';
 import { JWT_AUDIENCE } from '@berrydisco/contracts';
 import type { Sql, Tx, SqlFragment } from '@berrydisco/db';
 import { uuidv7 } from '@berrydisco/db';
@@ -205,7 +205,10 @@ export class AuthService {
     return rows[0]?.family_id ?? null;
   }
 
-  async refresh(refreshToken: string): Promise<AuthTokens> {
+  async refresh(
+    refreshToken: string,
+    log?: { warn: (obj: object, msg?: string) => void },
+  ): Promise<AuthTokens> {
     const tokenHash = hashRefreshToken(refreshToken);
 
     // Family revocation must commit even though the request itself fails; a
@@ -217,11 +220,25 @@ export class AuthService {
       const row = rows[0];
       if (!row) return { kind: 'invalid' as const };
 
+      const logReuse = (): void => {
+        log?.warn(
+          {
+            event: 'auth.token.reused' satisfies LogEvent,
+            deviceId: row.device_id,
+            familyId: row.family_id,
+          },
+          'auth.token.reused',
+        );
+      };
+
       if (row.revoked_at) {
         const child = await tx<{ id: string }[]>`
           SELECT id FROM refresh_tokens WHERE rotated_from = ${row.id} LIMIT 1
         `;
-        if (child[0]) await this.revokeFamily(tx, row.family_id);
+        if (child[0]) {
+          await this.revokeFamily(tx, row.family_id);
+          logReuse();
+        }
         return { kind: 'invalid' as const };
       }
       if (new Date(row.expires_at).getTime() <= Date.now()) {
@@ -235,6 +252,7 @@ export class AuthService {
       `;
       if (updated.length === 0) {
         await this.revokeFamily(tx, row.family_id);
+        logReuse();
         return { kind: 'invalid' as const };
       }
 

@@ -8,8 +8,9 @@
  *
  * `/health/ready` and `/server/info` are in the list because the contract marks
  * them as authenticated (`docs/api/openapi.yaml`, `getReadiness`,
- * `getServerInfo`); SECURITY invariant 1 calls them public. The contract wins
- * for behaviour — the contradiction is reported rather than encoded twice.
+ * `getServerInfo`). SECURITY invariant 1 used to call them public; the 2026-12-20
+ * audit removed that claim, so invariant 1, the contract and this list now
+ * agree (pinned by `scripts/docs-truth-audit-limits.test.ts`).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { call, createHarness, login, type Harness } from '../helpers.js';

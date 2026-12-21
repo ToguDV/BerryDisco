@@ -4,9 +4,11 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { ZodError } from 'zod';
 import { uuidv7 } from '@berrydisco/db';
+import type { LogEvent } from '@berrydisco/contracts';
 import type { AppContext, EnqueueFn } from './context.js';
 import { consume, createContext } from './context.js';
 import type { AppConfig } from './config.js';
+import type { ErrorCode } from '@berrydisco/contracts';
 import type { Sql } from '@berrydisco/db';
 import { createAuthService, type AuthService } from './lib/auth.js';
 import { ApiError, errors, zodToDetails } from './lib/errors.js';
@@ -60,10 +62,10 @@ function genRequestId(headers: Record<string, string | string[] | undefined>): s
 
 function errorEnvelope(
   request: { id: string },
-  code: string,
+  code: ErrorCode,
   message: string,
   details?: unknown,
-): { error: { code: string; message: string; details?: unknown; requestId: string } } {
+): { error: { code: ErrorCode; message: string; details?: unknown; requestId: string } } {
   return {
     error: {
       code,
@@ -117,7 +119,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     // 400 for over-long fuzzed ids instead of Fastify's undocumented 414.
     routerOptions: { maxParamLength: 2048 },
     exposeHeadRoutes: false,
+    // SECURITY §7.5 Limits and timeouts. Fastify leaves requestTimeout at 0 (no
+    // deadline) and keeps Node's 60 s headersTimeout; both are documented bounds
+    // and are installed here. Node enforces requestTimeout per server, not per
+    // route, so the chunk PUT shares the 30 s bound.
+    keepAliveTimeout: 72_000,
+    requestTimeout: 30_000,
+    pluginTimeout: 10_000,
   });
+  // `headersTimeout` is a Node http.Server property (Fastify does not accept it in
+  // its options). 10 s bounds Slowloris header dribbling (SECURITY §7.5); Node
+  // requires it to be <= requestTimeout when both are non-zero.
+  app.server.headersTimeout = 10_000;
   // Node's default 16 KiB header cap is below the largest documented request:
   // a 200-id delete batch URL is ~8 KB on its own. 64 KiB covers every
   // documented request with room to spare while still bounding per-connection
@@ -416,6 +429,23 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
     },
     { prefix: '/api/v1' },
   );
+
+  // OBSERVABILITY §3: one `http.request` line per response. `route` is the route template
+  // (`/api/v1/tracks/:id/stream`), never the URL, so a scan of unmatched paths stays one
+  // value and the query string cannot leak into the log.
+  app.addHook('onResponse', async (request, reply) => {
+    const statusCode = reply.statusCode;
+    const line = {
+      event: 'http.request' satisfies LogEvent,
+      method: request.method,
+      route: request.routeOptions.url ?? 'unmatched',
+      statusCode,
+      durationMs: reply.elapsedTime,
+    };
+    if (statusCode >= 500) request.log.error(line, 'request completed');
+    else if (statusCode >= 400) request.log.warn(line, 'request completed');
+    else request.log.info(line, 'request completed');
+  });
 
   return app;
 }

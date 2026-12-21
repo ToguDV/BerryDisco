@@ -11,7 +11,7 @@ import {
   type ImportJob,
   type UploadSession,
 } from '@berrydisco/contracts';
-import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
+import { findTrackIdByContentHash, uuidv7, type Sql } from '@berrydisco/db';
 import { isAllowedExtension, sanitizeDisplayFilename } from '@berrydisco/fs';
 import type { AppContext } from '../context.js';
 import { consume, parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.js';
@@ -31,15 +31,18 @@ import {
   countOpenUploadSessions,
   createImportJob,
   createUploadRecord,
+  finishImportJob,
   getImportJob,
   getUploadRecord,
   getUploadState,
+  inTransaction,
   listImportJobs,
   mapImportJob,
   mapUploadSession,
   markUploadCancelled,
   markUploadCompleted,
   markUploadExpired,
+  resetUploadCompletion,
   storeChunk,
   type UploadState,
 } from '../repositories/uploads.js';
@@ -83,8 +86,8 @@ const IMPORT_BATCH_POLLS_PER_HOUR = 7_200;
  * bounds the bytes; this bounds the number of half-finished sessions, which is
  * what a retry loop with fresh idempotency keys would otherwise multiply.
  */
-async function assertOpenSessionBudget(ctx: AppContext): Promise<void> {
-  if ((await countOpenUploadSessions(ctx.sql)) < MAX_OPEN_SESSIONS) return;
+async function assertOpenSessionBudget(sql: Sql): Promise<void> {
+  if ((await countOpenUploadSessions(sql)) < MAX_OPEN_SESSIONS) return;
   throw new ApiError(
     429,
     'rate_limited',
@@ -99,16 +102,77 @@ function extensionOf(filename: string): string {
   return dot === -1 ? '' : filename.slice(dot + 1).toLowerCase();
 }
 
+/**
+ * `openapi.yaml` getUpload: "A session that expired or was cancelled returns
+ * 404", and uploadChunk/completeUpload promise the same on later use. Only
+ * `completed` is a 409 (the import owns the files at that point), and the 200
+ * for a completed session on `GET` is what tells a resuming client the upload
+ * already finished.
+ */
+function requireLiveSession(row: UploadState): void {
+  if (row.status === 'expired') {
+    throw errors.notFound('The upload session has expired.', {
+      resource: 'upload',
+      id: row.id,
+      reason: 'upload_expired',
+    });
+  }
+  if (row.status === 'cancelled') {
+    throw errors.notFound('The upload session was cancelled.', {
+      resource: 'upload',
+      id: row.id,
+      reason: 'upload_cancelled',
+    });
+  }
+}
+
 function requireOpenUpload(row: UploadState): void {
   if (row.status === 'completed') {
     throw errors.conflict('This upload session is already completed.', {
       reason: 'upload_already_completed',
     });
   }
-  if (row.status === 'cancelled' || row.status === 'expired') {
-    throw errors.conflict('This upload session is no longer open.', {
-      reason: 'upload_not_open',
+}
+
+/**
+ * Expires an open session whose 48 h window passed, discards its staged bytes and
+ * answers the documented 404. Every request after it must answer 404 too, which
+ * `requireLiveSession` does for the `expired` status this write leaves behind.
+ */
+async function expireSession(ctx: AppContext, sql: Sql, id: string): Promise<never> {
+  await markUploadExpired(sql, id);
+  await removeUploadDirectory(ctx, id);
+  throw errors.notFound('The upload session has expired.', {
+    resource: 'upload',
+    id,
+    reason: 'upload_expired',
+  });
+}
+
+/**
+ * Writes one chunk to a temporary name inside the session directory and renames it
+ * over `target`, so a reader never sees a half-written chunk. The temporary file is
+ * removed when the write fails (ENOSPC, EACCES).
+ */
+async function writeChunkFile(
+  ctx: AppContext,
+  uploadId: string,
+  index: number,
+  target: string,
+  body: Buffer,
+): Promise<void> {
+  const temp = join(uploadDirectory(ctx, uploadId), `.${index}.${uuidv7()}.tmp`);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const out = createWriteStream(temp, { flags: 'wx', mode: 0o640 });
+      out.once('error', reject);
+      out.once('finish', resolve);
+      out.end(body);
     });
+    await rename(temp, target);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -144,11 +208,11 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
     }
     if (!duplicateTrackId) await assertFreeSpace(ctx);
 
-    return withIdempotency(ctx.sql, request, reply, async () => {
+    return withIdempotency(ctx.sql, request, reply, async (conn) => {
       // Inside the idempotent handler: replaying a known key returns its session
       // and must not be measured against the open-session cap.
-      await assertOpenSessionBudget(ctx);
-      const row = await createUploadRecord(ctx.sql, {
+      await assertOpenSessionBudget(conn);
+      const row = await createUploadRecord(conn, {
         filename: sanitizeDisplayFilename(body.filename),
         sizeBytes: size,
         contentType: body.contentType ?? null,
@@ -168,14 +232,9 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
     const row = await getUploadRecord(ctx.sql, id);
     if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
     if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
-      await markUploadExpired(ctx.sql, id);
-      await removeUploadDirectory(ctx, id);
-      throw errors.notFound('The upload session has expired.', {
-        resource: 'upload',
-        id,
-        reason: 'upload_expired',
-      });
+      await expireSession(ctx, ctx.sql, id);
     }
+    requireLiveSession(row);
     return reply.code(200).send(mapUploadSession(row));
   });
 
@@ -191,14 +250,9 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
       const row = await getUploadState(ctx.sql, id);
       if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
       if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
-        await markUploadExpired(ctx.sql, id);
-        await removeUploadDirectory(ctx, id);
-        throw errors.notFound('The upload session has expired.', {
-          resource: 'upload',
-          id,
-          reason: 'upload_expired',
-        });
+        await expireSession(ctx, ctx.sql, id);
       }
+      requireLiveSession(row);
       requireOpenUpload(row);
       if (row.duplicate_track_id) {
         throw errors.conflict('This upload is already in the library.', {
@@ -259,33 +313,32 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
       const target = chunkPath(ctx, id, index);
       await ensureUploadDirectory(ctx, id);
 
-      // One statement answers all three questions this route has about the index
-      // (new, stored with these bytes, stored with other bytes) and keeps
-      // `bytes_received` exact. It replaced the session's chunk-list query, a chunk
-      // SELECT, a second duplicate SELECT inside the repository, the INSERT, a
-      // `sum(size)` over every chunk of the session and an UPDATE — the SUM made a
-      // session O(chunks²) in statements.
-      const write = await storeChunk(ctx.sql, id, index, body.length, sha256);
-      if (write.outcome === 'existing-different') {
-        throw errors.conflict('This chunk is already stored with different bytes.', {
-          reason: 'chunk_mismatch',
-        });
-      }
-      // A retried index whose digest matches is a no-op (`API.md` §7.1). The file is
-      // only re-written when it is missing, which is the repair path after a crash
-      // between the statement above and the rename below.
-      const present =
-        write.outcome === 'existing-identical' ? await stat(target).catch(() => null) : null;
-      if (present) return reply.code(204).send();
-
-      const temp = join(uploadDirectory(ctx, id), `.${index}.${uuidv7()}.tmp`);
-      await new Promise<void>((resolve, reject) => {
-        const out = createWriteStream(temp, { flags: 'wx', mode: 0o640 });
-        out.once('error', reject);
-        out.once('finish', resolve);
-        out.end(body);
+      // The filesystem is the payload and Postgres is the index (AGENTS.md §2.6):
+      // a row that says "chunk n is stored" must not become visible before the
+      // bytes are at `target`. The old order committed `storeChunk` first, so a
+      // crash or a failed write between that statement and the rename left a
+      // session whose resume list skipped a chunk that was not there, and
+      // `/complete` answered 400 upload_incomplete until the 48 h expiry.
+      //
+      // One transaction per chunk keeps the single-statement row write and binds
+      // it to the rename: the insert (and its unique index) serialises concurrent
+      // writers of one index, the file is in place before `COMMIT`, and a failed
+      // write rolls the row back with `bytes_received` unchanged.
+      await ctx.sql.begin(async (tx) => {
+        const write = await storeChunk(tx as unknown as Sql, id, index, body.length, sha256);
+        if (write.outcome === 'existing-different') {
+          throw errors.conflict('This chunk is already stored with different bytes.', {
+            reason: 'chunk_mismatch',
+          });
+        }
+        // A retried index whose digest matches is a no-op (`API.md` §7.1). The
+        // file is only re-written when it is missing: the repair path for a chunk
+        // whose file was lost after its row was committed.
+        if (write.outcome === 'existing-identical' && (await stat(target).catch(() => null))) {
+          return;
+        }
+        await writeChunkFile(ctx, id, index, target, body);
       });
-      await rename(temp, target);
       return reply.code(204).send();
     },
   );
@@ -310,26 +363,14 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
     const id = parseUuidParam((request.params as { uploadId: string }).uploadId, 'upload');
     const body = parseBody(completeUploadSchema, request.body);
 
-    return withIdempotency(ctx.sql, request, reply, async () => {
-      const row = await getUploadRecord(ctx.sql, id);
+    return withIdempotency(ctx.sql, request, reply, async (conn) => {
+      const row = await getUploadRecord(conn, id);
       if (!row) throw errors.notFound('The upload session does not exist.', { resource: 'upload', id });
       if (row.status === 'open' && new Date(row.expires_at).getTime() <= Date.now()) {
-        await markUploadExpired(ctx.sql, id);
-        await removeUploadDirectory(ctx, id);
-        throw errors.notFound('The upload session has expired.', {
-          resource: 'upload',
-          id,
-          reason: 'upload_expired',
-        });
+        await expireSession(ctx, conn, id);
       }
-      if (row.status !== 'open') {
-        throw errors.conflict(
-          row.status === 'completed'
-            ? 'This upload session is already completed.'
-            : 'This upload session is no longer open.',
-          { reason: row.status === 'completed' ? 'upload_already_completed' : 'upload_not_open' },
-        );
-      }
+      requireLiveSession(row);
+      requireOpenUpload(row);
       if (row.duplicate_track_id) {
         return {
           status: 201,
@@ -373,9 +414,9 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
 
       // ARCHITECTURE §6 / ADR-0015: every duplicate lookup consults both `tracks.sha256` and
       // `track_content_hashes`, so a copy taken before a tag edit still resolves to the track.
-      const duplicateTrackId = await findTrackIdByContentHash(ctx.sql, actualSha);
+      const duplicateTrackId = await findTrackIdByContentHash(conn, actualSha);
       if (duplicateTrackId) {
-        await markUploadCompleted(ctx.sql, id, actualSha, duplicateTrackId);
+        await markUploadCompleted(conn, id, actualSha, duplicateTrackId);
         await removeUploadDirectory(ctx, id);
         return {
           status: 409,
@@ -390,9 +431,36 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
         };
       }
 
-      await markUploadCompleted(ctx.sql, id, actualSha, null);
-      const importRow = await createImportJob(ctx.sql, id);
-      await ctx.enqueue('import.upload', { importId: importRow.id, uploadId: id });
+      // ADR-0003: the session's completion and its import job are one unit. The
+      // enqueue cannot join that transaction (pg-boss keeps its own pool), so a
+      // failed send is compensated below instead of leaving a `completed` upload
+      // with a permanently `queued` job (RUNBOOK §4: the count must reach 0).
+      const importRow = await inTransaction(conn, async () => {
+        await markUploadCompleted(conn, id, actualSha, null);
+        return createImportJob(conn, id);
+      });
+      try {
+        await ctx.enqueue('import.upload', { importId: importRow.id, uploadId: id });
+      } catch (error) {
+        await inTransaction(conn, async () => {
+          await finishImportJob(conn, importRow.id, {
+            status: 'failed',
+            errorCode: 'internal_error',
+            errorMessage: 'The import job could not be queued.',
+          });
+          await resetUploadCompletion(conn, id, 'open');
+        }).catch((compensation: unknown) => {
+          request.log.error(
+            { err: compensation, uploadId: id, importId: importRow.id },
+            'could not undo the completed upload after a failed enqueue',
+          );
+        });
+        request.log.error(
+          { err: error, uploadId: id, importId: importRow.id },
+          'could not enqueue import.upload',
+        );
+        throw errors.internal('The import job could not be queued.');
+      }
       const job: ImportJob = mapImportJob(importRow);
       return {
         status: 202,
@@ -516,18 +584,47 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: AppContext): voi
       throw errors.duplicateTrack('This file is already in your library.', existingTrackId);
     }
 
-    await createUploadRecord(ctx.sql, {
-      id: uploadId,
-      filename,
-      sizeBytes: bytes,
-      contentType: part.mimetype,
-      sha256,
-      chunkCount: 1,
-      status: 'completed',
+    // ADR-0003: the upload row, its completion and the import job commit as one
+    // unit; the enqueue is compensated if pg-boss cannot take the job.
+    const importRow = await ctx.sql.begin(async (tx) => {
+      const txSql = tx as unknown as Sql;
+      await createUploadRecord(txSql, {
+        id: uploadId,
+        filename,
+        sizeBytes: bytes,
+        contentType: part.mimetype,
+        sha256,
+        chunkCount: 1,
+        status: 'completed',
+      });
+      await markUploadCompleted(txSql, uploadId, sha256, null);
+      return createImportJob(txSql, uploadId);
     });
-    await markUploadCompleted(ctx.sql, uploadId, sha256, null);
-    const importRow = await createImportJob(ctx.sql, uploadId);
-    await ctx.enqueue('import.upload', { importId: importRow.id, uploadId });
+    try {
+      await ctx.enqueue('import.upload', { importId: importRow.id, uploadId });
+    } catch (error) {
+      await ctx.sql
+        .begin(async (tx) => {
+          const txSql = tx as unknown as Sql;
+          await finishImportJob(txSql, importRow.id, {
+            status: 'failed',
+            errorCode: 'internal_error',
+            errorMessage: 'The import job could not be queued.',
+          });
+          await resetUploadCompletion(txSql, uploadId, 'cancelled');
+        })
+        .catch((compensation: unknown) => {
+          request.log.error(
+            { err: compensation, uploadId, importId: importRow.id },
+            'could not undo the import after a failed enqueue',
+          );
+        });
+      // This session has no resumable identity: the client re-posts the file, so
+      // its staged copy is discarded instead of holding one of the 64 open slots.
+      await removeUploadDirectory(ctx, uploadId);
+      request.log.error({ err: error, uploadId, importId: importRow.id }, 'could not enqueue import.upload');
+      throw errors.internal('The import job could not be queued.');
+    }
     const job: ImportJob = mapImportJob(importRow);
     return reply.code(202).header('retry-after', '1').send(job);
   });

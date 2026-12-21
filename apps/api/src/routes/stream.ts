@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { LogEvent } from '@berrydisco/contracts';
 import { QUEUES } from '@berrydisco/db';
 import {
   derivativeProfileFor,
@@ -180,6 +181,15 @@ async function sendAudio(
       : null;
   if (range === 'unsatisfiable') {
     ctx.metrics.increment('berrydisco_stream_range_requests_total', { kind: 'invalid' });
+    request.log.warn(
+      {
+        event: 'stream.range_invalid' satisfies LogEvent,
+        trackId: id,
+        rangeHeader: String(request.headers.range ?? '').slice(0, 64),
+        fileSize: served.size,
+      },
+      'stream.range_invalid',
+    );
     return reply
       .code(416)
       .header('content-range', `bytes */${served.size}`)
