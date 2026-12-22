@@ -11,6 +11,7 @@ import { hasRecommendations } from '../lib/recommendations';
 import { canEnrichMetadata } from '../lib/capabilities';
 import { useSessionState } from '../lib/session';
 import { useRadio } from '../hooks/useRadio';
+import { useEnrichmentPoll } from '../hooks/useEnrichmentPoll';
 import { Artwork } from '../components/Artwork';
 import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { TrackTable } from '../components/TrackTable';
@@ -25,12 +26,14 @@ export function AlbumPage(): ReactNode {
   const session = useSessionState();
   const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
   const showEnrichment = canEnrichMetadata(session?.serverInfo);
+  const enrichmentPoll = useEnrichmentPoll(showEnrichment, albumId);
 
   const album = useQuery({
     queryKey: ['album', albumId],
     queryFn: () => get<Album>(`/albums/${albumId}`),
     enabled: Boolean(albumId),
     retry: false,
+    refetchInterval: (query) => enrichmentPoll(query.state.data?.enrichment != null),
   });
 
   const tracksQuery = useQuery({
@@ -74,10 +77,18 @@ export function AlbumPage(): ReactNode {
             seed={value.id}
             trackId={lead.id}
             hasCover={lead.hasCover}
+            albumCoverId={value.id}
+            hasAlbumCover={!lead.hasCover && Boolean(value.enrichment?.cover)}
             size="detail"
           />
         ) : (
-          <Artwork title={value.title} seed={value.id} size="detail" />
+          <Artwork
+            title={value.title}
+            seed={value.id}
+            albumCoverId={value.id}
+            hasAlbumCover={Boolean(value.enrichment?.cover)}
+            size="detail"
+          />
         )}
         <div className="album-meta-block">
           <span className="t-label-xs dim">Album{value.year ? ` · ${value.year}` : ''}</span>

@@ -13,6 +13,8 @@ export interface GcResult {
   orphanCovers: number;
   orphanDerivatives: number;
   orphanEnrichments: number;
+  orphanEnrichmentAttempts: number;
+  orphanEnrichmentImages: number;
   evictedDerivatives: number;
   importJobs: number;
 }
@@ -41,6 +43,8 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
     orphanCovers: 0,
     orphanDerivatives: 0,
     orphanEnrichments: 0,
+    orphanEnrichmentAttempts: 0,
+    orphanEnrichmentImages: 0,
     evictedDerivatives: 0,
     importJobs: 0,
   };
@@ -124,6 +128,63 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
   `;
   result.orphanEnrichments = Number(enrichments[0]?.count ?? 0);
 
+  // Failed-lookup attempts have no FK either; remove rows whose entity is gone (ADR-0027).
+  const attempts = await ctx.sql<{ count: number }[]>`
+    WITH deleted AS (
+      DELETE FROM metadata_enrichment_attempts at
+      WHERE (at.entity_type = 'artist'
+             AND NOT EXISTS (SELECT 1 FROM artists a WHERE a.id = at.entity_id))
+         OR (at.entity_type = 'album'
+             AND NOT EXISTS (SELECT 1 FROM albums al WHERE al.id = at.entity_id))
+         OR (at.entity_type = 'track'
+             AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.id = at.entity_id))
+      RETURNING 1
+    )
+    SELECT count(*)::int AS count FROM deleted
+  `;
+  result.orphanEnrichmentAttempts = Number(attempts[0]?.count ?? 0);
+
+  // Artist photos and external album covers (ADR-0028, ADR-0029) are content-addressed under
+  // `derived/enrichment/<kind>/<sha>.<ext>` and referenced by the enrichment payload. Each kind
+  // is checked against its own payload field; the same one-hour grace as covers protects a file
+  // an in-flight enrichment job has just written before its row commits; unreferenced files
+  // whose cache row was deleted (or whose entity disappeared) are pruned.
+  const enrichmentImageReferences: Array<{
+    kind: 'artist' | 'album';
+    field: 'image' | 'cover';
+    entityType: 'artist' | 'album';
+  }> = [
+    { kind: 'artist', field: 'image', entityType: 'artist' },
+    { kind: 'album', field: 'cover', entityType: 'album' },
+  ];
+  for (const { kind, field, entityType } of enrichmentImageReferences) {
+    const referencedImages = new Set(
+      (
+        await ctx.sql<{ sha: string | null }[]>`
+          SELECT payload->${field}->>'sha256' AS sha
+          FROM metadata_enrichments
+          WHERE entity_type = ${entityType} AND payload->${field} IS NOT NULL
+        `
+      )
+        .map((row) => row.sha)
+        .filter((sha): sha is string => typeof sha === 'string' && sha.length > 0),
+    );
+    const imageRoot = join(ctx.derivedRoot, 'enrichment', kind);
+    const imageFiles = await readdir(imageRoot).catch(() => []);
+    for (const file of imageFiles) {
+      const isPartial = file.includes('.part-');
+      const sha = file.split('.')[0] ?? '';
+      if (!isPartial && sha.length > 0 && referencedImages.has(sha)) continue;
+      const path = join(imageRoot, file);
+      const info = await stat(path).catch(() => null);
+      if (!info || !info.isFile()) continue;
+      if (Date.now() - info.mtimeMs < 60 * 60 * 1000) continue;
+      await unlink(path).catch(() => undefined);
+      bytesFreed += info.size;
+      result.orphanEnrichmentImages += 1;
+    }
+  }
+
   const referenced = new Set(
     (
       await ctx.sql<{ cover_sha256: string }[]>`
@@ -175,7 +236,10 @@ export async function runGc(ctx: WorkerContext): Promise<GcResult> {
       event: 'library.gc.done' satisfies LogEvent,
       reapedInboxDirs: result.expiredUploads + result.staleInboxDirs,
       reapedDerivedFiles:
-        result.orphanCovers + result.orphanDerivatives + result.evictedDerivatives,
+        result.orphanCovers +
+        result.orphanDerivatives +
+        result.orphanEnrichmentImages +
+        result.evictedDerivatives,
       bytesFreed,
       ...result,
     },

@@ -11,6 +11,8 @@ export const QUEUES = {
   mediaDerivative: 'media.derivative',
   /** M4 audio analysis (ADR-0012): low-priority, resumable backfill; priority -1 at send. */
   featuresAnalyze: 'features.analyze',
+  /** Background MusicBrainz enrichment (ADR-0027): registered only when ENABLE_ENRICHMENT is on. */
+  enrichmentFetch: 'enrichment.fetch',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -26,13 +28,16 @@ export interface BossLogger {
 
 /**
  * Queues a deployment creates. `media.derivative` exists only when the transcode cache is enabled
- * (ADR-0021): creating an always-empty queue is the drift the runtime test in
- * `apps/worker/src/runtime.test.ts` exists to prevent.
+ * (ADR-0021) and `enrichment.fetch` only when metadata enrichment is enabled (ADR-0027): creating
+ * an always-empty queue is the drift the runtime test in `apps/worker/src/runtime.test.ts` exists
+ * to prevent.
  */
-export function enabledQueues(transcodeEnabled: boolean): QueueName[] {
-  return (Object.values(QUEUES) as QueueName[]).filter(
-    (queue) => queue !== QUEUES.mediaDerivative || transcodeEnabled,
-  );
+export function enabledQueues(transcodeEnabled: boolean, enrichmentEnabled: boolean): QueueName[] {
+  return (Object.values(QUEUES) as QueueName[]).filter((queue) => {
+    if (queue === QUEUES.mediaDerivative && !transcodeEnabled) return false;
+    if (queue === QUEUES.enrichmentFetch && !enrichmentEnabled) return false;
+    return true;
+  });
 }
 
 export interface BossOptions {
@@ -81,4 +86,7 @@ export interface JobEnvelope {
   revision?: number;
   /** `media.derivative`: derivative profile name, e.g. `aac-160`. */
   profile?: string;
+  /** `enrichment.fetch`: entity whose stored names are looked up on MusicBrainz (ADR-0027). */
+  entityType?: 'artist' | 'album' | 'track';
+  entityId?: string;
 }

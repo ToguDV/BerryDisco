@@ -393,12 +393,23 @@ export class ApiClient {
    * document lists the `HEAD` explicitly (`exposeHeadRoutes: false` on the server).
    */
   async fetchMedia(
-    operation: 'streamTrack' | 'headTrackStream' | 'getTrackCover',
-    trackId: string,
+    operation:
+      | 'streamTrack'
+      | 'headTrackStream'
+      | 'getTrackCover'
+      | 'getArtistImage'
+      | 'getAlbumCover',
+    id: string,
     headers: Record<string, string>,
     method: 'GET' | 'HEAD' = 'GET',
   ): Promise<Response> {
-    return this.send(this.urlFor(operation, { trackId }), { method, headers, timeoutMs: 30_000 });
+    const params: Record<string, string> =
+      operation === 'getArtistImage'
+        ? { artistId: id }
+        : operation === 'getAlbumCover'
+          ? { albumId: id }
+          : { trackId: id };
+    return this.send(this.urlFor(operation, params), { method, headers, timeoutMs: 30_000 });
   }
 
   async request<T = unknown, Id extends OperationId = OperationId>(

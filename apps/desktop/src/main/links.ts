@@ -1,5 +1,6 @@
 import { ipcMain, shell } from 'electron';
 import {
+  isAllowedEnrichmentLinkUrl,
   isAllowedExternalUrl,
   isTrustedRendererUrl,
   openExternalChannel,
@@ -25,7 +26,12 @@ export function registerExternalLinkHandler(context: GuardContext): void {
     const senderUrl = event.senderFrame?.url ?? '';
     if (!isTrustedRendererUrl(senderUrl, context.appOrigins())) return false;
     if (typeof candidate !== 'string') return false;
-    if (!isAllowedExternalUrl(candidate, context.serverOrigins())) return false;
+    if (
+      !isAllowedExternalUrl(candidate, context.serverOrigins()) &&
+      !isAllowedEnrichmentLinkUrl(candidate)
+    ) {
+      return false;
+    }
     await shell.openExternal(candidate);
     return true;
   });

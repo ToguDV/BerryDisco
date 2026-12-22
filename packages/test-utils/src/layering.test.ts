@@ -25,6 +25,7 @@ const SOURCE_ROOTS = [
   'packages/auth/src',
   'packages/fs/src',
   'packages/redact/src',
+  'packages/enrichment/src',
   'packages/test-utils/src',
   'apps/api/src',
   'apps/worker/src',

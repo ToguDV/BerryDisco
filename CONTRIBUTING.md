@@ -77,7 +77,12 @@ pnpm build:desktop            # electron-vite production bundles
 pnpm --filter @berrydisco/desktop package:linux
 ```
 
-`pnpm test` needs the Postgres from `pnpm test:db`; integration tests are not silently skipped.
+`pnpm test` needs Postgres on `TEST_DATABASE_URL` (default
+`postgres://berrydisco:test@localhost:55432/berrydisco_test`); integration tests are not silently
+skipped. `pnpm test:db` starts a disposable container there, or — when `pnpm dev:desktop` already
+published a Postgres on 55432 (for example `berrydisco-dev-db`) — reuses that container and
+creates the `berrydisco_test` database inside it if missing, so the two local paths do not fight
+over the port.
 `pnpm coverage` (`vitest run --coverage`) runs the same suite, needs the same Postgres, and gates
 the floors in the `coverage.thresholds` block of [`vitest.config.ts`](vitest.config.ts): global
 lines/branches/functions/statements, plus per-glob floors for the security-critical

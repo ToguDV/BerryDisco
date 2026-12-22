@@ -2,7 +2,12 @@
 
 - **Status:** Accepted
 - **Amended:** 2026-12-14 by [ADR-0024](0024-metadata-enrichment.md) — external enrichment is an
-  explicit per-entity MusicBrainz lookup cached locally, off by default and never fetched at import.
+  explicit per-entity MusicBrainz lookup cached locally, off by default and never fetched at import;
+  2026-12-22 by [ADR-0026](0026-enrichment-default-on.md) — enabled by default with the project
+  contact; 2026-12-22 by [ADR-0027](0027-automatic-enrichment.md) — automatic background
+  backfill in the worker, still guarded, cached and never modifying files or tags; and 2026-12-22
+  by [ADR-0028](0028-artist-metadata-and-photos.md) — automatic artist biographies, photos,
+  aliases, genres, members and safe links from MusicBrainz and English Wikipedia/Wikimedia.
 - **Date:** 2026-12-05
 - **Affects:** `apps/worker/src/jobs/import`, `apps/api/src/domain/classification`, `packages/db`
 
@@ -60,8 +65,10 @@ queue. Powers the `Energy`, `Late night`, `Warmup` collections and the content-b
 recommender ([ADR-0012](0012-recommendations-approach.md)).
 
 External enrichment (MusicBrainz lookup; Cover Art Archive image download is not in the shipped
-slice) is opt-in per action, never automatic, and strictly outbound — no library data leaves the
-server without an explicit action ([ADR-0024](0024-metadata-enrichment.md)).
+slice) is strictly outbound and cached locally; since [ADR-0027](0027-automatic-enrichment.md) it
+runs automatically in the worker under the guarded client of
+[ADR-0024](0024-metadata-enrichment.md) and [SECURITY](../SECURITY.md) §6.6, still never during
+the import transaction and still display-only.
 
 ## Consequences
 

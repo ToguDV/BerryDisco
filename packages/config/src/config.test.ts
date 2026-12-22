@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from './index.js';
+import { DEFAULT_ENRICHMENT_CONTACT, loadConfig } from './index.js';
 
 /**
  * `METRICS_ENABLED` is off by default and an enabled endpoint without a token is
@@ -30,19 +30,22 @@ describe('analysis window configuration', () => {
 });
 
 describe('enrichment configuration', () => {
-  it('is off by default with an empty contact', () => {
+  it('is on by default with the project contact, and empty falls back to it (ADR-0026)', () => {
     const config = loadConfig(baseEnv);
-    expect(config.enableEnrichment).toBe(false);
-    expect(config.enrichmentContact).toBe('');
+    expect(config.enableEnrichment).toBe(true);
+    expect(config.enrichmentContact).toBe(DEFAULT_ENRICHMENT_CONTACT);
+    expect(loadConfig({ ...baseEnv, ENRICHMENT_CONTACT: '' }).enrichmentContact).toBe(
+      DEFAULT_ENRICHMENT_CONTACT,
+    );
+    expect(loadConfig({ ...baseEnv, ENRICHMENT_CONTACT: '   ' }).enrichmentContact).toBe(
+      DEFAULT_ENRICHMENT_CONTACT,
+    );
   });
 
-  it('refuses to enable enrichment without a non-empty contact', () => {
-    expect(() => loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'true' })).toThrow(
-      /ENRICHMENT_CONTACT/,
-    );
-    expect(() =>
-      loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'true', ENRICHMENT_CONTACT: '   ' }),
-    ).toThrow(/ENRICHMENT_CONTACT/);
+  it('can be disabled with ENABLE_ENRICHMENT=false', () => {
+    const config = loadConfig({ ...baseEnv, ENABLE_ENRICHMENT: 'false' });
+    expect(config.enableEnrichment).toBe(false);
+    expect(config.enrichmentContact).toBe(DEFAULT_ENRICHMENT_CONTACT);
   });
 
   it('refuses a placeholder contact when enrichment is enabled', () => {

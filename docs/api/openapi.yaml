@@ -183,6 +183,7 @@ paths:
                   - stats.detail
                   - playback.resume
                   - library.organise
+                  - enrichment.musicbrainz
                   - recommendations
                 limits:
                   maxUploadBytes: 2147483648
@@ -198,7 +199,7 @@ paths:
                   search: true
                   statsDetail: true
                   multiDeviceResume: true
-                  externalEnrichment: false
+                  externalEnrichment: true
                   recommendations: true
                   totp: false
         "401":
@@ -1036,14 +1037,16 @@ paths:
   /tracks/{trackId}/enrich:
     post:
       operationId: enrichTrack
-      summary: Fetch and cache MusicBrainz metadata for a track
+      summary: Refresh and cache external metadata for a track
       description: >-
-        Explicit user action that looks up the stored title and credited artist of this track on
-        MusicBrainz and caches the result. Available only when the server runs with
-        `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server
-        answers 404 `not_found`, as does a track with no MusicBrainz match. An upstream failure
-        answers 503 `service_unavailable`; a successful lookup replaces the cached row for the
-        track.
+        Manual refresh on an automatic system: the worker backfills missing metadata in the
+        background (ADR-0027), and this route explicitly looks up the stored title and credited
+        artist of this track on MusicBrainz first and falls back to Deezer when MusicBrainz has
+        no match or is unavailable (ADR-0029), caching the result now. Available when the server
+        runs with `ENABLE_ENRICHMENT` enabled (the default; ADR-0026) and advertises
+        `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does a track that
+        neither provider matches. An upstream failure answers 503 `service_unavailable`; a
+        successful lookup replaces the cached row for the track.
       tags: [Library]
       parameters:
         - $ref: '#/components/parameters/TrackId'
@@ -1530,17 +1533,81 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /albums/{albumId}/cover:
+    get:
+      operationId: getAlbumCover
+      summary: Cached external album cover
+      description: >-
+        Returns the cached external album cover fetched from Deezer through the guarded enrichment
+        client (ADR-0029), content-hash-addressed under `derived/enrichment/album/<sha256>.<ext>`.
+        Supports `If-None-Match`; an album without a cached cover, or whose file is missing, answers
+        404 with `details.reason` set to `no_cover` - fall back to embedded artwork or the placeholder
+        rather than retry. Never redirects to an external host.
+      tags: [Media]
+      parameters:
+        - $ref: '#/components/parameters/AlbumId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Album cover bytes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlArtistImage'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "304":
+          $ref: '#/components/responses/NotModifiedMedia'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          description: Unknown album, or an album without a cached external cover.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: not_found
+                  message: This album has no cached cover.
+                  details: {resource: album, id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21, reason: no_cover}
+                  requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0f
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /albums/{albumId}/enrich:
     post:
       operationId: enrichAlbum
-      summary: Fetch and cache MusicBrainz metadata for an album
+      summary: Refresh and cache external metadata for an album
       description: >-
-        Explicit user action that looks up the stored title and artist credit of this album on
-        MusicBrainz and caches the result. Available only when the server runs with
-        `ENABLE_ENRICHMENT` enabled and advertises `enrichment.musicbrainz`; a disabled server
-        answers 404 `not_found`, as does an album with no MusicBrainz match. An upstream failure
-        answers 503 `service_unavailable`; a successful lookup replaces the cached row for the
-        album.
+        Manual refresh on an automatic system: the worker backfills missing metadata in the
+        background (ADR-0027), and this route explicitly looks up the stored title and artist
+        credit of this album on MusicBrainz first and falls back to Deezer when MusicBrainz has no
+        match or is unavailable (ADR-0029), caching the result now. Available when the server runs
+        with `ENABLE_ENRICHMENT` enabled (the default; ADR-0026) and advertises
+        `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does an album that
+        neither provider matches. An upstream failure answers 503 `service_unavailable`; a
+        successful lookup replaces the cached row for the album.
       tags: [Browse]
       parameters:
         - $ref: '#/components/parameters/AlbumId'
@@ -1664,15 +1731,80 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /artists/{artistId}/image:
+    get:
+      operationId: getArtistImage
+      summary: Cached artist photo
+      description: >-
+        Returns the cached artist photo fetched from Deezer or Wikimedia through the guarded
+        enrichment client (ADR-0028, ADR-0029), content-hash-addressed under
+        `derived/enrichment/artist/<sha256>.<ext>`. Supports `If-None-Match`; an artist without a
+        cached image, or whose file is missing, answers 404 with `details.reason` set to
+        `no_image` - render a placeholder rather than retry. Never redirects to an external host.
+      tags: [Media]
+      parameters:
+        - $ref: '#/components/parameters/ArtistId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Artist image bytes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlArtistImage'
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "304":
+          $ref: '#/components/responses/NotModifiedMedia'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          description: Unknown artist, or an artist without a cached image.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: not_found
+                  message: This artist has no cached image.
+                  details: {resource: artist, id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31, reason: no_image}
+                  requestId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a0f
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /artists/{artistId}/enrich:
     post:
       operationId: enrichArtist
-      summary: Fetch and cache MusicBrainz metadata for an artist
+      summary: Refresh and cache external metadata for an artist
       description: >-
-        Explicit user action that looks up the stored name of this artist on MusicBrainz and
-        caches the result. Available only when the server runs with `ENABLE_ENRICHMENT` enabled
-        and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as
-        does an artist with no MusicBrainz match. An upstream failure answers 503
+        Manual refresh on an automatic system: the worker backfills missing metadata in the
+        background (ADR-0027), and this route explicitly looks up the stored name of this artist
+        on MusicBrainz first and falls back to Deezer (plus Wikipedia/Wikidata for the biography)
+        when MusicBrainz has no match or is unavailable (ADR-0029), caching the result now.
+        Available when the server runs with `ENABLE_ENRICHMENT` enabled (the default; ADR-0026)
+        and advertises `enrichment.musicbrainz`; a disabled server answers 404 `not_found`, as does
+        an artist that neither provider matches. An upstream failure answers 503
         `service_unavailable`; a successful lookup replaces the cached row for the artist.
       tags: [Browse]
       parameters:
@@ -3957,6 +4089,11 @@ components:
       schema:
         type: string
       example: private, max-age=86400
+    CacheControlArtistImage:
+      description: Artist images and external album covers are immutable per content hash, so they may be cached.
+      schema:
+        type: string
+      example: private, max-age=86400
     CacheControlAuth:
       description: Auth responses must never be stored by a proxy or a browser cache.
       schema:
@@ -4621,8 +4758,9 @@ components:
             - $ref: '#/components/schemas/TrackEnrichment'
             - type: "null"
           description: >-
-            Cached external enrichment from MusicBrainz, present on detail reads once fetched and
-            `null` when never fetched. List responses omit it.
+            Cached external enrichment (MusicBrainz primary, Deezer fallback; ADR-0024, ADR-0029),
+            present on detail reads once fetched (by the automatic background backfill or an explicit
+            refresh) and `null` when not cached yet. List responses omit it.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
         title: Xtal
@@ -4657,7 +4795,8 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        Cached MusicBrainz facts for a track from an explicit enrich action. Display only: it
+        Cached external facts for a track from MusicBrainz or the Deezer fallback (automatic
+        background backfill or explicit refresh; ADR-0024, ADR-0027, ADR-0029). Display only: it
         never replaces the track row's stored title or artist.
       required:
         - source
@@ -4672,22 +4811,26 @@ components:
       properties:
         source:
           type: string
-          enum: [musicbrainz]
-          description: External source of the cached facts.
+          enum: [musicbrainz, deezer]
+          description: Primary external source of the cached facts.
         musicbrainzId:
-          type: string
+          type: [string, "null"]
           format: uuid
-          description: MusicBrainz recording identifier (MBID).
+          description: MusicBrainz recording identifier (MBID), or null when a Deezer fallback supplied the row.
+        deezerId:
+          type: [integer, "null"]
+          minimum: 1
+          description: Deezer track identifier when Deezer matched this track; optional for rows cached before ADR-0029.
         title:
           type: string
-          description: Track title returned by MusicBrainz.
+          description: Track title returned by the provider.
         artistCredit:
           type: [string, "null"]
-          description: Artist credit string returned by MusicBrainz, or null.
+          description: Artist credit string returned by the provider, or null.
         lengthMs:
           type: [integer, "null"]
           minimum: 0
-          description: Track length in milliseconds returned by MusicBrainz, or null when unknown.
+          description: Track length in milliseconds returned by the provider, or null when unknown.
         firstReleaseDate:
           type: [string, "null"]
           description: First release date as returned (for example `1992-02-12`), or null.
@@ -4698,7 +4841,11 @@ components:
         tags:
           type: array
           items: {type: string}
-          description: MusicBrainz tags returned for the recording; empty when none.
+          description: MusicBrainz tags returned for the recording; empty when none or when Deezer supplied the row.
+        genres:
+          type: array
+          items: {type: string}
+          description: MusicBrainz genres returned for the recording (at most 20); empty when none. Optional for rows cached before ADR-0028.
         fetchedAt:
           type: string
           format: date-time
@@ -4712,6 +4859,7 @@ components:
         firstReleaseDate: "1992-02-12"
         isrcs: [GBBPJ9200001]
         tags: [ambient, electronic]
+        genres: [ambient, electronic]
         fetchedAt: "2026-12-14T10:17:00Z"
     TrackPatch:
       type: object
@@ -4813,8 +4961,9 @@ components:
             - $ref: '#/components/schemas/AlbumEnrichment'
             - type: "null"
           description: >-
-            Cached external enrichment from MusicBrainz, present on detail reads once fetched and
-            `null` when never fetched. List responses omit it.
+            Cached external enrichment (MusicBrainz primary, Deezer fallback; ADR-0024, ADR-0029),
+            present on detail reads once fetched (by the automatic background backfill or an explicit
+            refresh) and `null` when not cached yet. List responses omit it.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
         title: Selected Ambient Works 85-92
@@ -4829,7 +4978,8 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        Cached MusicBrainz facts for an album from an explicit enrich action. Display only: it
+        Cached external facts for an album from MusicBrainz or the Deezer fallback (automatic
+        background backfill or explicit refresh; ADR-0024, ADR-0027, ADR-0029). Display only: it
         never replaces the album row's stored title or year.
       required:
         - source
@@ -4844,24 +4994,28 @@ components:
       properties:
         source:
           type: string
-          enum: [musicbrainz]
-          description: External source of the cached facts.
+          enum: [musicbrainz, deezer]
+          description: Primary external source of the cached facts.
         musicbrainzId:
-          type: string
+          type: [string, "null"]
           format: uuid
-          description: MusicBrainz release-group identifier (MBID).
+          description: MusicBrainz release-group identifier (MBID), or null when a Deezer fallback supplied the row.
+        deezerId:
+          type: [integer, "null"]
+          minimum: 1
+          description: Deezer album identifier when Deezer matched this album; optional for rows cached before ADR-0029.
         title:
           type: string
-          description: Release-group title returned by MusicBrainz.
+          description: Release-group or album title returned by the provider.
         artistCredit:
           type: [string, "null"]
-          description: Artist credit string returned by MusicBrainz, or null.
+          description: Artist credit string returned by the provider, or null.
         firstReleaseDate:
           type: [string, "null"]
           description: First release date as returned (for example `1992-02-12`), or null.
         primaryType:
           type: [string, "null"]
-          description: "MusicBrainz release-group primary type (for example `Album`), or null."
+          description: "Release-group or album primary type (for example `Album`), or null."
         secondaryTypes:
           type: array
           items: {type: string}
@@ -4869,7 +5023,22 @@ components:
         tags:
           type: array
           items: {type: string}
-          description: MusicBrainz tags returned for the release group; empty when none.
+          description: MusicBrainz tags returned for the release group; empty when none or when Deezer supplied the row.
+        genres:
+          type: array
+          items: {type: string}
+          description: Genres returned by the provider (at most 20); empty when none. Optional for rows cached before ADR-0028.
+        links:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/EnrichmentLink'
+          description: Safe external links from MusicBrainz url-rels plus a Deezer album link when matched; never fetched by the server. Optional for rows cached before ADR-0028.
+        cover:
+          oneOf:
+            - $ref: '#/components/schemas/AlbumCover'
+            - type: "null"
+          description: Metadata of the cached external album cover, or null when no cover was fetched. Optional for rows cached before ADR-0029.
         fetchedAt:
           type: string
           format: date-time
@@ -4883,6 +5052,8 @@ components:
         primaryType: Album
         secondaryTypes: []
         tags: [ambient, electronic]
+        genres: [ambient, electronic]
+        links: [{type: discogs, url: "https://www.discogs.com/master/1234"}]
         fetchedAt: "2026-12-14T10:16:00Z"
     Artist:
       type: object
@@ -4899,20 +5070,109 @@ components:
             - $ref: '#/components/schemas/ArtistEnrichment'
             - type: "null"
           description: >-
-            Cached external enrichment from MusicBrainz, present on detail reads once fetched and
-            `null` when never fetched. List responses omit it.
+            Cached external enrichment (MusicBrainz primary, Deezer fallback; ADR-0024, ADR-0029),
+            present on detail reads once fetched (by the automatic background backfill or an explicit
+            refresh) and `null` when not cached yet. List responses omit it.
       example:
         id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
         name: Aphex Twin
         sortName: Aphex Twin
         albumCount: 6
         trackCount: 104
+    EnrichmentLink:
+      type: object
+      additionalProperties: false
+      required: [type, url]
+      description: >-
+        One safe external link from MusicBrainz `url-rels` or a matched Deezer artist/album
+        (ADR-0028, ADR-0029). Only absolute `http:` or `https:` URLs without credentials are stored,
+        capped at 10; the server never fetches them.
+      properties:
+        type:
+          type: string
+          description: "Normalised link type (for example `wikipedia`, `wikidata`, `discogs`, `spotify`, `deezer`, `youtube`, `instagram`, `bandcamp`, `homepage`)."
+        url:
+          type: string
+          format: uri
+          description: Absolute `http:` or `https:` URL without credentials.
+      example:
+        type: wikipedia
+        url: https://en.wikipedia.org/wiki/Aphex_Twin
+    ArtistImage:
+      type: object
+      additionalProperties: false
+      required: [contentType, sha256]
+      description: Metadata of the cached artist photo served by `GET /artists/{artistId}/image` (ADR-0028, ADR-0029).
+      properties:
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+          description: Validated image media type.
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the cached image bytes; also the storage filename and ETag source.
+        source:
+          type: string
+          enum: [wikimedia, deezer]
+          description: Provider that supplied the cached photo; optional for rows cached before ADR-0029.
+      example:
+        contentType: image/jpeg
+        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        source: deezer
+    AlbumCover:
+      type: object
+      additionalProperties: false
+      required: [contentType, sha256, source]
+      description: Metadata of the cached external album cover served by `GET /albums/{albumId}/cover` (ADR-0029).
+      properties:
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+          description: Validated image media type.
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the cached cover bytes; also the storage filename and ETag source.
+        source:
+          type: string
+          enum: [deezer]
+          description: Provider that supplied the cached cover.
+      example:
+        contentType: image/jpeg
+        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        source: deezer
+    ArtistPopularity:
+      type: object
+      additionalProperties: false
+      required: [fans, albums, source]
+      description: Popularity counters recorded beside the artist facts (ADR-0029).
+      properties:
+        fans:
+          type: [integer, "null"]
+          minimum: 0
+          description: Fan count reported by the provider, or null when absent.
+        albums:
+          type: [integer, "null"]
+          minimum: 0
+          description: Album count reported by the provider, or null when absent.
+        source:
+          type: string
+          enum: [deezer]
+          description: Provider that supplied the counters.
+      example:
+        fans: 593452
+        albums: 43
+        source: deezer
     ArtistEnrichment:
       type: object
       additionalProperties: false
       description: >-
-        Cached MusicBrainz facts for an artist from an explicit enrich action. Display only: it
-        never replaces the artist row's stored name or sort name.
+        Cached external facts for an artist from MusicBrainz or the Deezer fallback plus
+        Wikipedia/Wikidata (automatic background backfill or explicit refresh; ADR-0024,
+        ADR-0027, ADR-0028, ADR-0029). Display only: it never replaces the artist row's stored name
+        or sort name. Fields added by ADR-0028 and ADR-0029 are optional so rows cached before
+        them still decode.
       required:
         - source
         - musicbrainzId
@@ -4928,15 +5188,19 @@ components:
       properties:
         source:
           type: string
-          enum: [musicbrainz]
-          description: External source of the cached facts.
+          enum: [musicbrainz, deezer]
+          description: Primary external source of the cached facts.
         musicbrainzId:
-          type: string
+          type: [string, "null"]
           format: uuid
-          description: MusicBrainz artist identifier (MBID).
+          description: MusicBrainz artist identifier (MBID), or null when a Deezer fallback supplied the row.
+        deezerId:
+          type: [integer, "null"]
+          minimum: 1
+          description: Deezer artist identifier when Deezer matched this artist; optional for rows cached before ADR-0029.
         name:
           type: string
-          description: Artist name returned by MusicBrainz.
+          description: Artist name returned by the provider.
         sortName:
           type: [string, "null"]
           description: Sort name returned by MusicBrainz, or null when absent.
@@ -4958,7 +5222,52 @@ components:
         tags:
           type: array
           items: {type: string}
-          description: MusicBrainz tags returned for the artist; empty when none.
+          description: MusicBrainz tags returned for the artist; empty when none or when Deezer supplied the row.
+        description:
+          type: [string, "null"]
+          maxLength: 1200
+          description: Plain-text biography from a Wikipedia REST summary or Wikidata description, sanitised and capped at 1200 characters, or null.
+        descriptionSource:
+          oneOf:
+            - type: string
+              enum: [wikipedia, wikidata]
+            - type: "null"
+          description: Provider that supplied `description`, or null when there is no biography. Optional for rows cached before ADR-0029.
+        wikipediaUrl:
+          type: [string, "null"]
+          format: uri
+          description: Canonical English or Spanish Wikipedia article URL, or null when no article was resolved.
+        aliases:
+          type: array
+          maxItems: 20
+          items: {type: string}
+          description: MusicBrainz artist aliases (at most 20); empty when none.
+        genres:
+          type: array
+          maxItems: 20
+          items: {type: string}
+          description: MusicBrainz genres (at most 20); empty when none.
+        members:
+          type: array
+          maxItems: 20
+          items: {type: string}
+          description: Names from MusicBrainz `member of band` artist relationships (at most 20); empty when none.
+        links:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/EnrichmentLink'
+          description: Safe external links from MusicBrainz `url-rels` plus a Deezer artist link when matched (at most 10); never fetched by the server.
+        popularity:
+          oneOf:
+            - $ref: '#/components/schemas/ArtistPopularity'
+            - type: "null"
+          description: Popularity counters from the fallback provider, or null when unavailable. Optional for rows cached before ADR-0029.
+        image:
+          oneOf:
+            - $ref: '#/components/schemas/ArtistImage'
+            - type: "null"
+          description: Metadata of the cached artist photo, or null when no photo was fetched.
         fetchedAt:
           type: string
           format: date-time
@@ -4974,6 +5283,15 @@ components:
         endDate: null
         disambiguation: null
         tags: [ambient, electronic, idm]
+        description: Richard David James is an English electronic musician.
+        wikipediaUrl: https://en.wikipedia.org/wiki/Aphex_Twin
+        aliases: [AFX, Richard D. James]
+        genres: [ambient, electronic, idm]
+        members: []
+        links:
+          - {type: wikipedia, url: "https://en.wikipedia.org/wiki/Aphex_Twin"}
+          - {type: discogs, url: "https://www.discogs.com/artist/1234"}
+        image: {contentType: image/jpeg, sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08}
         fetchedAt: "2026-12-14T10:15:00Z"
     Genre:
       type: object
@@ -5763,7 +6081,7 @@ components:
         search: {type: boolean, description: Full-text search endpoint is implemented (M3).}
         statsDetail: {type: boolean, description: Detailed listening statistics endpoints are implemented.}
         multiDeviceResume: {type: boolean, description: Cross-device playback resume endpoint is implemented.}
-        externalEnrichment: {type: boolean, description: "Opt-in external metadata enrichment; true only when `ENABLE_ENRICHMENT` is enabled and `enrichment.musicbrainz` is advertised."}
+        externalEnrichment: {type: boolean, description: "External metadata enrichment (MusicBrainz with Deezer/Wikipedia fallback; ADR-0026, ADR-0029); true only when `ENABLE_ENRICHMENT` is enabled (the default) and `enrichment.musicbrainz` is advertised; false when `ENABLE_ENRICHMENT=false`."}
         recommendations: {type: boolean, description: Recommendation surface (M4).}
         totp: {type: boolean, description: TOTP second factor (post-v1).}
       example:
@@ -5776,7 +6094,7 @@ components:
         search: true
         statsDetail: true
         multiDeviceResume: true
-        externalEnrichment: false
+        externalEnrichment: true
         recommendations: true
         totp: false
     ServerInfo:
@@ -5799,10 +6117,10 @@ components:
             `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`,
             `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`,
             `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and
-            `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is opt-in and
-            advertised only when `ENABLE_ENRICHMENT` is enabled; `features.externalEnrichment`
-            mirrors it. A server implementing batch replay also advertises
-            `playlists.mutations.replay`.
+            `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is advertised
+            while `ENABLE_ENRICHMENT` is enabled (the default; ADR-0026, automatic backfill per ADR-0027) and omitted with
+            `ENABLE_ENRICHMENT=false`; `features.externalEnrichment` mirrors it. A server
+            implementing batch replay also advertises `playlists.mutations.replay`.
           items: {type: string}
         limits:
           $ref: '#/components/schemas/ServerLimits'
@@ -5832,6 +6150,7 @@ components:
           - stats.detail
           - playback.resume
           - library.organise
+          - enrichment.musicbrainz
           - recommendations
         limits:
           maxUploadBytes: 2147483648
@@ -5847,7 +6166,7 @@ components:
           search: true
           statsDetail: true
           multiDeviceResume: true
-          externalEnrichment: false
+          externalEnrichment: true
           recommendations: true
           totp: false
     ServerStats:

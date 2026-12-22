@@ -1,6 +1,17 @@
 # 0024 — External metadata enrichment with MusicBrainz
 
 - **Status:** Accepted
+- **Amended:** 2026-12-22 by [ADR-0026](0026-enrichment-default-on.md) — enrichment is enabled by
+  default (`ENABLE_ENRICHMENT=true`) with `ENRICHMENT_CONTACT` falling back to the project URL;
+  2026-12-22 by [ADR-0027](0027-automatic-enrichment.md) — lookups now also run automatically
+  in the background worker; and 2026-12-22 by [ADR-0028](0028-artist-metadata-and-photos.md) —
+  artist biographies, photos, aliases, genres, members and safe links, plus album/track genres
+  and album links, through MusicBrainz relationships and English Wikipedia/Wikimedia; and
+  2026-12-22 by [ADR-0029](0029-fallback-enrichment-providers.md) — when MusicBrainz has no match
+  or is unavailable, Deezer supplies fallback facts, artist photos, album covers and popularity
+  and Wikipedia/Wikidata (English and Spanish) supplies biographies. The three routes remain as
+  manual refresh and the original decision below records the 2026-12-14 explicit-only default-off
+  state.
 - **Date:** 2026-12-14
 - **Area:** Domain/API
 - **Affects:** `docs/api/openapi.yaml`, `docs/api/API.md`, `packages/contracts`, `packages/db`,

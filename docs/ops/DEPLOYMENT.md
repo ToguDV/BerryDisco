@@ -237,18 +237,38 @@ the loudest window the M4 analyser summarises per track, ADR-0012 amendment 2026
 only within the same suffix — changing this value re-analyses the library on the next sweep,
 because `done` rows whose suffix does not match the new value are re-enqueued and recomputed). Turning `TRANSCODE_ENABLED` on also
 adds `wma,ape,dsf` to the advertised `limits.allowedCodecs`, so do not list them yourself.
-External metadata enrichment ([ADR-0024](../adr/0024-metadata-enrichment.md)) adds
-`ENABLE_ENRICHMENT` (`false` by default) and `ENRICHMENT_CONTACT` (empty by default; required
-non-empty, non-placeholder, single-line printable ASCII and ≤200 characters after trim when
-`ENABLE_ENRICHMENT=true`, or the API refuses to boot — it is the contact in the required
-MusicBrainz `User-Agent: BerryDisco/<version> (<contact>)`). Off, the server omits the
-`enrichment.musicbrainz` capability, reports `features.externalEnrichment: false`, and the three
-enrich routes answer 404 `not_found` (`details.reason: enrichment_disabled`) before spending the
-shared 10/min per-account bucket; on, the server makes optional outbound HTTPS to
-`musicbrainz.org:443` (exact host allow-list, public-IP DNS guard, at most 2 revalidated
-redirects, 5 s timeout, 10 MiB cap, 1 request/second global rate limit, 10/min per account on the
-routes; [SECURITY §6.6](../SECURITY.md)), so the host needs egress to it. No Cover Art
-Archive image is downloaded in this slice. `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder
+External metadata enrichment ([ADR-0024](../adr/0024-metadata-enrichment.md),
+[ADR-0026](../adr/0026-enrichment-default-on.md),
+[ADR-0027](../adr/0027-automatic-enrichment.md),
+[ADR-0028](../adr/0028-artist-metadata-and-photos.md),
+[ADR-0029](../adr/0029-fallback-enrichment-providers.md)) adds
+`ENABLE_ENRICHMENT` (`true` by default) and `ENRICHMENT_CONTACT` (empty by default; empty or
+blank falls back to `https://github.com/ToguDV/BerryDisco`; an explicit contact must be
+non-placeholder, single-line printable ASCII and ≤200 characters after trim — it is the contact
+in the required `User-Agent: BerryDisco/<version> (<contact>)`). With
+`ENABLE_ENRICHMENT=false` the server omits the `enrichment.musicbrainz` capability, reports
+`features.externalEnrichment: false`, the three enrich routes answer 404 `not_found`
+(`details.reason: enrichment_disabled`) before spending the shared 10/min per-account bucket, and
+the worker neither creates, sweeps nor works `enrichment.fetch`. Enabled (the default), the API
+answers manual refreshes and the worker automatically backfills missing metadata through the
+`enrichment.fetch` queue at worker boot, after imports/scans, after `library.gc` and on a
+15-minute retry timer; both processes make outbound HTTPS to `musicbrainz.org:443`, to
+`api.deezer.com:443` and `cdn-images.dzcdn.net:443` for the fallback facts, artist photos, album
+covers and popularity, to `en.wikipedia.org:443` / `es.wikipedia.org:443` and
+`www.wikidata.org:443` for biographies, and to `upload.wikimedia.org:443` /
+`thumb.wikimedia.org:443` for Wikimedia thumbnails (exact host allow-list, public-IP DNS guard,
+at most 2 revalidated redirects, 5 s timeout, up to 4 attempts with exponential
+backoff/`Retry-After` for transient 429/5xx, 10 MiB JSON / 2 MiB image caps, 1 request/second
+per-process limiter, 10/min per account on the API routes; [SECURITY §6.6](../SECURITY.md)), so
+the host needs egress to those eight hosts unless enrichment is disabled (the exact allow-list
+also keeps `coverartarchive.org`, but no request uses it). Successful rows
+skip forever; `not_found` attempts suppress the sweep for 30 days and `unavailable` attempts for
+15 minutes (`metadata_enrichment_attempts`, migration `0011_metadata_enrichment_attempts.sql`;
+fallback source/id columns relaxed by `0012_enrichment_fallback_sources.sql`). Artist photos and
+album covers are cached under `derived/enrichment/artist/<sha256>.<ext>` and
+`derived/enrichment/album/<sha256>.<ext>`, served by `GET /artists/{artistId}/image` and
+`GET /albums/{albumId}/cover`, and unreferenced files are pruned by `library.gc`; no Cover Art
+Archive image is downloaded (its redirects leave the exact allow-list). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder
 `ADMIN_PASSWORD` are mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
 only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
 consumed by no code path in v1: the manual rescan takes an explicit path (`pnpm cli rescan --path`),

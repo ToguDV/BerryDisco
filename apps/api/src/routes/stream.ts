@@ -5,6 +5,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { LogEvent } from '@berrydisco/contracts';
 import { QUEUES } from '@berrydisco/db';
 import {
+  albumCoverRelativePath,
+  artistImageRelativePath,
+  getEnrichment,
+  isArtistImageContentType,
+} from '@berrydisco/enrichment';
+import {
   derivativeProfileFor,
   derivativeRelativePath,
   derivativeSize,
@@ -285,6 +291,79 @@ export function registerStreamRoutes(app: FastifyInstance, ctx: AppContext): voi
       });
     }
     reply.type('image/jpeg');
+    return reply.send(createReadStream(path));
+  });
+
+  app.get('/artists/:artistId/image', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { artistId: string }).artistId, 'artist');
+    consume(ctx, `cover:${request.auth!.userId}`, 600, 60);
+    const enrichment = await getEnrichment(ctx.sql, 'artist', id);
+    const image = enrichment?.image ?? null;
+    const noImage = () =>
+      errors.notFound('This artist has no cached image.', {
+        resource: 'artist',
+        id,
+        reason: 'no_image',
+      });
+    if (
+      !image ||
+      !isArtistImageContentType(image.contentType) ||
+      !/^[0-9a-f]{64}$/.test(image.sha256)
+    ) {
+      throw noImage();
+    }
+    const path = join(
+      ctx.derivedRoot,
+      artistImageRelativePath(image.sha256, image.contentType),
+    );
+    const etag = `W/"${image.sha256.slice(0, 16)}"`;
+    reply.header('etag', etag);
+    reply.header('cache-control', 'private, max-age=86400');
+    let info;
+    try {
+      info = await stat(path);
+    } catch {
+      throw noImage();
+    }
+    if (!info.isFile()) throw noImage();
+    if (ifNoneMatch(request, etag)) return reply.code(304).send();
+    reply.type(image.contentType);
+    return reply.send(createReadStream(path));
+  });
+
+  app.get('/albums/:albumId/cover', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { albumId: string }).albumId, 'album');
+    consume(ctx, `cover:${request.auth!.userId}`, 600, 60);
+    const enrichment = await getEnrichment(ctx.sql, 'album', id);
+    const cover = enrichment?.cover ?? null;
+    const noCover = () =>
+      errors.notFound('This album has no cached cover.', {
+        resource: 'album',
+        id,
+        reason: 'no_cover',
+      });
+    if (
+      !cover ||
+      !isArtistImageContentType(cover.contentType) ||
+      !/^[0-9a-f]{64}$/.test(cover.sha256)
+    ) {
+      throw noCover();
+    }
+    const path = join(ctx.derivedRoot, albumCoverRelativePath(cover.sha256, cover.contentType));
+    const etag = `W/"${cover.sha256.slice(0, 16)}"`;
+    reply.header('etag', etag);
+    reply.header('cache-control', 'private, max-age=86400');
+    let info;
+    try {
+      info = await stat(path);
+    } catch {
+      throw noCover();
+    }
+    if (!info.isFile()) throw noCover();
+    if (ifNoneMatch(request, etag)) return reply.code(304).send();
+    reply.type(cover.contentType);
     return reply.send(createReadStream(path));
   });
 }

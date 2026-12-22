@@ -9,6 +9,7 @@ import { usePlayer } from '../store/player';
 import { hasRecommendations } from '../lib/recommendations';
 import { canEnrichMetadata } from '../lib/capabilities';
 import { useRadio } from '../hooks/useRadio';
+import { useEnrichmentPoll } from '../hooks/useEnrichmentPoll';
 import { useSessionState } from '../lib/session';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
@@ -21,11 +22,15 @@ export function TrackDetailPanel(): ReactNode {
   const trackId = useUi((state) => state.detailTrackId);
   const close = useUi((state) => state.closePanel);
 
+  const session = useSessionState();
+  const canEnrich = canEnrichMetadata(session?.serverInfo);
+  const enrichmentPoll = useEnrichmentPoll(canEnrich, trackId ?? '');
   const track = useQuery({
     queryKey: ['track', trackId],
     queryFn: () => get<Track>(`/tracks/${trackId}`),
     enabled: panel === 'track' && Boolean(trackId),
     retry: false,
+    refetchInterval: (query) => enrichmentPoll(query.state.data?.enrichment != null),
   });
 
   if (panel !== 'track' || !trackId) return null;

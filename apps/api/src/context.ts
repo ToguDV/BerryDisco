@@ -8,7 +8,7 @@ import { errors, zodToDetails } from './lib/errors.js';
 import type { AuthService } from './lib/auth.js';
 import type { RateLimiter } from './lib/rate-limit.js';
 import { createApiMetrics, type MetricsRegistry } from './lib/metrics.js';
-import type { Enricher } from './lib/enrichment.js';
+import type { Enricher } from '@berrydisco/enrichment';
 
 export interface EnqueueOptions {
   /**

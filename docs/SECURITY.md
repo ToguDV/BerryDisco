@@ -35,7 +35,8 @@ Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
 3. No password, token, `JWT_SECRET`, `Authorization` header, or refresh value reaches a log, an
    error body, or a crash report.
 4. Defaults are closed: metrics off, crash reporting off, CORS allow-list empty, Postgres
-   unpublished, enrichment off.
+   unpublished; enrichment is on by default (ADR-0026) and runs automatically in the background
+   worker (ADR-0027) under the §6.6 guard and can be disabled with `ENABLE_ENRICHMENT=false`.
 5. Replaying a request with the same `Idempotency-Key` never creates a second row and never
    returns 5xx ([ARCHITECTURE §5](ARCHITECTURE.md) rule 3).
 
@@ -113,7 +114,7 @@ flowchart LR
 | B2 proxy ↔ api | HTTP on the compose net | trusted transport, **not** identity | `TRUST_PROXY` pinned to the proxy CIDR (§7.3) |
 | B3 api/worker ↔ postgres | SQL | **trusted** | Port never published, `internal: true` network |
 | B4 api/worker ↔ volume | `fs` syscalls | trusted code, **untrusted content** | §6.1, `O_NOFOLLOW`, no shell |
-| B5 api ↔ third parties | outbound HTTPS | **untrusted response** | Opt-in, host allow-list, public-IP guard (§6.6) |
+| B5 api/worker ↔ third parties | outbound HTTPS | **untrusted response** | Host allow-list, public-IP guard, rate limit, cache/attempt policy (§6.6) |
 
 B4 is the boundary usually assumed safe and is not: paths and bytes are different trust domains,
 and both are attacker-influenced. B5 (API to third-party APIs) is left out of the diagram to
@@ -148,7 +149,7 @@ keep it readable; it is drawn in words in §6.6.
 | 21 | Delete | Destructive delete by a stolen session, no undo | T/R | Same auth as edits; deletion logged with `sha256` and relative path; recovery is the backup | §13 R6 |
 | 22 | Scan | `LIBRARY_SCAN_ROOTS` pointing at `/`, `/proc`, `/etc` | I | Parsed and consumed by no code path in v1: there is no scan trigger, and the manual rescan takes `--path`, which must stay inside `data/library` | `packages/config/src/index.ts`, `apps/api/src/cli.ts`, `apps/worker/src/import.ts` |
 | 23 | Scan | Symlink farm exfiltrating host files | I | Walker uses `lstat`, never follows, counts skips; only allow-listed extensions opened | `apps/worker/src/import.ts` |
-| 24 | Enrichment | SSRF via cover URL or redirect | I | Default-off (`ENABLE_ENRICHMENT=false`; `ENRICHMENT_CONTACT` required to enable); `createSafeEnrichmentHttpClient` in `apps/api/src/lib/enrichment.ts` enforces HTTPS, exact host allow-list, public DNS/IP on every hop, at most 2 revalidated redirects, 5 s timeout, 10 MiB cap, 1 req/s and sends only stored entity names; routes in `apps/api/src/routes/enrichment.ts` answer 404 while disabled; no cover image download exists | `apps/api/src/lib/enrichment.ts`, `apps/api/src/routes/enrichment.ts`, `packages/config/src/index.ts` |
+| 24 | Enrichment | SSRF via cover URL or redirect, automatic bulk disclosure, hostile artist image or album cover | I | Enabled by default with the project contact (ADR-0026) and automatic in the worker (ADR-0027, ADR-0028, ADR-0029); disable with `ENABLE_ENRICHMENT=false`; `createSafeEnrichmentHttpClient` in `packages/enrichment/src/musicbrainz.ts` enforces HTTPS, exact host allow-list (`musicbrainz.org`, `coverartarchive.org`, `en.wikipedia.org`, `es.wikipedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `www.wikidata.org`, `api.deezer.com`, `cdn-images.dzcdn.net`), public DNS/IP on every hop, at most 2 revalidated redirects, 5 s timeout, up to 4 attempts with exponential backoff and `Retry-After` for transient 429/5xx through the same limiter, 10 MiB JSON / 2 MiB image caps, 1 req/s per process and sends only stored entity names; the `enrichment.fetch` sweep skips cached entities and fresh `not_found` (30 d) / `unavailable` (15 min) attempts; routes in `apps/api/src/routes/enrichment.ts` answer 404 while disabled; MusicBrainz is primary and Deezer is a strict normalised-name fallback (homonyms rejected); artist images and album covers are accepted only as exact `image/jpeg`/`image/png`/`image/webp` matching magic bytes, stored content-addressed under `derived/enrichment/artist/` and `derived/enrichment/album/` and GC-pruned; `GET /albums/{albumId}/cover` serves the cached cover under the same auth/ETag rules; links are stored only, never fetched; no Cover Art Archive image download exists (its redirects leave the exact allow-list) | `packages/enrichment/src/musicbrainz.ts`, `packages/enrichment/src/deezer.ts`, `packages/enrichment/src/fallback.ts`, `packages/enrichment/src/image.ts`, `apps/worker/src/enrichment.ts`, `apps/api/src/routes/enrichment.ts`, `apps/api/src/routes/stream.ts`, `packages/config/src/index.ts` |
 | 25 | Any | CSRF | S | **Not applicable**: no cookies, no ambient credential; a cross-origin form cannot set `Authorization`, JSON needs a preflight the allow-list rejects | §7.2 |
 | 26 | Any | CORS exposing the API to a random page | I | Deny-by-default allow-list, `credentials: false`, never `*`; the desktop client does not use CORS | §7.2 |
 | 27 | Any | Log injection, PII in logs | R/I | JSON logs, user strings as fields only, `X-Request-Id` validated as UUID, redaction list, size-bounded json-file rotation | §7.6, §10 |
@@ -188,7 +189,7 @@ new BrowserWindow({ webPreferences: {
 | E4 | `setPermissionRequestHandler` and `setPermissionCheckHandler` both answer `false`; no camera, microphone, notification, clipboard or location after an XSS | `main/security.ts` (`installSessionGuards`), on `session.defaultSession` |
 | E5 | Renderer served from the privileged scheme `app://berrydisco` (`standard`, `secure`, `supportFetchAPI`, `stream`), registered before `app.whenReady()`, with the bundle root as the only readable directory | `main/protocol.ts`, `src/shared/app-scheme.ts` |
 | E6 | CSP, verbatim: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: http://127.0.0.1:*; media-src http://127.0.0.1:*; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` — no `unsafe-inline`, no `unsafe-eval`, no `blob:`. Injected into `index.html` at build **and** sent as a `Content-Security-Policy` response header on every `app://` response | `src/shared/csp.ts`, `electron.vite.config.ts`, `main/protocol.ts` |
-| E7 | `shell.openExternal` reached only through one IPC channel, raised by a trusted left click with an active user activation in the preload, and opened only for the configured server origin; every other URL is refused and never reaches the shell | `preload/links.ts` (gesture) → `main/links.ts` (allow-list) → `src/shared/external-links.ts` (policy, unit-tested) |
+| E7 | `shell.openExternal` reached only through one IPC channel, raised by a trusted left click with an active user activation in the preload, and opened only for the configured server origin or a curated enrichment link host (Wikipedia, Wikidata, Discogs, Spotify, YouTube, Instagram, Bandcamp, Deezer, MusicBrainz; ADR-0028, ADR-0029); every other URL (including arbitrary artist homepages) is refused and never reaches the shell | `preload/links.ts` (gesture) → `main/links.ts` (allow-list) → `src/shared/external-links.ts` (policy, unit-tested) |
 | E8 | IPC: one `contextBridge` surface, explicit channels, Zod validation on both sides, and the sender frame must be an app origin — `file://` is no longer trusted by prefix | `preload/index.ts`, `main/ipc.ts` |
 | E9 | Refresh token sealed with `safeStorage.encryptStringAsync`, written to `app.getPath('userData')/refresh.bin` with mode `0600` in a `0700` directory, re-encrypted when the OS asks for it | `main/token-store.ts` |
 | E10 | When no real keyring is available the token is **not persisted at all**: session-only login, and Settings reports `Memory only` instead of `Encrypted` (see below) | `main/token-store.ts`, `renderer/src/pages/SettingsPage.tsx` |
@@ -315,7 +316,7 @@ one place to look, and the contract wins if the two drift.
 | Chunk `PUT` | 1200 | 1 h | upload session | a retry loop on one file |
 | `GET /imports/{id}` | 600 | 1 h | import job | a poll loop on one job |
 | `GET /imports?ids=` | 7200 | 1 h | account | a poll loop over a whole importing queue |
-| Stream, download, cover | 600 | 1 min | account | range and cover floods |
+| Stream, download, cover, artist image | 600 | 1 min | account | range, cover and artist-image floods |
 | `POST /tracks/delete` | 60 | 1 min | account | a delete loop; each batch can remove up to 200 rows |
 | `POST /playback/events` | 60 batches | 1 min | device | event churn |
 | `GET /health` | 60 | 1 min | client IP | unauthenticated probing |
@@ -593,20 +594,40 @@ no exceptions:
 
 ### 6.6 Outbound requests
 
-The server's only outbound HTTP is opt-in MusicBrainz enrichment (ADR-0024), implemented in
-`apps/api/src/lib/enrichment.ts` and mounted by `apps/api/src/routes/enrichment.ts`.
-`ENABLE_ENRICHMENT=false` by default; setting it true requires a non-empty, non-placeholder,
-single-line printable-ASCII (bytes `0x20`–`0x7E`, no CR/LF/control/non-ASCII)
-`ENRICHMENT_CONTACT` of at most 200 characters after trim, or `packages/config/src/index.ts`
-refuses to boot. With the flag off, the `enrichment.musicbrainz` capability is absent, the
-required boolean `features.externalEnrichment` is `false`, and the three enrich routes answer
-404 `not_found` with `details.reason: enrichment_disabled`. The flag is checked before the shared
-10/min per-account bucket, so a disabled server answers 404 to every call without spending quota.
+The server's only outbound HTTP is metadata enrichment: MusicBrainz lookups (ADR-0024), the
+Wikipedia/Wikidata biography and Wikimedia thumbnail (ADR-0028), and the Deezer fallback — facts,
+artist photos, album covers and popularity — with English and Spanish Wikipedia search when
+MusicBrainz has no match or is unavailable (ADR-0029). It is enabled by default per ADR-0026 and
+runs automatically in the background worker per ADR-0027. The shared guard lives
+in `packages/enrichment/src/musicbrainz.ts` (and the Deezer/fallback chain in
+`packages/enrichment/src/deezer.ts` and `packages/enrichment/src/fallback.ts`), used by both the
+API manual-refresh routes (`apps/api/src/routes/enrichment.ts`) and the worker
+`enrichment.fetch` handler (`apps/worker/src/enrichment.ts`). `ENABLE_ENRICHMENT` defaults to `true` and
+`ENRICHMENT_CONTACT` defaults to the project URL `https://github.com/ToguDV/BerryDisco` when
+empty or blank. An explicit contact must be a non-placeholder, single-line printable-ASCII (bytes
+`0x20`–`0x7E`, no CR/LF/control/non-ASCII) value of at most 200 characters after trim, or
+`packages/config/src/index.ts` refuses to boot. With `ENABLE_ENRICHMENT=false`, the
+`enrichment.musicbrainz` capability is absent, the required boolean
+`features.externalEnrichment` is `false`, the three enrich routes answer 404 `not_found` with
+`details.reason: enrichment_disabled`, and the worker neither creates, registers, sweeps nor
+enqueues `enrichment.fetch`. The flag is checked before the shared 10/min per-account bucket, so
+a disabled server answers 404 to every call without spending quota.
 
-When enabled, every request goes through `createSafeEnrichmentHttpClient()`:
+When enabled, every request — API refresh or automatic worker lookup — goes through
+`createSafeEnrichmentHttpClient()`:
 - HTTPS only; URL credentials and any port other than the default 443 are refused
   (`validateEnrichmentUrl()`).
-- Exact host allow-list: `musicbrainz.org` and `coverartarchive.org` (`ENRICHMENT_ALLOWED_HOSTS`).
+- Exact host allow-list: `musicbrainz.org`, `coverartarchive.org`, `en.wikipedia.org`,
+  `es.wikipedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `www.wikidata.org`,
+  `api.deezer.com` and `cdn-images.dzcdn.net` (`ENRICHMENT_ALLOWED_HOSTS`).
+  `coverartarchive.org` stays listed for the
+  cover metadata relation but no Cover Art Archive image is downloaded: its image redirects leave
+  the exact allow-list, so ADR-0028 keeps it out. Artist photos come from the Deezer image CDN
+  (`cdn-images.dzcdn.net`) when Deezer supplies them, or from `upload.wikimedia.org` /
+  `thumb.wikimedia.org`; album covers come from `cdn-images.dzcdn.net` only. Wikipedia titles are
+  resolved through `www.wikidata.org` when MusicBrainz has a Wikidata link instead of a Wikipedia
+  `url-rel`, or searched on `en.wikipedia.org` / `es.wikipedia.org` when the fallback chain needs
+  a biography (ADR-0029).
 - DNS is resolved for every hop and every resolved address must be globally routable
   (`resolvePublicAddress()` / `isPublicIpAddress()`): IPv4 excludes private, loopback,
   link-local, CGNAT, unspecified and reserved ranges; IPv6 permits only global unicast
@@ -618,31 +639,81 @@ When enabled, every request goes through `createSafeEnrichmentHttpClient()`:
   rebinding window.
 - At most 2 redirects (`ENRICHMENT_MAX_REDIRECTS`), each hop revalidated for scheme, credentials,
   host and address.
-- 5 s timeout (`ENRICHMENT_TIMEOUT_MS`), 10 MiB response cap (`ENRICHMENT_MAX_RESPONSE_BYTES`,
-  enforced on `Content-Length` and streamed bytes) and a serialized 1 request/second limiter shared
-  globally (`SerializedRateLimiter`); the three HTTP routes share a 10/min per-account bucket (§5.3).
-- `User-Agent: BerryDisco/<version> (<contact>)` (`musicBrainzUserAgent()`), as MusicBrainz
-  requires.
+- Transient upstream statuses `429/500/502/503/504`, including MusicBrainz's intermittent global
+  503 with `Retry-After: 1`, are retried up to 4 attempts total with exponential backoff
+  (1 s, 2 s, 4 s) increased to the `Retry-After` value when present
+  (`ENRICHMENT_TRANSIENT_ATTEMPTS`); each attempt passes through the same 1 req/s limiter, and a
+  persistent failure still maps to `http_error` without exposing the upstream body.
+- 5 s timeout (`ENRICHMENT_TIMEOUT_MS`), 10 MiB JSON response cap (`ENRICHMENT_MAX_RESPONSE_BYTES`)
+  and a 2 MiB image cap (`ENRICHMENT_MAX_IMAGE_BYTES`) via `fetchBytes(url, { maxBytes })`,
+  enforced on `Content-Length` and streamed bytes, and a serialized 1 request/second limiter
+  (`SerializedRateLimiter`). Each process has its own limiter: the API process serializes manual
+  refreshes at 1 req/s and the worker process serializes automatic lookups at 1 req/s; the two
+  limiters are not shared across processes, so a manual refresh can overlap a worker lookup at
+  ≤2 req/s combined. This is an accepted limitation of the supported single-API/single-worker
+  compose topology (ADR-0003/ADR-0004/ADR-0027); a multi-process deployment needs a coordinated
+  limiter first. The three HTTP routes share a 10/min per-account bucket (§5.3).
+- `User-Agent: BerryDisco/<version> (<contact>)` (`musicBrainzUserAgent()`), sent to every
+  provider (MusicBrainz and Wikipedia require a descriptive agent).
 - Response data is validated at the boundary: MusicBrainz identifiers (records and search result
-  ids) must be UUIDs and a track's `lengthMs` becomes a non-negative safe integer or `null`;
-  malformed upstream data is `invalid_response` → 503 `service_unavailable`, never persisted.
-- Only the selected entity's stored names are sent (`getArtistEnrichmentSource()`,
-  `getAlbumEnrichmentSource()` and `getTrackEnrichmentSource()` in
-  `apps/api/src/repositories/enrichment.ts`): an artist's stored name; an album's stored title and
+  ids) must be UUIDs, Deezer ids must be positive integers and a track's `lengthMs` becomes a
+  non-negative safe integer or `null`; malformed upstream data (including a Deezer `error` object
+  or a mismatched album detail id) is `invalid_response`/`http_error` → 503
+  `service_unavailable`, never persisted.
+- Only the selected entity's stored names are sent to MusicBrainz and Deezer
+  (`getArtistEnrichmentSource()`, `getAlbumEnrichmentSource()` and `getTrackEnrichmentSource()` in
+  `packages/enrichment/src/repository.ts`): an artist's stored name; an album's stored title and
   credited artist; a track's stored title and credited artist (falling back to the album artist
   when there is no track credit, and sending no album title). No audio, file path, library id or
-  listening history. Cover art images are not downloaded in this slice; only MusicBrainz `ws/2`
-  JSON lookups are made.
+  listening history. A fallback result is accepted only when its normalised name/title equals the
+  stored one (case-folded, diacritics and punctuation collapsed; no fuzzy or first-result match),
+  and the provider is recorded beside the data (`source`, `deezerId`, `descriptionSource`,
+  `popularity.source`, `image.source`, `cover.source`). When an artist's MusicBrainz lookup has a
+  Wikipedia `url-rel` (`en` or `es`) or a Wikidata `url-rel` resolvable to an `enwiki`/`eswiki`
+  sitelink, the resolved article title is sent to `en.wikipedia.org` or `es.wikipedia.org`, the
+  entity id to `www.wikidata.org`, and the thumbnail URL to `upload.wikimedia.org` /
+  `thumb.wikimedia.org` (ADR-0028); when Deezer supplies the fallback row, the artist name is
+  searched on those two Wikipedia hosts, the article title is sent for its REST summary, and the
+  Deezer picture/cover URL to `cdn-images.dzcdn.net` (ADR-0029). `description` is a sanitised
+  plain-text extract capped at 1200 characters (input bounded to 64 KiB; HTML and Unicode
+  control/format characters stripped), `image` and `cover` are stored only after exact
+  content-type + magic-byte validation (`image/jpeg`, `image/png`, `image/webp`, ≤2 MiB) under
+  `derived/enrichment/artist/<sha256>.<ext>` and `derived/enrichment/album/<sha256>.<ext>`, and
+  `links` are stored but never fetched. Stored payloads are re-sanitised on read
+  (`decodeStoredEnrichment()`): unknown keys and wrong-typed fields are dropped, source enums and
+  popularity counters are validated, links must remain absolute `http:`/`https:` without
+  credentials, and a corrupt row decodes to its valid fields or `null` instead of crashing a
+  detail read. Wikipedia/Wikimedia/Deezer failures are best-effort and log only stable identifiers
+  (`entityType`, `stage`, `reason`), never the URL, article title, query or upstream body. Cover
+  Art Archive images are not downloaded; its redirects leave the exact allow-list.
+- Automatic lookups happen without an explicit click (ADR-0027), but remain bounded: the sweep
+  selects only entities with no cache row and no fresh failed attempt (30 days for `not_found`,
+  15 minutes for `unavailable`, stored in `metadata_enrichment_attempts`), sends low-priority jobs
+  with an hour-long singleton throttle, and runs at worker boot, after import/scan/GC and on a
+  15-minute retry timer; the cache is display-only — it never modifies files or tags.
 
 Tests: `apps/api/test/security/enrichment-ssrf.test.ts` pins the scheme, host, port and credential
 refusals, every blocked address family (including NAT64/6to4/Teredo/benchmarking/ORCHID/3fff/5f00),
-per-hop DNS, redirect and timeout/size limits and the default-off capability/feature and 11-call
-404s; `apps/api/test/integration/enrichment.test.ts` pins the capability gate, the three routes,
+per-hop DNS, redirect and timeout/size limits (including the 2 MiB `fetchBytes` cap and the
+Wikipedia/Wikimedia hosts) and the disabled (`ENABLE_ENRICHMENT=false`) capability/feature and
+11-call 404s; `apps/api/test/integration/enrichment.test.ts` pins the capability gate, the three routes,
 the shared 10/min bucket (429 `rate_limited` + `Retry-After`), the in-flight delete race (404,
 no cache row), deletion cleanup and the `metadata_enrichments` cache read and write;
-`apps/api/src/lib/enrichment.test.ts` pins mapping, UUID/`lengthMs` validation, IPv6 special-use
-refusals and client limits; `apps/api/src/repositories/enrichment.test.ts` pins `fetched_at`
-authority over the payload timestamp.
+`apps/api/test/integration/artist-image.test.ts` pins `GET /artists/{artistId}/image` 200/304/404
+`no_image`, auth and the shared 600/min bucket; `packages/enrichment/src/musicbrainz.test.ts` pins
+mapping (including aliases/genres/members/links and Wikipedia summary/image rejection), UUID/
+`lengthMs` validation, IPv6 special-use refusals and client limits;
+`packages/enrichment/src/image.test.ts` pins magic-byte sniffing and content-addressed atomic
+storage for artist photos and album covers; `packages/enrichment/src/deezer.test.ts` pins normalised
+name matching, homonym rejection, Deezer mapping and error handling;
+`packages/enrichment/src/fallback.test.ts` pins the MusicBrainz/Deezer/Wikipedia chain and source
+tracking; `packages/enrichment/src/repository.test.ts` pins `fetched_at` authority, payload
+sanitisation (including fallback provenance) and the attempt retry policy;
+`apps/api/test/integration/album-cover.test.ts` pins `GET /albums/{albumId}/cover`;
+`apps/worker/test/integration/enrichment.test.ts` pins the background handler
+(stored, skipped, not_found, unavailable retry, missing entity, failed-lookup delete race without
+orphan attempts), sweep selection/throttle, artist image storage/GC (including stale `.part-`
+files) and GC attempt cleanup with a fake enricher and no network.
 
 `LIBRARY_SCAN_ROOTS` needs no such machinery because those are **paths, never URLs**: absolute,
 existing, under a mounted volume, not `/`, `/proc`, `/sys`, `/dev`, and not a parent of the
@@ -827,14 +898,25 @@ leaked too.
   (`packages/config/src/config.test.ts`), so "enabled but open" is not a reachable state.
 - **What leaves the device by default:** the login request and library, stream and playback requests
   to the user's own server. Nothing else, and no exception for "anonymous usage statistics".
-- **MusicBrainz enrichment** ([ADR-0006](adr/0006-metadata-and-classification.md),
-  [ADR-0024](adr/0024-metadata-enrichment.md)) is opt-in per action and off by default
-  (`ENABLE_ENRICHMENT=false`). The button label is the visible disclosure — `Fetch from
-  MusicBrainz`, or `Refresh from MusicBrainz` once a cache row exists — because a query string is
-  itself a disclosure of taste. A lookup sends only the selected entity's stored names — an
-  artist's name; an album's title and credited artist; a track's title and credited artist (no
-  album title) — to MusicBrainz through the guarded client (§6.6); it never runs at import, never
-  in the background and never in bulk, and no Cover Art Archive image is downloaded in this slice.
+- **Metadata enrichment** ([ADR-0006](adr/0006-metadata-and-classification.md),
+  [ADR-0024](adr/0024-metadata-enrichment.md), [ADR-0026](adr/0026-enrichment-default-on.md),
+  [ADR-0027](adr/0027-automatic-enrichment.md), [ADR-0028](adr/0028-artist-metadata-and-photos.md),
+  [ADR-0029](adr/0029-fallback-enrichment-providers.md))
+  is on by default with the project contact
+  fallback and runs automatically in the background worker, with no user click and no required
+  configuration; it can be disabled with `ENABLE_ENRICHMENT=false`. Automatic lookups send only
+  each entity's stored names — an artist's name; an album's title and credited artist; a track's
+  title and credited artist (no album title) — to MusicBrainz through the guarded client (§6.6),
+  and to Deezer when MusicBrainz has no match or is unavailable (ADR-0029); an artist name is
+  also sent to English/Spanish Wikipedia search when a biography is resolved. When an artist has
+  an English or Spanish Wikipedia link or a Wikidata link resolved to an `enwiki`/`eswiki`
+  article, the resolved article title and thumbnail URL are sent to `en.wikipedia.org` /
+  `es.wikipedia.org` / `upload.wikimedia.org` / `thumb.wikimedia.org` and the entity id to
+  `www.wikidata.org` for the biography/photo (ADR-0028, ADR-0029); a Deezer photo or album cover
+  URL is sent to `cdn-images.dzcdn.net`.
+  The sweep is bounded and cached: successful rows skip forever, a `not_found` attempt suppresses
+  the sweep for 30 days and an `unavailable` attempt for 15 minutes; it never runs in the import
+  transaction and no Cover Art Archive image is downloaded in this slice.
 - **Play history is the most sensitive table.** It never appears in `/server/info`, never goes to a
   third party, and never ships in a bug-report bundle: a support request asks for logs, not a dump.
 - **Logs and PII.** The container runtime's `json-file` driver rotates the API and worker logs
@@ -874,11 +956,12 @@ Items 1–7 are mandatory before the first public exposure.
 9. **Non-root container with `no-new-privileges`** (§9). Verify: `docker compose exec api id` shows
    uid 10001.
 10. **No docker socket in any container.** Verify: `docker compose config | grep -c docker.sock` → `0`.
-11. **Disable what you do not use:** keep `METRICS_ENABLED=false` (the default) and
-    `ENABLE_ENRICHMENT=false` (the default); enabling enrichment requires a non-empty,
-    non-placeholder, single-line printable-ASCII `ENRICHMENT_CONTACT` of at most 200 characters
-    after trim (§6.6), and the server refuses to boot without one. Set `BERRYDISCO_CLI_DISABLED=1`
-    if recovery should go through `psql`.
+11. **Disable what you do not use:** keep `METRICS_ENABLED=false` (the default);
+    `ENABLE_ENRICHMENT` is on by default and the worker looks entities up automatically
+    (ADR-0026, ADR-0027), so set `ENABLE_ENRICHMENT=false` if the host should not reach
+    `musicbrainz.org`, `api.deezer.com`, `cdn-images.dzcdn.net`, Wikipedia or Wikimedia at all. A custom `ENRICHMENT_CONTACT` must be a non-placeholder,
+    single-line printable-ASCII value of at most 200 characters after trim (§6.6). Set
+    `BERRYDISCO_CLI_DISABLED=1` if recovery should go through `psql`.
 12. **`TRUST_PROXY` = compose CIDR**, not `true` (§7.3).
 13. **Update cadence:** dependencies monthly, Electron/Chromium security releases within 14 days
     (§9), Postgres minors with the monthly rebuild.
@@ -922,7 +1005,7 @@ Items 1–7 are mandatory before the first public exposure.
 | R7 | HS256 plus a shared secret means replicas must share `JWT_SECRET` | One container by design ([ADR-0004](adr/0004-single-user-auth.md)) | Documented constraint; RS256/EdDSA if horizontal scaling ever arrives |
 | R8 | `safeStorage` without a keyring is obfuscation | The alternative is refusing to run on headless Linux desktops | Do not persist the refresh token when no real keyring backend is available (`TokenStore.init`, §4.1 E10) |
 | R9 | `ffmpeg`, `music-metadata`, `sharp` have a CVE history | No pure-TypeScript stack decodes these formats correctly | Worker-only parsing, pins, timeouts, memory caps, non-root, read-only rootfs, monthly rebuilds |
-| R10 | Enrichment discloses taste to MusicBrainz when enabled | The only way to get accurate metadata for untagged files | Off by default, per-action opt-in, explicit disclosure in the button label, host allow-list, outbound guard (§6.6) |
+| R10 | Enrichment discloses taste to MusicBrainz when enabled, automatically since ADR-0027 | The only way to get accurate metadata for untagged files | On by default (ADR-0026), automatic background backfill bounded by cache/attempts and 1 req/s per process, host allow-list and outbound guard (§6.6), disable with `ENABLE_ENRICHMENT=false` |
 | R11 | No WAF: a malformed flood can degrade the server | Another service to operate, and a WAF is bypassable | Edge rate limiting, CrowdSec, small surface, cheap-to-reject parsing |
 | R12 | An authenticated client can fill the disk with 2 GiB uploads | It could also delete the library; the account is the boundary | Per-device concurrency cap, inbox GC, configurable ceiling, disk monitoring |
 | R13 | Access tokens carry no `iss` claim | Not needed for one issuer, and adding it forces a re-login | `aud` plus pinned `alg`; add `iss` if a second issuer ever exists |

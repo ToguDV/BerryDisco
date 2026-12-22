@@ -77,11 +77,17 @@ A single-user backend in one Compose stack:
   rule vocabulary evaluated as SQL, and seeded collections (Recently added, Needs review, Never
   played, Lossless).
 - **Playback telemetry:** batched, idempotent play events deduped on `(deviceId, eventId)`.
-- **Metadata enrichment (opt-in):** explicit per-entity MusicBrainz lookups cached in
-  `metadata_enrichments`, off by default (`ENABLE_ENRICHMENT` plus printable-ASCII
-  `ENRICHMENT_CONTACT`, ADR-0024); when off the capability is absent, `features.externalEnrichment`
-  is false and the routes answer 404; enabled routes share a 10/min per-account bucket. Never
-  automatic at import and no Cover Art Archive image download.
+- **Metadata enrichment:** automatic background MusicBrainz lookups in the worker, cached in
+  `metadata_enrichments` and shown beside tags, on by default and needing no configuration
+  (`ENABLE_ENRICHMENT`, `ENRICHMENT_CONTACT` falling back to the project URL, ADR-0024, ADR-0026,
+  ADR-0027), plus open Wikipedia/Wikidata biographies, aliases, genres, members, safe links,
+  popularity and cached artist photos served by `GET /artists/{artistId}/image` (ADR-0028), with
+  a strict-name Deezer fallback for facts, photos, album covers (`GET /albums/{albumId}/cover`)
+  and popularity when MusicBrainz has no match or is unavailable (ADR-0029); the three POST
+  routes remain as manual refresh. `ENABLE_ENRICHMENT=false` omits the capability and
+  `features.externalEnrichment` is false while the routes answer 404; enabled routes share a
+  10/min per-account bucket and outbound HTTPS is guarded and limited to 1 req/s per process.
+  Never fetched in the import transaction and no Cover Art Archive image download.
 - **Ops:** Postgres-only state, pg-boss jobs, readiness probe, GC, `rescan`/`reset-password`/
   `revoke-sessions`/`unblock` CLI, Docker image, Caddy TLS profile and a backup script.
 
@@ -93,7 +99,7 @@ success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
 player, playlists, smart rules, metadata review) plus the surfaces it ships from M3/M4: search,
 stats, organise library, shuffle and repeat, cross-device resume, recommendations, auto-update,
-smart playlists from patterns and capability- and feature-gated MusicBrainz enrichment.
+smart playlists from patterns and capability- and feature-gated automatic metadata enrichment (MusicBrainz with a Deezer/Wikipedia fallback).
 The API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within
 `/api/v1` ([`docs/api/API.md`](docs/api/API.md) §12). The macOS and Windows installers ship
 unsigned — signing and notarisation stay owner-deferred exceptions — and what is and is not

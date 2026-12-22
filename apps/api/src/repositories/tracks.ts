@@ -8,7 +8,7 @@ import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { iso, requiredIso } from '../lib/time.js';
 import { inTransaction } from '../lib/tx.js';
-import { decodeStoredEnrichment } from './enrichment.js';
+import { decodeStoredEnrichment } from '@berrydisco/enrichment';
 
 type Fragment = SqlFragment;
 
@@ -454,6 +454,10 @@ export async function patchTrack(
           DELETE FROM metadata_enrichments
           WHERE entity_type = 'album' AND entity_id = ${current.album_id}
         `;
+        await tx`
+          DELETE FROM metadata_enrichment_attempts
+          WHERE entity_type = 'album' AND entity_id = ${current.album_id}
+        `;
       }
     }
 
@@ -496,12 +500,14 @@ async function deleteTrackRowsTx(tx: Sql, id: string, albumId: string): Promise<
   // it instead of allowing a late orphan.
   await tx`DELETE FROM tracks WHERE id = ${id}`;
   await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'track' AND entity_id = ${id}`;
+  await tx`DELETE FROM metadata_enrichment_attempts WHERE entity_type = 'track' AND entity_id = ${id}`;
   const remaining = await tx<{ count: string }[]>`
     SELECT count(*)::text AS count FROM tracks WHERE album_id = ${albumId}
   `;
   if (Number(remaining[0]?.count ?? 0) === 0) {
     await tx`DELETE FROM albums WHERE id = ${albumId}`;
     await tx`DELETE FROM metadata_enrichments WHERE entity_type = 'album' AND entity_id = ${albumId}`;
+    await tx`DELETE FROM metadata_enrichment_attempts WHERE entity_type = 'album' AND entity_id = ${albumId}`;
   }
 }
 

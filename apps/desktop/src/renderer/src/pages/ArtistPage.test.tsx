@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Album, Artist, ServerInfo, SessionState, Track } from '@berrydisco/contracts';
@@ -34,6 +34,7 @@ vi.mock('../components/TrackTable', () => ({
 vi.mock('../components/Artwork', () => ({
   Artwork: () => null,
   AlbumArtwork: () => null,
+  ArtistArtwork: () => null,
 }));
 
 import { ArtistPage } from './ArtistPage';
@@ -219,21 +220,95 @@ describe('ArtistPage radio', () => {
 });
 
 describe('ArtistPage enrichment gating', () => {
-  it('shows Fetch from MusicBrainz when capability and externalEnrichment are on', async () => {
+  it('shows the automatic Metadata section when capability and externalEnrichment are on', async () => {
     renderArtist(false, 'on');
     expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Fetch from MusicBrainz' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Metadata' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /MusicBrainz/ })).toBeNull();
   });
 
-  it('hides the enrichment action when the feature flag is off', async () => {
+  it('hides the Metadata section when the feature flag is off', async () => {
     renderArtist(false, 'capability-only');
     expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Fetch from MusicBrainz' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Metadata' })).toBeNull();
   });
 
-  it('hides the enrichment action when the capability is absent', async () => {
+  it('hides the Metadata section when the capability is absent', async () => {
     renderArtist(false, 'feature-only');
     expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Fetch from MusicBrainz' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Metadata' })).toBeNull();
+  });
+
+  it('polls every 5 seconds while enrichment is missing and stops once facts arrive', async () => {
+    vi.useFakeTimers();
+    try {
+      let artistCalls = 0;
+      artistImpl = async () => {
+        artistCalls += 1;
+        if (artistCalls === 1) return artistFixture;
+        return {
+          ...artistFixture,
+          enrichment: {
+            source: 'musicbrainz',
+            musicbrainzId: 'f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f',
+            name: 'Aphex Twin',
+            sortName: 'Aphex Twin',
+            type: 'Person',
+            area: 'Cornwall',
+            beginDate: '1971-08-18',
+            endDate: null,
+            disambiguation: null,
+            tags: ['ambient'],
+            fetchedAt: '2026-12-22T10:00:00.000Z',
+          },
+        };
+      };
+      renderArtist(false, 'on');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+      expect(artistCalls).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(artistCalls).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(artistCalls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops polling after the bounded 60 s window when enrichment never arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      artistImpl = async () => artistFixture;
+      renderArtist(false, 'on');
+      const calls = (): number =>
+        api.get.mock.calls.filter(([path]) => path === '/artists/artist-1').length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(calls()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(calls()).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      const settled = calls();
+      expect(settled).toBe(13);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(calls()).toBe(settled);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

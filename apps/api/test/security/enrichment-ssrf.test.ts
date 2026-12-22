@@ -1,12 +1,13 @@
 /**
- * SECURITY §6.6 / ADR-0024 — outbound enrichment guard and the default-off server.
+ * SECURITY §6.6 / ADR-0024, ADR-0026 — outbound enrichment guard and the disabled server.
  *
  * Every proxy case uses the fake DNS and fake transport seams: no test in this file
- * touches the network, and the default harness never constructs a MusicBrainz client.
+ * touches the network, and the disabled harness never issues an outbound request.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  ENRICHMENT_MAX_IMAGE_BYTES,
   ENRICHMENT_MAX_RESPONSE_BYTES,
   ENRICHMENT_TIMEOUT_MS,
   EnrichmentUnavailableError,
@@ -17,7 +18,7 @@ import {
   type OutboundHttpResponse,
   type OutboundTransport,
   type ResolvedAddress,
-} from '../../src/lib/enrichment.js';
+} from '@berrydisco/enrichment';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
 interface FakeResponse {
@@ -263,6 +264,146 @@ describe('SECURITY §6.6 outbound guard', () => {
     expect(oversized.destroyed()).toBe(true);
   });
 
+  it('allows only the exact Wikipedia, Wikimedia, Wikidata and Deezer hosts and rejects look-alikes', async () => {
+    const { calls, transport } = recordingTransport(() => fakeResponse(200, '{}').response);
+    const client = guardClient(publicDns, transport);
+    await expect(
+      client.fetchJson('https://en.wikipedia.org/api/rest_v1/page/summary/Aphex_Twin'),
+    ).resolves.toEqual({});
+    await expect(
+      client.fetchJson('https://es.wikipedia.org/w/api.php?action=query&list=search'),
+    ).resolves.toEqual({});
+    await expect(
+      client.fetchBytes('https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Aphex_Twin.jpg', {
+        maxBytes: ENRICHMENT_MAX_IMAGE_BYTES,
+        accept: 'image/jpeg, image/png, image/webp',
+      }),
+    ).resolves.toMatchObject({ contentType: null });
+    await expect(
+      client.fetchBytes(
+        'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/Aphex_Twin.jpg/330px.jpg',
+        { maxBytes: ENRICHMENT_MAX_IMAGE_BYTES },
+      ),
+    ).resolves.toMatchObject({ contentType: null });
+    await expect(
+      client.fetchJson(
+        'https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q1&format=json',
+      ),
+    ).resolves.toEqual({});
+    await expect(
+      client.fetchJson('https://api.deezer.com/search/artist?q=Aphex%20Twin'),
+    ).resolves.toEqual({});
+    await expect(
+      client.fetchBytes(
+        'https://cdn-images.dzcdn.net/images/artist/22545b72/1000x1000-000000-80-0-0.jpg',
+        { maxBytes: ENRICHMENT_MAX_IMAGE_BYTES, accept: 'image/jpeg, image/png, image/webp' },
+      ),
+    ).resolves.toMatchObject({ contentType: null });
+    for (const url of [
+      'https://wikipedia.org/wiki/Aphex_Twin',
+      'https://en.wikipedia.org.evil.test/wiki/Aphex_Twin',
+      'https://upload.wikimedia.org.evil.test/a.jpg',
+      'https://commons.wikimedia.org/a.jpg',
+      'https://wikidata.org/wiki/Q1',
+      'https://www.wikidata.org.evil.test/w/api.php',
+      'https://deezer.com/search/artist',
+      'https://api.deezer.com.evil.test/search/artist',
+      'https://cdn-images.dzcdn.net.evil.test/a.jpg',
+    ]) {
+      await expect(client.fetchJson(url), url).rejects.toMatchObject({
+        reason: 'blocked_host',
+      });
+    }
+    expect(calls.map((call) => call.url.hostname)).toEqual([
+      'en.wikipedia.org',
+      'es.wikipedia.org',
+      'upload.wikimedia.org',
+      'thumb.wikimedia.org',
+      'www.wikidata.org',
+      'api.deezer.com',
+      'cdn-images.dzcdn.net',
+    ]);
+  });
+
+  it('refuses a private DNS answer for the new hosts before any transport call', async () => {
+    for (const host of [
+      'en.wikipedia.org',
+      'es.wikipedia.org',
+      'upload.wikimedia.org',
+      'thumb.wikimedia.org',
+      'www.wikidata.org',
+      'api.deezer.com',
+      'cdn-images.dzcdn.net',
+    ]) {
+      const { calls, transport } = recordingTransport(() => fakeResponse(200, '{}').response);
+      const dns: EnrichmentDnsLookup = async () => [{ address: '10.0.0.9', family: 4 }];
+      const client = guardClient(dns, transport);
+      await expect(client.fetchJson(`https://${host}/x`), host).rejects.toMatchObject({
+        reason: 'blocked_address',
+      });
+      expect(calls, host).toHaveLength(0);
+    }
+  });
+
+  it('re-validates scheme, port, credentials and redirect hops for fetchBytes on the new hosts', async () => {
+    const { calls, transport } = recordingTransport(() => fakeResponse(200, '{}').response);
+    for (const entry of [
+      { url: 'http://en.wikipedia.org/api/rest_v1/page/summary/X', reason: 'blocked_scheme' },
+      { url: 'https://en.wikipedia.org:8443/api/rest_v1/page/summary/X', reason: 'blocked_port' },
+      { url: 'https://user:pass@upload.wikimedia.org/a.jpg', reason: 'credentials_not_allowed' },
+      { url: 'https://evil.test/a.jpg', reason: 'blocked_host' },
+    ]) {
+      await expect(
+        guardClient(publicDns, transport).fetchBytes(entry.url),
+        entry.url,
+      ).rejects.toMatchObject({ reason: entry.reason });
+    }
+    expect(calls).toHaveLength(0);
+
+    const seen: string[] = [];
+    const dns: EnrichmentDnsLookup = async (hostname) => {
+      seen.push(hostname);
+      return hostname === 'upload.wikimedia.org'
+        ? [{ address: '10.0.0.9', family: 4 }]
+        : [{ address: '93.184.216.34', family: 4 }];
+    };
+    const redirecting = recordingTransport(() =>
+      fakeResponse(302, '', { location: 'https://upload.wikimedia.org/a.jpg' }).response,
+    );
+    await expect(
+      guardClient(dns, redirecting.transport).fetchBytes(
+        'https://en.wikipedia.org/api/rest_v1/page/summary/X',
+      ),
+    ).rejects.toMatchObject({ reason: 'blocked_address' });
+    expect(seen).toEqual(['en.wikipedia.org', 'upload.wikimedia.org']);
+    expect(redirecting.calls).toHaveLength(1);
+
+    const disallowed = recordingTransport(() =>
+      fakeResponse(302, '', { location: 'https://evil.test/photo.jpg' }).response,
+    );
+    await expect(
+      guardClient(publicDns, disallowed.transport).fetchBytes(
+        'https://upload.wikimedia.org/a.jpg',
+      ),
+    ).rejects.toMatchObject({ reason: 'blocked_host' });
+    expect(disallowed.calls).toHaveLength(1);
+  });
+
+  it('enforces the 2 MiB image cap through fetchBytes and destroys the stream', async () => {
+    const chunks = Array.from({ length: 3 }, () => Buffer.alloc(1024 * 1024));
+    const oversized = streamingResponse(200, chunks);
+    const { transport } = recordingTransport(() => oversized.response);
+    const client = guardClient(publicDns, transport);
+    await expect(
+      client.fetchBytes('https://upload.wikimedia.org/wikipedia/commons/a/a1/Aphex_Twin.jpg', {
+        maxBytes: ENRICHMENT_MAX_IMAGE_BYTES,
+        accept: 'image/jpeg, image/png, image/webp',
+      }),
+    ).rejects.toMatchObject({ reason: 'response_too_large' });
+    expect(ENRICHMENT_MAX_IMAGE_BYTES).toBe(2 * 1024 * 1024);
+    expect(oversized.destroyed()).toBe(true);
+  });
+
   it('enforces the 5 s timeout on a hanging outbound request', async () => {
     vi.useFakeTimers();
     try {
@@ -280,7 +421,7 @@ describe('SECURITY §6.6 outbound guard', () => {
       const error = await captured;
       expect(error).toBeInstanceOf(EnrichmentUnavailableError);
       expect((error as EnrichmentUnavailableError).reason).toBe('timeout');
-      expect((error as Error).message).toBe('MusicBrainz did not answer.');
+      expect((error as Error).message).toBe('Metadata provider did not answer.');
       expect((error as Error).message).not.toContain('secret-canary');
       expect(ENRICHMENT_TIMEOUT_MS).toBe(5000);
     } finally {
@@ -289,12 +430,17 @@ describe('SECURITY §6.6 outbound guard', () => {
   });
 });
 
-describe('ADR-0024 enrichment is off by default', () => {
+describe('ADR-0026 enrichment disabled with ENABLE_ENRICHMENT=false', () => {
   let h: Harness;
   let token: string;
 
   beforeAll(async () => {
-    h = await createHarness();
+    h = await createHarness({
+      overrides: {
+        enableEnrichment: false,
+        ENABLE_ENRICHMENT: false,
+      },
+    });
     token = (await login(h.baseUrl)).accessToken;
   });
 

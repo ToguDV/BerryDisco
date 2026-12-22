@@ -29,7 +29,16 @@ export function installExternalLinkInterceptor(): void {
       if (!(target instanceof Element)) return;
       const anchor = target.closest('a[href]');
       if (!(anchor instanceof HTMLAnchorElement)) return;
-      if (!anchor.href.toLowerCase().startsWith('https://')) return;
+      const href = anchor.href;
+      const lower = href.toLowerCase();
+      if (!lower.startsWith('https://') && !lower.startsWith('http://')) return;
+      // In-app navigation (React Router links) resolves to the app's own origin — in dev that is
+      // `http://localhost:…` — and must reach the router, never the external-link allow-list.
+      try {
+        if (new URL(href).origin === window.location.origin) return;
+      } catch {
+        return;
+      }
 
       // The app never renders the target document in its own window (E2); the click is done.
       event.preventDefault();

@@ -41,7 +41,7 @@ try {
   const boss = await startBoss(config.DATABASE_URL, log, {
     // The API enqueues `media.derivative` on a cache miss; the queue must exist only when the
     // cache is enabled, the same rule the worker uses (ADR-0021).
-    queues: enabledQueues(config.TRANSCODE_ENABLED),
+    queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment),
   });
   const enqueue = async (
     queue: string,

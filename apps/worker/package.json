@@ -11,6 +11,7 @@
     "@berrydisco/config": "workspace:*",
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/db": "workspace:*",
+    "@berrydisco/enrichment": "workspace:*",
     "@berrydisco/fs": "workspace:*",
     "dotenv": "^17.2.2",
     "essentia.js": "0.1.3",

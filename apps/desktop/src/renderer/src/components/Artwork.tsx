@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Album, Track } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
-import { artworkIndex, coverUrl, monogram } from '../lib/media';
+import { albumCoverUrl, artistImageUrl, artworkIndex, coverUrl, monogram } from '../lib/media';
 import { useMediaBaseUrl } from '../lib/session';
 import { cx } from './ui';
 
@@ -13,6 +13,8 @@ interface ArtworkProps {
   seed: string;
   trackId?: string | null;
   hasCover?: boolean;
+  albumCoverId?: string | null;
+  hasAlbumCover?: boolean;
   size: ArtworkSize;
   className?: string;
 }
@@ -22,12 +24,19 @@ export function Artwork({
   seed,
   trackId,
   hasCover = false,
+  albumCoverId,
+  hasAlbumCover = false,
   size,
   className,
 }: ArtworkProps): ReactNode {
   const mediaBaseUrl = useMediaBaseUrl();
   const [failed, setFailed] = useState(false);
-  const src = hasCover && trackId ? coverUrl(mediaBaseUrl, trackId) : null;
+  const src =
+    hasCover && trackId
+      ? coverUrl(mediaBaseUrl, trackId)
+      : hasAlbumCover && albumCoverId
+        ? albumCoverUrl(mediaBaseUrl, albumCoverId)
+        : null;
   useEffect(() => {
     setFailed(false);
   }, [src]);
@@ -43,6 +52,35 @@ export function Artwork({
         <img src={src} alt="" draggable={false} onError={() => setFailed(true)} />
       ) : (
         <span className="art-monogram">{monogram(title)}</span>
+      )}
+    </div>
+  );
+}
+
+export function ArtistArtwork({
+  name,
+  seed,
+  artistId,
+  hasImage = false,
+}: {
+  name: string;
+  seed: string;
+  artistId: string;
+  hasImage?: boolean;
+}): ReactNode {
+  const mediaBaseUrl = useMediaBaseUrl();
+  const [failed, setFailed] = useState(false);
+  const src = hasImage ? artistImageUrl(mediaBaseUrl, artistId) : null;
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  const showImage = Boolean(src) && !failed;
+  return (
+    <div className={cx('artist-glyph', `artwork-${artworkIndex(seed)}`)} aria-hidden>
+      {showImage && src ? (
+        <img src={src} alt="" draggable={false} onError={() => setFailed(true)} />
+      ) : (
+        <span className="art-monogram">{monogram(name)}</span>
       )}
     </div>
   );

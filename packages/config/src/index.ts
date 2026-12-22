@@ -24,6 +24,14 @@ export const DEFAULT_ANALYSIS_WINDOW_SECONDS = 20;
 /** Minimum analysis window in seconds; below this the rhythm/key estimators have too little signal. */
 export const ANALYSIS_WINDOW_MIN_SECONDS = 10;
 
+/**
+ * Default contact in the MusicBrainz User-Agent when `ENRICHMENT_CONTACT` is empty (ADR-0026).
+ * MusicBrainz requires a real contact; this is the project's public repository URL and any
+ * deployment can override it with its own address. Consumed by the env schema below and
+ * `packages/test-utils`; the literal in `.env.example` documents the default.
+ */
+export const DEFAULT_ENRICHMENT_CONTACT = 'https://github.com/ToguDV/BerryDisco';
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
@@ -84,23 +92,28 @@ const envSchema = z.object({
   ),
   CRASH_REPORTING_URL: z.string().optional(),
 
-  // External metadata enrichment (ADR-0024). Off by default: the v1 server does not advertise
-  // `enrichment.musicbrainz` and the three enrich routes answer 404 not_found. Enabling it
-  // requires ENRICHMENT_CONTACT, which becomes part of the MusicBrainz User-Agent
-  // (`SECURITY.md` §6.6). The contact must be a single line of printable ASCII (no CR/LF or
-  // control characters) so every outbound header is valid.
-  ENABLE_ENRICHMENT: bool.prefault('false'),
-  ENRICHMENT_CONTACT: z
-    .string()
-    .refine((value) => /^[\x20-\x7e]*$/.test(value), {
-      message:
-        'ENRICHMENT_CONTACT must be a single line of printable ASCII characters (no CR, LF or control characters)',
-    })
-    .transform((value) => value.trim())
-    .refine((value) => value.length <= 200, {
-      message: 'ENRICHMENT_CONTACT must be at most 200 characters',
-    })
-    .default(''),
+  // External metadata enrichment (ADR-0024), enabled by default (ADR-0026): the server
+  // advertises `enrichment.musicbrainz` and the three enrich routes answer. With
+  // ENABLE_ENRICHMENT=false the capability is absent and the routes answer 404 not_found.
+  // ENRICHMENT_CONTACT is the contact in the MusicBrainz User-Agent (`SECURITY.md` §6.6);
+  // empty or blank falls back to DEFAULT_ENRICHMENT_CONTACT. The contact must be a single
+  // line of printable ASCII (no CR/LF or control characters) so every outbound header is
+  // valid.
+  ENABLE_ENRICHMENT: bool.prefault('true'),
+  ENRICHMENT_CONTACT: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .refine((value) => /^[\x20-\x7e]*$/.test(value), {
+        message:
+          'ENRICHMENT_CONTACT must be a single line of printable ASCII characters (no CR, LF or control characters)',
+      })
+      .transform((value) => value.trim())
+      .refine((value) => value.length <= 200, {
+        message: 'ENRICHMENT_CONTACT must be at most 200 characters',
+      })
+      .default(DEFAULT_ENRICHMENT_CONTACT),
+  ),
 });
 
 export type RawEnv = z.infer<typeof envSchema>;
@@ -118,9 +131,9 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   analysisWindowSeconds: number;
   transcodeCacheMaxBytes: number;
   isProduction: boolean;
-  /** Whether opt-in MusicBrainz enrichment is advertised and its routes answer (ADR-0024). */
+  /** Whether MusicBrainz enrichment is advertised and its routes answer (ADR-0024, enabled by default per ADR-0026). */
   enableEnrichment: boolean;
-  /** Contact string embedded in the MusicBrainz User-Agent; required when enrichment is on. */
+  /** Contact string embedded in the MusicBrainz User-Agent; defaults to `DEFAULT_ENRICHMENT_CONTACT`. */
   enrichmentContact: string;
 }
 
@@ -181,7 +194,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (raw.ENABLE_ENRICHMENT) {
     if (!raw.ENRICHMENT_CONTACT) {
       throw new Error(
-        'ENABLE_ENRICHMENT=true requires ENRICHMENT_CONTACT (a contact address for the MusicBrainz User-Agent; SECURITY.md §6.6)',
+        'ENRICHMENT_CONTACT must resolve to a contact address for the MusicBrainz User-Agent (SECURITY.md §6.6)',
       );
     }
     assertNotPlaceholder(raw.ENRICHMENT_CONTACT, 'ENRICHMENT_CONTACT');

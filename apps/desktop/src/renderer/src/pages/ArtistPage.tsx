@@ -12,7 +12,8 @@ import { hasRecommendations } from '../lib/recommendations';
 import { canEnrichMetadata } from '../lib/capabilities';
 import { useSessionState } from '../lib/session';
 import { useRadio } from '../hooks/useRadio';
-import { AlbumArtwork } from '../components/Artwork';
+import { useEnrichmentPoll } from '../hooks/useEnrichmentPoll';
+import { AlbumArtwork, ArtistArtwork } from '../components/Artwork';
 import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { TrackTable } from '../components/TrackTable';
 import { Button, EmptyState, ErrorBanner, SkeletonRows } from '../components/ui';
@@ -26,12 +27,14 @@ export function ArtistPage(): ReactNode {
   const session = useSessionState();
   const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
   const showEnrichment = canEnrichMetadata(session?.serverInfo);
+  const enrichmentPoll = useEnrichmentPoll(showEnrichment, artistId);
 
   const artist = useQuery({
     queryKey: ['artist', artistId],
     queryFn: () => get<Artist>(`/artists/${artistId}`),
     enabled: Boolean(artistId),
     retry: false,
+    refetchInterval: (query) => enrichmentPoll(query.state.data?.enrichment != null),
   });
 
   const albums = useInfiniteQuery({
@@ -69,9 +72,12 @@ export function ArtistPage(): ReactNode {
   return (
     <div className="route">
       <header className="artist-head">
-        <span className="artist-glyph" aria-hidden>
-          <Mic2 className="icon-xl" />
-        </span>
+        <ArtistArtwork
+          name={value.name}
+          seed={value.id}
+          artistId={value.id}
+          hasImage={Boolean(value.enrichment?.image)}
+        />
         <div className="album-meta-block">
           <span className="t-label-xs dim">Artist</span>
           <h1 className="t-display-md">{value.name}</h1>

@@ -14,7 +14,7 @@ import { createAuthService, type AuthService } from './lib/auth.js';
 import { ApiError, errors, zodToDetails } from './lib/errors.js';
 import { redactError, redactRequest } from '@berrydisco/redact';
 import { RateLimiter } from './lib/rate-limit.js';
-import { createMusicBrainzEnricher, type Enricher } from './lib/enrichment.js';
+import { createFallbackEnricher, type Enricher } from '@berrydisco/enrichment';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
 import { registerCollectionRoutes } from './routes/collections.js';
@@ -85,8 +85,17 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   const auth = await createAuthService(sql, config);
   const limiter = new RateLimiter();
   const enqueue: EnqueueFn = options.enqueue ?? (async () => null);
+  let logEnrichmentWarning: (warning: {
+    entityType: string;
+    stage: string;
+    reason: string;
+  }) => void = () => undefined;
   const enricher = config.enableEnrichment
-    ? (options.enricher ?? createMusicBrainzEnricher({ contact: config.enrichmentContact }))
+    ? (options.enricher ??
+      createFallbackEnricher({
+        contact: config.enrichmentContact,
+        onWarning: (warning) => logEnrichmentWarning(warning),
+      }))
     : undefined;
   const ctx: AppContext = createContext(sql, config, auth, limiter, enqueue, enricher);
 
@@ -134,6 +143,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     requestTimeout: 30_000,
     pluginTimeout: 10_000,
   });
+  // The enricher is built before Fastify (it is injected into the context); this late-bound
+  // callback gives it the app logger without ever logging a URL, article title or upstream body.
+  logEnrichmentWarning = (warning) =>
+    app.log.warn({ ...warning }, 'enrichment provider unavailable');
   // `headersTimeout` is a Node http.Server property (Fastify does not accept it in
   // its options). 10 s bounds Slowloris header dribbling (SECURITY §7.5); Node
   // requires it to be <= requestTimeout when both are non-zero.

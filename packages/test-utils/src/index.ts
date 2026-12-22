@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { DEFAULT_ANALYSIS_WINDOW_SECONDS, type AppConfig } from '@berrydisco/config';
+import { DEFAULT_ANALYSIS_WINDOW_SECONDS, DEFAULT_ENRICHMENT_CONTACT, type AppConfig } from '@berrydisco/config';
 import { createSql, migrate, type Sql } from '@berrydisco/db';
 import { ensureAdminUser } from '@berrydisco/auth';
 
@@ -56,8 +56,8 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     METRICS_ENABLED: false,
     METRICS_TOKEN: undefined,
     CRASH_REPORTING_URL: undefined,
-    ENABLE_ENRICHMENT: false,
-    ENRICHMENT_CONTACT: '',
+    ENABLE_ENRICHMENT: true,
+    ENRICHMENT_CONTACT: DEFAULT_ENRICHMENT_CONTACT,
     dataDir,
     allowedCodecs: ['flac', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'aiff'],
     corsOrigins: [],
@@ -68,8 +68,8 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     analysisWindowSeconds: DEFAULT_ANALYSIS_WINDOW_SECONDS,
     transcodeCacheMaxBytes: 4096 * 1024 * 1024,
     isProduction: false,
-    enableEnrichment: false,
-    enrichmentContact: '',
+    enableEnrichment: true,
+    enrichmentContact: DEFAULT_ENRICHMENT_CONTACT,
     ...overrides,
   };
   // Mirror `effectiveAllowedCodecs()` in packages/config: a test that turns the cache on also
@@ -94,6 +94,7 @@ export async function openTestDatabase(url = TEST_DATABASE_URL): Promise<Sql> {
 }
 
 const MUTABLE_TABLES = [
+  'metadata_enrichment_attempts',
   'metadata_enrichments',
   'playlist_items',
   'playlists',

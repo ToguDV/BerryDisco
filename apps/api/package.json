@@ -12,6 +12,7 @@
     "@berrydisco/config": "workspace:*",
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/db": "workspace:*",
+    "@berrydisco/enrichment": "workspace:*",
     "@berrydisco/fs": "workspace:*",
     "@fastify/cors": "^11.2.0",
     "@fastify/multipart": "^9.3.0",
