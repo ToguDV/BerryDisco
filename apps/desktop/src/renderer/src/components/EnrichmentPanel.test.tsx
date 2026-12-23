@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AlbumEnrichment,
@@ -56,6 +56,12 @@ beforeEach(() => {
   api.request.mockReset();
 });
 
+function fact(label: string): HTMLElement {
+  const container = screen.getByText(label).closest('.metadata-fact');
+  if (!(container instanceof HTMLElement)) throw new Error(`Missing metadata fact: ${label}`);
+  return container;
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -79,7 +85,9 @@ describe('EnrichmentPanel', () => {
     expect(screen.getByText('Begin')).toBeTruthy();
     expect(screen.getByText('1971-08-18')).toBeTruthy();
     expect(screen.getByText('Tags')).toBeTruthy();
-    expect(screen.getByText('ambient, electronic, idm')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('ambient')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('electronic')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('idm')).toBeTruthy();
     expect(screen.queryByText('End')).toBeNull();
     expect(screen.queryByText('Description')).toBeNull();
     expect(screen.queryByText('Aliases')).toBeNull();
@@ -119,9 +127,11 @@ describe('EnrichmentPanel', () => {
     expect(
       screen.getByText('Richard David James is an English electronic musician.'),
     ).toBeTruthy();
-    expect(screen.getByText('AFX, Richard D. James')).toBeTruthy();
-    expect(screen.getByText('ambient, idm')).toBeTruthy();
-    expect(screen.getByText('Richard D. James')).toBeTruthy();
+    expect(within(fact('Aliases')).getByText('AFX')).toBeTruthy();
+    expect(within(fact('Aliases')).getByText('Richard D. James')).toBeTruthy();
+    expect(within(fact('Genres')).getByText('ambient')).toBeTruthy();
+    expect(within(fact('Genres')).getByText('idm')).toBeTruthy();
+    expect(within(fact('Members')).getByText('Richard D. James')).toBeTruthy();
     expect(screen.getByText('Links')).toBeTruthy();
     const links = screen.getAllByRole('link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
@@ -145,7 +155,8 @@ describe('EnrichmentPanel', () => {
     expect(screen.getByText('Secondary types')).toBeTruthy();
     expect(screen.getByText('Compilation')).toBeTruthy();
     expect(screen.getByText('Tags')).toBeTruthy();
-    expect(screen.getByText('ambient, electronic')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('ambient')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('electronic')).toBeTruthy();
     expect(screen.getByText('Artist credit')).toBeTruthy();
     expect(screen.getByText('Aphex Twin')).toBeTruthy();
   });
@@ -163,7 +174,8 @@ describe('EnrichmentPanel', () => {
       />,
     );
     expect(screen.getByText('Genres')).toBeTruthy();
-    expect(screen.getByText('ambient, idm')).toBeTruthy();
+    expect(within(fact('Genres')).getByText('ambient')).toBeTruthy();
+    expect(within(fact('Genres')).getByText('idm')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'discogs' }).getAttribute('href')).toBe(
       'https://www.discogs.com/master/1',
     );
@@ -178,7 +190,8 @@ describe('EnrichmentPanel', () => {
       />,
     );
     expect(screen.getByText('Genres')).toBeTruthy();
-    expect(screen.getByText('ambient, idm')).toBeTruthy();
+    expect(within(fact('Genres')).getByText('ambient')).toBeTruthy();
+    expect(within(fact('Genres')).getByText('idm')).toBeTruthy();
   });
 
   it('renders track facts with formatted length and ISRCs', () => {
@@ -193,7 +206,8 @@ describe('EnrichmentPanel', () => {
     expect(screen.getByText('ISRCs')).toBeTruthy();
     expect(screen.getByText('GBBPJ9200001')).toBeTruthy();
     expect(screen.getByText('Tags')).toBeTruthy();
-    expect(screen.getByText('ambient, electronic')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('ambient')).toBeTruthy();
+    expect(within(fact('Tags')).getByText('electronic')).toBeTruthy();
     expect(screen.getByText('Artist credit')).toBeTruthy();
     expect(screen.getByText('Aphex Twin')).toBeTruthy();
   });

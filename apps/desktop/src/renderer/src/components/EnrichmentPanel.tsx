@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import type {
   AlbumEnrichment,
   ArtistEnrichment,
@@ -9,7 +10,7 @@ import { request } from '../lib/api';
 import { errorMessage, failureCode } from '../lib/errors';
 import { formatCount, formatDuration } from '../lib/format';
 import { isAllowedEnrichmentLinkUrl } from '../../../shared/external-links.js';
-import { Button, ErrorBanner, SkeletonRows } from './ui';
+import { Badge, Button, ErrorBanner, SkeletonRows, cx } from './ui';
 
 interface EnrichmentPanelProps {
   entityType: 'artist' | 'album' | 'track';
@@ -25,24 +26,33 @@ export interface EnrichmentFactLink {
 
 export interface EnrichmentFact {
   label: string;
-  value: string;
+  kind: 'text' | 'list' | 'links';
+  value?: string;
+  values?: string[];
   links?: EnrichmentFactLink[];
+  numeric?: boolean;
 }
 
-function pushFact(facts: EnrichmentFact[], label: string, value: unknown): void {
-  if (value === null || value === undefined) return;
-  let text: string;
-  if (Array.isArray(value)) {
-    text = value
-      .filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
-      .join(', ');
-  } else if (typeof value === 'string') {
-    text = value.trim();
-  } else {
-    return;
-  }
+function pushTextFact(
+  facts: EnrichmentFact[],
+  label: string,
+  value: unknown,
+  numeric = false,
+): void {
+  if (typeof value !== 'string') return;
+  const text = value.trim();
   if (!text) return;
-  facts.push({ label, value: text });
+  facts.push({ label, kind: 'text', value: text, numeric });
+}
+
+function pushListFact(facts: EnrichmentFact[], label: string, value: unknown): void {
+  if (!Array.isArray(value)) return;
+  const values = value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (values.length === 0) return;
+  facts.push({ label, kind: 'list', values });
 }
 
 function safeHttpUrl(value: unknown): string | null {
@@ -76,25 +86,24 @@ function safeLinks(value: unknown): EnrichmentFactLink[] {
 function pushLinksFact(facts: EnrichmentFact[], links: unknown): void {
   const safe = safeLinks(links);
   if (safe.length === 0) return;
-  facts.push({ label: 'Links', value: '', links: safe });
+  facts.push({ label: 'Links', kind: 'links', links: safe });
 }
 
 function artistFacts(enrichment: ArtistEnrichment): EnrichmentFact[] {
   const facts: EnrichmentFact[] = [];
-  pushFact(facts, 'Type', enrichment.type);
-  pushFact(facts, 'Area', enrichment.area);
-  pushFact(facts, 'Begin', enrichment.beginDate);
-  pushFact(facts, 'End', enrichment.endDate);
-  pushFact(facts, 'Description', enrichment.description);
-  pushFact(facts, 'Aliases', enrichment.aliases);
-  pushFact(facts, 'Genres', enrichment.genres);
-  pushFact(facts, 'Members', enrichment.members);
+  pushTextFact(facts, 'Type', enrichment.type);
+  pushTextFact(facts, 'Area', enrichment.area);
+  pushTextFact(facts, 'Begin', enrichment.beginDate);
+  pushTextFact(facts, 'End', enrichment.endDate);
+  pushListFact(facts, 'Aliases', enrichment.aliases);
+  pushListFact(facts, 'Genres', enrichment.genres);
+  pushListFact(facts, 'Members', enrichment.members);
   if (enrichment.popularity) {
     const { fans, albums } = enrichment.popularity;
-    pushFact(facts, 'Fans', typeof fans === 'number' ? formatCount(fans) : null);
-    pushFact(facts, 'Albums', typeof albums === 'number' ? formatCount(albums) : null);
+    pushTextFact(facts, 'Fans', typeof fans === 'number' ? formatCount(fans) : null, true);
+    pushTextFact(facts, 'Albums', typeof albums === 'number' ? formatCount(albums) : null, true);
   }
-  pushFact(facts, 'Tags', enrichment.tags);
+  pushListFact(facts, 'Tags', enrichment.tags);
   const links = safeLinks(enrichment.links);
   const wikipediaUrl = safeHttpUrl(enrichment.wikipediaUrl);
   if (
@@ -109,29 +118,41 @@ function artistFacts(enrichment: ArtistEnrichment): EnrichmentFact[] {
 
 function albumFacts(enrichment: AlbumEnrichment): EnrichmentFact[] {
   const facts: EnrichmentFact[] = [];
-  pushFact(facts, 'First release', enrichment.firstReleaseDate);
-  pushFact(facts, 'Type', enrichment.primaryType);
-  pushFact(facts, 'Secondary types', enrichment.secondaryTypes);
-  pushFact(facts, 'Genres', enrichment.genres);
-  pushFact(facts, 'Tags', enrichment.tags);
-  pushFact(facts, 'Artist credit', enrichment.artistCredit);
+  pushTextFact(facts, 'First release', enrichment.firstReleaseDate);
+  pushTextFact(facts, 'Type', enrichment.primaryType);
+  pushListFact(facts, 'Secondary types', enrichment.secondaryTypes);
+  pushListFact(facts, 'Genres', enrichment.genres);
+  pushListFact(facts, 'Tags', enrichment.tags);
+  pushTextFact(facts, 'Artist credit', enrichment.artistCredit);
   pushLinksFact(facts, enrichment.links);
   return facts;
 }
 
 function trackFacts(enrichment: TrackEnrichment): EnrichmentFact[] {
   const facts: EnrichmentFact[] = [];
-  pushFact(facts, 'First release', enrichment.firstReleaseDate);
-  pushFact(
+  pushTextFact(facts, 'First release', enrichment.firstReleaseDate);
+  pushTextFact(
     facts,
     'Length',
     typeof enrichment.lengthMs === 'number' ? formatDuration(enrichment.lengthMs) : null,
+    true,
   );
-  pushFact(facts, 'ISRCs', enrichment.isrcs);
-  pushFact(facts, 'Genres', enrichment.genres);
-  pushFact(facts, 'Tags', enrichment.tags);
-  pushFact(facts, 'Artist credit', enrichment.artistCredit);
+  pushListFact(facts, 'ISRCs', enrichment.isrcs);
+  pushListFact(facts, 'Genres', enrichment.genres);
+  pushListFact(facts, 'Tags', enrichment.tags);
+  pushTextFact(facts, 'Artist credit', enrichment.artistCredit);
   return facts;
+}
+
+function enrichmentDescription(
+  entityType: EnrichmentPanelProps['entityType'],
+  enrichment: MetadataEnrichment,
+): string | null {
+  if (entityType !== 'artist') return null;
+  const description = (enrichment as ArtistEnrichment).description;
+  if (typeof description !== 'string') return null;
+  const text = description.trim();
+  return text.length > 0 ? text : null;
 }
 
 export function enrichmentFacts(
@@ -217,6 +238,7 @@ export function EnrichmentPanel({
   };
 
   const facts = displayed ? enrichmentFacts(entityType, displayed) : [];
+  const description = displayed ? enrichmentDescription(entityType, displayed) : null;
 
   return (
     <section className="section">
@@ -229,30 +251,48 @@ export function EnrichmentPanel({
         ) : null}
       </div>
       {error ? <ErrorBanner message={error} /> : null}
-      {displayed && facts.length > 0 ? (
-        <ul className="stat-list">
-          {facts.map((fact) => (
-            <li key={fact.label} className="stat-row">
-              <span className="stat-main">
-                <span className="t-body-md">{fact.label}</span>
-              </span>
-              {fact.links ? (
-                <span className="t-body-md enrichment-value enrichment-links">
-                  {fact.links.map((link, index) => (
-                    <span key={`${link.type}:${link.url}`}>
-                      {index > 0 ? ', ' : null}
-                      <a className="link-button" href={link.url}>
-                        {link.type}
-                      </a>
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                <span className="t-body-md enrichment-value">{fact.value}</span>
-              )}
-            </li>
-          ))}
-        </ul>
+      {displayed && (description !== null || facts.length > 0) ? (
+        <div className="metadata-card">
+          {description !== null ? (
+            <p className="t-body-sm metadata-description">{description}</p>
+          ) : null}
+          {facts.length > 0 ? (
+            <dl className="metadata-grid">
+              {facts.map((fact) => (
+                <div
+                  key={fact.label}
+                  className={cx('metadata-fact', fact.kind !== 'text' && 'metadata-fact-wide')}
+                >
+                  <dt className="t-label-xs metadata-label">{fact.label}</dt>
+                  <dd className="metadata-value">
+                    {fact.kind === 'links' && fact.links ? (
+                      <span className="metadata-links">
+                        {fact.links.map((link, index) => (
+                          <a
+                            key={`${link.type}:${link.url}:${index}`}
+                            className="t-label-md metadata-link"
+                            href={link.url}
+                          >
+                            {link.type}
+                            <ExternalLink className="icon-sm" aria-hidden />
+                          </a>
+                        ))}
+                      </span>
+                    ) : fact.kind === 'list' && fact.values ? (
+                      <span className="metadata-chips">
+                        {fact.values.map((entry, index) => (
+                          <Badge key={`${entry}:${index}`}>{entry}</Badge>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className={fact.numeric ? 't-numeric-md' : 't-body-sm'}>{fact.value}</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
       ) : !displayed ? (
         <SkeletonRows count={1} />
       ) : null}
