@@ -10,6 +10,15 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **Metadata panel presentation on Album, Artist and Track detail.** The enrichment facts no
+  longer reuse the plain stats list (`.stat-list` / `.stat-row`): they sit in a `.metadata-card`
+  (`surface.default`, hairline border, `radius.md`) with a responsive fact grid whose terms are
+  `label-xs` labels over `body-sm` values, numeric facts in `numeric-md`, list facts (tags,
+  genres, aliases, members, ISRCs) as wrapped neutral chips, safe external links as
+  `.metadata-link` pills with an `aria-hidden` `ExternalLink` glyph, and the artist biography as
+  a `body-sm` paragraph above the grid. Fact content, gates, error lines and refresh behaviour
+  are unchanged; no token was added (`design/DESIGN_SYSTEM.md` §7.17).
+
 - **MusicBrainz metadata enrichment is enabled by default (ADR-0026, amending ADR-0024 and
   ADR-0006).** `ENABLE_ENRICHMENT` now defaults to `true`: a stock server advertises
   `enrichment.musicbrainz`, reports `features.externalEnrichment: true`, serves the three
