@@ -9,8 +9,8 @@
   },
   "dependencies": {
     "@berrydisco/contracts": "workspace:*",
-    "postgres": "^3.4.7",
+    "postgres": "^3.4.11",
     "dotenv": "^17.2.2",
-    "pg-boss": "^12.5.1"
+    "pg-boss": "^12.43.0"
   }
 }
