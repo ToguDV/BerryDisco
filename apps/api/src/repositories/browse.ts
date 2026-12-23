@@ -13,7 +13,7 @@ import { errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
 import { joinFragments } from '../lib/sql.js';
 import { requiredIso } from '../lib/time.js';
-import { decodeStoredEnrichment } from './enrichment.js';
+import { decodeStoredEnrichment } from '@berrydisco/enrichment';
 
 type Fragment = SqlFragment;
 

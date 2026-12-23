@@ -625,18 +625,26 @@ custom dropdown; restyle the options' type or add a second chevron.
 Shown on Album, Artist and Track detail only when both the `enrichment.musicbrainz`
 capability and `features.externalEnrichment: true` are present. Anatomy: a `.section` with
 `.section-head` — heading `Metadata` (`title-sm`) and one secondary button labelled
-`Fetch from MusicBrainz` (no cached row) or `Refresh from MusicBrainz` (cached row) · an optional
-one-line `ErrorBanner` · a fact list reusing `.stat-list` / `.stat-row`: label (`body-md`) on the
-left and value (`body-md`, `.enrichment-value`, right-aligned, `overflow-wrap: anywhere`) on the
-right. Null and empty facts are omitted; tags and ISRCs join with `, `; track length formats as a
-duration; there are no external links. States: never fetched (button + no list), cached (facts +
-`Refresh from MusicBrainz`), loading (button spinner, `aria-busy`), error (one line —
-`No MusicBrainz match was found.` on `not_found`, `MusicBrainz did not answer.` on
+`Refresh metadata` (cached row only; no button while missing) · an optional one-line
+`ErrorBanner` · a fact list reusing `.stat-list` / `.stat-row`: label (`body-md`) on the left and
+value (`body-md`, `.enrichment-value`, right-aligned, `overflow-wrap: anywhere`) on the right.
+Null and empty facts are omitted; tags, ISRCs, aliases, genres and members join with `, `; fans
+and albums format with thousands separators; track length formats as a duration. Artist facts
+also show `Description` and, when the fallback provider supplies them, `Fans` and `Albums`, and a
+`Links` row renders the safe external links as `.link-button` anchors (the Wikipedia link is the
+CC BY-SA attribution, visible as a link, never helper prose); album and track facts show `Genres`
+and album `Links` when present. Artist detail shows the cached photo (Deezer or Wikimedia) in
+`.artist-glyph` through the authenticated media proxy when `enrichment.image` exists, with the
+existing monogram fallback on absence or load failure; album detail shows the cached external
+cover when no embedded cover exists. States: never fetched (compact skeleton, no button), cached
+(facts + `Refresh metadata`), loading (button spinner, `aria-busy`), error (one line —
+`No metadata match was found.` on `not_found`, `Metadata provider did not answer.` on
 `service_unavailable`, the shared UI line otherwise), absent (capability or feature flag missing).
 The panel is keyed by entity id at both call sites (`ArtistPage`, `AlbumPage`): an entity change
 resets facts, error and busy state, and an in-flight success or error from the previous entity is
 ignored (request sequence plus mounted/entity guard).
-No new tokens: the panel uses the existing section, stat-list, button and error-banner tokens.
+No new tokens: the panel uses the existing section, stat-list, button, link-button, error-banner
+and artist-glyph tokens.
 
 ### 7.18 Pattern playlist dialog
 

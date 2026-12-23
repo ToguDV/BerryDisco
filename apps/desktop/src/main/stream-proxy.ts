@@ -41,11 +41,11 @@ export async function startStreamProxy(api: ApiClient, logger: Logger = defaultL
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (!url.pathname.startsWith(prefix)) return notFound(res);
       const rest = url.pathname.slice(prefix.length);
-      const match = /^(stream|cover)\/([^/]+)$/.exec(rest);
+      const match = /^(stream|cover|artist-image|album-cover)\/([^/]+)$/.exec(rest);
       if (!match) return notFound(res);
       const kind = match[1];
-      const trackId = match[2];
-      if (!trackId || !UUID_RE.test(trackId)) return notFound(res);
+      const mediaId = match[2];
+      if (!mediaId || !UUID_RE.test(mediaId)) return notFound(res);
       if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);
 
       const headers: Record<string, string> = {};
@@ -55,8 +55,16 @@ export async function startStreamProxy(api: ApiClient, logger: Logger = defaultL
       if (typeof inm === 'string') headers['if-none-match'] = inm;
 
       const upstream = await api.fetchMedia(
-        kind === 'stream' ? (req.method === 'HEAD' ? 'headTrackStream' : 'streamTrack') : 'getTrackCover',
-        trackId,
+        kind === 'stream'
+          ? req.method === 'HEAD'
+            ? 'headTrackStream'
+            : 'streamTrack'
+          : kind === 'cover'
+            ? 'getTrackCover'
+            : kind === 'album-cover'
+              ? 'getAlbumCover'
+              : 'getArtistImage',
+        mediaId,
         headers,
         req.method,
       );
@@ -78,7 +86,7 @@ export async function startStreamProxy(api: ApiClient, logger: Logger = defaultL
       stream.on('error', (error: unknown) => {
         // A body that breaks mid-stream used to be a silent truncated response: the renderer's
         // player showed a stall with nothing in the log to say why.
-        logger.warn('stream.body.failed', { kind, trackId, status, err: error });
+        logger.warn('stream.body.failed', { kind, trackId: mediaId, status, err: error });
         if (!res.headersSent) res.writeHead(502);
         res.end();
       });

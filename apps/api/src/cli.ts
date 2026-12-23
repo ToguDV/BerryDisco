@@ -142,7 +142,7 @@ program
       throw new Error('--path must stay inside data/library');
     }
     const boss = await startBoss(config.DATABASE_URL, undefined, {
-      queues: enabledQueues(config.TRANSCODE_ENABLED),
+      queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment),
     });
     try {
       const jobId = await boss.send(QUEUES.importScan, { scanRoot: target }, { retryLimit: 1 });
@@ -159,7 +159,7 @@ program
     const config = loadConfig();
     assertCliEnabled(config.BERRYDISCO_CLI_DISABLED);
     const boss = await startBoss(config.DATABASE_URL, undefined, {
-      queues: enabledQueues(config.TRANSCODE_ENABLED),
+      queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment),
     });
     try {
       const jobId = await boss.send(QUEUES.libraryGc, {}, { retryLimit: 1 });

@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import type { EnqueueFn } from '../src/context.js';
-import type { Enricher } from '../src/lib/enrichment.js';
+import type { Enricher } from '@berrydisco/enrichment';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
 import { organiseLibrary } from '../../worker/src/organise.js';
 import { writeTrackTags } from '../../worker/src/tag-write.js';

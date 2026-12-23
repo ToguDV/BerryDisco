@@ -111,6 +111,10 @@ describe('import.scan ANALYZE (A16)', () => {
           ${sql.json({ source: 'musicbrainz' })}
         )
       `;
+      await sql`
+        INSERT INTO metadata_enrichment_attempts (entity_type, entity_id, outcome)
+        VALUES (${entityType}, ${entityId}, 'not_found')
+      `;
     }
 
     await rm(join(ctx.libraryRoot, AUDIO));
@@ -123,6 +127,10 @@ describe('import.scan ANALYZE (A16)', () => {
       SELECT entity_type, entity_id FROM metadata_enrichments
     `;
     expect(remaining).toEqual([{ entity_type: 'artist', entity_id: artistId }]);
+    const remainingAttempts = await sql<{ entity_type: string; entity_id: string }[]>`
+      SELECT entity_type, entity_id FROM metadata_enrichment_attempts
+    `;
+    expect(remainingAttempts).toEqual([{ entity_type: 'artist', entity_id: artistId }]);
     expect((await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM albums`)[0]!.count).toBe(0);
   });
 });

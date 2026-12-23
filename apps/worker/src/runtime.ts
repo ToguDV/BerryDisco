@@ -5,6 +5,7 @@
 import { JOB_RETRY_LIMIT, QUEUES } from '@berrydisco/db';
 import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
+import { enqueueMissingEnrichments, processEnrichmentJob, type EnrichmentJobData } from './enrichment.js';
 import { analyzeTrack, enqueueMissingFeatures } from './features/analyze.js';
 import { runGc } from './gc.js';
 import { analyzeImportedTables, importUpload, scanLibrary, type WorkerContext } from './import.js';
@@ -43,6 +44,10 @@ export async function registerQueues(
   const logger = ctx.logger;
   const effective = importConcurrency(requestedConcurrency);
 
+  const sweepEnrichments = async (): Promise<void> => {
+    await sweepMissingEnrichments(boss, ctx);
+  };
+
   const imports = createBatchHandler<ImportJobData>({
     queue: QUEUES.importUpload,
     concurrency: effective,
@@ -57,6 +62,7 @@ export async function registerQueues(
         JOB_RETRY_LIMIT,
         job.id,
       );
+      await sweepEnrichments();
     },
   });
 
@@ -70,6 +76,7 @@ export async function registerQueues(
     for (const job of jobs) {
       logger.info({ jobId: job.id }, 'import.scan');
       const result = await scanLibrary(ctx, job.data.scanRoot ?? ctx.libraryRoot);
+      await sweepEnrichments();
       logger.info({ jobId: job.id, ...result }, 'import.scan finished');
     }
   });
@@ -126,8 +133,36 @@ export async function registerQueues(
       await enqueueMissingFeatures(boss, ctx).catch((error: unknown) => {
         logger.warn({ err: error }, 'features backfill sweep failed');
       });
+      // Existing libraries get their metadata backfilled automatically on the next GC as well
+      // as at worker boot (ADR-0027).
+      await sweepEnrichments();
     }
   });
+
+  // Automatic metadata enrichment (ADR-0027): only registered while ENABLE_ENRICHMENT is on
+  // (default). One job at a time because the shared guarded client is rate-limited to 1 req/s;
+  // the handler itself is idempotent and the sweep re-sends anything still missing.
+  if (ctx.config.enableEnrichment) {
+    await boss.work<EnrichmentJobData>(
+      QUEUES.enrichmentFetch,
+      { batchSize: 1 },
+      async (jobs) => {
+        for (const job of jobs) {
+          const outcome = await processEnrichmentJob(ctx, job.data);
+          logger.info(
+            {
+              jobId: job.id,
+              entityType: job.data.entityType,
+              entityId: job.data.entityId,
+              retryCount: job.retryCount,
+              outcome,
+            },
+            'enrichment.fetch',
+          );
+        }
+      },
+    );
+  }
 
   // Transcode is opt-in (ADR-0021). Registering the consumer only when the operator enabled the
   // cache means a disabled worker does not poll a queue nothing enqueues, and a job left over from
@@ -155,6 +190,42 @@ export async function registerQueues(
     importConcurrency: effective,
     requestedConcurrency,
   };
+}
+
+/**
+ * Runs the background enrichment backfill sweep when metadata enrichment is enabled (ADR-0027).
+ * Shared by worker boot and the import/scan/GC handlers so every entry point sweeps the same way;
+ * a sweep failure is logged and never fails the job that triggered it.
+ */
+export async function sweepMissingEnrichments(boss: PgBoss, ctx: WorkerContext): Promise<void> {
+  if (!ctx.config.enableEnrichment) return;
+  await enqueueMissingEnrichments(boss, ctx).catch((error: unknown) => {
+    ctx.logger.warn({ err: error }, 'enrichment backfill sweep failed');
+  });
+}
+
+export interface EnrichmentSweepTimer {
+  /** Interval the periodic sweep runs on, in milliseconds. */
+  readonly intervalMs: number;
+  stop: () => void;
+}
+
+/**
+ * Periodic retry sweep (ADR-0027): MusicBrainz can answer 503 globally for minutes, so a boot-only
+ * or post-import sweep would leave the library stale until the six-hourly GC. Fifteen minutes is
+ * the same bound as the `unavailable` attempt window; cached rows and fresh attempts make the
+ * sweep a no-op when nothing is due.
+ */
+export const ENRICHMENT_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+
+export function startEnrichmentSweep(
+  boss: PgBoss,
+  ctx: WorkerContext,
+  intervalMs: number = ENRICHMENT_SWEEP_INTERVAL_MS,
+): EnrichmentSweepTimer {
+  const timer = setInterval(() => void sweepMissingEnrichments(boss, ctx), intervalMs);
+  timer.unref?.();
+  return { intervalMs, stop: () => clearInterval(timer) };
 }
 
 /**

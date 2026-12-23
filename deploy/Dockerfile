@@ -21,6 +21,7 @@ COPY packages/auth/package.json packages/auth/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
+COPY packages/enrichment/package.json packages/enrichment/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/fs/package.json packages/fs/
 COPY packages/test-utils/package.json packages/test-utils/
@@ -49,6 +50,7 @@ COPY packages/auth/package.json packages/auth/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
+COPY packages/enrichment/package.json packages/enrichment/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/fs/package.json packages/fs/
 COPY packages/test-utils/package.json packages/test-utils/

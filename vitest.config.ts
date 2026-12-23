@@ -13,6 +13,7 @@ export default defineConfig({
       '@berrydisco/fs': `${root}packages/fs/src/index.ts`,
       '@berrydisco/test-utils': `${root}packages/test-utils/src/index.ts`,
       '@berrydisco/redact': `${root}packages/redact/src/index.ts`,
+      '@berrydisco/enrichment': `${root}packages/enrichment/src/index.ts`,
     },
   },
   test: {

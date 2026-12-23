@@ -8,7 +8,108 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+### Changed
+
+- **MusicBrainz metadata enrichment is enabled by default (ADR-0026, amending ADR-0024 and
+  ADR-0006).** `ENABLE_ENRICHMENT` now defaults to `true`: a stock server advertises
+  `enrichment.musicbrainz`, reports `features.externalEnrichment: true`, serves the three
+  `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich` and
+  `POST /tracks/{trackId}/enrich` routes, and the desktop detail screens show the Metadata panel.
+  `ENRICHMENT_CONTACT` defaults to the project URL `https://github.com/ToguDV/BerryDisco`
+  (`DEFAULT_ENRICHMENT_CONTACT`) when unset, empty or blank; an explicit contact is still validated
+  (non-placeholder, single-line printable ASCII, ≤200 characters after trim).
+  `ENABLE_ENRICHMENT=false` restores the disabled server (capability absent,
+  `features.externalEnrichment: false`, routes 404 `not_found` with
+  `details.reason: enrichment_disabled` before spending quota). Every other ADR-0024 rule is
+  superseded by ADR-0027: stored names only, guarded outbound client (§6.6), cached in
+  `metadata_enrichments`, no lookup in the import transaction, shared 10/min per-account bucket.
+
 ### Added
+
+- **Fallback metadata enrichment from Deezer and Wikipedia/Wikidata (ADR-0029, amending ADR-0024,
+  ADR-0027 and ADR-0028).** When MusicBrainz has no match or is unavailable, the enricher falls
+  back to the public Deezer API for artist, album and track facts, artist photos (`picture_xl`),
+  album covers (`cover_xl`) and popularity (`nb_fan`/`nb_album`), and to English/Spanish
+  Wikipedia search plus Wikidata for biographies; a successful MusicBrainz row is augmented
+  best-effort with the Deezer photo, popularity, id and album cover. Fallback results require an
+  exact normalised name/title match (homonyms and fuzzy matches rejected) and record their
+  provenance (`source: musicbrainz | deezer`, nullable `musicbrainzId`, optional `deezerId`,
+  `descriptionSource`, `popularity`, `image.source`, `AlbumEnrichment.cover`). Additive migration
+  `0012_enrichment_fallback_sources.sql` widens the source check and makes `musicbrainz_id`
+  nullable. `ENRICHMENT_ALLOWED_HOSTS` adds exact hosts `api.deezer.com`,
+  `cdn-images.dzcdn.net` and `es.wikipedia.org` under the same guard and 1 req/s limiter. Album
+  covers are stored content-addressed under `derived/enrichment/album/`, pruned by `library.gc`
+  (`orphanEnrichmentImages`), and served by the new authenticated `GET /albums/{albumId}/cover`
+  (`getAlbumCover`, 304/404 `no_cover`, shared 600/min bucket); the desktop album detail uses it
+  when no embedded cover exists. `ArtistEnrichment`, `AlbumEnrichment` and `TrackEnrichment`
+  accept `deezer` as `source`; the Metadata panel shows `Fans`/`Albums` and uses the generic
+  `Refresh metadata` action and `No metadata match was found.` / `Metadata provider did not
+  answer.` error lines. iTunes Search, TheAudioDB, Last.fm, Spotify and Cover Art Archive were
+  rejected (variable artwork hosts, unstable public key, required credentials/caching limits or
+  redirects outside the allow-list). Tests: `packages/enrichment/src/deezer.test.ts`,
+  `packages/enrichment/src/fallback.test.ts`,
+  `apps/api/test/integration/album-cover.test.ts`,
+  `apps/worker/test/integration/enrichment.test.ts`,
+  `apps/api/test/security/enrichment-ssrf.test.ts`,
+  `apps/desktop/src/renderer/src/components/EnrichmentPanel.test.tsx`,
+  `apps/desktop/src/renderer/src/components/Artwork.test.tsx` and
+  `apps/desktop/src/main/stream-proxy.test.ts`.
+
+- **Artist biographies, photos and open artist metadata (ADR-0028, amending ADR-0006, ADR-0024 and
+  ADR-0027).** The existing automatic artist enrichment lookup now also requests MusicBrainz
+  `genres`, `aliases`, `url-rels` and `artist-rels` and, when an English Wikipedia link is present,
+  fetches the English Wikipedia REST summary (`description`, sanitised plain text capped at 1200
+  chars; `wikipediaUrl`) and a Wikimedia thumbnail (preferred over the original) through the same
+  guarded client. `ArtistEnrichment` gains optional `description`, `wikipediaUrl`, `aliases`,
+  `genres`, `members`, `links` (closed MusicBrainz type map, absolute `http:`/`https:` URLs without
+  credentials, ≤10, never fetched) and `image` (`contentType` + `sha256`); `AlbumEnrichment` gains
+  optional `genres` and release-group `links`, `TrackEnrichment` gains optional `genres`. New fields
+  are optional so pre-ADR-0028 rows still decode. `ENRICHMENT_ALLOWED_HOSTS` adds exact hosts
+  `en.wikipedia.org` and `upload.wikimedia.org` (keeping `coverartarchive.org` listed; no Cover Art
+  Archive image is downloaded because its redirects leave the exact allow-list). The client gains
+  `fetchBytes(url, { maxBytes })` (2 MiB image cap); images must be exact
+  `image/jpeg`/`image/png`/`image/webp` matching magic bytes, are stored atomically under
+  `derived/enrichment/artist/<sha256>.<ext>`, and `library.gc` prunes unreferenced files
+  (`GcResult.orphanEnrichmentImages`). Wikipedia failures are best-effort and log only stable
+  identifiers (`entityType`, `stage`, `reason`); extract sanitising strips Unicode control and
+  format characters and bounds raw input, stored payloads are re-sanitised on read, image links
+  reject non-default ports, and GC also prunes stale `.part-` image files. New authenticated route
+  `GET /artists/{artistId}/image` (`getArtistImage`) serves cached bytes with `ETag`,
+  `If-None-Match` → 304, `Cache-Control: private, max-age=86400` and 404 `details.reason: no_image`,
+  sharing the cover-art 600/min per-account bucket. The desktop loads the photo through the
+  loopback media proxy with a monogram fallback and shows description, aliases, genres, members and
+  safe links in the Metadata facts (links open through the preload/main external-link path, whose
+  allow-list adds the curated enrichment hosts). Spotify Web API was rejected (credentials are user
+  configuration; terms restrict caching/redistribution). Tests: `packages/enrichment/src/image.test.ts`,
+  `packages/enrichment/src/musicbrainz.test.ts`, `apps/worker/test/integration/enrichment.test.ts`,
+  `apps/api/test/integration/artist-image.test.ts`,
+  `apps/api/test/security/enrichment-ssrf.test.ts`,
+  `apps/desktop/src/renderer/src/components/EnrichmentPanel.test.tsx`,
+  `apps/desktop/src/renderer/src/components/Artwork.test.tsx` and
+  `apps/desktop/src/shared/external-links.test.ts`.
+
+- **Automatic background metadata enrichment (ADR-0027, amending ADR-0024, ADR-0026 and
+  ADR-0006).** The worker now backfills `metadata_enrichments` with no user action and no required
+  configuration while `ENABLE_ENRICHMENT=true` (default): new low-priority pg-boss queue
+  `enrichment.fetch` (`batchSize: 1`, priority -1), swept at worker boot, after every
+  `import.upload` and `import.scan`, after `library.gc` and on a 15-minute retry timer; only stored names are sent through
+  the shared guarded MusicBrainz client, cached in `metadata_enrichments`, display-only, never
+  modifying files/tags and never downloading Cover Art Archive images. The shared client,
+  mappers, rate limiter and repository helpers moved to the new workspace package
+  `packages/enrichment` (used by both API and worker; deployed in the image). Additive migration
+  `0011_metadata_enrichment_attempts.sql` adds `metadata_enrichment_attempts` (`not_found`
+  suppressed for 30 days, `unavailable` for 15 minutes; cleared on success/deletion/rescan/GC; the
+  worker records `unavailable` and throws for pg-boss retry, records `not_found` and completes).
+  `ENABLE_ENRICHMENT=false` registers/sweeps/enqueues nothing. The three `POST
+  /artists|albums|tracks/{id}/enrich` routes remain as manual refresh; the desktop Metadata
+  section no longer requires a fetch click (compact empty state, `Refresh from MusicBrainz` only
+  when facts exist) and detail queries poll every 5 s while `enrichment` is null under the
+  capability/feature gate, for at most a 60 s window per detail view. Rate limiting is per
+  process: API manual refresh and worker each serialize at 1 req/s (≤2 req/s combined worst
+  case), an accepted limitation of the single-API/single-worker compose topology (revisit for
+  multi-process deployments). Stored enrichment payloads are re-sanitised on read (unknown keys
+  and wrong-typed fields dropped) and failed-lookup attempts lock the entity row so a
+  concurrent delete cannot leave orphan attempt rows.
 
 - **Opt-in MusicBrainz metadata enrichment (ADR-0024).** The server gains an explicit per-entity
   enrichment action, off by default: `ENABLE_ENRICHMENT=false` omits the `enrichment.musicbrainz`
@@ -212,6 +313,33 @@ are met (first `1.0.0`).
   (the E2E seam from ADR-0020, overridable with `BERRYDISCO_DEV_STATE`), so the dev profile is
   throwaway and the release profile is untouched ([`CONTRIBUTING.md`](CONTRIBUTING.md),
   [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md) §2).
+
+### Fixed
+
+- **Enrichment survives transient MusicBrainz 503s (ADR-0027/0028 follow-up).** MusicBrainz
+  intermittently answers `503` ("web server is busy") from its public load balancers; the guarded
+  client now retries transient `429/500/502/503/504` responses up to 4 attempts with exponential
+  backoff (1 s, 2 s, 4 s) increased to `Retry-After` when present, each through the same
+  per-process 1 req/s limiter, and still maps a persistent failure to `http_error` without
+  leaking the body. A 15-minute worker sweep timer retries `unavailable` lookups after a
+  15-minute attempt window instead of waiting for the six-hourly GC. The `Refresh from MusicBrainz` button and the worker backfill therefore stop
+  failing on a single bad response.
+- **Artist biographies and photos resolve when MusicBrainz has only a Wikidata link.** Daft Punk
+  and similar artists carry `wikidata` and `free streaming` relations but no `wikipedia` relation;
+  the artist lookup now resolves the enwiki sitelink through `www.wikidata.org` and falls back to
+  its English description, accepts Wikipedia thumbnails from `thumb.wikimedia.org` as well as
+  `upload.wikimedia.org`, and maps `free streaming`/`streaming`/`social network` relations to
+  curated host types (Spotify, Apple Music, Deezer, Tidal, SoundCloud, X/Twitter, Facebook,
+  TikTok, etc.). The Metadata panel only renders links the desktop allow-list will open, so a
+  homepage on an arbitrary host is no longer a dead click. Tests updated for retries, Wikidata
+  fallback, new hosts and link filtering.
+- **Sidebar navigation broke in the dev client (ADR-0028 follow-up).** The external-link preload
+  interceptor also caught `http://` anchors; because the Vite dev renderer serves from
+  `http://localhost:…`, every internal React Router `<Link>` resolved to an `http://` URL, was
+  passed to the external-link allow-list and cancelled, so no sidebar item navigated. The
+  interceptor now leaves links on the app's own origin to the router and only forwards external
+  `http`/`https` links (`apps/desktop/src/preload/links.ts`, regression test in
+  `apps/desktop/src/preload/links.test.ts`).
 
 ## [1.0.0] - 2026-12-15
 

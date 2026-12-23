@@ -215,12 +215,24 @@ the Android client ([ADR-0023](../adr/0023-desktop-only-client.md)).
   position as a one-shot toast and reports `positionMs` with every listen (2026-12-10). Writes stay
   online-only: with the Android client removed there is no offline playlist queue
   ([ADR-0023](../adr/0023-desktop-only-client.md)).
-- Owner-requested post-1.0 slices shipped 2026-12-14: **opt-in MusicBrainz metadata enrichment**
-  ([ADR-0024](../adr/0024-metadata-enrichment.md)) — `ENABLE_ENRICHMENT=false` by default,
-  `ENRICHMENT_CONTACT` required to enable it, an explicit per-entity action on artists, albums and
-  tracks cached in `metadata_enrichments`, capability `enrichment.musicbrainz` (both the capability
-  and `features.externalEnrichment` gate the desktop action), no import-time lookup and no Cover
-  Art Archive image download; and **upload integrity validation with silent FLAC repair**
+- Owner-requested post-1.0 slices shipped 2026-12-14: **MusicBrainz metadata enrichment**
+  ([ADR-0024](../adr/0024-metadata-enrichment.md), enabled by default 2026-12-22 per
+  [ADR-0026](../adr/0026-enrichment-default-on.md), automatic background backfill per
+  [ADR-0027](../adr/0027-automatic-enrichment.md), artist biographies/photos per
+  [ADR-0028](../adr/0028-artist-metadata-and-photos.md), Deezer/Wikipedia fallback per
+  [ADR-0029](../adr/0029-fallback-enrichment-providers.md)) — `ENABLE_ENRICHMENT` is on by default
+  with `ENRICHMENT_CONTACT` falling back to the project URL (an explicit contact is validated and
+  non-placeholder; `ENABLE_ENRICHMENT=false` disables), the worker backfills artists, albums and
+  tracks into `metadata_enrichments` through the low-priority `enrichment.fetch` queue with
+  30-day `not_found` / 15-minute `unavailable` attempt windows and the three POST routes remain as
+  manual refresh, capability `enrichment.musicbrainz` (both the capability and
+  `features.externalEnrichment` gate the desktop Metadata section), artist enrichment adds a
+  Wikipedia biography, aliases, genres, members, safe links and a cached Wikimedia photo served by
+  `GET /artists/{artistId}/image`, the fallback to Deezer facts/photos/covers/popularity and
+  Wikipedia/Wikidata biographies when MusicBrainz has no match or is unavailable with strict
+  normalised-name matching and per-data provenance, `GET /albums/{albumId}/cover` for cached
+  external covers, no lookup runs in the import transaction and no Cover Art Archive image is
+  downloaded; and **upload integrity validation with silent FLAC repair**
   ([ADR-0025](../adr/0025-import-integrity-repair.md)) — every assembled upload is decode-validated
   before indexing, a repairable FLAC is losslessly repaired and re-indexed with its new digest,
   and unrecoverable or non-FLAC corrupt files fail as `file_damaged` (shown as `Damaged`).

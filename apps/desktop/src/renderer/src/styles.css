@@ -1192,6 +1192,14 @@ img {
   border-radius: var(--radius-lg);
   background: var(--color-artwork-4);
   color: var(--color-text-tertiary);
+  overflow: hidden;
+}
+
+.artist-glyph img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 /* ---------- Entity lists ---------- */
@@ -2291,6 +2299,13 @@ img {
   min-width: 0;
   text-align: right;
   overflow-wrap: anywhere;
+}
+
+.enrichment-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0;
 }
 
 /* ---------- Drag and drop ---------- */

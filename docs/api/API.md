@@ -372,7 +372,11 @@ and an RFC 5987 `filename*`; it is how a client materialises a local copy. **It 
 returns the original**, never a derivative: it is the "give me the file I own" route.
 `GET /tracks/{trackId}/cover` returns `image/jpeg` or `image/png`, supports `If-None-Match`, and
 returns 404 `details.reason: no_cover` when the track has no art - render a placeholder, never
-retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) unless the server's
+retry. `GET /artists/{artistId}/image` returns the cached artist photo as `image/jpeg`,
+`image/png` or `image/webp`, with a weak `ETag` derived from its SHA-256 and the same
+`Cache-Control: private, max-age=86400`; `If-None-Match` answers 304 and an absent artist,
+metadata row, digest or file answers 404 `not_found` with `details.reason: no_image` - render a
+placeholder, never retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) unless the server's
 transcode cache is enabled; with `TRANSCODE_ENABLED` the worker produces
 `derived/transcode/{sha256}/{profile}.{ext}`, the stream serves it, and a play that arrives before
 it exists gets the original bytes plus `X-Berry-Audio-Source: original` while the job is queued.
@@ -489,15 +493,16 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 `collections.smart`; `search`, `library.organise`, `stats.detail`, `playback.resume` and
 `recommendations` are served by current servers, and a server implementing the batch replay also
 advertises `playlists.mutations.replay` (§8.4); `transcode.cache` is M4 and opt-in.
-`enrichment.musicbrainz` is opt-in: it is advertised only when the server runs with
-`ENABLE_ENRICHMENT=true` (its contact is a non-empty, non-placeholder, single-line printable-ASCII
-`ENRICHMENT_CONTACT` of at most 200 characters after trim), and `features.externalEnrichment`
-mirrors the flag. The flag is checked before the shared enrich rate-limit bucket, so with it off
-`features.externalEnrichment` is `false`, the three enrich operations answer 404 `not_found` with
-`details.reason: enrichment_disabled` on every call without spending quota, and no client may wait
-for the capability. The enrich lookups send only stored names of the selected entity: an artist's
-stored name; an album's stored title and credited artist; a track's stored title and credited
-artist (no album title). The transcode
+`enrichment.musicbrainz` is advertised while the server runs with `ENABLE_ENRICHMENT` enabled (the
+ADR-0026 default; the worker backfills automatically per ADR-0027); `ENRICHMENT_CONTACT` defaults
+to the project URL when empty and an explicit contact must be a non-placeholder, single-line
+printable-ASCII value of at most 200 characters after trim. `features.externalEnrichment` mirrors
+the flag. The flag is checked before the shared enrich rate-limit bucket, so with
+`ENABLE_ENRICHMENT=false` `features.externalEnrichment` is `false`, the three enrich operations
+answer 404 `not_found` with `details.reason: enrichment_disabled` on every call without spending
+quota, and no client may wait for the capability. The background worker and the enrich lookups
+send only stored names of the selected entity: an artist's stored name; an album's stored title
+and credited artist; a track's stored title and credited artist (no album title). The transcode
 cache, recommendation surfaces and enrichment are advertised independently: any can be on while
 the others are off.
 
@@ -523,14 +528,14 @@ the others are off.
 | `playback.resume` | `GET /server/playback`: latest position per device/track for multi-device resume. |
 | `library.organise` | `GET /library/organise/plan` and `POST /library/organise/apply` exist; the apply moves files. Absent on a server without the action. |
 | `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
-| `enrichment.musicbrainz` | Opt-in external metadata enrichment from MusicBrainz (ADR-0024): `ENABLE_ENRICHMENT=true`; explicit per-entity action; result cached in `metadata_enrichments` and returned on detail reads; endpoints answer 404 `not_found` when disabled. |
+| `enrichment.musicbrainz` | External metadata enrichment from MusicBrainz with the Deezer + Wikipedia/Wikidata fallback (ADR-0024, ADR-0028, ADR-0029; enabled by default per ADR-0026, automatic background backfill per ADR-0027): `ENABLE_ENRICHMENT` on by default, `ENABLE_ENRICHMENT=false` disables every provider; the worker fills `metadata_enrichments` automatically and the three POST routes are manual refresh; result returned on detail reads; endpoints answer 404 `not_found` when disabled. |
 | `recommendations` | `GET /recommendations/radio`, `/forgotten` and `/discovery`; every row carries a `reason` (see §15). |
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
 `multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`) so a UI can hide a screen
 without parsing strings. `features.externalEnrichment` is true only when `ENABLE_ENRICHMENT` is
-on and the `enrichment.musicbrainz` capability is advertised; it is `false` when disabled. Ignore
-unknown capabilities and feature keys.
+on (the default) and the `enrichment.musicbrainz` capability is advertised; it is `false` with
+`ENABLE_ENRICHMENT=false`. Ignore unknown capabilities and feature keys.
 
 The `stats.detail` rankings aggregate `play_events` at read time over an optional `[from, to)`
 window on event starts, ranked by `playCount` (default), `lastPlayedAt` or `totalMsPlayed`
@@ -565,7 +570,7 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Server | [`getYearInReviewStats`](./openapi.yaml) | `GET /server/stats/year-in-review` | Bearer | One UTC calendar year's totals, monthly buckets and top tracks. |
 | Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
-| Library | [`enrichTrack`](./openapi.yaml) | `POST /tracks/{trackId}/enrich` | Bearer | Explicit MusicBrainz lookup for one track; cached result (opt-in, 404 when disabled). |
+| Library | [`enrichTrack`](./openapi.yaml) | `POST /tracks/{trackId}/enrich` | Bearer | Manual refresh of MusicBrainz metadata for one track on the automatic system; cached result (on by default, 404 when disabled). |
 | Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |
 | Library | [`deleteTrack`](./openapi.yaml) | `DELETE /tracks/{trackId}` | Bearer | Delete the row; `?deleteFiles=false` by default. |
 | Library | [`deleteTracks`](./openapi.yaml) | `POST /tracks/delete` | Bearer | Delete up to 200 rows in one request; unknown ids come back in `missing` (see §8.2). |
@@ -573,12 +578,14 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Media | [`headTrackStream`](./openapi.yaml) | `HEAD /tracks/{trackId}/stream` | Bearer | Same headers, no body. |
 | Media | [`downloadTrack`](./openapi.yaml) | `GET /tracks/{trackId}/download` | Bearer | Same bytes as an attachment. |
 | Media | [`getTrackCover`](./openapi.yaml) | `GET /tracks/{trackId}/cover` | Bearer | Embedded cover art, 304-capable. |
+| Media | [`getArtistImage`](./openapi.yaml) | `GET /artists/{artistId}/image` | Bearer | Cached artist photo, 304-capable; 404 `no_image` when absent. |
+| Media | [`getAlbumCover`](./openapi.yaml) | `GET /albums/{albumId}/cover` | Bearer | Cached external album cover, 304-capable; 404 `no_cover` when absent. |
 | Browse | [`listAlbums`](./openapi.yaml) | `GET /albums` | Bearer | Albums with `total`, filterable by artist and year. |
 | Browse | [`getAlbum`](./openapi.yaml) | `GET /albums/{albumId}` | Bearer | Album metadata and counts. |
-| Browse | [`enrichAlbum`](./openapi.yaml) | `POST /albums/{albumId}/enrich` | Bearer | Explicit MusicBrainz lookup for one album; cached result (opt-in, 404 when disabled). |
+| Browse | [`enrichAlbum`](./openapi.yaml) | `POST /albums/{albumId}/enrich` | Bearer | Manual refresh of MusicBrainz metadata for one album on the automatic system; cached result (on by default, 404 when disabled). |
 | Browse | [`listArtists`](./openapi.yaml) | `GET /artists` | Bearer | Artists with album and track counts. |
 | Browse | [`getArtist`](./openapi.yaml) | `GET /artists/{artistId}` | Bearer | One artist. |
-| Browse | [`enrichArtist`](./openapi.yaml) | `POST /artists/{artistId}/enrich` | Bearer | Explicit MusicBrainz lookup for one artist; cached result (opt-in, 404 when disabled). |
+| Browse | [`enrichArtist`](./openapi.yaml) | `POST /artists/{artistId}/enrich` | Bearer | Manual refresh of MusicBrainz metadata for one artist on the automatic system; cached result (on by default, 404 when disabled). |
 | Browse | [`listGenres`](./openapi.yaml) | `GET /genres` | Bearer | Canonical genres after alias normalisation. |
 | Browse | [`patchGenre`](./openapi.yaml) | `PATCH /genres/{genreId}` | Bearer | Rename a genre; the slug is immutable. |
 | Uploads | [`initUpload`](./openapi.yaml) | `POST /uploads` | Bearer | Open a session; 201 with chunk size and dedupe hints. |
@@ -626,7 +633,7 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | Chunk `PUT` | 1200 | 1 h | upload session |
 | `GET /imports/{id}` | 600 | 1 h | import job |
 | `GET /imports?ids=` | 7200 | 1 h | account |
-| Stream, download, cover | 600 | 1 min | account |
+| Stream, download, cover, artist image | 600 | 1 min | account |
 | `POST /tracks/delete` | 60 | 1 min | account |
 | `POST /playback/events` | 60 batches | 1 min | device |
 | `GET /health` | 60 | 1 min | client IP |
@@ -652,7 +659,20 @@ open-session cap answers `429 rate_limited` with `details.reason: too_many_open_
 completes or `DELETE`s its session. The three enrich routes share one 10/min per-account bucket;
 the 11th enabled call in the minute answers `429 rate_limited` with a positive integer
 `Retry-After` in 1–60 s. With `ENABLE_ENRICHMENT=false` the flag is checked first and every call
-answers 404 `not_found` (`details.reason: enrichment_disabled`), never 429.
+answers 404 `not_found` (`details.reason: enrichment_disabled`), never 429. The artist image route
+shares the cover-art 600/min per-account bucket; it is not a separate bucket.
+
+Enrichment responses are additive within v1 (ADR-0028, ADR-0029): `ArtistEnrichment` may carry
+`description`, `descriptionSource`, `wikipediaUrl`, `aliases`, `genres`, `members`, `links`,
+`popularity` and `image`; `AlbumEnrichment` may carry `genres`, `links` and `cover`;
+`TrackEnrichment` may carry `genres`. All three may carry `deezerId`; `source` is `musicbrainz`
+or `deezer` and `musicbrainzId` is null on a Deezer-only row. Fields added by ADR-0028/ADR-0029
+are optional so older cached rows still decode; `GET /artists/{artistId}/image` serves
+`ArtistEnrichment.image` and `GET /albums/{albumId}/cover` serves `AlbumEnrichment.cover`
+(`contentType` and `sha256`, with `source`). The lookup tries MusicBrainz first and falls back to
+Deezer when MusicBrainz has no match or is unavailable (strict normalised name matching), with
+Wikipedia/Wikidata (English, then Spanish) for the biography; an album cover route shares the
+cover-art 600/min per-account bucket.
 ## 12. Versioning and deprecation
 
 - The path is frozen at `/api/v1`; only additive changes are allowed within v1: new optional

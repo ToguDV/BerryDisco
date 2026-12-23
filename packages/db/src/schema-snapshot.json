@@ -856,6 +856,69 @@
     },
     {
       "schema": "public",
+      "name": "metadata_enrichment_attempts",
+      "columns": [
+        {
+          "name": "entity_type",
+          "position": 1,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "entity_id",
+          "position": 2,
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "outcome",
+          "position": 3,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "attempted_at",
+          "position": 4,
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        }
+      ],
+      "indexes": [
+        {
+          "name": "metadata_enrichment_attempts_pkey",
+          "unique": true,
+          "definition": "CREATE UNIQUE INDEX metadata_enrichment_attempts_pkey ON public.metadata_enrichment_attempts USING btree (entity_type, entity_id)"
+        }
+      ],
+      "constraints": [
+        {
+          "name": "metadata_enrichment_attempts_pkey",
+          "type": "PRIMARY KEY",
+          "columns": [
+            "entity_type",
+            "entity_id"
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "public",
       "name": "metadata_enrichments",
       "columns": [
         {
@@ -892,7 +955,7 @@
           "name": "musicbrainz_id",
           "position": 4,
           "type": "text",
-          "nullable": false,
+          "nullable": true,
           "default": null,
           "identity": null,
           "generationExpression": null,

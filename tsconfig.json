@@ -41,6 +41,9 @@
       ],
       "@berrydisco/redact": [
         "packages/redact/src/index.ts"
+      ],
+      "@berrydisco/enrichment": [
+        "packages/enrichment/src/index.ts"
       ]
     }
   },

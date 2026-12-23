@@ -17,7 +17,11 @@ One user, one server, on hardware they own. No on-call rotation, no SLO review, 
    Prometheus. Shipping a metrics *stack* is out of scope for the MVP.
 3. **No phone-home.** No analytics endpoint, no update ping, no crash ingestion server. The server
    makes no outbound request by default; the only outbound traffic is the ACME certificate request
-   from Caddy and opt-in MusicBrainz enrichment (off by default, ADR-0024, [SECURITY §6.6](../SECURITY.md)).
+   from Caddy and metadata enrichment (`musicbrainz.org`, the Deezer fallback `api.deezer.com` /
+   `cdn-images.dzcdn.net`, `en.wikipedia.org`, `es.wikipedia.org`, `www.wikidata.org` and Wikimedia
+   image hosts `upload.wikimedia.org` / `thumb.wikimedia.org`), which is enabled by default and
+   runs automatically in the background worker (ADR-0024, ADR-0026, ADR-0027, ADR-0028, ADR-0029,
+   [SECURITY §6.6](../SECURITY.md)) unless `ENABLE_ENRICHMENT=false`.
 4. **Diagnosis must survive the container.** stdout only, no log files in the image, no state that
    disappears on `docker compose down`. Rotation is Docker's job (`logging: max-size`).
 
@@ -76,7 +80,14 @@ redact: {
 | `config.invalid` | 60 | api, worker | `keys` (names only) — the process exits after this line |
 
 `event` is a closed enum in `packages/contracts`, so a typo is a compile error rather than a line
-nobody can find. A new event needs a row here in the same PR.
+nobody can find. A new event needs a row here in the same PR. Automatic metadata enrichment
+logs `msg: "enrichment.fetch"` per job with `jobId`, `entityType`, `entityId` and `outcome`
+(`stored` | `skipped-cached` | `not_found` | `missing-entity`), `msg: "enrichment.fetch stored"`
+or `not_found`/`unavailable` with the reason, `msg: "enrichment provider unavailable"` with
+`entityType`, `stage` (`wikipedia_summary` | `wikipedia_image` | `deezer_artist` |
+`deezer_artist_image` | `deezer_album` | `deezer_album_cover` | `deezer_track`) and `reason`
+only, and `msg: "enrichment backfill sweep"` with the enqueued count (ADR-0027, ADR-0028,
+ADR-0029).
 
 ## 4. Levels and what is never logged
 
@@ -90,7 +101,8 @@ throughput on a Pi: enable, reproduce, disable (§7.1).
 
 **Never logged, at any level:** passwords or hashes, access/refresh tokens, the `Authorization`
 header, `JWT_SECRET`, `DATABASE_URL` (it embeds the password), request bodies for `/auth/*`,
-multipart bytes. Absolute file paths are debug-only; `info` carries library-relative paths at most.
+multipart bytes, external image URLs, Wikipedia article titles or artist names in enrichment
+warnings, and request paths for media routes. Absolute file paths are debug-only; `info` carries library-relative paths at most.
 The client IP does appear at `info` in `http.request` and `auth.login.*`, because per-IP rate
 limits and the failed-login lockout are diagnosed from it. Log files are rotated by the container
 runtime's `json-file` driver at 10 MB × 3 (`deploy/docker-compose.yml`); this document states no

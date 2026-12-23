@@ -7,8 +7,9 @@ import type {
 } from '@berrydisco/contracts';
 import { request } from '../lib/api';
 import { errorMessage, failureCode } from '../lib/errors';
-import { formatDuration } from '../lib/format';
-import { Button, ErrorBanner } from './ui';
+import { formatCount, formatDuration } from '../lib/format';
+import { isAllowedEnrichmentLinkUrl } from '../../../shared/external-links.js';
+import { Button, ErrorBanner, SkeletonRows } from './ui';
 
 interface EnrichmentPanelProps {
   entityType: 'artist' | 'album' | 'track';
@@ -17,20 +18,65 @@ interface EnrichmentPanelProps {
   onEnriched?: (payload: MetadataEnrichment) => void;
 }
 
+export interface EnrichmentFactLink {
+  type: string;
+  url: string;
+}
+
 export interface EnrichmentFact {
   label: string;
   value: string;
+  links?: EnrichmentFactLink[];
 }
 
-function pushFact(
-  facts: EnrichmentFact[],
-  label: string,
-  value: string | string[] | null | undefined,
-): void {
+function pushFact(facts: EnrichmentFact[], label: string, value: unknown): void {
   if (value === null || value === undefined) return;
-  const text = Array.isArray(value) ? value.filter((entry) => entry.length > 0).join(', ') : value.trim();
+  let text: string;
+  if (Array.isArray(value)) {
+    text = value
+      .filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+      .join(', ');
+  } else if (typeof value === 'string') {
+    text = value.trim();
+  } else {
+    return;
+  }
   if (!text) return;
   facts.push({ label, value: text });
+}
+
+function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.username !== '' || url.password !== '') return null;
+  return url.toString();
+}
+
+function safeLinks(value: unknown): EnrichmentFactLink[] {
+  if (!Array.isArray(value)) return [];
+  const links: EnrichmentFactLink[] = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.type !== 'string' || typeof record.url !== 'string') continue;
+    const type = record.type.trim();
+    const url = safeHttpUrl(record.url);
+    if (!type || url === null || !isAllowedEnrichmentLinkUrl(url)) continue;
+    links.push({ type, url });
+  }
+  return links;
+}
+
+function pushLinksFact(facts: EnrichmentFact[], links: unknown): void {
+  const safe = safeLinks(links);
+  if (safe.length === 0) return;
+  facts.push({ label: 'Links', value: '', links: safe });
 }
 
 function artistFacts(enrichment: ArtistEnrichment): EnrichmentFact[] {
@@ -39,7 +85,25 @@ function artistFacts(enrichment: ArtistEnrichment): EnrichmentFact[] {
   pushFact(facts, 'Area', enrichment.area);
   pushFact(facts, 'Begin', enrichment.beginDate);
   pushFact(facts, 'End', enrichment.endDate);
+  pushFact(facts, 'Description', enrichment.description);
+  pushFact(facts, 'Aliases', enrichment.aliases);
+  pushFact(facts, 'Genres', enrichment.genres);
+  pushFact(facts, 'Members', enrichment.members);
+  if (enrichment.popularity) {
+    const { fans, albums } = enrichment.popularity;
+    pushFact(facts, 'Fans', typeof fans === 'number' ? formatCount(fans) : null);
+    pushFact(facts, 'Albums', typeof albums === 'number' ? formatCount(albums) : null);
+  }
   pushFact(facts, 'Tags', enrichment.tags);
+  const links = safeLinks(enrichment.links);
+  const wikipediaUrl = safeHttpUrl(enrichment.wikipediaUrl);
+  if (
+    wikipediaUrl !== null &&
+    !links.some((link) => link.type === 'wikipedia' && link.url === wikipediaUrl)
+  ) {
+    links.push({ type: 'wikipedia', url: wikipediaUrl });
+  }
+  pushLinksFact(facts, links);
   return facts;
 }
 
@@ -48,8 +112,10 @@ function albumFacts(enrichment: AlbumEnrichment): EnrichmentFact[] {
   pushFact(facts, 'First release', enrichment.firstReleaseDate);
   pushFact(facts, 'Type', enrichment.primaryType);
   pushFact(facts, 'Secondary types', enrichment.secondaryTypes);
+  pushFact(facts, 'Genres', enrichment.genres);
   pushFact(facts, 'Tags', enrichment.tags);
   pushFact(facts, 'Artist credit', enrichment.artistCredit);
+  pushLinksFact(facts, enrichment.links);
   return facts;
 }
 
@@ -59,9 +125,10 @@ function trackFacts(enrichment: TrackEnrichment): EnrichmentFact[] {
   pushFact(
     facts,
     'Length',
-    enrichment.lengthMs === null ? null : formatDuration(enrichment.lengthMs),
+    typeof enrichment.lengthMs === 'number' ? formatDuration(enrichment.lengthMs) : null,
   );
   pushFact(facts, 'ISRCs', enrichment.isrcs);
+  pushFact(facts, 'Genres', enrichment.genres);
   pushFact(facts, 'Tags', enrichment.tags);
   pushFact(facts, 'Artist credit', enrichment.artistCredit);
   return facts;
@@ -84,8 +151,8 @@ function enrichmentPath(entityType: EnrichmentPanelProps['entityType'], entityId
 
 function enrichmentErrorMessage(error: unknown): string {
   const code = failureCode(error) ?? (error instanceof Error ? error.message : null);
-  if (code === 'not_found') return 'No MusicBrainz match was found.';
-  if (code === 'service_unavailable') return 'MusicBrainz did not answer.';
+  if (code === 'not_found') return 'No metadata match was found.';
+  if (code === 'service_unavailable') return 'Metadata provider did not answer.';
   return errorMessage(code);
 }
 
@@ -155,9 +222,11 @@ export function EnrichmentPanel({
     <section className="section">
       <div className="section-head">
         <h2 className="t-title-sm">Metadata</h2>
-        <Button variant="secondary" loading={busy} onClick={() => void fetchMetadata()}>
-          {displayed ? 'Refresh from MusicBrainz' : 'Fetch from MusicBrainz'}
-        </Button>
+        {displayed ? (
+          <Button variant="secondary" loading={busy} onClick={() => void fetchMetadata()}>
+            Refresh metadata
+          </Button>
+        ) : null}
       </div>
       {error ? <ErrorBanner message={error} /> : null}
       {displayed && facts.length > 0 ? (
@@ -167,10 +236,25 @@ export function EnrichmentPanel({
               <span className="stat-main">
                 <span className="t-body-md">{fact.label}</span>
               </span>
-              <span className="t-body-md enrichment-value">{fact.value}</span>
+              {fact.links ? (
+                <span className="t-body-md enrichment-value enrichment-links">
+                  {fact.links.map((link, index) => (
+                    <span key={`${link.type}:${link.url}`}>
+                      {index > 0 ? ', ' : null}
+                      <a className="link-button" href={link.url}>
+                        {link.type}
+                      </a>
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="t-body-md enrichment-value">{fact.value}</span>
+              )}
             </li>
           ))}
         </ul>
+      ) : !displayed ? (
+        <SkeletonRows count={1} />
       ) : null}
     </section>
   );

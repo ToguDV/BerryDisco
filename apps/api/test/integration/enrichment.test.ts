@@ -9,7 +9,7 @@ import {
   EnrichmentNotFoundError,
   EnrichmentUnavailableError,
   type Enricher,
-} from '../../src/lib/enrichment.js';
+} from '@berrydisco/enrichment';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
 const ARTIST_ID = '0194d3f2-5000-7000-8000-000000000001';
@@ -95,6 +95,19 @@ async function seedLibrary(h: Harness): Promise<void> {
     INSERT INTO track_artists (track_id, artist_id, position)
     VALUES (${TRACK_ID}, ${PERFORMER_ID}, 0)
   `;
+}
+
+async function attemptsFor(
+  h: Harness,
+  entityType: 'artist' | 'album' | 'track',
+  entityId: string,
+): Promise<string[]> {
+  const rows = await h.sql<{ outcome: string }[]>`
+    SELECT outcome FROM metadata_enrichment_attempts
+    WHERE entity_type = ${entityType} AND entity_id = ${entityId}
+    ORDER BY attempted_at
+  `;
+  return rows.map((row) => row.outcome);
 }
 
 interface EnrichmentCall {
@@ -193,12 +206,6 @@ describe('enrichment routes with a fake enricher', () => {
     const fake = createFakeEnricher(state);
     calls = fake.calls;
     h = await createHarness({
-      overrides: {
-        enableEnrichment: true,
-        enrichmentContact: 'ops@berrydisco.app',
-        ENABLE_ENRICHMENT: true,
-        ENRICHMENT_CONTACT: 'ops@berrydisco.app',
-      },
       enricher: fake.enricher,
     });
     token = (await login(h.baseUrl)).accessToken;
@@ -429,13 +436,14 @@ describe('enrichment routes with a fake enricher', () => {
     state.failure = 'none';
     expect(response.status).toBe(404);
     expect(response.body.error.code).toBe('not_found');
-    expect(response.body.error.message).toBe('No MusicBrainz match was found.');
+    expect(response.body.error.message).toBe('No metadata match was found.');
 
     const after = await h.sql<{ payload: unknown }[]>`
       SELECT payload FROM metadata_enrichments
       WHERE entity_type = 'artist' AND entity_id = ${ARTIST_ID}
     `;
     expect(after).toEqual(before);
+    expect(await attemptsFor(h, 'artist', ARTIST_ID)).toEqual(['not_found']);
   });
 
   it('maps EnrichmentUnavailableError to 503 service_unavailable', async () => {
@@ -449,7 +457,8 @@ describe('enrichment routes with a fake enricher', () => {
     state.failure = 'none';
     expect(response.status).toBe(503);
     expect(response.body.error.code).toBe('service_unavailable');
-    expect(response.body.error.message).toBe('MusicBrainz did not answer.');
+    expect(response.body.error.message).toBe('Metadata provider did not answer.');
+    expect(await attemptsFor(h, 'track', TRACK_ID)).toEqual(['unavailable']);
   });
 
   it('deletes cached track and emptied-album enrichment when tracks are deleted', async () => {
@@ -458,6 +467,12 @@ describe('enrichment routes with a fake enricher', () => {
       WHERE entity_type = 'track' AND entity_id = ${FALLBACK_TRACK_ID}
     `;
     expect(before[0]!.count).toBe(1);
+    await h.sql`
+      INSERT INTO metadata_enrichment_attempts (entity_type, entity_id, outcome)
+      VALUES
+        ('track', ${FALLBACK_TRACK_ID}, 'not_found'),
+        ('album', ${ALBUM_ID}, 'unavailable')
+    `;
 
     const deleted = await call(h.baseUrl, 'DELETE', `/tracks/${FALLBACK_TRACK_ID}`, { token });
     expect(deleted.status).toBe(204);
@@ -467,6 +482,7 @@ describe('enrichment routes with a fake enricher', () => {
       WHERE entity_type = 'track' AND entity_id = ${FALLBACK_TRACK_ID}
     `;
     expect(rows[0]!.count).toBe(0);
+    expect(await attemptsFor(h, 'track', FALLBACK_TRACK_ID)).toEqual([]);
     const kept = await h.sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM metadata_enrichments
       WHERE entity_type = 'track' AND entity_id = ${TRACK_ID}
@@ -478,6 +494,7 @@ describe('enrichment routes with a fake enricher', () => {
       WHERE entity_type = 'album' AND entity_id = ${ALBUM_ID}
     `;
     expect(albumBefore[0]!.count).toBe(1);
+    expect(await attemptsFor(h, 'album', ALBUM_ID)).toEqual(['unavailable']);
 
     const lastTrack = await call(h.baseUrl, 'DELETE', `/tracks/${TRACK_ID}`, { token });
     expect(lastTrack.status).toBe(204);
@@ -492,15 +509,22 @@ describe('enrichment routes with a fake enricher', () => {
          OR (entity_type = 'track' AND entity_id = ${TRACK_ID})
     `;
     expect(orphaned[0]!.count).toBe(0);
+    expect(await attemptsFor(h, 'album', ALBUM_ID)).toEqual([]);
+    expect(await attemptsFor(h, 'track', TRACK_ID)).toEqual([]);
   });
 });
 
-describe('enrichment disabled by default', () => {
+describe('enrichment disabled with ENABLE_ENRICHMENT=false', () => {
   let h: Harness;
   let token: string;
 
   beforeAll(async () => {
-    h = await createHarness();
+    h = await createHarness({
+      overrides: {
+        enableEnrichment: false,
+        ENABLE_ENRICHMENT: false,
+      },
+    });
     token = (await login(h.baseUrl)).accessToken;
   });
 
@@ -683,5 +707,205 @@ describe('enrichment lookup racing an entity deletion', () => {
       WHERE entity_type = 'track' AND entity_id = ${TRACK_ID}
     `;
     expect(rows[0]!.count).toBe(0);
+  });
+});
+
+describe('manual refresh attempts (ADR-0027)', () => {
+  let h: Harness;
+  let token: string;
+  const state: FakeEnricherState = {
+    failure: 'none',
+    artistTag: 'ambient',
+    albumTag: 'ambient',
+    trackTag: 'ambient',
+    counter: 0,
+  };
+
+  beforeAll(async () => {
+    const fake = createFakeEnricher(state);
+    h = await createHarness({ enricher: fake.enricher });
+    token = (await login(h.baseUrl)).accessToken;
+    await seedLibrary(h);
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('records failed manual attempts and clears them on a successful refresh', async () => {
+    state.failure = 'not_found';
+    const notFound = await call<{ error: { code: string } }>(
+      h.baseUrl,
+      'POST',
+      `/artists/${ARTIST_ID}/enrich`,
+      { token },
+    );
+    expect(notFound.status).toBe(404);
+    expect(await attemptsFor(h, 'artist', ARTIST_ID)).toEqual(['not_found']);
+
+    state.failure = 'unavailable';
+    const unavailable = await call<{ error: { code: string } }>(
+      h.baseUrl,
+      'POST',
+      `/artists/${ARTIST_ID}/enrich`,
+      { token },
+    );
+    expect(unavailable.status).toBe(503);
+    expect(await attemptsFor(h, 'artist', ARTIST_ID)).toEqual(['unavailable']);
+
+    state.failure = 'none';
+    const refreshed = await call<ArtistEnrichment>(
+      h.baseUrl,
+      'POST',
+      `/artists/${ARTIST_ID}/enrich`,
+      { token },
+    );
+    expect(refreshed.status).toBe(200);
+    expect(await attemptsFor(h, 'artist', ARTIST_ID)).toEqual([]);
+    const cached = await h.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM metadata_enrichments
+      WHERE entity_type = 'artist' AND entity_id = ${ARTIST_ID}
+    `;
+    expect(cached[0]!.count).toBe(1);
+  });
+});
+
+describe('legacy cached enrichment payloads (ADR-0028)', () => {
+  let h: Harness;
+  let token: string;
+
+  beforeAll(async () => {
+    const state: FakeEnricherState = {
+      failure: 'none',
+      artistTag: 'ambient',
+      albumTag: 'ambient',
+      trackTag: 'ambient',
+      counter: 0,
+    };
+    const fake = createFakeEnricher(state);
+    h = await createHarness({ enricher: fake.enricher });
+    token = (await login(h.baseUrl)).accessToken;
+    await seedLibrary(h);
+  });
+
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('decodes rows cached before ADR-0028 on detail reads and omits them from lists', async () => {
+    const fetchedAt = '2026-12-01T00:00:00.000Z';
+    const payloads = {
+      artist: {
+        source: 'musicbrainz',
+        musicbrainzId: 'f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f',
+        name: 'Aphex Twin',
+        sortName: 'Aphex Twin',
+        type: 'Person',
+        area: 'Cornwall',
+        beginDate: '1971-08-18',
+        endDate: null,
+        disambiguation: null,
+        tags: ['ambient'],
+        fetchedAt,
+      },
+      album: {
+        source: 'musicbrainz',
+        musicbrainzId: '3a6f2e1c-9b7d-4a5e-8c6f-0d1e2f3a4b5c',
+        title: 'Selected Ambient Works 85-92',
+        artistCredit: 'Aphex Twin',
+        firstReleaseDate: '1992-02-12',
+        primaryType: 'Album',
+        secondaryTypes: [],
+        tags: ['ambient'],
+        fetchedAt,
+      },
+      track: {
+        source: 'musicbrainz',
+        musicbrainzId: '5c4b3a2d-1e0f-4a6b-9c8d-7e6f5a4b3c2d',
+        title: 'Xtal',
+        artistCredit: 'Richard D. James',
+        lengthMs: 293000,
+        firstReleaseDate: '1992-02-12',
+        isrcs: ['GBBPJ9200001'],
+        tags: ['ambient'],
+        fetchedAt,
+      },
+    };
+    const ids = { artist: ARTIST_ID, album: ALBUM_ID, track: TRACK_ID };
+    for (const entityType of ['artist', 'album', 'track'] as const) {
+      await h.sql`
+        INSERT INTO metadata_enrichments
+          (entity_type, entity_id, source, musicbrainz_id, payload, fetched_at)
+        VALUES (
+          ${entityType}, ${ids[entityType]}, 'musicbrainz', ${payloads[entityType].musicbrainzId},
+          ${h.sql.json(payloads[entityType])}, ${new Date(fetchedAt)}
+        )
+      `;
+    }
+
+    for (const [resource, id, entityType] of [
+      ['artists', ARTIST_ID, 'artist'],
+      ['albums', ALBUM_ID, 'album'],
+      ['tracks', TRACK_ID, 'track'],
+    ] as const) {
+      const detail = await call<{ enrichment: Record<string, unknown> }>(
+        h.baseUrl,
+        'GET',
+        `/${resource}/${id}`,
+        { token },
+      );
+      expect(detail.status, entityType).toBe(200);
+      expect(detail.body.enrichment, entityType).toEqual(payloads[entityType]);
+      for (const field of ['description', 'wikipediaUrl', 'aliases', 'genres', 'members', 'links', 'image']) {
+        expect(Object.hasOwn(detail.body.enrichment, field), `${entityType}.${field}`).toBe(false);
+      }
+    }
+
+    for (const resource of ['artists', 'albums', 'tracks']) {
+      const list = await call<{ items: Record<string, unknown>[] }>(
+        h.baseUrl,
+        'GET',
+        `/${resource}`,
+        { token },
+      );
+      for (const item of list.body.items) {
+        expect(Object.hasOwn(item, 'enrichment'), resource).toBe(false);
+      }
+    }
+  });
+
+  it('sanitises a corrupt stored payload on detail reads instead of crashing', async () => {
+    await h.sql`
+      UPDATE metadata_enrichments
+      SET payload = ${h.sql.json({
+        source: 'musicbrainz',
+        musicbrainzId: 'f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f',
+        name: 'Aphex Twin',
+        tags: 'not-an-array',
+        description: 42,
+        links: [
+          { type: 'wikipedia', url: 'javascript:alert(1)' },
+          { type: 'discogs', url: 'https://www.discogs.com/artist/1234' },
+        ],
+        image: { contentType: 'image/svg+xml', sha256: 'not-a-digest' },
+      })}
+      WHERE entity_type = 'artist' AND entity_id = ${ARTIST_ID}
+    `;
+    const detail = await call<{ enrichment: Record<string, unknown> }>(
+      h.baseUrl,
+      'GET',
+      `/artists/${ARTIST_ID}`,
+      { token },
+    );
+    expect(detail.status).toBe(200);
+    expect(detail.body.enrichment).toEqual({
+      source: 'musicbrainz',
+      musicbrainzId: 'f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f',
+      name: 'Aphex Twin',
+      links: [{ type: 'discogs', url: 'https://www.discogs.com/artist/1234' }],
+      fetchedAt: '2026-12-01T00:00:00.000Z',
+    });
+    expect(Object.hasOwn(detail.body.enrichment, 'image')).toBe(false);
+    expect(Object.hasOwn(detail.body.enrichment, 'description')).toBe(false);
   });
 });

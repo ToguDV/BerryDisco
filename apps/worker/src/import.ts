@@ -783,6 +783,10 @@ export async function scanLibrary(
             DELETE FROM metadata_enrichments
             WHERE entity_type = 'track' AND entity_id = ${track.id}
           `;
+          await tx`
+            DELETE FROM metadata_enrichment_attempts
+            WHERE entity_type = 'track' AND entity_id = ${track.id}
+          `;
           await tx`DELETE FROM tracks WHERE id = ${track.id}`;
         });
         result.removed += 1;
@@ -796,6 +800,10 @@ export async function scanLibrary(
         RETURNING id
       ), cleared AS (
         DELETE FROM metadata_enrichments
+        WHERE entity_type = 'album'
+          AND entity_id IN (SELECT id FROM removed)
+      ), cleared_attempts AS (
+        DELETE FROM metadata_enrichment_attempts
         WHERE entity_type = 'album'
           AND entity_id IN (SELECT id FROM removed)
       )

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   httpsOrigin,
+  isAllowedEnrichmentLinkUrl,
   isAllowedExternalUrl,
   isAppUrl,
   isTrustedRendererUrl,
@@ -83,5 +84,47 @@ describe('isAppUrl', () => {
       false,
     );
     expect(isTrustedRendererUrl('app://berrydisco/index.html', APP_ORIGINS)).toBe(true);
+  });
+});
+
+
+describe('isAllowedEnrichmentLinkUrl', () => {
+  it('accepts the curated enrichment hosts over http or https', () => {
+    for (const url of [
+      'https://en.wikipedia.org/wiki/Aphex_Twin',
+      'https://www.wikidata.org/wiki/Q1234',
+      'https://www.discogs.com/artist/1234',
+      'https://open.spotify.com/artist/1234',
+      'https://www.youtube.com/@aphextwin',
+      'https://www.instagram.com/aphextwin',
+      'https://www.facebook.com/aphextwin',
+      'https://x.com/aphextwin',
+      'https://www.tiktok.com/@aphextwin',
+      'https://music.apple.com/artist/1',
+      'https://www.deezer.com/artist/1',
+      'https://tidal.com/artist/1',
+      'https://soundcloud.com/aphextwin',
+      'https://aphextwin.bandcamp.com/',
+    ]) {
+      expect(isAllowedEnrichmentLinkUrl(url), url).toBe(true);
+    }
+    expect(isAllowedEnrichmentLinkUrl('http://en.wikipedia.org/wiki/Aphex_Twin')).toBe(true);
+  });
+
+  it('rejects arbitrary hosts, look-alikes, credentials, other schemes and ports', () => {
+    for (const url of [
+      'https://example.com/',
+      'https://en.wikipedia.org.evil.test/wiki/Aphex_Twin',
+      'https://notwikipedia.org/',
+      'http://www.aphextwin.com/',
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'https://user:pass@en.wikipedia.org/wiki/Aphex_Twin',
+      'https://en.wikipedia.org:8443/wiki/Aphex_Twin',
+      '',
+      'not a url',
+    ]) {
+      expect(isAllowedEnrichmentLinkUrl(url), url).toBe(false);
+    }
   });
 });

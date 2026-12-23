@@ -5,7 +5,14 @@ import { loadConfig, derivedDir, inboxDir, libraryDir, type AppConfig } from '@b
 import { assertSchemaCurrent, createSql, enabledQueues, QUEUES, startBoss } from '@berrydisco/db';
 import { MAX_PARALLEL_IMPORTS } from './batch.js';
 import { logConfigInvalid } from './lib/log-event.js';
-import { registerQueues, startTagWriteReaper, type TagWriteReaper } from './runtime.js';
+import {
+  registerQueues,
+  startEnrichmentSweep,
+  startTagWriteReaper,
+  sweepMissingEnrichments,
+  type EnrichmentSweepTimer,
+  type TagWriteReaper,
+} from './runtime.js';
 import type { WorkerContext } from './import.js';
 
 function loadConfigOrExit(): AppConfig {
@@ -87,13 +94,17 @@ await mkdir(`${ctx.derivedRoot}/cover`, { recursive: true });
 try {
   await assertSchemaCurrent(sql);
   const boss = await startBoss(config.DATABASE_URL, logger, {
-    queues: enabledQueues(config.TRANSCODE_ENABLED),
+    queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment),
   });
   // Late-bound so a context can exist before pg-boss does: `importUpload` enqueues the derivative
   // after its row commits (ADR-0021). `boss.send` only inserts a row, so awaiting it costs nothing
   // the import budget cares about.
   ctx.enqueue = (queue, data) => boss.send(queue, data);
   const queues = await registerQueues(boss, ctx, config.WORKER_CONCURRENCY);
+
+  if (config.enableEnrichment) {
+    await sweepMissingEnrichments(boss, ctx);
+  }
 
   const runGcNow = () =>
     boss.send(QUEUES.libraryGc, {}, { retryLimit: 1 }).catch((error: unknown) => {
@@ -104,6 +115,9 @@ try {
   // failed enqueue pollable as `pending` for hours. This timer is that bound and nothing else: the
   // GC sweep keeps its own schedule.
   const reaper: TagWriteReaper = startTagWriteReaper(boss, ctx);
+  const enrichmentSweep: EnrichmentSweepTimer | null = config.enableEnrichment
+    ? startEnrichmentSweep(boss, ctx)
+    : null;
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -114,6 +128,7 @@ try {
     logger.info({ signal, graceMs: SHUTDOWN_GRACE_MS }, 'shutting down');
     clearInterval(gcTimer);
     reaper.stop();
+    enrichmentSweep?.stop();
     // Stop fetching first: `offWork` lets the batch already claimed run to completion while no new
     // job is taken, then `stop()` closes the pool. The whole sequence shares one budget so a stuck
     // handler cannot hold the container open past its stop grace period.

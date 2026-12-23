@@ -11,6 +11,31 @@ export const openExternalChannel = 'berry:shell:open-external';
 const MAX_URL_LENGTH = 2048;
 
 /**
+ * Fixed hosts the curated MusicBrainz `url-rels` links (ADR-0028) may open. The server already
+ * filters relations to a closed type map, and main re-checks the host against this list so a
+ * compromised renderer cannot turn an enrichment link into a launcher for arbitrary sites.
+ */
+const ENRICHMENT_LINK_HOSTS = [
+  'wikipedia.org',
+  'wikidata.org',
+  'discogs.com',
+  'spotify.com',
+  'youtube.com',
+  'youtu.be',
+  'instagram.com',
+  'facebook.com',
+  'twitter.com',
+  'x.com',
+  'tiktok.com',
+  'music.apple.com',
+  'deezer.com',
+  'tidal.com',
+  'soundcloud.com',
+  'bandcamp.com',
+  'musicbrainz.org',
+] as const;
+
+/**
  * `https://host[:port]` for a candidate, or `null` when the candidate is not a plain HTTPS URL.
  *
  * Rejected on purpose: any other scheme (`http:`, `file:`, `javascript:`, `data:`, custom
@@ -43,6 +68,27 @@ export function isAllowedExternalUrl(
   const origin = httpsOrigin(candidate);
   if (origin === null) return false;
   return allowedOrigins.some((allowed) => httpsOrigin(allowed) === origin);
+}
+
+/**
+ * True when `candidate` is a curated enrichment link: absolute `http:` or `https:` URL without
+ * credentials on one of the known external-link hosts (ADR-0028). The server stores only
+ * MusicBrainz `url-rels` of a closed type map; this is the second lock on the desktop side.
+ */
+export function isAllowedEnrichmentLinkUrl(candidate: string): boolean {
+  if (candidate.length === 0 || candidate.length > MAX_URL_LENGTH) return false;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  if (url.username !== '' || url.password !== '') return false;
+  if (url.hostname === '') return false;
+  if (url.port !== '') return false;
+  const host = url.hostname.toLowerCase();
+  return ENRICHMENT_LINK_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
 /**

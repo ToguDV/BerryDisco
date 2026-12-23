@@ -120,6 +120,9 @@ importers:
       '@berrydisco/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@berrydisco/enrichment':
+        specifier: workspace:*
+        version: link:../../packages/enrichment
       '@berrydisco/fs':
         specifier: workspace:*
         version: link:../../packages/fs
@@ -235,6 +238,9 @@ importers:
       '@berrydisco/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@berrydisco/enrichment':
+        specifier: workspace:*
+        version: link:../../packages/enrichment
       '@berrydisco/fs':
         specifier: workspace:*
         version: link:../../packages/fs
@@ -306,6 +312,15 @@ importers:
         version: 3.4.10
 
   packages/design-tokens: {}
+
+  packages/enrichment:
+    dependencies:
+      '@berrydisco/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@berrydisco/db':
+        specifier: workspace:*
+        version: link:../db
 
   packages/fs: {}
 
