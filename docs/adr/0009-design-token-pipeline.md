@@ -1,8 +1,17 @@
 # 0009 — Design token pipeline
 
-- **Status:** Accepted (2026-12-05); amended 2026-12-06 (second token output) and 2026-12-14 (Android client removed)
+- **Status:** Accepted (2026-12-05); amended 2026-12-06 (second token output) and 2026-12-14 (Android client removed) and 2026-12-23 (Afterglow gradient/glass/motion tokens restored)
 - **Date:** 2026-12-05
 - **Affects:** `packages/design-tokens`, `apps/desktop`, `design/`
+
+> **Amendment (2026-12-23):** **`gradient` is restored and `glass`, glow shadows, display/UI/mono
+> font roles, expanded motion and larger radii ship in `tokens.json` v2.0.0.**
+> [ADR-0030](0030-afterglow-visual-language.md) replaced the v1.2.0 restraint policy (R3/R4 in
+> `design/DESIGN.md`) and restores tokenised gradients plus the new token groups; the single-source
+> DTCG pipeline, alias resolution, generated `packages/design-tokens/dist/tokens.css` and
+> `tokens.json`, and the `pnpm tokens` diff gate are unchanged. The paragraphs below describe the
+> pipeline as first accepted; the v1.2.0 removal recorded in the negative consequences is
+> superseded by this amendment.
 
 > **Amendment (2026-12-14):** **the second artefact is removed with the Android client.**
 > [0023](0023-desktop-only-client.md) deleted `apps/mobile`, so `pnpm tokens` writes only
@@ -76,9 +85,11 @@ Rules:
 
 **Negative / accepted costs**
 - Codegen adds a step to the loop; mitigated by committing artefacts and a watch mode.
-- DTCG is a draft spec; Style Dictionary handles it, but exotic types (shadows with multiple
-  layers) need custom transforms. Gradients were removed in tokens v1.2.0 by the restraint policy
-  (`design/DESIGN.md` R3), so `shadow` is the only remaining exotic type.
+- DTCG is a draft spec; the generator handles it without a separate Style Dictionary dependency,
+  but exotic types (shadows with multiple layers, gradients, glass recipes) need custom
+  transforms. Gradients were removed in tokens v1.2.0 by the restraint policy (`design/DESIGN.md`
+  R3) and restored in v2.0.0 by [ADR-0030](0030-afterglow-visual-language.md); `gradient` and
+  `shadow` are the exotic types the pipeline resolves today.
 - `ThemeExtension` requires `copyWith`/`lerp` boilerplate; generated, so only reviewed once.
 
 **Follow-up**

@@ -63,17 +63,29 @@ test('visual: library and upload drawer at 1280x800 and 1440x900', async () => {
     await expect
       .poll(() =>
         page.evaluate(() => {
-          const bricolageLoaded = [...document.fonts].some(
+          const faces = [...document.fonts];
+          const bricolageLoaded = faces.some(
             (face) => face.family === 'Bricolage Grotesque' && face.status === 'loaded',
           );
-          if (!bricolageLoaded || !document.fonts.check('16px "Bricolage Grotesque"')) return false;
+          const interLoaded = faces.some(
+            (face) => face.family === 'Inter' && face.status === 'loaded',
+          );
+          if (!bricolageLoaded || !interLoaded) return false;
+          if (!document.fonts.check('16px "Bricolage Grotesque"')) return false;
+          if (!document.fonts.check('16px Inter')) return false;
           const canvas = document.createElement('canvas').getContext('2d');
           if (!canvas) return false;
           const sample = 'BerryDisco 0123456789 the quick brown fox jumps over the lazy dog';
+          canvas.font = '16px Inter';
+          const interWidth = canvas.measureText(sample).width;
+          canvas.font = `16px ${getComputedStyle(document.body).fontFamily}`;
+          const bodyMatchesInter = Math.abs(canvas.measureText(sample).width - interWidth) < 0.01;
+          const heading = document.querySelector('h1');
           canvas.font = '16px "Bricolage Grotesque"';
           const bricolageWidth = canvas.measureText(sample).width;
-          canvas.font = `16px ${getComputedStyle(document.body).fontFamily}`;
-          return Math.abs(canvas.measureText(sample).width - bricolageWidth) < 0.01;
+          canvas.font = `16px ${getComputedStyle(heading ?? document.body).fontFamily}`;
+          const headingMatchesBricolage = Math.abs(canvas.measureText(sample).width - bricolageWidth) < 0.01;
+          return bodyMatchesInter && headingMatchesBricolage;
         }),
       )
       .toBe(true);

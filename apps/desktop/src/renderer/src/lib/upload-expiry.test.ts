@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { UploadRow } from '@berrydisco/contracts';
-import { hideSettled, isSettled, nextSettleExpiry, SETTLED_HIDE_MS } from './upload-expiry';
+import {
+  finishedCount,
+  hideSettled,
+  isSettled,
+  nextSettleExpiry,
+  SETTLED_HIDE_MS,
+} from './upload-expiry';
 
 const T0 = Date.parse('2026-12-08T10:00:00.000Z');
 
@@ -91,5 +97,22 @@ describe('settled rows leaving the drawer', () => {
     const broken = row({ status: 'done', updatedAt: 'not a date' });
     expect(hideSettled([broken], T0)).toHaveLength(0);
     expect(nextSettleExpiry([broken], T0)).toBeNull();
+  });
+});
+
+describe('finished rows Clear finished can drop', () => {
+  it('counts done, duplicate, cancelled and failed, and no active row', () => {
+    expect(
+      finishedCount([
+        row({ id: 'a', status: 'uploading' }),
+        row({ id: 'b', status: 'queued' }),
+        row({ id: 'c', status: 'importing' }),
+        row({ id: 'd', status: 'done' }),
+        row({ id: 'e', status: 'duplicate' }),
+        row({ id: 'f', status: 'cancelled' }),
+        row({ id: 'g', status: 'failed' }),
+      ]),
+    ).toBe(4);
+    expect(finishedCount([row({ status: 'hashing' })])).toBe(0);
   });
 });

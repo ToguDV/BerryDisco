@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Playlist } from '@berrydisco/contracts';
 import { newIdempotencyKey, request } from '../lib/api';
 import { errorMessage } from '../lib/errors';
+import { invalidatePlaylistQueries } from '../lib/query-invalidation';
 import { RuleEditor, rulesToEditable, serializeRules } from './RuleEditor';
 import { ErrorBanner, Field, Modal, Button } from './ui';
 import { useUi } from '../store/ui';
@@ -42,8 +43,7 @@ export function PlaylistDialog({ playlist, onClose, onSaved }: PlaylistDialogPro
       const saved = playlist
         ? await request<Playlist>('PATCH', `/playlists/${playlist.id}`, body)
         : await request<Playlist>('POST', '/playlists', body, { idempotencyKey: newIdempotencyKey() });
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
-      void queryClient.invalidateQueries({ queryKey: ['playlist', saved.id] });
+      invalidatePlaylistQueries(queryClient, saved.id);
       showToast(playlist ? 'Playlist saved' : 'Playlist created');
       onSaved(saved);
     } catch (submitError) {

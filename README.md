@@ -31,7 +31,7 @@ them is a bug — fix it in the same pull request.
 | [`docs/api/API.md`](docs/api/API.md) · [`openapi.yaml`](docs/api/openapi.yaml) | The HTTP contract (source of truth for the client) |
 | [`design/DESIGN.md`](design/DESIGN.md) | UX principles, screen inventory, flows, states |
 | [`design/DESIGN_SYSTEM.md`](design/DESIGN_SYSTEM.md) · [`tokens.json`](design/tokens.json) | Visual language of the desktop client |
-| [`design/mockup.html`](design/mockup.html) | High-fidelity mockup — open it in any browser, no build step |
+| [`design/mockup.html`](design/mockup.html) | Afterglow interactive prototype — open it in any browser, no build step (the proposal artifact is [`design/redesign-v2.html`](design/redesign-v2.html)) |
 | [`docs/qa/TESTING.md`](docs/qa/TESTING.md) | Test pyramid, contract tests, CI gates |
 | [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md) | Docker Compose, volumes, TLS, backups, upgrades |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model and hardening checklist for an internet-exposed server |
@@ -39,14 +39,14 @@ them is a bug — fix it in the same pull request.
 
 Full index: [`docs/README.md`](docs/README.md).
 
-## Viewing the mockup
+## Viewing the Afterglow prototype
 
 ```bash
 xdg-open design/mockup.html     # or just double-click it
 ```
 
 Self-contained: no network, no build, no JS dependencies. Tokens are declared as CSS custom
-properties in the same file, mirroring `design/tokens.json`.
+properties in the same file, mirroring `design/tokens.json` v2.0.0 (Afterglow).
 
 ## Before contributing
 

@@ -1,21 +1,39 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Radio, Trash2, X } from 'lucide-react';
 import type { Genre, Playlist, Track } from '@berrydisco/contracts';
 import { get, newIdempotencyKey, request, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
+import { invalidatePlaylistQueries } from '../lib/query-invalidation';
+import { useOverlayFocus } from '../lib/overlay-focus';
 import { formatBitrate, formatBytes, formatCount, formatDate, formatDuration, formatSampleRate } from '../lib/format';
 import { usePlayer } from '../store/player';
 import { hasRecommendations } from '../lib/recommendations';
-import { canEnrichMetadata } from '../lib/capabilities';
+import { canEnrichMetadata, canWriteTags } from '../lib/capabilities';
 import { useRadio } from '../hooks/useRadio';
 import { useEnrichmentPoll } from '../hooks/useEnrichmentPoll';
+import { useTagWritePoll } from '../hooks/useTagWritePoll';
+import {
+  TAG_WRITE_TIMEOUT_MESSAGE,
+  isTagWritePending,
+  tagWriteFailedMessage,
+  tagWriteUnsupportedMessage,
+} from '../lib/tag-write';
 import { useSessionState } from '../lib/session';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
 import { EnrichmentPanel } from './EnrichmentPanel';
 import { Button, ErrorBanner, Field, IconButton, SkeletonRows } from './ui';
+
+function combinePollIntervals(
+  first: number | false,
+  second: number | false,
+): number | false {
+  if (first === false) return second;
+  if (second === false) return first;
+  return Math.min(first, second);
+}
 
 export function TrackDetailPanel(): ReactNode {
   const panel = useUi((state) => state.panel);
@@ -24,40 +42,84 @@ export function TrackDetailPanel(): ReactNode {
 
   const session = useSessionState();
   const canEnrich = canEnrichMetadata(session?.serverInfo);
+  const canWrite = canWriteTags(session?.serverInfo);
   const enrichmentPoll = useEnrichmentPoll(canEnrich, trackId ?? '');
+  const tagPollRef = useRef<ReturnType<typeof useTagWritePoll> | null>(null);
   const track = useQuery({
     queryKey: ['track', trackId],
     queryFn: () => get<Track>(`/tracks/${trackId}`),
     enabled: panel === 'track' && Boolean(trackId),
     retry: false,
-    refetchInterval: (query) => enrichmentPoll(query.state.data?.enrichment != null),
+    refetchInterval: (query) =>
+      combinePollIntervals(
+        enrichmentPoll(query.state.data?.enrichment != null),
+        tagPollRef.current?.intervalFor(query.state.data?.tagWriteStatus) ?? false,
+      ),
+  });
+  const tagPoll = useTagWritePoll(canWrite, trackId ?? '', track.data?.tagWriteStatus);
+  tagPollRef.current = tagPoll;
+  const rootRef = useRef<HTMLElement>(null);
+  const active = panel === 'track' && Boolean(trackId);
+  useOverlayFocus({
+    active,
+    containerRef: rootRef,
+    onEscape: close,
+    restoreFocus: () => document.querySelector<HTMLElement>('.player-dock .dock-info'),
   });
 
-  if (panel !== 'track' || !trackId) return null;
+  if (!active) return null;
 
   return (
     <>
       <div className="overlay-scrim" onClick={close} />
-      <section className="drawer detail-panel" aria-label="Track details">
+      <section
+        className="drawer detail-panel"
+        aria-label="Track details"
+        role="dialog"
+        aria-modal="true"
+        ref={rootRef}
+        tabIndex={-1}
+      >
         <header className="drawer-head">
           <h2 className="t-title-md">Track</h2>
           <IconButton label="Close" size="sm" onClick={close}>
             <X className="icon" aria-hidden />
           </IconButton>
         </header>
-        <div className="drawer-body">
+        <div className="drawer-body detail-body">
           {track.isPending ? <SkeletonRows count={5} /> : null}
           {track.error ? (
             <ErrorBanner message={errorMessage(track.error instanceof Error ? track.error.message : null)} />
           ) : null}
-          {track.data ? <TrackDetailForm key={track.data.id} track={track.data} onClose={close} /> : null}
+          {track.data ? (
+            <TrackDetailForm
+              key={track.data.id}
+              track={track.data}
+              onClose={close}
+              tagTimedOut={tagPoll.timedOut}
+              onRetryTagWrite={() => {
+                tagPoll.reset();
+                void track.refetch();
+              }}
+            />
+          ) : null}
         </div>
       </section>
     </>
   );
 }
 
-function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void }): ReactNode {
+function TrackDetailForm({
+  track,
+  onClose,
+  tagTimedOut,
+  onRetryTagWrite,
+}: {
+  track: Track;
+  onClose: () => void;
+  tagTimedOut: boolean;
+  onRetryTagWrite: () => void;
+}): ReactNode {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(track.title);
   const [artist, setArtist] = useState(track.artists[0]?.name ?? track.albumArtistName);
@@ -68,9 +130,20 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
   const [error, setError] = useState<string | null>(null);
   const [playlistId, setPlaylistId] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'failed' | 'unsupported'>('idle');
+  const [writeStatus, setWriteStatus] = useState(track.tagWriteStatus ?? 'none');
+  const [writeError, setWriteError] = useState<string | null>(track.tagWriteError ?? null);
+  const lastPatchRef = useRef<Record<string, unknown> | null>(null);
   const session = useSessionState();
+  const canWrite = canWriteTags(session?.serverInfo);
+
+  useEffect(() => {
+    setWriteStatus(track.tagWriteStatus ?? 'none');
+    setWriteError(track.tagWriteError ?? null);
+  }, [track.tagWriteStatus, track.tagWriteError]);
   const radio = useRadio({ type: 'track', id: track.id }, 'Radio', {
     onStarted: onClose,
+    onEmpty: () => setError('No similar tracks to start radio'),
     onError: (message) => setError(message),
   });
 
@@ -85,6 +158,32 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
     queryFn: () => get<Page<Playlist>>(`/playlists${queryString({ limit: 200, sort: 'title' })}`),
     staleTime: 60_000,
   });
+
+  const applySavedTrack = (updated: Track): void => {
+    usePlayer.getState().updateTrack(updated);
+    queryClient.setQueryData(['track', updated.id], updated);
+    void queryClient.invalidateQueries({
+      predicate: (candidate) => candidate.queryKey[0] !== 'session' && candidate.queryKey[0] !== 'uploads',
+    });
+    const status = updated.tagWriteStatus ?? 'none';
+    setWriteStatus(status);
+    setWriteError(updated.tagWriteError ?? null);
+    if (canWrite && isTagWritePending(status)) {
+      setSaveStatus('saving');
+      return;
+    }
+    if (canWrite && status === 'failed') {
+      setSaveStatus('failed');
+      return;
+    }
+    if (canWrite && status === 'unsupported') {
+      setSaveStatus('unsupported');
+      return;
+    }
+    setSaveStatus('idle');
+    useUi.getState().showToast('Track saved');
+    onClose();
+  };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -115,22 +214,52 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
       if (trackNoValue !== track.trackNo) body.trackNo = trackNoValue;
       const genreValue = genreId || null;
       if (genreValue !== track.genreId) body.genreId = genreValue;
-      if (Object.keys(body).length === 0) return track;
-      return request<Track>('PATCH', `/tracks/${track.id}`, body);
+      if (Object.keys(body).length === 0) return { updated: track, patch: null };
+      const updated = await request<Track>('PATCH', `/tracks/${track.id}`, body);
+      return { updated, patch: body };
     },
-    onSuccess: (updated) => {
-      usePlayer.getState().updateTrack(updated);
-      queryClient.setQueryData(['track', track.id], updated);
-      void queryClient.invalidateQueries({
-        predicate: (candidate) => candidate.queryKey[0] !== 'session' && candidate.queryKey[0] !== 'uploads',
-      });
-      onClose();
-      useUi.getState().showToast('Track saved');
+    onSuccess: ({ updated, patch }) => {
+      if (patch) lastPatchRef.current = patch;
+      applySavedTrack(updated);
     },
     onError: (mutationError) => {
       setError(errorMessage(mutationError instanceof Error ? mutationError.message : null));
     },
   });
+
+  const retryWrite = useMutation({
+    mutationFn: () =>
+      request<Track>(
+        'PATCH',
+        `/tracks/${track.id}`,
+        lastPatchRef.current ?? { title: track.title },
+      ),
+    onSuccess: (updated) => {
+      setError(null);
+      applySavedTrack(updated);
+    },
+    onError: (mutationError) => {
+      setError(errorMessage(mutationError instanceof Error ? mutationError.message : null));
+    },
+  });
+
+  useEffect(() => {
+    if (saveStatus !== 'saving') return;
+    if (isTagWritePending(writeStatus)) return;
+    if (writeStatus === 'failed') {
+      setSaveStatus('failed');
+      return;
+    }
+    if (writeStatus === 'unsupported') {
+      setSaveStatus('unsupported');
+      return;
+    }
+    if (writeStatus === 'written') {
+      setSaveStatus('idle');
+      useUi.getState().showToast('Track saved');
+      onClose();
+    }
+  }, [writeStatus, saveStatus, onClose]);
 
   const addToPlaylist = useMutation({
     mutationFn: async () => {
@@ -143,9 +272,7 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
       );
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['playlist-items'] });
-      void queryClient.invalidateQueries({ queryKey: ['playlist'] });
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      invalidatePlaylistQueries(queryClient);
       useUi.getState().showToast('Added to playlist');
     },
     onError: (mutationError) => {
@@ -154,6 +281,15 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
   });
 
   const manualPlaylists = (playlists.data?.items ?? []).filter((playlist) => !playlist.isSmart);
+  const tagStatus = writeStatus;
+  const pendingTagWrite = canWrite && isTagWritePending(tagStatus);
+  const showTimeout = pendingTagWrite && tagTimedOut;
+  const showSaving =
+    !showTimeout &&
+    (save.isPending || retryWrite.isPending || saveStatus === 'saving' || pendingTagWrite);
+  const showFailed = saveStatus === 'failed' || (canWrite && tagStatus === 'failed');
+  const showUnsupported =
+    saveStatus === 'unsupported' || (canWrite && tagStatus === 'unsupported');
 
   return (
     <>
@@ -165,8 +301,8 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
           hasCover={track.hasCover}
           size="row"
         />
-        <div>
-          <div className="t-title-sm">{track.title}</div>
+        <div className="detail-identity-text">
+          <div className="t-title-md">{track.title}</div>
           <div className="t-body-sm dim">{track.albumArtistName}</div>
         </div>
       </div>
@@ -179,15 +315,17 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
           save.mutate();
         }}
       >
-        <Field label="Title">
-          <input value={title} onChange={(event) => setTitle(event.target.value)} />
-        </Field>
-        <Field label="Artist">
-          <input value={artist} onChange={(event) => setArtist(event.target.value)} />
-        </Field>
-        <Field label="Album">
-          <input value={album} onChange={(event) => setAlbum(event.target.value)} />
-        </Field>
+        <div className="detail-fields">
+          <Field label="Title">
+            <input value={title} onChange={(event) => setTitle(event.target.value)} />
+          </Field>
+          <Field label="Artist">
+            <input value={artist} onChange={(event) => setArtist(event.target.value)} />
+          </Field>
+          <Field label="Album">
+            <input value={album} onChange={(event) => setAlbum(event.target.value)} />
+          </Field>
+        </div>
         <div className="form-row">
           <Field label="Year">
             <input
@@ -221,8 +359,28 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
           </Field>
         </div>
         {error ? <ErrorBanner message={error} /> : null}
+        {showTimeout ? (
+          <ErrorBanner message={TAG_WRITE_TIMEOUT_MESSAGE} onRetry={onRetryTagWrite} />
+        ) : null}
+        {showFailed ? (
+          <ErrorBanner
+            message={tagWriteFailedMessage(writeError)}
+            onRetry={() => {
+              setError(null);
+              retryWrite.mutate();
+            }}
+          />
+        ) : null}
+        {showUnsupported ? (
+          <ErrorBanner message={tagWriteUnsupportedMessage(writeError)} />
+        ) : null}
+        {showSaving ? (
+          <p className="t-body-sm dim" role="status">
+            Saving tags to the file…
+          </p>
+        ) : null}
         <div className="form-actions">
-          <Button type="submit" variant="primary" loading={save.isPending}>
+          <Button type="submit" variant="primary" loading={save.isPending || retryWrite.isPending}>
             Save changes
           </Button>
           {hasRecommendations(session?.serverInfo ?? undefined) ? (
@@ -253,60 +411,73 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
         />
       ) : null}
 
-      <dl className="facts-grid">
-        <div>
-          <dt className="t-label-xs">Format</dt>
-          <dd className="t-numeric-md">
-            {track.container.toUpperCase()} · {formatSampleRate(track.sampleRateHz)} · {track.channels} ch
-          </dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Bitrate</dt>
-          <dd className="t-numeric-md">{formatBitrate(track.bitrateKbps)}</dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Duration</dt>
-          <dd className="t-numeric-md">{formatDuration(track.durationMs)}</dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Size</dt>
-          <dd className="t-numeric-md">{formatBytes(track.fileSizeBytes)}</dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Plays</dt>
-          <dd className="t-numeric-md">{formatCount(track.playCount)}</dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Added</dt>
-          <dd className="t-numeric-md">{formatDate(track.addedAt)}</dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Confidence</dt>
-          <dd className="t-numeric-md">{track.metadataConfidence}</dd>
-        </div>
-        <div>
-          <dt className="t-label-xs">Disc</dt>
-          <dd className="t-numeric-md">
-            {track.discNo || '—'} / {track.trackNo || '—'}
-          </dd>
-        </div>
-      </dl>
+      <section className="detail-section" aria-labelledby="detail-facts-title">
+        <h3 id="detail-facts-title" className="t-label-xs">
+          File
+        </h3>
+        <dl className="facts-grid">
+          <div>
+            <dt className="t-label-xs">Format</dt>
+            <dd className="t-numeric-md">
+              {track.container.toUpperCase()} · {formatSampleRate(track.sampleRateHz)} · {track.channels} ch
+            </dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Bitrate</dt>
+            <dd className="t-numeric-md">{formatBitrate(track.bitrateKbps)}</dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Duration</dt>
+            <dd className="t-numeric-md">{formatDuration(track.durationMs)}</dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Size</dt>
+            <dd className="t-numeric-md">{formatBytes(track.fileSizeBytes)}</dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Plays</dt>
+            <dd className="t-numeric-md">{formatCount(track.playCount)}</dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Added</dt>
+            <dd className="t-numeric-md">{formatDate(track.addedAt)}</dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Confidence</dt>
+            <dd className="t-numeric-md">{track.metadataConfidence}</dd>
+          </div>
+          <div>
+            <dt className="t-label-xs">Disc</dt>
+            <dd className="t-numeric-md">
+              {track.discNo || '—'} / {track.trackNo || '—'}
+            </dd>
+          </div>
+        </dl>
+      </section>
 
       {canEnrichMetadata(session?.serverInfo) ? (
-        <EnrichmentPanel
-          entityType="track"
-          entityId={track.id}
-          enrichment={track.enrichment ?? null}
-          onEnriched={() => {
-            void queryClient.invalidateQueries({ queryKey: ['track', track.id] });
-          }}
-        />
+        <div className="detail-section">
+          <EnrichmentPanel
+            entityType="track"
+            entityId={track.id}
+            enrichment={track.enrichment ?? null}
+            onEnriched={() => {
+              void queryClient.invalidateQueries({ queryKey: ['track', track.id] });
+            }}
+          />
+        </div>
       ) : null}
 
-      <div className="detail-playlist">
-        <span className="t-label-xs">Add to playlist</span>
+      <section className="detail-section detail-playlist" aria-labelledby="detail-playlist-title">
+        <h3 id="detail-playlist-title" className="t-label-xs">
+          Add to playlist
+        </h3>
         <div className="inline-control">
-          <select value={playlistId} onChange={(event) => setPlaylistId(event.target.value)} aria-label="Playlist">
+          <select
+            value={playlistId}
+            onChange={(event) => setPlaylistId(event.target.value)}
+            aria-label="Playlist"
+          >
             <option value="">Choose playlist</option>
             {manualPlaylists.map((playlist) => (
               <option key={playlist.id} value={playlist.id}>
@@ -325,7 +496,7 @@ function TrackDetailForm({ track, onClose }: { track: Track; onClose: () => void
             Add
           </Button>
         </div>
-      </div>
+      </section>
     </>
   );
 }

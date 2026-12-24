@@ -11,6 +11,7 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
+  ChevronUp,
 } from 'lucide-react';
 import type { TelemetryEventInput } from '@berrydisco/contracts';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
@@ -19,7 +20,16 @@ import { formatDuration } from '../lib/format';
 import { currentTrack, registerPlayerAudio, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
-import { IconButton, cx } from './ui';
+import { IconButton } from './ui';
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === 'AbortError'
+  );
+}
 
 interface PlaySegment {
   eventId: string;
@@ -46,6 +56,7 @@ export function PlayerBar(): ReactNode {
   const seek = usePlayer((state) => state.seek);
   const setProgress = usePlayer((state) => state.setProgress);
   const setVolume = usePlayer((state) => state.setVolume);
+  const toggleMute = usePlayer((state) => state.toggleMute);
   const setError = usePlayer((state) => state.setError);
   const repeatMode = usePlayer((state) => state.repeatMode);
   const shuffle = usePlayer((state) => state.shuffle);
@@ -115,10 +126,11 @@ export function PlayerBar(): ReactNode {
     if (!track || !src) {
       audio.pause();
       audio.removeAttribute('src');
+      audio.dataset.trackId = '';
       audio.load();
       return;
     }
-    if (audio.dataset.trackId !== track.id) {
+    if (audio.dataset.trackId !== track.id || !audio.getAttribute('src')) {
       audio.dataset.trackId = track.id;
       audio.src = src;
       audio.load();
@@ -129,7 +141,10 @@ export function PlayerBar(): ReactNode {
     const audio = audioRef.current;
     if (!audio || !src) return;
     if (isPlaying) {
-      audio.play().catch(() => {
+      void audio.play().catch((playError: unknown) => {
+        // Pausing or changing src deliberately interrupts play(); an AbortError is not a
+        // damaged file and must not surface a playback failure or stop the new transport.
+        if (isAbortError(playError)) return;
         setError('playback_failed');
         setPlaying(false);
       });
@@ -143,15 +158,11 @@ export function PlayerBar(): ReactNode {
     if (audio) audio.volume = volume;
   }, [volume]);
 
-  // The store's Previous command is audio-aware; it resets this element past three seconds.
   useEffect(() => {
     registerPlayerAudio(audioRef.current);
     return () => registerPlayerAudio(null);
   }, []);
 
-  // OS media controls and hardware media keys. Guarded because the bridge is absent in
-  // tests and older runtimes; every handler reads the store or the audio element at call
-  // time, so registering once keeps it stable across tracks and unmount clears it.
   useEffect(() => {
     const mediaSession = typeof navigator === 'undefined' ? undefined : navigator.mediaSession;
     if (!mediaSession) return;
@@ -182,7 +193,7 @@ export function PlayerBar(): ReactNode {
       try {
         mediaSession.setActionHandler(action, handler);
       } catch {
-        // Chromium rejects actions it does not implement; the rest still register.
+        // Unsupported actions still leave the rest registered.
       }
     }
     return () => {
@@ -249,17 +260,21 @@ export function PlayerBar(): ReactNode {
     setPlaying(true);
   };
 
+  const artistLine = track
+    ? track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName
+    : '';
+
   return (
-    <footer className="player" role="region" aria-label="Player">
+    <footer className="player-dock" role="region" aria-label="Player" data-playing={isPlaying ? 'true' : 'false'}>
       <audio
         ref={audioRef}
+        className="player-audio"
         preload="metadata"
         onLoadedMetadata={() => {
           const audio = audioRef.current;
           if (!audio) return;
           const seconds = Number.isFinite(audio.duration) ? audio.duration : 0;
           setProgress(audio.currentTime * 1000, seconds > 0 ? seconds * 1000 : (track?.durationMs ?? 0));
-          // Multi-device resume: apply the offered offsets once the stream can seek.
           const pendingSeekMs = usePlayer.getState().pendingSeekMs;
           if (pendingSeekMs !== null) {
             usePlayer.getState().clearPendingSeek();
@@ -277,13 +292,21 @@ export function PlayerBar(): ReactNode {
           flushSegment(true);
           const endedTrackId = track?.id ?? null;
           trackEnded();
-          // Repeat-one (and a one-track repeat-all wrap) lands on the same element: restart it
-          // here, because the track-change effect above only reloads on an identity change.
           const audio = audioRef.current;
-          const now = currentTrack(usePlayer.getState());
-          if (audio && endedTrackId !== null && now?.id === endedTrackId) {
+          const state = usePlayer.getState();
+          // Only restart in place when playback should genuinely continue on this same track
+          // (repeat-one, or repeat-all over a one-track queue). At the end of a queue with
+          // repeat off, trackEnded() stopped the transport: replaying here would loop against
+          // the repeat setting and trigger a false playback_failed when React pauses it.
+          if (
+            audio &&
+            endedTrackId !== null &&
+            state.isPlaying &&
+            currentTrack(state)?.id === endedTrackId
+          ) {
             audio.currentTime = 0;
-            audio.play().catch(() => {
+            void audio.play().catch((playError: unknown) => {
+              if (isAbortError(playError)) return;
               setError('playback_failed');
               setPlaying(false);
             });
@@ -295,85 +318,106 @@ export function PlayerBar(): ReactNode {
             setPlaying(false);
           }
         }}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => {
+          // A stale queued `play` event after a queue-end stop must not resurrect the
+          // transport; starting playback always goes through the store first.
+          if (usePlayer.getState().isPlaying) setPlaying(true);
+        }}
       />
 
-      <div className="player-now">
+      <button
+        type="button"
+        className="dock-info"
+        onClick={openQueue}
+        aria-expanded={panel === 'queue'}
+      >
         {track ? (
           <>
-            <Artwork
-              title={track.title}
-              seed={track.albumId}
-              trackId={track.id}
-              hasCover={track.hasCover}
-              size="row"
-            />
-            <div className="player-meta">
-              <span className="player-title">{track.title}</span>
+            <span className="dock-art">
+              <Artwork
+                title={track.title}
+                seed={track.albumId}
+                trackId={track.id}
+                hasCover={track.hasCover}
+                size="fill"
+              />
+              <span className="dock-expand" aria-hidden>
+                <ChevronUp className="ic-sm" />
+              </span>
+            </span>
+            <span className="dock-txt">
+              <b className="player-title">{track.title}</b>
               <span className="player-sub">
-                {track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName}
+                {artistLine}
                 {contextLabel ? ` · ${contextLabel}` : ''}
               </span>
-            </div>
+            </span>
           </>
         ) : (
-          <div className="player-meta">
-            <span className="player-title dim">Nothing playing</span>
-          </div>
+          <>
+            <span className="dock-art" aria-hidden>
+              <span className="cover artwork-1" />
+            </span>
+            <span className="dock-txt">
+              <b className="player-title dim">Nothing playing</b>
+              <span className="player-sub">Pick a track to begin</span>
+            </span>
+          </>
         )}
-      </div>
+        <span className="sr-only"> — Expand overlay</span>
+      </button>
 
-      <div className="player-center">
-        <div className="transport">
+      <div className="dock-center">
+        <div className="dock-controls">
           <button
             type="button"
-            className={cx('transport-btn', shuffle && 'is-active')}
+            className={`icon-btn${shuffle ? ' on' : ''}`}
             aria-label="Shuffle"
             aria-pressed={shuffle}
             disabled={!track}
             onClick={() => setShuffle(!shuffle)}
           >
-            <Shuffle className="icon-sm" aria-hidden />
+            <Shuffle className="ic" aria-hidden />
           </button>
           <button
             type="button"
-            className="transport-btn"
+            className="icon-btn"
             aria-label="Previous track"
             onClick={previous}
             disabled={!track}
           >
-            <SkipBack className="icon" aria-hidden />
+            <SkipBack className="ic" aria-hidden />
           </button>
           <button
             type="button"
-            className={cx('transport-btn', 'transport-play')}
+            className="dock-play"
             aria-label={isPlaying ? 'Pause' : 'Play'}
             onClick={toggle}
             disabled={!track}
           >
-            {isPlaying ? <Pause className="icon" aria-hidden /> : <Play className="icon" aria-hidden />}
+            {isPlaying ? <Pause className="ic ic-fill" aria-hidden /> : <Play className="ic ic-fill" aria-hidden />}
           </button>
           <button
             type="button"
-            className="transport-btn"
+            className="icon-btn"
             aria-label="Next track"
             onClick={next}
             disabled={!track}
           >
-            <SkipForward className="icon" aria-hidden />
+            <SkipForward className="ic" aria-hidden />
           </button>
           <button
             type="button"
-            className={cx('transport-btn', repeatMode !== 'off' && 'is-active')}
+            className={`icon-btn${repeatMode !== 'off' ? ' on' : ''}`}
             aria-label={repeatMode === 'one' ? 'Repeat one' : repeatMode === 'all' ? 'Repeat all' : 'Repeat'}
             aria-pressed={repeatMode !== 'off'}
             disabled={!track}
             onClick={cycleRepeat}
           >
             {repeatMode === 'one' ? (
-              <Repeat1 className="icon-sm" aria-hidden />
+              <Repeat1 className="ic" aria-hidden />
             ) : (
-              <Repeat className="icon-sm" aria-hidden />
+              <Repeat className="ic" aria-hidden />
             )}
           </button>
         </div>
@@ -382,13 +426,13 @@ export function PlayerBar(): ReactNode {
           <div className="player-error" role="alert">
             <span>Could not play this file</span>
             <button type="button" className="player-retry" onClick={retry}>
-              <RotateCcw className="icon-sm" aria-hidden />
+              <RotateCcw className="ic-sm" aria-hidden />
               Retry
             </button>
           </div>
         ) : (
-          <div className="seek-row">
-            <span className="t-numeric-md time">{formatDuration(currentMs)}</span>
+          <div className="dock-progress">
+            <span className="dock-time t-numeric-md time">{formatDuration(currentMs)}</span>
             <input
               type="range"
               className="seek"
@@ -401,38 +445,40 @@ export function PlayerBar(): ReactNode {
               disabled={!track}
               onChange={(event) => onSeek(Number(event.target.value))}
             />
-            <span className="t-numeric-md time">{formatDuration(effectiveDuration)}</span>
+            <span className="dock-time t-numeric-md time">{formatDuration(effectiveDuration)}</span>
           </div>
         )}
       </div>
 
-      <div className="player-right">
+      <div className="dock-right">
         <IconButton
           label={volume === 0 ? 'Unmute' : 'Mute'}
           size="sm"
-          onClick={() => setVolume(volume === 0 ? 0.8 : 0)}
+          onClick={toggleMute}
         >
-          {volume === 0 ? <VolumeX className="icon" aria-hidden /> : <Volume2 className="icon" aria-hidden />}
+          {volume === 0 ? <VolumeX className="ic" aria-hidden /> : <Volume2 className="ic" aria-hidden />}
         </IconButton>
-        <input
-          type="range"
-          className="volume"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          aria-label="Volume"
-          onChange={(event) => setVolume(Number(event.target.value))}
-        />
+        <div className="dock-vol">
+          <input
+            type="range"
+            className="volume"
+            min={0}
+            max={1}
+            step={0.01}
+            value={volume}
+            aria-label="Volume"
+            onChange={(event) => setVolume(Number(event.target.value))}
+          />
+        </div>
         <button
           type="button"
-          className={cx('queue-btn', panel === 'queue' && 'is-active')}
+          className={`icon-btn dock-queue${panel === 'queue' ? ' is-active' : ''}`}
           aria-expanded={panel === 'queue'}
           onClick={openQueue}
         >
-          <ListMusic className="icon-sm" aria-hidden />
-          <span>Queue</span>
-          {queue.length > 0 ? <span className="t-numeric-md queue-count">{queue.length}</span> : null}
+          <ListMusic className="ic" aria-hidden />
+          <span className="sr-only">Queue</span>
+          {queue.length > 0 ? <span className="qcount">{queue.length}</span> : null}
         </button>
       </div>
     </footer>

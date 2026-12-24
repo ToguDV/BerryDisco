@@ -102,7 +102,9 @@ export async function signIn(page: Page, state: StackState): Promise<void> {
   await page.getByRole('heading', { name: 'Connect' }).waitFor();
   await connectToServer(page, state.baseUrl);
   await submitCredentials(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-  await page.getByRole('heading', { name: 'All tracks' }).waitFor();
+  // Afterglow lands on Home at `/`; every journey that needs the library table navigates
+  // through `waitForTracks`, while the home journey keeps the landing itself as its subject.
+  await page.getByRole('heading', { name: /Welcome back/ }).waitFor();
 }
 
 export async function submitCredentials(
@@ -135,8 +137,15 @@ export async function rendererStorage(page: Page): Promise<string[]> {
 
 /** Waits until the library route shows the track table with at least one row. */
 export async function waitForTracks(page: Page): Promise<void> {
-  await page.getByRole('table', { name: 'All tracks' }).waitFor();
-  await page.getByRole('table', { name: 'All tracks' }).locator('tbody tr').first().waitFor();
+  const table = page.getByRole('table', { name: 'All tracks' });
+  if (!(await table.isVisible().catch(() => false))) {
+    const tracksLink = page
+      .getByRole('navigation', { name: 'Browse' })
+      .getByRole('link', { name: 'Tracks' });
+    if (await tracksLink.isVisible().catch(() => false)) await tracksLink.click();
+  }
+  await table.waitFor();
+  await table.locator('tbody tr').first().waitFor();
 }
 
 /** The upload drawer, plus a helper that adds paths through the same IPC drag-and-drop uses. */

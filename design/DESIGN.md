@@ -33,7 +33,7 @@ track detail panel) instead of hiding them behind "quality: high".*
 **P2. Upload is the product.**
 The differentiator against Navidrome is acquiring music from the client, so the import pipeline
 is a first-class surface with per-file state, not a progress dialog over a hidden queue.
-→ *Therefore the upload drawer stays usable while files upload, every file has its own row and
+→ *Therefore the importer drawer stays usable while files upload, every file has its own row and
 result, and closing the drawer never cancels work.*
 
 **P3. Every state is designed, or the screen is not done.**
@@ -49,9 +49,9 @@ proportional type they jitter and the whole table jitters.
 letter-spaced.*
 
 **P5. Dense on the desk.**
-Desktop is a keyboard-driven table at 48 px rows where 40 tracks are visible at once, with the
-player bar always on screen and the queue one key away (`Q`).
-→ *Therefore density buys rows, not micro-labels: the type scale and the 48 px row are what keep
+Desktop is a keyboard-driven table at 54 px comfortable rows (42 px compact), with the
+floating player dock always on screen and the queue one key away (`Q`).
+→ *Therefore density buys rows, not micro-labels: the type scale and row height are what keep
 that much data readable, and a pattern is never made denser by shrinking its type.*
 
 **P6. Nothing happens silently.**
@@ -60,19 +60,23 @@ all of these are visible somewhere durable, not only in a toast.
 → *Therefore destructive and lossy outcomes get a persistent surface; toasts are only for
 confirmations the user can also verify elsewhere.*
 
-**P7. Motion is feedback, not personality.**
-The player moves when the user moves it. Ambient animation competes with a waveform that is
-already visually busy.
-→ *Therefore durations are short (80–320 ms), easings are standard, and nothing loops except
-loading indicators and the playing indicator.*
+**P7. Motion has a job.**
+Motion orients (route and overlay transitions), confirms (hover, press, toggles, toasts) or
+accompanies playback (vinyl rotation, progress ring, playing equaliser, ambient artwork glow).
+It never becomes independent decoration: ambient motion runs only while music plays, pauses
+when playback pauses or the window is hidden, and stops under `prefers-reduced-motion`. Durations
+and easings come from `motion.*` tokens, and only `transform` and `opacity` animate.
+→ *Therefore the player may feel alive while a track plays, and is still the moment the music
+stops.*
 
 ---
 
-### 1.1 Restraint (normative — overrides aesthetics)
+### 1.1 Afterglow depth and motion (normative — overrides aesthetics)
 
 These five rules are not preferences. A screen that violates one is not done, however good it
-looks. They exist because the product is used daily, for years, and decoration does not survive
-repetition.
+looks. They exist because the product is used daily, for years, and visual hierarchy does not
+survive repetition unless depth and motion have jobs. R3 and R4 replace the flat restraint
+policy of tokens v1.2.0 with the Afterglow visual language ([ADR-0030](../docs/adr/0030-afterglow-visual-language.md)).
 
 **R1. Nothing needs explaining.**
 If a control, state or field needs a sentence, subtext, helper text or a tooltip paragraph to be
@@ -107,27 +111,44 @@ badge.
   A tooltip is a discovery aid for the glyph, never the explanation of the control.
 - Status is icon/shape/position first; colour is reinforcement, never the only channel.
 
-**R3. No gradients, no glows, no sparkle.**
-Flat fills only.
+**R3. Depth with purpose.**
+Deep ink surfaces, artwork-derived ambient colour and token-only gradients, glass and glow.
 
-- No `linear-gradient` or `radial-gradient` in chrome, badges, charts, skeletons or cover
-  placeholders. Real album art is user content and may contain anything; we never add gradient or
-  blur overlays on it.
-- No coloured `box-shadow`, no glow token, no decorative `filter: blur()`, no shimmer, no pulsing
-  dots, no particle effects, no animated equaliser.
-- Elevation is a 1 px border plus the surface ramp. A neutral black shadow is allowed only on true
-  overlays (menu, modal, bottom sheet); nothing on the canvas casts a shadow.
-- Cover placeholders are a flat `color.artwork.*` surface with a monogram or a simple geometric
-  mark.
+- Surfaces come from the ink ramp (`surface.canvas` through `surface.overlay`) and text from
+  `text.primary/secondary/tertiary`; ambient colour is extracted from the *playing* artwork and
+  lives only behind content on ambient glow/background layers. The artwork itself is never
+  tinted, blurred or overlaid, and ambient colour never colours chrome text, controls, focus or
+  status.
+- Gradients, glass blur, glow shadows and accent shadows exist only as tokens in `tokens.json`
+  (`gradient.*`, `color.glass.*`, `glass.*`, `shadow.*`). No raw hex, `rgba()`, gradient, blur or
+  glow literal in component code.
+- **Glass belongs to floating layers only**: the player dock, Now Playing compact controls, the
+  upload/importer drawer, command palette, modal and server gate. At most 3–4 glass layers are
+  visible at once; every glass layer sits over a `color.scrim.*` or opaque surface and falls back
+  to `color.glass.fallback` when `backdrop-filter` is unsupported. Glass is never used on table
+  rows, cards, body content or inline controls.
+- Gradient text is limited to large display headings (`display-*`, `title-xl`/`title-lg`); it is
+  never body copy, labels or numbers. Glow (`shadow.glow-berry|glow-iris`) is limited to the
+  primary action, play affordance and ambient artwork accents — never a table row, text or
+  border. No sparkle, particles, confetti or patterned cover placeholders.
+- Calm still comes from subtraction: one filled primary button visible at a time, one accent
+  emphasis per screen, no decorative counters or badges for states an icon already carries, and
+  anything that can be deleted without changing the task is deleted.
 
-**R4. Calm by subtraction.**
-One accent colour per screen, one filled primary button visible at a time, one source of emphasis.
-If a screen can lose an element and still complete its task, it loses it.
+**R4. Motion with purpose.**
+Motion orients, confirms or accompanies playback; it is never personality.
 
-- No decorative counters, no badges for states an icon already carries, no "new" dots, no
-  dashboard furniture that does not change a decision.
-- No separator between every section; space and the surface ramp group content.
-- Numbers that inform stay (durations, bitrates, counts); numbers that decorate go.
+- Durations and easings are tokens (`motion.duration.instant|fast|base|slow|long`, `motion.easing.*`)
+  and only `transform` and `opacity` animate; layout and shadow properties do not.
+- Ambient motion (vinyl rotation, progress ring, playing equaliser, ambient glow breathing) runs
+  only while audio is playing, pauses when playback pauses or the window is hidden, and stops
+  entirely under `prefers-reduced-motion: reduce` (all durations resolve to 0 ms).
+- Motion confirms interaction (hover, press, toggle, toast) but never delays it; no parallax,
+  no bounce on transport or seek, no auto-playing text marquee, no shimmer on skeletons and no
+  indeterminate loop that outlives its request.
+- A static render of a paused screen shows the same hierarchy as the playing one; state is
+  never carried by motion or colour alone; every action also has a keyboard path and focus
+  ring.
 
 **R5. Density is not decoration.**
 The desktop table is dense because the data is dense: that buys more rows, not micro-labels,
@@ -151,7 +172,7 @@ no screen may imply one.
 | No sharing affordances | No share sheet, no public links, no collaborator mentions, no "send to friend". |
 | No roles or permissions | No "admin" label, no owner/member distinction, no greyed-out admin-only controls. |
 | Devices, not people | Sessions are listed as devices with last-seen timestamps. A device is revoked to protect the library, not to manage a team. |
-| Server identity lives in Settings | Version, capabilities, limits and storage are read from `/server/info` and `/server/stats` on **Settings → Server** (cached info from the session snapshot; a failed fetch shows the query's error banner with Retry). There is no explicit online/offline status or last-checked timestamp in Settings, and the sidebar carries no library badge, server box or track-count footer (R4 subtraction). |
+| Server identity lives in Settings | Version, capabilities, limits and storage are read from `/server/info` and `/server/stats` on **Settings → Server** (cached info from the session snapshot; a failed fetch shows the query's error banner with Retry). There is no explicit online/offline status or last-checked timestamp in Settings, and the sidebar carries no library badge, server box or track-count footer (R3/R4: depth with purpose; calm by subtraction). |
 | Sign-out is an access action | Wording: "Sign out of this device". It is a security action and a confirm, not a celebration. |
 | Errors are never social | Never "You don't have permission". The only actor is the server: "The server could not read that file." |
 | Undo beats permission | Because it is one person's data, the UI errs toward safe, reversible defaults and explicit undo rather than modal gates. |
@@ -177,48 +198,50 @@ The desktop client exposes the content model (`tracks`, `albums`, `artists`, `ge
 
 ```
 ┌───────────────────────────────┬──────────────────────────────────────────────┐
-│ SIDEBAR 248                   │ TOPBAR 56                                    │
-│                               │  [upload]                                  │
-│ ◉ brand mark                   ├──────────────────────────────────────────────┤
+│ SIDEBAR 252                   │ TOPBAR 60 · ⌘K / Ctrl+K palette              │
+│                               │  [search] [upload]                           │
+│ ◉ brand mark                  ├──────────────────────────────────────────────┤
 │                               │                                              │
 │ ── Browse ──                  │  ROUTE CONTENT                               │
-│  Tracks        (default)      │                                              │
-│  Albums                       │   Tracks      table, 48px rows, virtualised  │
+│  Home          (root /)       │                                              │
+│  Tracks        (/tracks)      │   Home        hero + rails, 54px cards       │
+│  Albums                       │   Tracks      table, 54px comfortable rows   │
 │  Artists                      │   Albums      grid of 168px cards            │
-│  Genres                       │   Album      240px art + track list          │
-│                               │   Artist     header + albums + tracks        │
-│  Needs review  (2)  filter    │   Playlist   header + ordered rows           │
-│  Search                       │   Needs review  low-confidence rows           │
-│  Recommendations (capability) │   Search     grouped results by entity       │
-│                               │                                              │
-│ ── Playlists ──              │   Upload     drawer (over any route)         │
-│  Late night                   │   Stats      ranked track/album/artist lists │
-│  New in, 30 days              │   Organise   dry-run rename diff (Settings)  │
-│  + New playlist               │                                              │
-│                               │                                              │
-│  Upload        (4)            │                                              │
+│  Genres                       │   Album       204px art + track list         │
+│  Needs review  (2)            │   Artist      header + albums + tracks       │
+│  Search                       │   Playlist    header + ordered rows          │
+│  For You      (capability)    │   Search      grouped results by entity      │
+│  Playlists                    │   Stats       ranked lists + year in review  │
+│  + New playlist               │   Organise    dry-run rename diff (Settings) │
 │  Stats                        │                                              │
+│  Organise                     │   Upload      importer drawer (over any route)│
 │  Settings                     │                                              │
 ├───────────────────────────────┴──────────────────────────────────────────────┤
-│ PLAYER BAR 88  [56 art] title/artist | ⏮ ⏯ ⏭ | 1:12 ──────waveform──── 3:40 │
-│                                    | volume ── | queue (Q)                  │
+│ PLAYER DOCK 78 (inside 92 clearance) — floating glass, radius xl             │
+│ [56 art] title/artist | ⏮ ⏯ ⏭ | 1:12 ──waveform── 3:40 | volume | queue (Q)  │
 └──────────────────────────────────────────────────────────────────────────────┘
-  QUEUE PANEL 360 — right overlay, toggled by Q / player button
-  UPLOAD DRAWER 520 — right overlay, toggled by U / topbar button
+  NOW PLAYING — full-screen overlay from the dock artwork; vinyl, progress ring,
+  waveform/seek, transport, queue; Esc returns focus to the dock
+  COMMAND PALETTE — ⌘K / Ctrl+K overlay: navigation, actions, library results
+  QUEUE — inside the full-screen Now Playing overlay, toggled by Q / dock button
+  IMPORTER DRAWER — right glass overlay, toggled by U / topbar upload button
   TRACK PANEL 400 — track detail; [Remove from library] opens the confirm dialog (ADR-0019)
-  Selection — Ctrl/Cmd+click a row, Ctrl/Cmd+A for the page; Delete opens the same dialog
+  Selection — Ctrl/Cmd+click a row, Ctrl/Cmd+A for the loaded rows; Delete opens the same dialog
 ```
 
-Routes are addressable, and are the ones the desktop router registers: `/` (redirects to
-`/tracks`), `/tracks`, `/albums`, `/albums/:albumId`, `/artists`, `/artists/:artistId`, `/genres`,
-`/genres/:genreId`, `/playlists`, `/playlists/:playlistId`, `/needs-review`, `/search`, `/stats`,
-`/organise`, `/for-you` and `/settings`, so that Back, deep links and window restore behave.
-Overlays (queue, upload drawer) are NOT routes: closing the drawer returns to the route
-underneath. Playlists and collections are MVP; Search, Stats, Organise and Recommendations are
-implemented and capability-gated: without the capability the nav item is hidden and the route
-redirects to Tracks, so an older server degrades by absence. Routes exist from day one so deep
-links never 404 in a confusing way (§4). The desktop restores the last route on launch; nothing
-else about the UI is persisted.
+Routes are addressable, and are the ones the desktop router registers: `/` (Home), `/home`
+(redirects to `/`), `/tracks` (still addressable), `/albums`, `/albums/:albumId`, `/artists`,
+`/artists/:artistId`, `/genres`, `/genres/:genreId`, `/playlists`, `/playlists/:playlistId`,
+`/needs-review`, `/search`, `/stats`, `/organise`, `/for-you` and `/settings`, so that Back, deep
+links and window restore behave.
+Overlays (Now Playing with its queue, importer/upload drawer, command palette) are NOT routes: closing
+the overlay returns to the route underneath. Home is the root landing; with an empty library it
+is the same single empty state with Upload as the only action (§1.1 R1). Playlists and
+collections are MVP; Search, Stats, Organise and Recommendations are implemented and
+capability-gated: without the capability the nav item is hidden and the route redirects to
+Tracks, so an older server degrades by absence. Routes exist from day one so deep links never
+404 in a confusing way (§4). The desktop restores the last route on launch; nothing else about
+the UI is persisted.
 
 ---
 
@@ -233,27 +256,32 @@ open plan carries them. A screen marked M3 is present in navigation on day one b
 | --- | --- | --- | --- | --- | --- |
 | 1 | Connect | Point the client at a server; verify reachability | Connect | MVP | E: form, no library context · L: inline status row "Checking…" · Err: "No response from that address" + Test again |
 | 2 | Login | Authenticate against the known server | Sign in | MVP | L: button busy, fields locked · Err: `invalid_credentials` inline under fields |
-| 3 | Tracks | Default home; find and play anything | Play track | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table · A play/pause button over the row thumbnail is revealed on row hover/focus-within as an additional pointer affordance: it shows Pause and pauses the current row while that row is playing, otherwise it shows Play and plays (or resumes) the row; Enter and double-click still play the row, and double-clicking the thumbnail button plays it instead of toggling it off |
+| 3 | Tracks | Find and play anything (direct route; Home is root) | Play track | MVP | E: "Your library is empty" + Upload · L: 12 skeleton rows · Err: retry banner above table · A play/pause button over the row thumbnail is revealed on row hover/focus-within as an additional pointer affordance: it shows Pause and pauses the current row while that row is playing, otherwise it shows Play and plays (or resumes) the row; Enter and double-click still play the row, and double-clicking the thumbnail button plays it instead of toggling it off |
 | 4 | Albums | Visual browse | Open album | MVP | E: "No albums yet" · L: 8 skeleton cards · Err: inline banner |
 | 5 | Album detail | Play or queue a whole album, or start radio from it; inspect metadata | Play album or Play radio | MVP | L: header + 8 skeleton rows · Err: "That album is no longer in your library" + Back · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: a Metadata section shows cached external facts (including genres and safe release-group links) and `Refresh metadata` once a cache row exists; the header uses the cached external cover through the media proxy when no embedded cover exists, with the monogram fallback; absent without either gate |
 | 6 | Artist detail | See an artist's albums and tracks; start radio from the artist | Play artist or Play radio | MVP | E: "No albums under this artist" · L: skeleton header · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: the header shows the cached artist photo (Deezer or Wikimedia) through the media proxy with a monogram fallback, and a Metadata section shows cached external facts (description, aliases, genres, members, popularity, safe links, tags) plus `Refresh metadata` once a cache row exists; absent without either gate |
 | 7 | Genres / Genre detail | Browse by normalised genre | Filter to genre | MVP | E: "No genres yet — tracks without a genre are listed as Unsorted" |
 | 8 | Playlist detail | Ordered list, manual or smart | Play playlist | MVP | E: icon + `Playlist empty` + Add tracks · Err: rule invalid, one line; a rejected reorder restores the previous order with one line (AC-28) · The Playlists page offers `From pattern`: six presets (by artist, genre, decade, format, recently added, most played) build a smart playlist's rules with the existing closed vocabulary and `POST /playlists`, with no new API |
-| 9 | Upload | Acquire music: dropzone, per-file queue | Add files | MVP | E: dropzone · L: hashing/uploading rows · Err: per-row failure, batch keeps going |
+| 9 | Upload / Importer drawer | Acquire music: dropzone, per-file queue | Add files | MVP | E: dropzone · L: queued → hashing → uploading (`bytes / expected · %`, determinate violet bar) → processing (indeterminate bar only while in flight); done/duplicate retire after 5 s; failed stays with one line + Retry unless `file_damaged` (Damaged, no Retry); summary `3 imported · 1 uploading · 1 failed`; floating glass drawer over scrim with opaque fallback, ambient motion paused/static under reduced motion |
 | 10 | Metadata review | Fix low-confidence tags before they rot | Save changes | MVP | E: "Nothing to review" · Err: inline field errors |
 | 11 | Import results | Durable outcome of a batch | Open imported track | MVP | E: n/a · Err: listed per file with reason |
-| 12 | Player bar | Persistent transport + seek + volume; shuffle/repeat modes and the resume seek | Play / pause | MVP (modes M3) | L: disabled transport, no track · Err: "Could not play this file" in the bar with Retry |
-| 13 | Queue panel | Reorder, remove, see what is next | Reorder | MVP | E: "Nothing queued" · L: skeleton 4 rows |
+| 12 | Player dock | Persistent transport + seek + volume; shuffle/repeat modes and the resume seek; expands into Now Playing | Play / pause | MVP (modes M3) | L: disabled transport, no track · Err: "Could not play this file" in the dock with Retry; floating glass dock over scrim inside 92 px clearance |
+| 13 | Queue (inside Now Playing overlay) | Reorder, remove, see what is next; clearing or removing shows Undo | Reorder | MVP | E: "Nothing queued" · L: skeleton 4 rows |
 | 14 | Settings → Sessions | Revoke a lost device | Revoke | **M3 — not shipped** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 15 | Settings → Server | `/server/info`: version, capabilities, limits, storage | Re-check | MVP | L: skeleton · Cached info from the session snapshot has no timestamp · Err: the `/server/info` query's `ErrorBanner` with Retry when the fetch fails |
 | 16 | Needs review | Tracks with low metadata confidence | Review | MVP | Seeded smart collection, backed by `metadataConfidence` · E: icon + `Nothing to review` |
-| 17 | Stats | Top tracks, albums and artists and the year in review, read-only | (read-only) | **M3 — shipped** | Gated on both `stats.detail` and `features.statsDetail`; the nav item and route render nothing without either gate · the year-in-review section shows the year's totals, one monthly row per month with plays (titled by month name; zero months are omitted — a bare month number is neither a name nor a number with a unit, §1.1 R1/R4) and top tracks, and is absent for a year with no plays · the year section covers the server's current calendar year only (no year selector is shipped, so last year's review is not reachable) |
+| 17 | Stats | Top tracks, albums and artists and the year in review, read-only | (read-only) | **M3 — shipped** | Gated on both `stats.detail` and `features.statsDetail`; the nav item and route render nothing without either gate · the year-in-review section shows the year's totals, one monthly row per month with plays (titled by month name; zero months are omitted — a bare month number is neither a name nor a number with a unit, §1.1 R1/R2) and top tracks, and is absent for a year with no plays · the year section covers the server's current calendar year only (no year selector is shipped, so last year's review is not reachable) |
 | 18 | Search | Cross-entity query | Open result | **M3 — shipped** | Gated on the `search` capability (`features.search`); the nav item and route render nothing without it · E: `No results for "<query>"` echoes the query as data, shown only when Tracks, Albums and Artists are all empty · L: 6 skeleton rows · Err: banner with Retry |
 | 19 | Recommendations / mood collections | Content-based suggestions (`GET /recommendations/*`, capability `recommendations`) | Play track | **M4 — shipped** | Every row carries its reason as a badge (`Similar`, `You play`, `Rediscover`), never a sentence · a capability-gated `/for-you` route with the two labelled lists and `Play radio` in the track panel and on the album and artist pages · E: `Nothing forgotten` / `No discovery yet` / `Nothing similar` · Err: one line + Retry, never an empty list |
 | 20 | Track detail | File-level facts (format, bitrate, plays), add to playlist and remove; capability-gated external facts | Remove from library | MVP | Right panel. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: a Metadata section shows cached external facts (including genres) with `Refresh metadata` once a cache row exists; absent without either gate |
 | 21 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | **M3 — shipped**, gated on `library.organise` | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. Settings → Library shows the plan (`from` → `to`) as the page list before any confirmation. Apply requires typing `ORGANISE` and is the only call that moves a file; a failed plan or apply renders Err with Retry and keeps the dialog open |
+| 22 | Home | Root landing `/`; continue listening, album of the week, year pulse, Made for you, recent additions, artists, genres and rediscoveries with server reasons | Continue listening / open destination | **MVP — Afterglow** | E: icon + `Library empty` + Upload as the one action · L: skeleton hero + rails · Err: one line + Retry; reads existing list/stats/recommendation endpoints and capability gates only; ambient colour from the playing artwork behind content |
+| 23 | Now Playing overlay | Full-screen playback from the dock artwork: vinyl, progress ring, waveform/seek, transport, queue and radio | Play / pause / seek | **MVP — Afterglow** | Overlay, not a route; `Esc`/close returns focus to the dock · L: neutral artwork placeholder + disabled transport · E: `Nothing queued` · Err: `Could not play this file` + Retry · ambient rotation/equaliser/glow pause with playback or hidden window and stop under reduced motion; the waveform is a focusable `role="slider"` with `aria-valuetext` and Home/End/arrow keys |
+| 24 | Command palette | `⌘K` / `Ctrl+K` overlay for navigation, actions and library results on any route | Run command / open result | **MVP — Afterglow** | Overlay, not a route; `↑/↓`, `Enter`, `Esc`, focus trap and focus restore · E: `No commands or results for "<query>"` echoing the query as data · L: pending results within the existing search route; no new endpoint |
 
-One row is labelled and absent in v1: 14 (Sessions) exposes only `POST /auth/logout {allDevices:true}`
+Screens 22–24 are the Afterglow surfaces ([ADR-0030](../docs/adr/0030-afterglow-visual-language.md));
+they use the existing MVP routes/data and add no endpoint. One row is
+labelled and absent in v1: 14 (Sessions) exposes only `POST /auth/logout {allDevices:true}`
 and gains the per-device list with M3. The rest ship: 17 (stats) is gated on `stats.detail` and
 `features.statsDetail`, 18 (search) on `features.search`, 19 (recommendations) on the `/for-you`
 route, and 21 (organise) is Settings → Library behind the typed `ORGANISE` gate.
@@ -267,7 +295,7 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
 
 ### 5.1 First run — connect to a server
 
-1. Window opens at 1280×800 (minimum 1024×720) with no sidebar, no player bar. A 440 px card is
+1. Window opens at 1280×800 (minimum 1024×720) with no sidebar, no player dock. A 440 px card is
    centred on `surface.canvas`; the page background is empty on purpose — there is nothing to
    navigate yet.
 2. **Server URL** is focused, `numeric` stack off, URL in the default sans face. It is prefilled
@@ -287,14 +315,14 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    returns to it, and the message is announced once (`aria-live="polite"`). Transport failures
    keep the entered credentials and offer **Test again**.
 8. Success: the server URL and refresh token are persisted by the main process; the router
-   replaces the card with the Tracks route. No splash, no carousel. If the library is empty, the
-   Tracks route opens directly into its empty state (5.2 step 1).
+   replaces the card with the Home route (`/`). No splash, no carousel. If the library is empty,
+   Home opens directly into its single empty state with Upload (5.2 step 1).
 
 ### 5.2 Login (returning user)
 
 1. The card opens in the credential state with the server summary visible.
 2. **Sign in** disables and shows an in-button spinner (never a full-screen spinner).
-3. On success the shell mounts once: sidebar, topbar, player bar, and the last route restored by
+3. On success the shell mounts once: sidebar, topbar, player dock, and the last route restored by
    the desktop window state.
 4. On failure, five attempts per 15 minutes are rate-limited server-side; the UI says "Too many
    attempts. Wait a minute and try again." and disables the button with a countdown.
@@ -306,8 +334,10 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
 1. Dragging files over any part of the window raises a **whole-window** drop overlay: 2 px berry
    border inset 8 px, `upload.dropzone-bg` tint, copy "Drop to add to your library" plus a
    `numeric-md` summary ("4 files · 1.2 GB"). Dropping on the table does not trigger playback.
-2. On drop the drawer opens at 520 px on the right and appends one row per file in selection
-   order. The list is virtualised (ADR-0017); rows never reorder after creation.
+2. On drop the importer drawer opens on the right as a floating glass layer over a
+   `color.scrim.modal` with an opaque `color.glass.fallback` when `backdrop-filter` is unsupported,
+   and appends one row per file in selection order. The list is virtualised (ADR-0017); rows
+   never reorder after creation.
 3. Each row enters **queued**, then **hashing** (`sha256` is required by `POST /uploads`), shown
    as `Hashing 34%` plus a violet determinate bar. Files whose extension is not in the allow-list
    are never queued: the allow-list is the server's (`limits.allowedCodecs` on `GET /server/info`),
@@ -366,12 +396,12 @@ refer to `ARCHITECTURE.md` §7; nothing here introduces a new endpoint or field.
    current track, the thumbnail button shows Pause and toggles pause/resume without restarting the queue;
    a double-click on the thumbnail plays the row and never leaves it current-but-paused.
 2. The stream is `GET /tracks/{id}/stream` with a `Range` request; artwork is fetched at the
-   player-bar size. Playback state is local (Zustand + `<audio>` + Web Audio graph); the server
+   player-dock size. Playback state is local (Zustand + `<audio>` + Web Audio graph); the server
    only receives telemetry.
 3. Starting a track from an album, playlist or search results always states the queue context in
    the player: "Playing from *Vermilion Hours*".
 4. Seeking is optimistic: the thumb moves immediately, the request follows, and a failed seek
-   snaps back with one inline line in the player bar ("Could not seek in this file").
+   snaps back with one inline line in the dock/Now Playing ("Could not seek in this file").
 5. **Next/Previous** follow the queue. Previous restarts the current track when elapsed > 3 s. It uses
 the registered `<audio>` element, so the button, the `MediaTrackPrevious` shortcut and MediaSession
 `previoustrack` all reset `currentTime` to 0 and keep the current track (at queue start it also
@@ -439,26 +469,29 @@ server without `playback.resume` shows nothing.
 | Key | Action | Notes |
 | --- | --- | --- |
 | `Space` | Play / pause | Never while a text input, textarea, select or contentEditable element has focus; works when a button, link, row or the document body has focus, and never activates the focused control; ignores Alt/Meta/Ctrl/Shift, repeats and IME composition |
-| Media Play/Pause, Media Next, Media Previous, Media Stop | Play/pause, next, previous, stop | Hardware media keys; when `navigator.mediaSession` exists the player bar's MediaSession handlers are the only transport path and DOM `Media*` keydown is ignored (no double invocation); without MediaSession the DOM keydown fallback works even while a text field or modal has focus |
-| OS media controls | Play, pause, stop, next, previous, seek | Media Session action handlers (`play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`) plus `MediaMetadata` (title, artist, album, cover) from the player bar, registered once; each action invokes its transport once, and Previous resets the audio element past 3 s |
+| Media Play/Pause, Media Next, Media Previous, Media Stop | Play/pause, next, previous, stop | Hardware media keys; when `navigator.mediaSession` exists the player's MediaSession handlers are the only transport path and DOM `Media*` keydown is ignored (no double invocation); without MediaSession the DOM keydown fallback works even while a text field or modal has focus |
+| OS media controls | Play, pause, stop, next, previous, seek | Media Session action handlers (`play`, `pause`, `stop`, `previoustrack`, `nexttrack`, `seekto`) plus `MediaMetadata` (title, artist, album, cover) from the player dock/Now Playing, registered once; each action invokes its transport once, and Previous resets the audio element past 3 s |
 | `Enter` | Play focused row / activate | In tables, plays; on cards, opens |
 | `Shift+Enter` | Play next | Inserts after the current track |
 | `Ctrl/Cmd+Enter` | Add to queue | Appends, does not start |
-| `↑` / `↓` | Move row focus | Roving tabindex: the table is one tab stop |
+| `↑` / `↓` | Move row focus | Roving tabindex: one tabbable row plus its row action buttons; other rows stay out of the tab order |
 | `Home` / `End` | First / last row | `PgUp`/`PgDn` move one viewport (14 rows) |
 | `←` / `→` | Seek −5 s / +5 s | `Shift` = 30 s |
 | `Ctrl/Cmd+←` / `→` | Previous / next track | |
 | `Alt+↑` / `↓` | Volume ±5 % | `Alt+Shift` = ±1 % |
+| `Alt+↑` / `↓` (focused queue row) | Reorder the focused queue row in the displayed play order | Handled on the row and stops propagation so volume does not also change |
 | `M` | Mute toggle | Restores previous level |
 | `/` | Focus search | Selects existing query |
-| `Esc` | Clear search, else clear the row selection, else close overlay | Never closes the window |
-| `U` | Toggle upload drawer | Works from any route; ignores modifiers, repeats and IME composition, never fires from a text field |
-| `Q` | Toggle queue panel | Same guards as `U` |
-| `Ctrl/Cmd+A` | Select all rows in view | Enables bulk queue / remove |
+| `Ctrl/Cmd+K` | Toggle command palette | Global overlay on any route; filters commands and library results from the existing search, `↑/↓`, `Enter`, `Esc` closes and restores focus |
+| `Esc` | Clear search, else clear the row selection, else close overlay | Never closes the window; closes Now Playing or the command palette and restores focus to the trigger |
+| `U` | Toggle importer drawer | Works from any route; ignores modifiers, repeats and IME composition, never fires from a text field |
+| `Q` | Toggle Now Playing overlay containing its queue | Same guards as `U` |
+| `Ctrl/Cmd+A` | Select all loaded rows | Enables bulk queue / remove |
+| `Shift+Space` / `Ctrl/Cmd+Space` | Toggle the focused row in the selection | The keyboard equivalent of `Ctrl/Cmd+click`; plain `Space` stays Play/Pause |
 | `Ctrl/Cmd+click` | Toggle one row in the selection | `aria-selected` + the inline-start rule; the row's title still opens on a plain click |
 | `Delete` | Remove selected from library | Confirm dialog, see 6.3 |
-| `?` | Keyboard help sheet | Lists this table, read from `en.json` |
-| `Tab` / `Shift+Tab` | Move focus | Focus ring is always visible, never clipped |
+| `?` | Keyboard help sheet | Toggles the sheet; lists the active shortcuts |
+| `Tab` / `Shift+Tab` | Move focus | Focus ring is always visible, never clipped; overlays trap Tab inside the top layer |
 
 Rules: no single-letter shortcut fires while an input is focused; `Space` is not a single-letter
 shortcut and follows its own row (owned by text fields, never by buttons or links). The modal scrim
@@ -473,16 +506,17 @@ focus is anywhere.
 - Focus is visible on every interactive element: 2 px `--component-focus-ring` at 2 px offset,
   including rows, chips, toggles and the seek slider. `:focus-visible` semantics: pointer clicks
   do not draw the ring, keyboard navigation always does.
-- Overlays (queue panel, upload drawer, modal) trap focus, set `aria-modal`, and
-  restore focus to the invoking element on close. `Esc` closes; a drawer never steals focus from
-  a field the user is typing in on another surface — but it does take focus when opened by
-  keyboard.
+- Overlays (Now Playing with its queue, importer drawer, command palette, modal) trap focus, set
+  `aria-modal` where modal, and restore focus to the invoking element on close. `Esc` closes;
+  a drawer never steals focus from a field the user is typing in on another surface — but it
+  does take focus when opened by keyboard. The command palette focuses its input on open and
+  returns focus to the route control that opened it.
 - Route changes move focus to the route's `<h1>` and announce the new screen once. The scroll
-  container gets `scroll-padding-bottom: 88px` so the player bar never obscures a focused row
-  (WCAG 2.4.11).
+  container gets `scroll-padding-bottom: 92px` (`layout.desktop.player-bar-height`) so the
+  floating dock (78 px inside 14 px inset) never obscures a focused row (WCAG 2.4.11).
 - Row focus and row selection are separate concepts: focus is where the keyboard is, selection
   is what an action applies to. Selection is announced ("3 selected").
-- The upload drawer's list is `aria-live="polite"` only for *state changes of the focused row*;
+- The importer drawer's list is `aria-live="polite"` only for *state changes of the focused row*;
   progress ticks are throttled to one announcement every 10 s to avoid flooding.
 
 ### 6.3 What a destructive action must confirm
@@ -569,53 +603,57 @@ Target: **WCAG 2.2 level AA**, verified per release against the checklist in
 `docs/qa/TESTING.md`. Below are the commitments that constrain design decisions, with the
 measured evidence for this palette.
 
-### 8.1 Contrast evidence (computed from `tokens.json`, sRGB relative luminance)
+### 8.1 Contrast evidence (computed from `tokens.json` v2.0.0, sRGB relative luminance)
 
 AA requires 4.5:1 for normal text, 3:1 for large text (≥ 18.66 px bold / 24 px regular) and 3:1
-for non-text UI (WCAG 1.4.11).
+for non-text UI (WCAG 1.4.11). Every ratio below is computed from the current token palette
+(Afterglow, [ADR-0030](../docs/adr/0030-afterglow-visual-language.md)); translucent glass pairs are
+composites over the named scrim or opaque fallback.
 
 | Pair | Ratio | Verdict |
 | --- | --- | --- |
-| `text.primary` #F5F2F8 on canvas #0B0A0E | **17.80** | AAA |
-| `text.primary` on surface #141219 / raised #1B1822 / overlay #241F2D | **16.76 / 15.78 / 14.47** | AAA |
-| `text.secondary` #B0A7BC on canvas / surface / raised / overlay | **8.55 / 8.05 / 7.58 / 6.95** | AAA |
-| `text.tertiary` #8B8297 on canvas / surface / raised / selected | **5.39 / 5.08 / 4.78 / 4.60** | AA (was 4.39 / 4.13 / 3.89 at #7C7389 — D-01) |
-| `text.tertiary` on overlay #241F2D | 4.38 | not used on overlays — overlays use `text.secondary` |
-| `text.disabled` #564E62 on canvas | 2.50 | exempt (disabled) |
-| `text.on-accent` #1A0510 on berry.500 #F0478B | **5.57** | AA — this is why berry buttons use near-black, not white |
-| `text.on-accent` on berry.400 #FF6FA5 / berry.300 #FF9BC0 | **7.52 / 9.97** | AA |
-| `text.on-accent` on pressed #EB6698 | **6.42** | AA (D-02 fix) |
-| `text.on-accent` on berry.600 #C9276B | **3.71** | fails — berry.600 is no longer a fill under text |
-| White #FFFFFF on berry.500 | 3.51 | **fails** — forbidden |
-| `text.primary` on berry.500 | 3.17 | **fails** — forbidden |
-| `berry.500` as text on canvas / surface | **5.62 / 5.29** | AA |
-| `berry.400` as text on canvas / overlay | **7.58 / 6.16** | AA |
-| `berry.600` as text on canvas | 3.75 | fails — icon or border only |
-| `violet.400` / `violet.500` on canvas | **7.25 / 5.17** | AA |
-| `violet.600` on canvas | 3.47 | fails — decoration only |
-| `teal.500` / `teal.400` on canvas | **10.57 / 13.34** | AAA |
-| `semantic.success` / `warning` / `info` on canvas | **11.17 / 10.79 / 9.12** | AAA |
-| `semantic.danger` #FF5C5C on canvas / overlay | **6.52 / 5.30** | AA |
-| `text.inverse` #0B0A0E on danger #FF5C5C | **6.52** | AA (destructive button) |
-| `border.strong` #3A3245 on surface | 1.52 | separators only, never an input boundary |
-| `border.control` #665C74 on canvas / surface | **3.15 / 2.96** | input outlines (D-03) + persistent label at 8.05:1 |
-| focus ring `berry.400` on canvas / overlay | **7.58 / 6.16** | passes 1.4.11 |
-| `status.offline` #7C7389 on raised | 3.89 | passes for icons, not for text |
-| Selected row #2A1724: primary / secondary / tertiary | **15.19 / 7.30 / 4.60** | AA |
+| `text.primary` #F7F4FF on canvas #06050D | **18.68** | AAA |
+| `text.primary` on surface #0D0A1A / raised #130F24 / overlay #1A1530 | **17.98 / 17.24 / 16.20** | AAA |
+| `text.secondary` #BEB4DC on canvas / surface / raised / overlay | **10.39 / 10.00 / 9.59 / 9.01** | AAA |
+| `text.tertiary` #968CB8 on canvas / surface / raised / selected | **6.51 / 6.27 / 6.01 / 5.64** | AA |
+| `text.tertiary` on overlay #1A1530 | 5.65 | AA (non-essential metadata; overlays use secondary for metadata) |
+| `text.quaternary` #7D7399 on canvas / surface | **4.62 / 4.45** | canvas AA; surface fails normal text — reserved non-text decoration |
+| `text.disabled` #5A526E on canvas | 2.77 | exempt (disabled) |
+| `text.on-accent` #1A0510 on berry.500 #FF5CA8 | **6.85** | AA — berry buttons use near-black, not white |
+| `text.on-accent` on berry.400 #FF7BB7 / berry.300 #FF9BCB / berry.200 #FFC2DD | **8.17 / 10.07 / 13.06** | AA/AAA |
+| `text.on-accent` on berry.600 #E0308A / berry.700 #C41E74 | **4.62 / 3.53** | berry.600 AA; berry.700 fails — never `on-accent` on berry.700 |
+| `text.on-brand` #FFFFFF on `gradient.brand` stops #C41E74 / #6C3CE0 / #3558D6 | **5.55 / 6.25 / 5.97** | AA — white text only with the brand gradient or berry.700 |
+| White #FFFFFF on berry.500 | 2.86 | **fails** — forbidden |
+| `text.primary` on berry.500 | 2.63 | **fails** — forbidden |
+| `berry.500` / `berry.400` / `berry.300` as text on canvas | **7.10 / 8.47 / 10.43** | AA/AAA |
+| `berry.600` as text on canvas | 4.79 | AA (reserved for borders/icons in component use) |
+| `violet.400` / `violet.500` on canvas | **7.45 / 4.79** | AA |
+| `violet.600` #6C3CE0 on canvas | 3.25 | fails — decoration only |
+| `teal.400` / `teal.500` on canvas | **13.71 / 10.94** | AAA |
+| `blue.400` / `blue.500` on canvas | **8.21 / 5.49** | AA; `blue.600` 3.40 fails — decoration only |
+| `gold.400` / `gold.500` on canvas | **13.35 / 11.09** | AAA |
+| `semantic.success` / `warning` / `info` on canvas | **11.80 / 11.09 / 9.55** | AAA |
+| `semantic.danger` #FF6470 on canvas / surface / overlay | **7.06 / 6.80 / 6.12** | AA |
+| `text.inverse` #06050D on danger #FF6470 | **7.06** | AA (destructive button) |
+| `border.control` #665C74 on canvas / surface | **3.23 / 3.11** | input outlines + persistent visible label |
+| focus ring `berry.400` #FF7BB7 on canvas / overlay | **8.47 / 7.34** | passes 1.4.11 (needs 3:1) |
+| `status.offline` #8B8297 on raised #130F24 | 5.12 | reserved status colour; not a text substitute |
+| Selected row #251228: primary / secondary / tertiary | **16.17 / 8.99 / 5.64** | AA/AAA |
+| `gradient.text` stops #FFC2DD / #FF7BB7 / #C9B8FF / #5EEAD4 on canvas | **13.54 / 8.47 / 11.38 / 13.71** | AA min; large display headings only (R3) |
+| `glass.fill` #110D21 at 72 % over `scrim.modal` over canvas (≈ #0E0A1B): primary / secondary / tertiary | **17.94 / 9.97 / 6.25** | AA (composite; always pair with scrim + fallback) |
+| `glass.fill-strong` #120E22 at 94 % over `scrim.modal` over canvas (≈ #110D21): primary / secondary / tertiary | **17.53 / 9.74 / 6.11** | AA (composite; palette/modals) |
+| `color.glass.fallback` #130F24: primary / secondary / tertiary | **17.24 / 9.59 / 6.01** | AA (opaque fallback when `backdrop-filter` is unsupported) |
 
-**D-01, D-02 and D-03 are resolved in `tokens.json` v1.1.0** (2026-12-05). The values above are
-the shipped ones; the old values are listed so anyone inspecting an older build knows what
-changed and why.
+**D-01, D-02 and D-03 were fixed in `tokens.json` v1.1.0** (2026-12-05) and remain closed after
+the v2.0.0 re-palette ([ADR-0030](../docs/adr/0030-afterglow-visual-language.md)): the current
+equivalents are `text.tertiary` (6.51 / 6.27 / 6.01 / 5.64), `border.control` (3.23 / 3.11) and
+`component.button.primary.bg-pressed` berry.700 with `text.on-brand` (5.55). The historical
+v1.1.0 evidence is recorded in `DESIGN_SYSTEM.md` §2.4.
 
-| ID | Was | Now | Evidence |
-| --- | --- | --- | --- |
-| D-01 | `color.text.tertiary` #7C7389 — 4.39 / 4.13 / 3.89 | `#8B8297` | 5.39 / 5.08 / 4.78 / 4.60; 4.38 on overlay, so overlays use `text.secondary` |
-| D-02 | `component.button.primary.bg-pressed` berry.600 — 3.71 against its label | `#EB6698` (berry.400 −8 % black) | 6.42 with `on-accent`; berry.600 stays a primitive for borders and insets, never a fill under text |
-| D-03 | input outline `color.border.strong` — 1.52 | new `color.border.control` #665C74, wired to `component.input.border` | 3.15 on canvas / 2.96 on surface; identification is carried by the persistent visible label (8.05:1), per 1.4.11 |
-
-No open contrast defects remain. `#FFFFFF` on a berry fill (3.51:1) and `text.primary` on
-berry.500 (3.17:1) are **forbidden combinations**, not defects: nothing in the system may produce
-them.
+No open contrast defects remain. White on a plain berry fill (2.86:1), `text.primary` on
+berry.500 (2.63:1) and `text.on-accent` on berry.700 (3.53:1) are **forbidden combinations**,
+not defects: nothing in the system may produce them. Glass text is valid only over a scrim with
+the opaque fallback available (§2.5); each screen's axe run verifies the rendered composite.
 
 ### 8.2 Commitments
 
@@ -627,26 +665,33 @@ them.
   pointer affordance, revealed on row hover and focus-within and mirrored by Enter on the row and
   double-click play; it shows Play when idle and Pause on the playing row.
 - **Reduced motion** — `prefers-reduced-motion: reduce` sets all
-  durations to 0 ms: drawer slide, artwork crossfade, queue reorder all become cuts. Progress bars
-  keep updating position (they are data, not decoration) but stop easing. No parallax, no marquee,
-  no bouncing, and no shimmer exists to disable (R3).
-- **Player semantics** — the player is a named `region` ("Player"); the transport buttons are
-  buttons with `aria-label` ("Play", "Pause", "Next track"); the seek control is an
-  `input[type=range]` with `aria-valuetext` ("1 minute 12 seconds of 3 minutes 40"); the queue
-  toggle reports `aria-expanded`; on track change a single `aria-live="polite"` announcement
-  reads "Now playing: Nightshift Assembly by Halcyon Drift". Waveforms are `aria-hidden` and
-  always sit inside a real range input — a drawn waveform is never the only way to seek.
+  motion durations to 0 ms (`motion.reduced-motion.override`): drawer, palette and Now Playing
+  transitions become cuts, hover scale is removed, and ambient loops (vinyl rotation, progress
+  ring, playing equaliser, artwork glow breathing) stop on a static frame. Progress bars keep
+  updating position (they are data, not decoration) but stop easing. No parallax, no marquee,
+  no bouncing, no shimmer; a paused or reduced-motion screen still carries playback state by
+  icon, text and position.
+- **Player semantics** — the player dock and Now Playing overlay form a named `region`
+  ("Player"); the transport buttons are buttons with `aria-label` ("Play", "Pause", "Next
+  track"); the seek control is an `input[type=range]` with `aria-valuetext` ("1 minute 12
+  seconds of 3 minutes 40"); the queue toggle reports `aria-expanded`; on track change a single
+  `aria-live="polite"` announcement reads "Now playing: Nightshift Assembly by Halcyon Drift".
+  Now Playing is a focus-trapped overlay whose close restores focus to the dock trigger;
+  the dock seek is a real range input and the Now Playing waveform is a focusable `role="slider"`
+  with `aria-valuetext` and Home/End/arrow keys, so a drawn waveform is never the only way to seek.
 - **Colour is never the only signal.** Status, selection, "needs review" and upload failure each
   carry an icon or a shape as well as a hue: failure = alert glyph; needs review = diamond glyph;
-  playing = static three-bar mark + berry text; selected = berry 2 px leading rule +
-  `aria-selected`. A short word is shown only where the glyph alone is ambiguous (R2). Red/green is
-  never the sole difference between two states (deuteranopia-safe check in review).
+  playing = static three-bar mark (or playing equaliser while music plays) + berry text;
+  selected = berry 2 px leading rule + `aria-selected`. A short word is shown only where the
+  glyph alone is ambiguous (R2). Red/green is never the sole difference between two states
+  (deuteranopia-safe check in review).
 - **Text scaling** — the desktop supports 100–150 % OS scaling without loss of function.
-  At 1.5×, table rows grow (row height becomes `max(48px, 1.5em
-  line box)`), columns drop in the documented order (see §9), and no text is clipped or
-  truncated to nothing.
-- **Focus not obscured** — sticky topbar, player bar and drawer never cover the focused element:
-  scroll padding equals the bar height, overlays set the content inert.
+  At 1.5×, table rows grow (row height becomes `max(54px, 1.5em line box)` from
+  `layout.desktop.row-height-comfortable`), columns drop in the documented order (see §9), and
+  no text is clipped or truncated to nothing.
+- **Focus not obscured** — sticky topbar, floating dock (78 px dock inside 92 px clearance) and
+  overlays never cover the focused element: scroll padding equals the dock clearance, overlays
+  set the content inert.
 - **Accessible authentication** (3.3.8) — no CAPTCHA, no memory test; paste is allowed in both
   password fields; a password manager must work (correct `autocomplete` attributes).
 - **Consistent help** (3.2.6) — one help entry in Settings. No inline help
@@ -660,16 +705,17 @@ Density comes from component padding tokens, never from ad-hoc values (`DESIGN_S
 
 | Viewport | Sidebar | Table | Columns shown | Queue | Topbar |
 | --- | --- | --- | --- | --- | --- |
-| **≥ 1280 px** | 248 px, labels + count badges | 48 px comfortable rows, 40 px art | #, title+artist, album, genre, format, bitrate, duration, added (8) | 360 px docked overlay, pushes nothing | search 280 + genre + format + upload |
-| **1024–1279 px** | 72 px collapsed, icons + tooltips | 48 px rows, 40 px art | #, title+artist, album, bitrate, duration (5) | 360 px overlay with scrim | search 220 as icon-expand, filters in one "Filters" button |
-| **< 1024 px** (resize artefact only; the window enforces 1024×720) | overlay drawer, closed by default | 48 px rows, single column: art + title/artist + duration | 3 | full-width overlay | search icon only |
+| **≥ 1280 px** | 252 px, labels + count badges | 54 px comfortable rows (42 compact), 40 px art | #, title+artist, album, genre, format, bitrate, duration, added (8) | 360 px docked overlay, pushes nothing | search 280 + genre + format + upload |
+| **1024–1279 px** | 72 px collapsed, icons + tooltips | 54 px rows (42 compact), 40 px art | #, title+artist, album, bitrate, duration (5) | 360 px overlay with scrim | search 220 as icon-expand, filters in one "Filters" button |
+| **< 1024 px** (resize artefact only; the window enforces 1024×720) | overlay drawer, closed by default | 54 px rows, single column: art + title/artist + duration | 3 | full-width overlay | search icon only |
 
 Column drop order when space is short: genre → added → format → album → bitrate. The title
-column never drops and never goes below 240 px. The player bar stays 88 px at every width;
-below 1024 px volume collapses into a popover and the queue button remains.
+column never drops and never goes below 240 px. The floating dock stays 78 px tall inside 92 px
+clearance (`layout.desktop.player-bar-height`) at every width; below 1024 px volume collapses
+into a popover and the queue button remains.
 
-At ≥ 1280 px the content is capped at `layout.desktop.content-max-width` (1440) with 32 px
-gutters, centred above the player bar. Long lists are virtualised with sticky `label-xs` headers
+At ≥ 1280 px the content is capped at `layout.desktop.content-max-width` (1360) with 32 px
+gutters, centred above the dock. Long lists are virtualised with sticky `label-xs` headers
 whose letters do not animate on scroll.
 
 ---
@@ -703,9 +749,12 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
     quality tier hides the user's own data (P1).
 13. **No green = lossless, red = hi-res, or any semantic colour reused as a format badge.**
     Format is a neutral badge with mono values; colour means state.
-14. **No gradients, glows or sparkle.** Flat fills only; elevation is a border plus the surface
-    ramp (R3). This bans the former brand gradient, coloured shadows, blur decoration and shimmer.
-15. **No hamburger menu.** A 248 px sidebar is cheaper than a click.
+14. **No raw gradients, glass or glow.** Depth is token-only and purposeful (R3, ADR-0030):
+    gradients, glass blur, glow and accent shadows come from `tokens.json`; glass is only for
+    floating layers over a scrim with an opaque fallback and never on table rows or content;
+    glow is limited to primary actions and ambient artwork accents; gradient text is large
+    display headings only; no sparkle, particles, confetti or patterned covers.
+15. **No hamburger menu.** A 252 px sidebar is cheaper than a click.
 16. **No hover-only affordance** for anything that changes state; hover reveals are limited to
     row actions that also appear on focus and on selection. The thumbnail play/pause button
     follows this rule: it is additive to Enter/double-click play and revealed on row hover and
@@ -718,8 +767,11 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
 20. **No mixed units.** Durations are always `m:ss`; never "3.4 minutes", never "204 s".
 21. **No helper text, subtitles or explainer paragraphs inside the interface.** If the control
     needs one, redesign the control (R1).
-22. **No shimmer, pulsing dots or looping decorative animation.** Skeletons are static blocks;
-    only the play/pause state and a bounded progress bar may animate.
+22. **No idle or decorative looping animation.** Ambient motion (vinyl, progress ring, playing
+    equaliser, artwork glow) runs only while music plays, pauses when playback pauses or the
+    window is hidden, and stops under reduced motion; skeletons stay static; indeterminate bars
+    travel only while their request is in flight. No shimmer, pulsing dots, marquee text,
+    particles or looping shimmer decoration.
 23. **No toolbar of counters or badges that repeats what the rows already say.**
 
 ---
@@ -733,7 +785,7 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
    carried the only offline mutation queue
    ([ADR-0023](../docs/adr/0023-desktop-only-client.md)), and read-caching audio on desktop is not
    decided. Current answer: no — the desktop streams, and an unreachable server is reported in the
-   player bar (§5.5 step 8).
+   dock/Now Playing (§5.5 step 8).
 3. **Multi-device resume (M3).** Decided and shipped: `GET /server/playback` exists, and the player
    reports `positionMs` with every listen so a later session has a position. The offer is a
    persistent toast (see §5.5). A "continue listening" list across tracks is not built; the queue

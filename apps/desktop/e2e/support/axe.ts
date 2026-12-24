@@ -5,8 +5,9 @@ import type { NodeResult, Result } from 'axe-core';
 /**
  * The desktop accessibility gate (`docs/qa/TESTING.md` §9).
  *
- * Every journey ends on a stable screen and calls `expectAccessible`. The rule set is the three
- * tags §10 names — `wcag2a`, `wcag2aa`, `wcag21aa` — and the failure threshold is the one §10
+ * Every journey ends on a stable screen and calls `expectAccessible`. The rule set is the four
+ * tags §10 names — `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` (the last also covers
+ * `label-content-name-mismatch`, WCAG 2.5.3) — and the failure threshold is the one §10
  * states: **zero critical or serious** violations. `moderate` and `minor` findings are attached to
  * the test as an annotation (so they show up in the HTML report and can be filed against an
  * issue) rather than failing the build, which is the same split the document describes.
@@ -22,7 +23,7 @@ import type { NodeResult, Result } from 'axe-core';
  * analysis, of which this renderer has none: `default-src 'none'` and `frame-ancestors 'none'` mean
  * there is nothing to frame.
  */
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa'];
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const BLOCKING_IMPACTS = new Set(['critical', 'serious']);
 
 export interface AccessibilityFinding {

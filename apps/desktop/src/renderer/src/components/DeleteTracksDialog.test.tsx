@@ -111,4 +111,28 @@ describe('DeleteTracksDialog', () => {
     expect(mutate).toHaveBeenCalledTimes(1);
     expect(mutate.mock.calls[0]?.[0]).toEqual({ trackIds: ['a'], deleteFiles: true });
   });
+
+  it('calls onDeleted only after a successful delete, never on Cancel', () => {
+    const onClose = vi.fn();
+    const onDeleted = vi.fn();
+    mutate.mockImplementation((_input, options) => options?.onSuccess?.());
+    render(
+      <DeleteTracksDialog
+        trackIds={['a']}
+        trackTitle="My Song"
+        onClose={onClose}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(mutate).not.toHaveBeenCalled();
+    onClose.mockClear();
+
+    fireEvent.click(screen.getByLabelText('Also delete the audio files from the server'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from library' }));
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

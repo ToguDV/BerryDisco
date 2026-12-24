@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,12 @@ import { useUi } from '../store/ui';
 // session hook keeps the Electron bridge (`window.berry`) out of a component test.
 vi.mock('../lib/session', () => ({
   useMediaBaseUrl: () => null,
+  useSessionState: () => undefined,
+}));
+
+const deleteMocks = vi.hoisted(() => ({ mutate: vi.fn() }));
+vi.mock('../hooks/useDeleteTracks', () => ({
+  useDeleteTracks: () => ({ isPending: false, error: null, mutate: deleteMocks.mutate }),
 }));
 
 // jsdom has no ResizeObserver; the virtualiser only observes a real scroll element, which this
@@ -82,6 +88,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  deleteMocks.mutate.mockReset();
   usePlayer.getState().clearQueue();
   useUi.getState().closePanel();
 });
@@ -127,6 +134,101 @@ describe('TrackTable selection bar', () => {
     expect(screen.getByRole('heading', { name: 'Remove 2 tracks?' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('heading', { name: 'Remove 2 tracks?' })).toBeNull();
+    // Cancel must preserve the user's unrelated bulk selection.
+    expect(screen.getByText('2 tracks selected')).toBeTruthy();
+    expect(row('a').getAttribute('aria-selected')).toBe('true');
+    expect(row('b').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('selects all rows with Ctrl/Cmd+A and opens the delete dialog with Delete from the bulk bar', () => {
+    deleteMocks.mutate.mockImplementation(
+      (_input: unknown, options?: { onSuccess?: () => void }) => options?.onSuccess?.(),
+    );
+    renderTable();
+    fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true });
+    expect(screen.getByText('3 tracks selected')).toBeTruthy();
+
+    const clear = screen.getByRole('button', { name: 'Clear selection' });
+    clear.focus();
+    fireEvent.keyDown(clear, { key: 'Delete' });
+    expect(screen.getByRole('heading', { name: 'Remove 3 tracks?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('3 tracks selected')).toBeTruthy();
+  });
+
+  it('clears the bulk selection only after a successful delete', () => {
+    deleteMocks.mutate.mockImplementation(
+      (_input: unknown, options?: { onSuccess?: () => void }) => options?.onSuccess?.(),
+    );
+    renderTable();
+    fireEvent.click(row('a'), { ctrlKey: true });
+    fireEvent.click(row('b'), { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByLabelText('Also delete the audio files from the server'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove from library' }));
+
+    expect(deleteMocks.mutate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/tracks? selected/)).toBeNull();
+    expect(row('a').getAttribute('aria-selected')).toBe('false');
+    expect(row('b').getAttribute('aria-selected')).toBe('false');
+  });
+});
+
+describe('TrackTable roving row keyboard model', () => {
+  it('keeps one row tab stop and only exposes the active row buttons to Tab', () => {
+    renderTable();
+    expect(row('a').tabIndex).toBe(0);
+    expect(row('b').tabIndex).toBe(-1);
+    expect(row('c').tabIndex).toBe(-1);
+    expect(within(row('a')).getByRole('button', { name: 'Play Alpha' }).tabIndex).toBe(0);
+    expect(within(row('b')).getByRole('button', { name: 'Play Beta' }).tabIndex).toBe(-1);
+    expect(within(row('c')).getByRole('button', { name: 'Track details' }).tabIndex).toBe(-1);
+  });
+
+  it('moves focus with arrows, Home/End and PageUp/PageDown and keeps the active row tabbable', () => {
+    renderTable();
+    const first = row('a');
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(row('b'));
+    expect(row('b').tabIndex).toBe(0);
+    expect(row('a').tabIndex).toBe(-1);
+    expect(within(row('b')).getByRole('button', { name: 'Play Beta' }).tabIndex).toBe(0);
+
+    fireEvent.keyDown(row('b'), { key: 'End' });
+    expect(document.activeElement).toBe(row('c'));
+    fireEvent.keyDown(row('c'), { key: 'PageUp' });
+    expect(document.activeElement).toBe(row('a'));
+    fireEvent.keyDown(row('a'), { key: 'PageDown' });
+    expect(document.activeElement).toBe(row('c'));
+    fireEvent.keyDown(row('c'), { key: 'Home' });
+    expect(document.activeElement).toBe(row('a'));
+    fireEvent.keyDown(row('a'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(row('a'));
+  });
+
+  it('plays with Enter, queues with modifiers and toggles row selection with Shift/Ctrl+Space', () => {
+    renderTable();
+    row('a').focus();
+    fireEvent.keyDown(row('a'), { key: 'Enter' });
+    expect(currentTrack(usePlayer.getState())?.id).toBe('a');
+    expect(usePlayer.getState().isPlaying).toBe(true);
+
+    usePlayer.getState().clearQueue();
+    usePlayer.getState().playQueue([tracks[2]!], 0, 'Library');
+    fireEvent.keyDown(row('b'), { key: 'Enter', shiftKey: true });
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual(['c', 'b']);
+
+    fireEvent.keyDown(row('b'), { key: 'Enter', ctrlKey: true });
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual(['c', 'b', 'b']);
+
+    fireEvent.keyDown(row('a'), { key: ' ', code: 'Space', shiftKey: true });
+    expect(row('a').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('1 track selected')).toBeTruthy();
+    fireEvent.keyDown(row('b'), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(screen.getByText('2 tracks selected')).toBeTruthy();
   });
 });
 

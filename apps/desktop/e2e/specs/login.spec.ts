@@ -32,6 +32,20 @@ test('login: wrong password is generic, the right one reaches the library', asyn
 
     await page.getByLabel('Password').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Sign in' }).click();
+    // Afterglow lands on Home (`/`); the library table stays at `/tracks`.
+    await expect(page.getByRole('heading', { name: /Welcome back/ })).toBeVisible();
+    await expectAccessible(page, 'home');
+
+    // Command palette: Ctrl/Cmd+K opens from the shell, Escape closes it.
+    await page.keyboard.press('Control+K');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await expect(palette).toBeVisible();
+    await expect(palette.getByRole('combobox', { name: 'Command palette' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(palette).toHaveCount(0);
+
+    const browse = page.getByRole('navigation', { name: 'Browse' });
+    await browse.getByRole('link', { name: 'Tracks' }).click();
     await expect(page.getByRole('heading', { name: 'All tracks' })).toBeVisible();
     await expect(page.getByRole('table', { name: 'All tracks' })).toBeVisible();
     await expectAccessible(page, 'library');
@@ -39,7 +53,6 @@ test('login: wrong password is generic, the right one reaches the library', asyn
     // The browse routes this journey passes anyway, reached through the sidebar the app
     // renders: artists and genres with the seeded library's rows on them (the first entity
     // link visible, not the "No artists/genres yet" empty state), scanned before going on.
-    const browse = page.getByRole('navigation', { name: 'Browse' });
     await browse.getByRole('link', { name: 'Artists' }).click();
     await expect(page.getByRole('heading', { name: 'Artists' })).toBeVisible();
     await expect(page.locator('main .entity-list a').first()).toBeVisible();

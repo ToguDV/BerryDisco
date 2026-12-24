@@ -1,22 +1,36 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ListPlus, Mic2, Play, Radio } from 'lucide-react';
-import type { Album, Artist } from '@berrydisco/contracts';
+import {
+  ArrowRight,
+  ChevronLeft,
+  ListPlus,
+  Mic2,
+  Play,
+  Radio,
+  Shuffle,
+} from 'lucide-react';
+import type { Album, Artist, Track } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
-import { formatCount, plural } from '../lib/format';
-import { usePlayer } from '../store/player';
-import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
+import { plural } from '../lib/format';
+import { fetchArtistTracks, playArtist } from '../lib/playback';
 import { hasRecommendations } from '../lib/recommendations';
 import { canEnrichMetadata } from '../lib/capabilities';
-import { useSessionState } from '../lib/session';
+import { useSessionState, useMediaBaseUrl } from '../lib/session';
+import { accentForSeed, accentToken, useAmbientPalette, usePageCrumb } from '../lib/afterglow';
+import { albumRepresentativeTrackKey, fetchAlbumRepresentativeTrack } from '../lib/album-cover';
+import { artistImageUrl, artworkIndex, coverUrl } from '../lib/media';
+import { usePlayer } from '../store/player';
+import { useUi } from '../store/ui';
+import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
 import { useRadio } from '../hooks/useRadio';
 import { useEnrichmentPoll } from '../hooks/useEnrichmentPoll';
-import { AlbumArtwork, ArtistArtwork } from '../components/Artwork';
+import { ArtistArtwork } from '../components/Artwork';
 import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { TrackTable } from '../components/TrackTable';
-import { Button, EmptyState, ErrorBanner, SkeletonRows } from '../components/ui';
+import { Button, EmptyState, ErrorBanner, SkeletonRows, cx } from '../components/ui';
+import { AlbumCard } from './AlbumsPage';
 
 export function ArtistPage(): ReactNode {
   const { artistId = '' } = useParams();
@@ -24,7 +38,9 @@ export function ArtistPage(): ReactNode {
   const queryClient = useQueryClient();
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
+  const showToast = useUi((state) => state.showToast);
   const session = useSessionState();
+  const mediaBaseUrl = useMediaBaseUrl();
   const showRadio = hasRecommendations(session?.serverInfo ?? undefined);
   const showEnrichment = canEnrichMetadata(session?.serverInfo);
   const enrichmentPoll = useEnrichmentPoll(showEnrichment, artistId);
@@ -49,11 +65,40 @@ export function ArtistPage(): ReactNode {
     staleTime: 60_000,
   });
 
-  const tracks = useTrackFeed({ artistId, limit: 100 }, Boolean(artistId));
+  const tracks = useTrackFeed({ artistId, limit: 100, sort: '-playCount' }, Boolean(artistId));
   const items = flattenTracks(tracks.data);
   const albumItems = albums.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const radio = useRadio({ type: 'artist', id: artistId }, artist.data?.name ?? 'Radio');
+  const moreArtists = useQuery({
+    queryKey: ['artists', 'more', artistId],
+    queryFn: () => get<Page<Artist>>(`/artists${queryString({ limit: 4, sort: 'title' })}`),
+    enabled: Boolean(artistId),
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const hasImage = Boolean(artist.data?.enrichment?.image);
+  const coverAlbum = albumItems.find((album) => album.hasCover);
+  const coverTrack = useQuery({
+    queryKey: albumRepresentativeTrackKey(coverAlbum?.id ?? ''),
+    queryFn: () => fetchAlbumRepresentativeTrack(coverAlbum?.id ?? ''),
+    enabled: Boolean(mediaBaseUrl && !hasImage && coverAlbum?.hasCover),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const bgSrc = mediaBaseUrl
+    ? hasImage
+      ? artistImageUrl(mediaBaseUrl, artistId)
+      : coverTrack.data?.hasCover
+        ? coverUrl(mediaBaseUrl, coverTrack.data.id)
+        : null
+    : null;
+  const ambient = useAmbientPalette(bgSrc);
+
+  const radio = useRadio({ type: 'artist', id: artistId }, artist.data?.name ?? 'Radio', {
+    onEmpty: () => showToast('No similar tracks to start radio'),
+  });
+  usePageCrumb(artist.data?.name);
 
   if (artist.isPending) return <SkeletonRows count={8} />;
   if (artist.error || !artist.data) {
@@ -68,56 +113,148 @@ export function ArtistPage(): ReactNode {
   }
 
   const value = artist.data;
+  const enrichment = value.enrichment ?? null;
+  const bio = enrichment?.description?.trim() || null;
+  const tags = [
+    ...new Set(
+      [...(enrichment?.tags ?? []), ...(enrichment?.genres ?? []), ...(enrichment?.aliases ?? [])]
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 12);
+  const popular = items.slice(0, 5);
+  const accent = accentForSeed(value.id);
+  const heroStyle = (
+    ambient
+      ? { ['--ambient-a' as string]: ambient.a, ['--ambient-b' as string]: ambient.b }
+      : {
+          ['--ambient-a' as string]: accentToken(accent, '500'),
+          ['--ambient-b' as string]: accentToken(accent, '400'),
+        }
+  ) as CSSProperties;
+  const feedError = albums.error ?? tracks.error;
+  const otherArtists = (moreArtists.data?.items ?? []).filter((item) => item.id !== artistId);
+
+  const handlePlayArtist = async (shuffle: boolean): Promise<void> => {
+    try {
+      const played = await playArtist(value.id, value.name, shuffle);
+      if (!played) showToast('No playable tracks');
+    } catch (error) {
+      showToast(errorMessage(error instanceof Error ? error.message : null), { persistent: true });
+    }
+  };
+
+  const handleAddAllToQueue = async (): Promise<void> => {
+    try {
+      const all = await fetchArtistTracks(value.id);
+      for (const track of all) addToQueue(track);
+    } catch (error) {
+      showToast(errorMessage(error instanceof Error ? error.message : null), { persistent: true });
+    }
+  };
+
+  const playArtistRow = (track: Track): void => {
+    void (async () => {
+      try {
+        const all = await fetchArtistTracks(value.id);
+        const index = all.findIndex((entry) => entry.id === track.id);
+        if (index < 0) return;
+        playQueue(all, index, value.name);
+      } catch (error) {
+        showToast(errorMessage(error instanceof Error ? error.message : null), { persistent: true });
+      }
+    })();
+  };
 
   return (
     <div className="route">
-      <header className="artist-head">
-        <ArtistArtwork
-          name={value.name}
-          seed={value.id}
-          artistId={value.id}
-          hasImage={Boolean(value.enrichment?.image)}
+      <div className="artist-hero" style={heroStyle}>
+        <div
+          className={cx('ah-bg', !bgSrc && `artwork-${artworkIndex(value.id)}`)}
+          style={bgSrc ? { backgroundImage: `url("${bgSrc}")` } : undefined}
+          aria-hidden
         />
-        <div className="album-meta-block">
-          <span className="t-label-xs dim">Artist</span>
-          <h1 className="t-display-md">{value.name}</h1>
-          <div className="facts">
-            <span className="t-numeric-md">{plural(value.albumCount, 'album')}</span>
-            <span className="dim">·</span>
-            <span className="t-numeric-md">{plural(value.trackCount, 'track')}</span>
+        <div className="ah-scrim" aria-hidden />
+        <div className="ah-inner">
+          <div className="ah-av">
+            <ArtistArtwork
+              name={value.name}
+              seed={value.id}
+              artistId={value.id}
+              hasImage={hasImage}
+              size="fill"
+            />
           </div>
-          <div className="head-actions">
-            <Button
-              variant="primary"
-              icon={<Play className="icon" aria-hidden />}
-              disabled={items.length === 0}
-              onClick={() => playQueue(items, 0, value.name)}
-            >
-              Play artist
-            </Button>
-            {showRadio ? (
+          <div className="ah-txt">
+            <span className="eyebrow-sm">
+              <span className="num">ARTIST</span> · {plural(value.albumCount, 'album')}
+            </span>
+            <h1 tabIndex={-1}>{value.name}</h1>
+            <div className="dh-meta">
+              <span className="t-numeric-md">{plural(value.trackCount, 'track')}</span>
+              {enrichment?.area ? (
+                <>
+                  <span className="dot" aria-hidden />
+                  <span>{enrichment.area}</span>
+                </>
+              ) : null}
+              {enrichment?.type ? (
+                <>
+                  <span className="dot" aria-hidden />
+                  <span>{enrichment.type}</span>
+                </>
+              ) : null}
+            </div>
+            {bio ? <p className="ah-bio">{bio}</p> : null}
+            {tags.length > 0 ? (
+              <div className="ah-tags">
+                {tags.map((tag) => (
+                  <span className="pill" key={tag}>
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            <div className="ah-actions">
+              <Button
+                variant="primary"
+                size="lg"
+                icon={<Play className="ic-fill ic-sm" aria-hidden />}
+                disabled={value.trackCount === 0}
+                onClick={() => void handlePlayArtist(false)}
+              >
+                Play artist
+              </Button>
+              {showRadio ? (
+                <Button
+                  variant="secondary"
+                  icon={<Radio className="ic-sm" aria-hidden />}
+                  loading={radio.isPending}
+                  onClick={() => radio.mutate()}
+                >
+                  Play radio
+                </Button>
+              ) : null}
               <Button
                 variant="secondary"
-                icon={<Radio className="icon" aria-hidden />}
-                loading={radio.isPending}
-                onClick={() => radio.mutate()}
+                icon={<Shuffle className="ic-sm" aria-hidden />}
+                disabled={value.trackCount === 0}
+                onClick={() => void handlePlayArtist(true)}
               >
-                Play radio
+                Shuffle
               </Button>
-            ) : null}
-            <Button
-              variant="secondary"
-              icon={<ListPlus className="icon" aria-hidden />}
-              disabled={items.length === 0}
-              onClick={() => {
-                for (const track of items) addToQueue(track);
-              }}
-            >
-              Add to queue
-            </Button>
+              <Button
+                variant="secondary"
+                icon={<ListPlus className="ic-sm" aria-hidden />}
+                disabled={value.trackCount === 0}
+                onClick={() => void handleAddAllToQueue()}
+              >
+                Add to queue
+              </Button>
+            </div>
           </div>
         </div>
-      </header>
+      </div>
 
       {radio.error ? (
         <ErrorBanner
@@ -125,13 +262,9 @@ export function ArtistPage(): ReactNode {
           onRetry={() => radio.mutate()}
         />
       ) : null}
-      {albums.error || tracks.error ? (
+      {feedError ? (
         <ErrorBanner
-          message={errorMessage(
-            (albums.error ?? tracks.error) instanceof Error
-              ? ((albums.error ?? tracks.error) as Error).message
-              : null,
-          )}
+          message={errorMessage(feedError instanceof Error ? feedError.message : null)}
           onRetry={() => {
             void albums.refetch();
             void tracks.refetch();
@@ -139,6 +272,72 @@ export function ArtistPage(): ReactNode {
         />
       ) : null}
 
+
+      <section className="sec">
+        <div className="sec-heading">
+          <h2>Popular</h2>
+          {popular.length > 0 ? <span className="pill">{plural(popular.length, 'track')}</span> : null}
+        </div>
+        {tracks.isPending ? <SkeletonRows count={5} /> : null}
+        {popular.length > 0 ? (
+          <TrackTable
+            tracks={popular}
+            contextLabel={value.name}
+            label={`Popular tracks by ${value.name}`}
+            onPlayTrack={playArtistRow}
+          />
+        ) : null}
+        {tracks.isSuccess && items.length === 0 ? (
+          <EmptyState icon={<Mic2 className="icon-xl" aria-hidden />} title="No tracks" />
+        ) : null}
+      </section>
+
+      <section className="sec">
+        <div className="sec-heading">
+          <h2>Albums</h2>
+          {albumItems.length > 0 ? <span className="pill">{plural(albumItems.length, 'album')}</span> : null}
+        </div>
+        {albums.isPending ? <SkeletonRows count={4} variant="card" /> : null}
+        {albums.isSuccess && albumItems.length === 0 ? (
+          <EmptyState icon={<Mic2 className="icon-xl" aria-hidden />} title="No albums under this artist" />
+        ) : null}
+        {albumItems.length > 0 ? (
+          <div className="shelf4">
+            {albumItems.map((album) => (
+              <AlbumCard key={album.id} album={album} radioEnabled={showRadio} />
+            ))}
+          </div>
+        ) : null}
+        {albums.hasNextPage ? (
+          <div className="load-more">
+            <Button loading={albums.isFetchingNextPage} onClick={() => void albums.fetchNextPage()}>
+              Load more
+            </Button>
+          </div>
+        ) : null}
+      </section>
+
+      {otherArtists.length > 0 ? (
+        <section className="sec">
+          <div className="sec-heading">
+            <h2>More artists</h2>
+            <Link to="/artists" className="more">
+              All artists <ArrowRight className="ic-xs" aria-hidden />
+            </Link>
+          </div>
+          <div className="fans-row">
+            {otherArtists.map((other) => (
+              <Link key={other.id} to={`/artists/${other.id}`} className="fan-card">
+                <ArtistArtwork name={other.name} seed={other.id} artistId={other.id} size="row" />
+                <span className="fan-card-text">
+                  <b>{other.name}</b>
+                  <span>{plural(other.albumCount, 'album')}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {showEnrichment ? (
         <EnrichmentPanel
           key={artistId}
@@ -151,46 +350,6 @@ export function ArtistPage(): ReactNode {
         />
       ) : null}
 
-      <section className="section">
-        <div className="section-head">
-          <h2 className="t-title-sm">Albums</h2>
-        </div>
-        {albums.isPending ? <SkeletonRows count={4} variant="card" /> : null}
-        {albums.isSuccess && albumItems.length === 0 ? (
-          <EmptyState icon={<Mic2 className="icon-xl" aria-hidden />} title="No albums" />
-        ) : null}
-        {albumItems.length > 0 ? (
-          <div className="album-grid compact">
-            {albumItems.map((album) => (
-              <article className="album-card" key={album.id}>
-                <Link to={`/albums/${album.id}`} className="album-link">
-                  <AlbumArtwork album={album} size="card" />
-                  <span className="album-title">{album.title}</span>
-                  <span className="album-meta t-numeric-md">{album.year ?? '—'}</span>
-                </Link>
-              </article>
-            ))}
-          </div>
-        ) : null}
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <h2 className="t-title-sm">Tracks</h2>
-          <span className="t-numeric-md dim">{formatCount(items.length)}</span>
-        </div>
-        {tracks.isPending ? <SkeletonRows count={8} /> : null}
-        {items.length > 0 ? (
-          <TrackTable tracks={items} contextLabel={value.name} label={`Tracks by ${value.name}`} />
-        ) : null}
-        {tracks.hasNextPage ? (
-          <div className="load-more">
-            <Button loading={tracks.isFetchingNextPage} onClick={() => void tracks.fetchNextPage()}>
-              Load more
-            </Button>
-          </div>
-        ) : null}
-      </section>
     </div>
   );
 }

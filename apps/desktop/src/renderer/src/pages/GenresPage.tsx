@@ -1,13 +1,25 @@
 import type { ReactNode } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Tags, Upload } from 'lucide-react';
-import type { Genre } from '@berrydisco/contracts';
+import {
+  AudioLines,
+  AudioWaveform,
+  Disc3,
+  Leaf,
+  Play,
+  Radio,
+  Sparkles,
+  Tags,
+  Upload,
+} from 'lucide-react';
+import type { Genre, ServerStats } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
-import { formatCount } from '../lib/format';
+import { plural } from '../lib/format';
 import { useUi } from '../store/ui';
 import { Button, EmptyState, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
+
+const GENRE_ICONS = [Disc3, AudioWaveform, Leaf, Radio, AudioLines, Sparkles] as const;
 
 export function GenresPage(): ReactNode {
   const openUpload = useUi((state) => state.openUpload);
@@ -21,42 +33,68 @@ export function GenresPage(): ReactNode {
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 5 * 60_000,
   });
+  const stats = useQuery({
+    queryKey: ['server-stats'],
+    queryFn: () => get<ServerStats>('/server/stats'),
+    staleTime: 60_000,
+  });
   const items = genres.data?.pages.flatMap((page) => page.items) ?? [];
+  const genreCount = stats.data?.genreCount ?? items.length;
 
   return (
     <div className="route">
-      <PageHeader title="Genres" />
+      <PageHeader
+        title="Genres"
+        eyebrow={
+          <>
+            <span className="num">LIBRARY</span> · {plural(genreCount, 'genre')}
+          </>
+        }
+        facts={<span className="t-numeric-md">{plural(genreCount, 'genre')}</span>}
+      />
       {genres.error ? (
         <ErrorBanner
           message={errorMessage(genres.error instanceof Error ? genres.error.message : null)}
           onRetry={() => void genres.refetch()}
         />
       ) : null}
-      {genres.isPending ? <SkeletonRows count={10} /> : null}
+      {genres.isPending ? <SkeletonRows count={6} variant="card" /> : null}
       {genres.isSuccess && items.length === 0 ? (
         <EmptyState
           icon={<Tags className="icon-xl" aria-hidden />}
           title="No genres yet"
           action={
-            <Button variant="primary" icon={<Upload className="icon" aria-hidden />} onClick={openUpload}>
+            <Button
+              variant="primary"
+              icon={<Upload className="icon" aria-hidden />}
+              onClick={openUpload}
+            >
               Upload
             </Button>
           }
         />
       ) : null}
       {items.length > 0 ? (
-        <ul className="entity-list">
-          {items.map((genre) => (
-            <li key={genre.id}>
-              <Link to={`/genres/${genre.id}`} className="entity-row">
-                <span className="entity-main">
-                  <span className="entity-title">{genre.name}</span>
-                  <span className="entity-sub t-numeric-md">{genre.slug}</span>
-                </span>
-                <span className="entity-count t-numeric-md">{formatCount(genre.trackCount)}</span>
-              </Link>
-            </li>
-          ))}
+        <ul className="entity-list genre-mosaic-lg">
+          {items.map((genre, index) => {
+            const GenreIcon = GENRE_ICONS[index % GENRE_ICONS.length] ?? Disc3;
+            return (
+              <li key={genre.id}>
+                <Link
+                  to={`/genres/${genre.id}`}
+                  className={`genre-tile lg gt-${index % 6}`}
+                >
+                  <span className="sr-only">Open</span>{' '}
+                  <b>{genre.name}</b>
+                  <span className="count">
+                    {plural(genre.trackCount, 'track')}
+                    <GenreIcon className="ic genre-glyph" aria-hidden />
+                  </span>
+                  <Play className="ic genre-play" aria-hidden />
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {genres.hasNextPage ? (

@@ -83,23 +83,39 @@ function UploadRowItemView({ row, onCancel, onRetry, onRemove, onOpen }: UploadR
   const failed = row.status === 'failed';
   const openId = row.trackId ?? row.existingTrackId;
   const busy = row.status === 'hashing' || row.status === 'uploading';
+  const label = stateLabel(row);
+  const progressValue = row.status === 'importing' ? undefined : Math.round(barScale(row) * 100);
 
   return (
     <div className={cx('upload-row', `status-${row.status}`)}>
-      <span className={cx('upload-status-icon', `status-${row.status}`)} title={row.errorCode ?? undefined}>
+      <span
+        className={cx('upload-status-icon', `status-${row.status}`)}
+        title={row.errorCode ?? undefined}
+      >
         {statusIcon(row.status)}
       </span>
       <div className="upload-main">
-        <span className="upload-name" title={row.filename}>
-          {row.filename}
-        </span>
-        <span className="upload-meta t-numeric-md">
+        <div className="upload-top">
+          <span className="upload-name" title={row.filename}>
+            {row.filename}
+          </span>
+          <span className={cx('upload-state', `status-${row.status}`)}>{label}</span>
+        </div>
+        <span className="upload-meta t-numeric-sm">
           {row.status === 'done' && row.trackTitle ? row.trackTitle : metaLine(row)}
         </span>
         {failed && row.errorCode && row.errorCode !== 'rate_limited' ? (
           <span className="upload-error">{errorMessage(row.errorCode)}</span>
         ) : null}
-        <div className="upload-bar" aria-hidden>
+        <div
+          className="upload-bar"
+          role="progressbar"
+          aria-label={`${row.filename} progress`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressValue}
+          aria-valuetext={label}
+        >
           <i
             className={cx(
               row.status === 'done' && 'is-done',
@@ -112,7 +128,6 @@ function UploadRowItemView({ row, onCancel, onRetry, onRemove, onOpen }: UploadR
         </div>
       </div>
       <div className="upload-row-actions">
-        <span className={cx('upload-state', `status-${row.status}`)}>{stateLabel(row)}</span>
         {row.status === 'queued' || busy ? (
           <IconButton label="Cancel upload" size="sm" onClick={() => onCancel(row.id)}>
             <X className="icon-sm" aria-hidden />
@@ -124,7 +139,7 @@ function UploadRowItemView({ row, onCancel, onRetry, onRemove, onOpen }: UploadR
           </IconButton>
         ) : null}
         {openId && (row.status === 'done' || row.status === 'duplicate') ? (
-          <button type="button" className="link-button" onClick={() => onOpen(openId)}>
+          <button type="button" className="link-button upload-open" onClick={() => onOpen(openId)}>
             Open
           </button>
         ) : null}

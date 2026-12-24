@@ -10,6 +10,7 @@ import {
 } from '@berrydisco/contracts';
 import { get, newIdempotencyKey, queryString, request, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
+import { invalidatePlaylistQueries } from '../lib/query-invalidation';
 import { plural } from '../lib/format';
 import {
   ADDED_DAYS,
@@ -100,7 +101,7 @@ export function PatternPlaylistDialog({ onClose, onSaved }: PatternPlaylistDialo
       submitLockRef.current = false;
       attemptRef.current = null;
       if (!aliveRef.current) return;
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      invalidatePlaylistQueries(queryClient, saved.id);
       showToast('Playlist created');
       onSaved(saved);
     },

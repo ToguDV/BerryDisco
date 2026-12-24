@@ -6,18 +6,34 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Diamond, ListPlus, MoreHorizontal, Pause, Play, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Diamond,
+  FolderOpen,
+  ListPlus,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Radio,
+  Trash2,
+} from 'lucide-react';
 import type { RecommendationReason, Track } from '@berrydisco/contracts';
 import { usePlayer, currentTrack } from '../store/player';
 import { useUi } from '../store/ui';
 import { formatBitrate, formatDuration, formatSampleRate, plural } from '../lib/format';
+import { isFormControlTarget } from '../lib/keyboard';
+import { isRowSelectionKey, nextRowIndex } from '../lib/roving';
 import { pruneSelection, sameSelection, selectAll, toggleSelection } from '../lib/selection';
-import { reasonLabel } from '../lib/recommendations';
+import { reasonLabel, hasRecommendations } from '../lib/recommendations';
+import { canOrganiseLibrary } from '../lib/capabilities';
+import { useSessionState } from '../lib/session';
+import { useRadio } from '../hooks/useRadio';
 import { Artwork } from './Artwork';
+import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
 import { Button, IconButton, SkeletonRows, cx } from './ui';
 
@@ -29,7 +45,7 @@ const OVERSCAN = 12;
 
 /**
  * First-frame estimate, not the truth: every rendered row is measured, so the real height
- * stays `--component-table-row-height-comfortable` without a second copy of the token here.
+ * stays `--layout-desktop-row-height-comfortable` without a second copy of the token here.
  * The estimate only decides what the first paint renders.
  */
 const ROW_ESTIMATE_PX = 48;
@@ -45,12 +61,15 @@ interface TrackTableProps {
   showAlbum?: boolean;
   /** Why each track is listed (recommendations); absent on ordinary library lists. */
   reasons?: ReadonlyMap<string, RecommendationReason>;
+  /** Override row activation when the page queues a complete server list, not loaded pages. */
+  onPlayTrack?: (track: Track, index: number) => void;
 }
 
 interface TrackRowProps {
   track: Track;
   index: number;
   showAlbum: boolean;
+  showRadio: boolean;
   onPlay: (index: number) => void;
   onAddToQueue: (track: Track) => void;
   onOpen: (id: string) => void;
@@ -60,10 +79,80 @@ interface TrackRowProps {
   onRequestDelete: (track: Track) => void;
   /** The server's reason this row is recommended; ordinary lists pass none. */
   reason?: RecommendationReason;
+  /** Only the focused row is in the tab order (`aria` roving tabindex, DESIGN §6.1). */
+  tabbable: boolean;
+  onNavigateRow: (key: string, from: number) => void;
   /** `virtualizer.measureElement`: the real row height, so the estimate above never decides. */
   measureRef?: (node: HTMLTableRowElement | null) => void;
   /** Read by `measureElement`; without it the row is measured into the wrong slot. */
   dataIndex?: number;
+}
+
+/**
+ * A row-level radio action is its own component because `useRadio` is bound to one seed;
+ * mounting it only when the server advertises the capability keeps the hook out of rows
+ * that cannot offer the action.
+ */
+function TrackRadioButton({ track, tabIndex }: { track: Track; tabIndex: number }): ReactNode {
+  const showToast = useUi((state) => state.showToast);
+  const radio = useRadio({ type: 'track', id: track.id }, track.title, {
+    onStarted: () => showToast(`Radio started · ${track.title}`),
+    onEmpty: () => showToast('No similar tracks to start radio'),
+    onError: (message) => showToast(message, { persistent: true }),
+  });
+  return (
+    <IconButton
+      label="Start radio"
+      size="sm"
+      tabIndex={tabIndex}
+      disabled={radio.isPending}
+      onClick={(event) => {
+        event.stopPropagation();
+        radio.mutate();
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <Radio className="icon-sm" aria-hidden />
+    </IconButton>
+  );
+}
+
+function BulkRadioButton({ track }: { track: Track }): ReactNode {
+  const showToast = useUi((state) => state.showToast);
+  const radio = useRadio({ type: 'track', id: track.id }, track.title, {
+    onStarted: () => showToast(`Radio started · ${track.title}`),
+    onEmpty: () => showToast('No similar tracks to start radio'),
+    onError: (message) => showToast(message, { persistent: true }),
+  });
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={<Radio className="icon-sm" aria-hidden />}
+      loading={radio.isPending}
+      onClick={() => radio.mutate()}
+    >
+      Start radio
+    </Button>
+  );
+}
+
+/** Rendered only when the server advertises `library.organise`, so the router hook stays gated. */
+function OrganiseButton({ onDone }: { onDone: () => void }): ReactNode {
+  const navigate = useNavigate();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={<FolderOpen className="icon-sm" aria-hidden />}
+      onClick={() => {
+        onDone();
+        navigate('/organise');
+      }}
+    >
+      Organise
+    </Button>
+  );
 }
 
 /**
@@ -79,6 +168,7 @@ const TrackRow = memo(
     track,
     index,
     showAlbum,
+    showRadio,
     onPlay,
     onAddToQueue,
     onOpen,
@@ -86,6 +176,8 @@ const TrackRow = memo(
     onToggleSelect,
     onRequestDelete,
     reason,
+    tabbable,
+    onNavigateRow,
     measureRef,
     dataIndex,
   }: TrackRowProps): ReactNode {
@@ -96,7 +188,21 @@ const TrackRow = memo(
     const artists = track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName;
     const thumbnailLabel = playing ? `Pause ${track.title}` : `Play ${track.title}`;
 
-    const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>): void => {
+    const onKeyDown = (event: ReactKeyboardEvent<HTMLTableRowElement>): void => {
+      if (event.nativeEvent.isComposing) return;
+      const navigationKeys = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+      if (navigationKeys.has(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        onNavigateRow(event.key, index);
+        return;
+      }
+      if (isRowSelectionKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggleSelect(track.id);
+        return;
+      }
       if (event.target !== event.currentTarget) return;
       if (event.key !== 'Enter') return;
       event.preventDefault();
@@ -108,9 +214,10 @@ const TrackRow = memo(
     return (
       <tr
         className={cx(playing && 'is-playing', selected && 'is-selected')}
-        tabIndex={0}
+        tabIndex={tabbable ? 0 : -1}
         ref={measureRef}
         data-index={dataIndex}
+        data-row-index={index}
         data-track-id={track.id}
         aria-selected={selected}
         aria-rowindex={index + 2}
@@ -133,9 +240,12 @@ const TrackRow = memo(
             // `role="img"` is what makes the label announceable: a bare span has the generic
             // role, and ARIA prohibits naming it (axe `aria-prohibited-attr`).
             <span className="playing-mark" role="img" aria-label="Playing">
-              <i />
-              <i />
-              <i />
+              <span className="eq" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
             </span>
           ) : (
             <span className="t-numeric-md index-number">{index + 1}</span>
@@ -155,6 +265,7 @@ const TrackRow = memo(
                 type="button"
                 className="track-play"
                 aria-label={thumbnailLabel}
+                tabIndex={tabbable ? 0 : -1}
                 onClick={(event) => {
                   event.stopPropagation();
                   // The second click of a double-click must not undo the first one (idle row
@@ -178,10 +289,16 @@ const TrackRow = memo(
               </button>
             </div>
             <div className="track-main">
-              <button type="button" className="track-title" onClick={() => onOpen(track.id)}>
+              <button
+                type="button"
+                className="track-title"
+                title={track.title}
+                tabIndex={tabbable ? 0 : -1}
+                onClick={() => onOpen(track.id)}
+              >
                 {track.title}
               </button>
-              <span className="track-artist">
+              <span className="track-artist" title={artists}>
                 {artists}
                 {reason ? <span className="dim"> · {reasonLabel(reason)}</span> : null}
                 {track.metadataConfidence === 'low' ? (
@@ -193,26 +310,47 @@ const TrackRow = memo(
         </td>
         {showAlbum ? (
           <td className="col-album">
-            <span className="cell-truncate">{track.albumTitle}</span>
+            <span className="cell-truncate" title={track.albumTitle}>
+              {track.albumTitle}
+            </span>
           </td>
         ) : null}
         <td className="col-genre">
-          <span className="cell-truncate dim">{track.genreName ?? '—'}</span>
+          <span className="cell-truncate" title={track.genreName ?? undefined}>
+            {track.genreName ?? '—'}
+          </span>
         </td>
-        <td className="col-format t-numeric-md">
-          {track.container.toUpperCase()} · {formatSampleRate(track.sampleRateHz)}
+        <td className="col-format">
+          <span className="trk-format">{track.container.toUpperCase()}</span>
+          <span className="trk-format-rate t-numeric-sm dim">{formatSampleRate(track.sampleRateHz)}</span>
         </td>
         <td className="col-bitrate t-numeric-md">{formatBitrate(track.bitrateKbps)}</td>
         <td className="col-duration t-numeric-md">{formatDuration(track.durationMs)}</td>
         <td className="col-actions">
           <div className="row-actions">
-            <IconButton label="Add to queue" size="sm" onClick={() => onAddToQueue(track)}>
+            {showRadio ? <TrackRadioButton track={track} tabIndex={tabbable ? 0 : -1} /> : null}
+            <IconButton
+              label="Add to queue"
+              size="sm"
+              tabIndex={tabbable ? 0 : -1}
+              onClick={() => onAddToQueue(track)}
+            >
               <ListPlus className="icon-sm" aria-hidden />
             </IconButton>
-            <IconButton label="Remove from library" size="sm" onClick={() => onRequestDelete(track)}>
+            <IconButton
+              label="Remove from library"
+              size="sm"
+              tabIndex={tabbable ? 0 : -1}
+              onClick={() => onRequestDelete(track)}
+            >
               <Trash2 className="icon-sm" aria-hidden />
             </IconButton>
-            <IconButton label="Track details" size="sm" onClick={() => onOpen(track.id)}>
+            <IconButton
+              label="Track details"
+              size="sm"
+              tabIndex={tabbable ? 0 : -1}
+              onClick={() => onOpen(track.id)}
+            >
               <MoreHorizontal className="icon-sm" aria-hidden />
             </IconButton>
           </div>
@@ -224,6 +362,7 @@ const TrackRow = memo(
     previous.track === next.track &&
     previous.index === next.index &&
     previous.showAlbum === next.showAlbum &&
+    previous.showRadio === next.showRadio &&
     previous.onPlay === next.onPlay &&
     previous.onAddToQueue === next.onAddToQueue &&
     previous.onOpen === next.onOpen &&
@@ -231,6 +370,8 @@ const TrackRow = memo(
     previous.onToggleSelect === next.onToggleSelect &&
     previous.onRequestDelete === next.onRequestDelete &&
     previous.reason === next.reason &&
+    previous.tabbable === next.tabbable &&
+    previous.onNavigateRow === next.onNavigateRow &&
     previous.measureRef === next.measureRef &&
     previous.dataIndex === next.dataIndex,
 );
@@ -257,14 +398,23 @@ export function TrackTable({
   loading = false,
   showAlbum = true,
   reasons,
+  onPlayTrack,
 }: TrackTableProps): ReactNode {
   const playQueue = usePlayer((state) => state.playQueue);
   const addToQueue = usePlayer((state) => state.addToQueue);
   const openTrack = useUi((state) => state.openTrack);
+  const density = useUi((state) => state.density);
+  const session = useSessionState();
+  const serverInfo = session?.serverInfo;
+  const showRadio = hasRecommendations(serverInfo);
+  const showOrganise = canOrganiseLibrary(serverInfo);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
   const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set());
+  const [activeIndex, setActiveIndex] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<Track[] | null>(null);
+  const [playlistTargets, setPlaylistTargets] = useState<string[] | null>(null);
+  const pendingFocusIndex = useRef<number | null>(null);
 
   // The queue a double click starts is the whole list at its true index, never the window.
   // A ref keeps `onPlay` stable while pages are appended, which is what lets rows memoise.
@@ -274,6 +424,10 @@ export function TrackTable({
   contextRef.current = contextLabel;
 
   const ids = useMemo(() => tracks.map((track) => track.id), [tracks]);
+  const selectedTracks = useMemo(
+    () => tracks.filter((track) => selection.has(track.id)),
+    [tracks, selection],
+  );
 
   // A row that left the page (delete, filter, rescan) leaves the selection: a removal must never
   // widen to rows the user cannot see.
@@ -283,6 +437,14 @@ export function TrackTable({
       return sameSelection(current, next) ? current : next;
     });
   }, [ids]);
+
+  useEffect(() => {
+    setActiveIndex((current) => {
+      if (tracks.length === 0) return 0;
+      const next = Math.min(current, tracks.length - 1);
+      return next === current ? current : next;
+    });
+  }, [tracks.length]);
 
   const onToggleSelect = useCallback((id: string) => {
     setSelection((current) => toggleSelection(current, id));
@@ -296,8 +458,15 @@ export function TrackTable({
   }, [selection]);
 
   const onPlay = useCallback(
-    (index: number) => playQueue(tracksRef.current, index, contextRef.current),
-    [playQueue],
+    (index: number) => {
+      const track = tracksRef.current[index];
+      if (track && onPlayTrack) {
+        onPlayTrack(track, index);
+        return;
+      }
+      playQueue(tracksRef.current, index, contextRef.current);
+    },
+    [onPlayTrack, playQueue],
   );
 
   useLayoutEffect(() => {
@@ -325,6 +494,25 @@ export function TrackTable({
     initialRect: INITIAL_RECT,
   });
 
+  const onNavigateRow = useCallback(
+    (key: string, from: number) => {
+      const length = tracksRef.current.length;
+      const next = nextRowIndex(key, from, length);
+      if (next === null) return;
+      setActiveIndex(next);
+      pendingFocusIndex.current = next;
+      if (scrollElement !== null) virtualizer.scrollToIndex(next, { align: 'auto' });
+      const row = tableRef.current?.querySelector<HTMLElement>(
+        `tr[data-row-index="${next}"]`,
+      );
+      if (row) {
+        pendingFocusIndex.current = null;
+        row.focus({ preventScroll: true });
+      }
+    },
+    [scrollElement, virtualizer],
+  );
+
   const items = virtualizer.getVirtualItems();
   // No scroll container means no window: render every row rather than an empty table. The
   // shell always provides `.route-scroll`, so this is the guard, not the expected path.
@@ -340,6 +528,17 @@ export function TrackTable({
   // its focused button with it, and focus would land on <body>. It goes to the table instead.
   const focusedRow = useRef<number | null>(null);
   useLayoutEffect(() => {
+    const pending = pendingFocusIndex.current;
+    if (pending === null) return;
+    const row = tableRef.current?.querySelector<HTMLElement>(
+      `tr[data-row-index="${pending}"]`,
+    );
+    if (!row) return;
+    pendingFocusIndex.current = null;
+    row.focus({ preventScroll: true });
+  }, [rangeStart, rangeEnd, activeIndex, tracks.length]);
+
+  useLayoutEffect(() => {
     const index = focusedRow.current;
     if (index === null) return;
     if (index >= rangeStart && index <= rangeEnd) return;
@@ -347,156 +546,233 @@ export function TrackTable({
     tableRef.current?.focus();
   }, [rangeStart, rangeEnd]);
 
+  const selectedCountValue = useMemo(() => {
+    let count = 0;
+    for (const track of tracks) if (selection.has(track.id)) count += 1;
+    return count;
+  }, [selection, tracks]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (isFormControlTarget(event.target)) return;
+      if (
+        document.querySelector(
+          '.modal-scrim, .now-playing.open, .detail-panel, .upload-drawer, .palette, .sidebar.open',
+        )
+      ) {
+        return;
+      }
+      if (event.key === 'Escape' && selectedCountValue > 0) {
+        event.preventDefault();
+        setSelection(new Set());
+        return;
+      }
+      if (event.key === 'Delete' && selectedCountValue > 0) {
+        event.preventDefault();
+        requestDeleteSelection();
+        return;
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'a'
+      ) {
+        event.preventDefault();
+        setSelection(selectAll(tracksRef.current.map((track) => track.id)));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [requestDeleteSelection, selectedCountValue]);
+
   if (loading) return <SkeletonRows count={12} />;
   if (tracks.length === 0) return null;
 
   const columns = showAlbum ? 8 : 7;
-  const selectedCount = selection.size;
+  const selectedCount = selectedTracks.length;
+  const firstSelected = selectedTracks[0];
+  const activeRowIndex =
+    tracks.length === 0 ? 0 : Math.max(0, Math.min(activeIndex, tracks.length - 1));
 
   return (
     <>
       {selectedCount > 0 ? (
-        <div className="selection-bar" role="status">
-          <span className="t-numeric-md">{plural(selectedCount, 'track')} selected</span>
-          <div className="selection-actions">
-            <Button variant="ghost" onClick={requestDeleteSelection}>
+        <div className="bulk-bar trk-bulk">
+          <div className="bulk-inner" role="status">
+            <span className="t-numeric-md">{plural(selectedCount, 'track')} selected</span>
+            <span className="sep" aria-hidden="true" />
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<ListPlus className="icon-sm" aria-hidden />}
+              disabled={selectedTracks.length === 0}
+              onClick={() => setPlaylistTargets(selectedTracks.map((track) => track.id))}
+            >
+              Add to playlist
+            </Button>
+            {showRadio && firstSelected ? (
+              <BulkRadioButton key={firstSelected.id} track={firstSelected} />
+            ) : null}
+            {showOrganise ? <OrganiseButton onDone={() => setSelection(new Set())} /> : null}
+            <Button variant="ghost" size="sm" onClick={requestDeleteSelection}>
               Remove…
             </Button>
-            <Button variant="ghost" onClick={() => setSelection(new Set())}>
+            <Button variant="ghost" size="sm" onClick={() => setSelection(new Set())}>
               Clear selection
             </Button>
           </div>
         </div>
       ) : null}
-      <table
-        className="track-table"
-        aria-label={label}
-        aria-rowcount={tracks.length + 1}
-        ref={tableRef}
-        tabIndex={-1}
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget && !(event.target as HTMLElement).closest('tr')) {
-            return;
-          }
-          const additive = event.ctrlKey || event.metaKey;
-          if (additive && event.key.toLowerCase() === 'a') {
-            event.preventDefault();
-            setSelection(selectAll(tracksRef.current.map((track) => track.id)));
-            return;
-          }
-          if (event.key === 'Delete') {
-            event.preventDefault();
-            requestDeleteSelection();
-            return;
-          }
-          if (event.key === 'Escape' && selectedCount > 0) {
-            event.preventDefault();
-            setSelection(new Set());
-          }
-        }}
-        onFocus={(event) => {
-          const row = (event.target as HTMLElement).closest('tr[data-track-id]');
-          const index = row?.getAttribute('aria-rowindex');
-          focusedRow.current = index === null || index === undefined ? null : Number(index) - 2;
-        }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null;
-        }}
-      >
-      <colgroup>
-        <col className="col-index" />
-        <col className="col-title" />
-        {showAlbum ? <col className="col-album" /> : null}
-        <col className="col-genre" />
-        <col className="col-format" />
-        <col className="col-bitrate" />
-        <col className="col-duration" />
-        <col className="col-actions" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th className="col-index" scope="col">
-            #
-          </th>
-          <th scope="col">Title</th>
-          {showAlbum ? <th scope="col">Album</th> : null}
-          <th className="col-genre" scope="col">
-            Genre
-          </th>
-          <th className="col-format" scope="col">
-            Format
-          </th>
-          <th className="col-bitrate" scope="col">
-            Bitrate
-          </th>
-          <th className="col-duration" scope="col">
-            Time
-          </th>
-          <th className="col-actions" scope="col">
-            <span className="sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {paddingTop > 0 ? (
-          <tr className="track-spacer" aria-hidden="true">
-            <td colSpan={columns} style={{ height: paddingTop }} />
-          </tr>
-        ) : null}
-        {windowed
-          ? items.map((item) => {
-              const track = tracks[item.index];
-              if (!track) return null;
-              return (
-                <TrackRow
-                  key={item.key}
-                  track={track}
-                  index={item.index}
-                  showAlbum={showAlbum}
-                  onPlay={onPlay}
-                  onAddToQueue={addToQueue}
-                  onOpen={openTrack}
-                  selected={selection.has(track.id)}
-                  onToggleSelect={onToggleSelect}
-                  onRequestDelete={onRequestDelete}
-                  reason={reasons?.get(track.id)}
-                  measureRef={virtualizer.measureElement}
-                  dataIndex={item.index}
-                />
-              );
-            })
-          : tracks.map((track, index) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                index={index}
-                showAlbum={showAlbum}
-                onPlay={onPlay}
-                onAddToQueue={addToQueue}
-                onOpen={openTrack}
-                selected={selection.has(track.id)}
-                onToggleSelect={onToggleSelect}
-                onRequestDelete={onRequestDelete}
-                reason={reasons?.get(track.id)}
-              />
-            ))}
-        {paddingBottom > 0 ? (
-          <tr className="track-spacer" aria-hidden="true">
-            <td colSpan={columns} style={{ height: paddingBottom }} />
-          </tr>
-        ) : null}
-      </tbody>
-    </table>
-    {deleteTarget ? (
-      <DeleteTracksDialog
-        trackIds={deleteTarget.map((track) => track.id)}
-        trackTitle={deleteTarget.length === 1 ? deleteTarget[0]?.title : undefined}
-        onClose={() => {
-          setDeleteTarget(null);
-          setSelection(new Set());
-        }}
-      />
-    ) : null}
+      <div className={cx('trk-wrap', density === 'compact' && 'trk-compact')}>
+        <table
+          className="track-table"
+          aria-label={label}
+          aria-rowcount={tracks.length + 1}
+          ref={tableRef}
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget && !(event.target as HTMLElement).closest('tr')) {
+              return;
+            }
+            const additive = event.ctrlKey || event.metaKey;
+            if (additive && event.key.toLowerCase() === 'a') {
+              event.preventDefault();
+              setSelection(selectAll(tracksRef.current.map((track) => track.id)));
+              return;
+            }
+            if (event.key === 'Delete') {
+              event.preventDefault();
+              requestDeleteSelection();
+            }
+          }}
+          onFocus={(event) => {
+            const row = (event.target as HTMLElement).closest('tr[data-row-index]');
+            const raw = row?.getAttribute('data-row-index');
+            const index = raw === null || raw === undefined ? NaN : Number(raw);
+            if (Number.isInteger(index)) {
+              focusedRow.current = index;
+              setActiveIndex((current) => (current === index ? current : index));
+            } else {
+              focusedRow.current = null;
+            }
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null;
+          }}
+        >
+          <colgroup>
+            <col className="col-index" />
+            <col className="col-title" />
+            {showAlbum ? <col className="col-album" /> : null}
+            <col className="col-genre" />
+            <col className="col-format" />
+            <col className="col-bitrate" />
+            <col className="col-duration" />
+            <col className="col-actions" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th className="col-index" scope="col">
+                #
+              </th>
+              <th className="col-title" scope="col">
+                Title
+              </th>
+              {showAlbum ? (
+                <th className="col-album" scope="col">
+                  Album
+                </th>
+              ) : null}
+              <th className="col-genre" scope="col">
+                Genre
+              </th>
+              <th className="col-format" scope="col">
+                Format
+              </th>
+              <th className="col-bitrate" scope="col">
+                Bitrate
+              </th>
+              <th className="col-duration" scope="col">
+                Time
+              </th>
+              <th className="col-actions" scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {paddingTop > 0 ? (
+              <tr className="track-spacer" aria-hidden="true">
+                <td colSpan={columns} style={{ height: paddingTop }} />
+              </tr>
+            ) : null}
+            {windowed
+              ? items.map((item) => {
+                  const track = tracks[item.index];
+                  if (!track) return null;
+                  return (
+                    <TrackRow
+                      key={item.key}
+                      track={track}
+                      index={item.index}
+                      showAlbum={showAlbum}
+                      showRadio={showRadio}
+                      onPlay={onPlay}
+                      onAddToQueue={addToQueue}
+                      onOpen={openTrack}
+                      selected={selection.has(track.id)}
+                      onToggleSelect={onToggleSelect}
+                      onRequestDelete={onRequestDelete}
+                      reason={reasons?.get(track.id)}
+                      tabbable={item.index === activeRowIndex}
+                      onNavigateRow={onNavigateRow}
+                      measureRef={virtualizer.measureElement}
+                      dataIndex={item.index}
+                    />
+                  );
+                })
+              : tracks.map((track, index) => (
+                  <TrackRow
+                    key={track.id}
+                    track={track}
+                    index={index}
+                    showAlbum={showAlbum}
+                    showRadio={showRadio}
+                    onPlay={onPlay}
+                    onAddToQueue={addToQueue}
+                    onOpen={openTrack}
+                    selected={selection.has(track.id)}
+                    onToggleSelect={onToggleSelect}
+                    onRequestDelete={onRequestDelete}
+                    reason={reasons?.get(track.id)}
+                    tabbable={index === activeRowIndex}
+                    onNavigateRow={onNavigateRow}
+                  />
+                ))}
+            {paddingBottom > 0 ? (
+              <tr className="track-spacer" aria-hidden="true">
+                <td colSpan={columns} style={{ height: paddingBottom }} />
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      {deleteTarget ? (
+        <DeleteTracksDialog
+          trackIds={deleteTarget.map((track) => track.id)}
+          trackTitle={deleteTarget.length === 1 ? deleteTarget[0]?.title : undefined}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => setSelection(new Set())}
+        />
+      ) : null}
+      {playlistTargets ? (
+        <AddToPlaylistDialog
+          trackIds={playlistTargets}
+          onClose={() => setPlaylistTargets(null)}
+        />
+      ) : null}
     </>
   );
 }
