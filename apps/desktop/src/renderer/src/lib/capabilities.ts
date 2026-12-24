@@ -36,6 +36,11 @@ export function canOrganiseLibrary(info: CapabilitySource | null | undefined): b
   return hasServerCapability(info, 'library.organise');
 }
 
+/** Tag write-back: `PATCH /tracks/{id}` also rewrites the file, reported by `tagWriteStatus`. */
+export function canWriteTags(info: CapabilitySource | null | undefined): boolean {
+  return hasServerCapability(info, 'library.patch.tag-writeback');
+}
+
 /** Explicit MusicBrainz lookup surface: both the capability and `features.externalEnrichment`. */
 export function canEnrichMetadata(info: CapabilitySource | null | undefined): boolean {
   return (

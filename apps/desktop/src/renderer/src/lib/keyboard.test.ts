@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
+  isFormControlTarget,
   isTextInputTarget,
   letterShortcutForEvent,
   mediaShortcutForEvent,
@@ -36,6 +37,18 @@ describe('isTextInputTarget', () => {
     expect(isTextInputTarget(document.body)).toBe(false);
     expect(isTextInputTarget(null)).toBe(false);
   });
+
+  it('does not classify range sliders or other non-text inputs as text fields', () => {
+    for (const type of ['range', 'checkbox', 'radio', 'button', 'file', 'color', 'hidden']) {
+      const input = element('input');
+      input.setAttribute('type', type);
+      expect(isTextInputTarget(input)).toBe(false);
+      expect(isFormControlTarget(input)).toBe(true);
+    }
+    const email = element('input');
+    email.setAttribute('type', 'email');
+    expect(isTextInputTarget(email)).toBe(true);
+  });
 });
 
 describe('shortcutForEvent', () => {
@@ -43,6 +56,20 @@ describe('shortcutForEvent', () => {
     expect(shortcutForEvent(event(element('button'), { code: 'Space', key: ' ' }))).toBe('toggle');
     expect(shortcutForEvent(event(element('a'), { code: 'Space', key: ' ' }))).toBe('toggle');
     expect(shortcutForEvent(event(document.body, { code: 'Space', key: ' ' }))).toBe('toggle');
+  });
+
+  it('claims Space from a range slider so transport stays reachable on the seek/volume sliders', () => {
+    const range = element('input');
+    range.setAttribute('type', 'range');
+    expect(shortcutForEvent(event(range, { code: 'Space', key: ' ' }))).toBe('toggle');
+  });
+
+  it('leaves Space to native checkbox/radio/file/colour input activation', () => {
+    for (const type of ['checkbox', 'radio', 'file', 'color']) {
+      const input = element('input');
+      input.setAttribute('type', type);
+      expect(shortcutForEvent(event(input, { code: 'Space', key: ' ' }))).toBeNull();
+    }
   });
 
   it('never claims Space from a text input, textarea, select or contentEditable', () => {
@@ -121,5 +148,15 @@ describe('letterShortcutForEvent', () => {
   it('never claims q/u from a text input', () => {
     expect(letterShortcutForEvent(event(element('input'), { key: 'q' }))).toBeNull();
     expect(letterShortcutForEvent(event(element('textarea'), { key: 'u' }))).toBeNull();
+  });
+
+  it('never claims q/u from a range slider, checkbox or select either', () => {
+    const range = element('input');
+    range.setAttribute('type', 'range');
+    const checkbox = element('input');
+    checkbox.setAttribute('type', 'checkbox');
+    expect(letterShortcutForEvent(event(range, { key: 'q' }))).toBeNull();
+    expect(letterShortcutForEvent(event(checkbox, { key: 'u' }))).toBeNull();
+    expect(letterShortcutForEvent(event(element('select'), { key: 'q' }))).toBeNull();
   });
 });

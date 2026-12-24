@@ -36,7 +36,7 @@ test('offline: the banner appears, the retry restores the UI, nothing is queued'
 
     // Open the track detail panel while the API is still up, so the form has data to edit.
     await page.getByRole('button', { name: trackTitle, exact: true }).click();
-    const panel = page.getByRole('region', { name: 'Track details' });
+    const panel = page.getByRole('dialog', { name: 'Track details' });
     await expect(panel.getByLabel('Album')).toHaveValue(albumTitle);
 
     // --- the API goes away -------------------------------------------------

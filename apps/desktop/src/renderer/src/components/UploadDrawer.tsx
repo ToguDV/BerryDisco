@@ -5,16 +5,17 @@ import type { UploadRow } from '@berrydisco/contracts';
 import { useUploads } from '../hooks/useUploads';
 import { formatPercent } from '../lib/format';
 import { stopLabel, stoppedLine, waitingLine } from '../lib/upload-copy';
+import { useOverlayFocus } from '../lib/overlay-focus';
+import { finishedCount } from '../lib/upload-expiry';
 import { useUi } from '../store/ui';
 import { UploadRowItem } from './UploadRowItem';
 import { EmptyState, IconButton } from './ui';
 
 /**
  * Row estimate in px for the virtualiser only: the real height comes from
- * `measureElement`, because a row grows to ~98px when the error line renders (the base
- * row is ~76px). The measured element is the `<li>`, which carries
- * `padding-bottom: var(--space-2)` in `styles.css`: the 8px gap is part of every
- * measured height, so 84px is a row plus a gap and spacing is written down once.
+ * `measureElement`, because a row grows when the error line renders. The measured
+ * element is the `<li>`, which carries `padding-bottom: var(--space-2)` in
+ * `importer.css`: the gap is part of every measured height.
  */
 const ROW_ESTIMATE = 84;
 const OVERSCAN = 8;
@@ -80,7 +81,7 @@ function UploadList({ rows, onChooseFiles, onCancel, onRetry, onRemove, onOpen }
   }, [rows]);
 
   return (
-    <div className="drawer-body" ref={scrollRef}>
+    <div className="drawer-body upload-body" ref={scrollRef}>
       {rows.length === 0 ? (
         <EmptyState
           icon={<Upload className="icon-xl" aria-hidden />}
@@ -148,6 +149,14 @@ export function UploadDrawer(): ReactNode {
   const onRemove = useCallback((id: string) => void remove(id), [remove]);
   const onOpen = useCallback((id: string) => openTrack(id), [openTrack]);
   const onChooseFiles = useCallback(() => void chooseFiles(), [chooseFiles]);
+  const rootRef = useRef<HTMLElement>(null);
+
+  useOverlayFocus({
+    active: panel === 'upload',
+    containerRef: rootRef,
+    onEscape: close,
+    restoreFocus: () => document.querySelector<HTMLElement>('.tb-upload'),
+  });
 
   if (panel !== 'upload') return null;
 
@@ -157,21 +166,46 @@ export function UploadDrawer(): ReactNode {
     waiting: waitingLine(rows),
     settled: stoppedLine(stoppedCount),
   };
+  const importingCount = rows.filter((row) => row.status === 'importing').length;
+  const movingCount = rows.filter(
+    (row) => row.status === 'uploading' || row.status === 'hashing' || row.status === 'queued',
+  ).length;
 
   // One request for the whole batch: the engine prepares every row, then writes the queue
   // once and emits one delta. A loop of `retry()` was 400 queue rewrites and 400 snapshots.
   const retryAll = (): void => {
     void retryMany(summary.retryableIds);
   };
+  const finished = finishedCount(rows);
 
   return (
     <>
       <div className="overlay-scrim" onClick={close} />
-      <section className="drawer upload-drawer" aria-label="Uploads">
+      <section
+        className="drawer upload-drawer"
+        aria-label="Uploads"
+        role="dialog"
+        aria-modal="true"
+        ref={rootRef}
+        tabIndex={-1}
+      >
         <header className="drawer-head">
-          <h2 className="t-title-md">Uploads</h2>
+          <div className="drawer-head-title">
+            <h2 className="t-title-md">Importer</h2>
+            {summary.activeCount > 0 ? (
+              <span className="upload-live">
+                <i aria-hidden />
+                {summary.activeCount} active
+              </span>
+            ) : null}
+          </div>
           <div className="drawer-head-actions">
-            <IconButton label="Clear finished" size="sm" onClick={() => void clearSettled()} disabled={rows.length === 0}>
+            <IconButton
+              label="Clear finished"
+              size="sm"
+              onClick={() => void clearSettled()}
+              disabled={finished === 0}
+            >
               <Trash2 className="icon-sm" aria-hidden />
             </IconButton>
             <IconButton label="Close" size="sm" onClick={close}>
@@ -180,15 +214,21 @@ export function UploadDrawer(): ReactNode {
           </div>
         </header>
 
-        <div className="upload-actions">
-          <button type="button" className="btn btn-secondary" onClick={onChooseFiles}>
-            <Upload className="icon" aria-hidden />
-            <span>Choose files</span>
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => void chooseFolder()}>
-            <FolderOpen className="icon" aria-hidden />
-            <span>Choose folder</span>
-          </button>
+        <div className="upload-dropzone">
+          <span className="dropzone-orb" aria-hidden>
+            <Upload className="ic" />
+          </span>
+          <span className="dropzone-title t-title-sm">Drop files</span>
+          <div className="dropzone-actions">
+            <button type="button" className="btn btn-secondary" onClick={onChooseFiles}>
+              <Upload className="icon" aria-hidden />
+              <span>Choose files</span>
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => void chooseFolder()}>
+              <FolderOpen className="icon" aria-hidden />
+              <span>Choose folder</span>
+            </button>
+          </div>
         </div>
 
         <UploadList
@@ -201,16 +241,21 @@ export function UploadDrawer(): ReactNode {
         />
 
         <footer className="drawer-foot upload-foot">
-          {footer.waiting ? (
-            <span className="upload-paused t-numeric-md">{footer.waiting}</span>
-          ) : footer.settled ? (
-            <span className="upload-settled t-numeric-md">{footer.settled}</span>
-          ) : (
-            <span className="t-numeric-md">
-              {formatPercent(summary.aggregate)} · {summary.doneCount} imported · {summary.activeCount} uploading ·{' '}
-              {summary.failedCount} failed
+          <div className="upload-foot-summary">
+            <span className="upload-foot-counts t-numeric-sm">
+              {formatPercent(summary.aggregate)} · {summary.doneCount} imported · {movingCount}{' '}
+              uploading · {importingCount} importing · {summary.failedCount} failed
             </span>
-          )}
+            {footer.waiting ? (
+              <span className="upload-paused t-numeric-sm">{footer.waiting}</span>
+            ) : null}
+            {footer.settled ? (
+              <span className="upload-settled t-numeric-sm">{footer.settled}</span>
+            ) : null}
+            <div className="upload-foot-bar" aria-hidden>
+              <i style={{ transform: `scaleX(${summary.aggregate})` }} />
+            </div>
+          </div>
           <div className="upload-foot-actions">
             {summary.retryableIds.length > 0 ? (
               <button type="button" className="btn btn-secondary" onClick={retryAll}>

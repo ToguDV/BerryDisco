@@ -104,7 +104,9 @@ for (const [path, token] of flat) {
   const { type, value } = token;
   if (type === 'typography') {
     const entry = value;
-    const familyToken = entry.fontFamily === 'numeric' ? source.font?.numeric?.$value : source.font?.sans?.$value;
+    const familyKey = typeof entry.fontFamily === 'string' ? entry.fontFamily : 'ui';
+    const familyToken =
+      source.font?.[familyKey]?.$value ?? source.font?.ui?.$value ?? source.font?.sans?.$value;
     const family = fontFamily(familyToken ?? 'system-ui');
     const name = path.split('.').slice(1).join('-');
     emit(
@@ -149,8 +151,8 @@ const reduced = source['motion']?.['reduced-motion']?.override?.$value;
 if (reduced) {
   lines.push('@media (prefers-reduced-motion: reduce) {');
   lines.push('  :root {');
-  for (const key of ['instant', 'fast', 'base', 'slow']) {
-    if (source.motion?.duration?.[key]) lines.push(`    --motion-duration-${key}: ${reduced};`);
+  for (const key of Object.keys(source.motion?.duration ?? {})) {
+    lines.push(`    --motion-duration-${key}: ${reduced};`);
   }
   lines.push('  }');
   lines.push('}');

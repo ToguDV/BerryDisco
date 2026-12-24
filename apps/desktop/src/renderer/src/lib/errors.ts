@@ -75,6 +75,8 @@ export function errorMessage(code: string | null | undefined): string {
     case 'forbidden':
     case 'method_not_allowed':
       return 'That action is not allowed.';
+    case 'queue_incomplete':
+      return 'Could not load the complete queue.';
     default:
       return 'The request did not complete.';
   }

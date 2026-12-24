@@ -38,10 +38,15 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 4. **No raw visual values.** Colours, spacing, radii, durations come from tokens
    ([ADR-0009](docs/adr/0009-design-token-pipeline.md)). `tokens.json` is the only place a hex
    code lives.
-5. **Restraint is a requirement, not a taste.** No gradients, glows, shimmer or decorative blur;
-   no helper text, subtitles or explainer paragraphs inside the interface. If an element needs a
-   sentence to be understood, redesign or remove it. Full rules: `design/DESIGN.md` §1.1 (R1–R5)
-   and the copy budget in §7. A PR that adds either is rejected with a link to that section.
+5. **Depth and motion have jobs (Afterglow policy, [ADR-0030](docs/adr/0030-afterglow-visual-language.md)).** Gradients, glass blur, glow and
+   accent shadows come only from `design/tokens.json`; glass is reserved for floating layers over
+   a scrim with an opaque fallback, never table rows or content; glow is limited to primary
+   actions and ambient artwork accents; ambient motion pauses when music pauses or the window is
+   hidden and stops under reduced motion. No helper text, subtitles or explainer paragraphs
+   inside the interface. If an element needs a sentence to be understood, redesign or remove it.
+   Full rules: `design/DESIGN.md` §1.1 (R1–R5), `design/DESIGN_SYSTEM.md` §2.5 and the copy
+   budget in §7. A PR that adds raw visual values or unguarded effects is rejected with a link
+   to those sections.
 6. **The filesystem is the payload, Postgres is the index.** Never store audio in the database;
    never move a user's existing files unless the user explicitly ran "organise library"
    ([ADR-0005](docs/adr/0005-audio-storage-and-streaming.md)).
@@ -64,8 +69,8 @@ If a task requires you to skip step 3, the task is probably mis-stated: ask.
 | An index or constraint on a table | a migration, `packages/db/src/schema-snapshot.json` via `pnpm schema:snapshot` (primary-key/unique/index changes only), `docs/ARCHITECTURE.md` §6 |
 | A route, field, status code | `docs/api/openapi.yaml` first, then the Zod request schema in `packages/contracts/src/index.ts`; `pnpm contract:types` to regenerate `openapi.d.ts` and `apps/desktop/src/main/api-paths.g.ts`; `docs/api/API.md`; `CHANGELOG.md` |
 | Auth, tokens, rate limits | `docs/adr/0004`, `docs/SECURITY.md`, the security test list in `docs/qa/TESTING.md` |
-| A colour, type size, spacing, component state | `design/tokens.json`, `pnpm tokens` (regenerates `packages/design-tokens/dist`), `design/DESIGN_SYSTEM.md` |
-| A screen, flow, or empty/error state | `design/DESIGN.md`, the screen inventory table, and `design/mockup.html` if it is a signature screen |
+| A colour, type size, spacing, motion, gradient/glass/glow recipe, component state | `design/tokens.json`, `pnpm tokens` (regenerates `packages/design-tokens/dist`), `design/DESIGN_SYSTEM.md` (Afterglow rules §2.5; [ADR-0030](docs/adr/0030-afterglow-visual-language.md) for depth/motion policy) |
+| A screen, flow, or empty/error state | `design/DESIGN.md`, the screen inventory table, and `design/mockup.html` (Afterglow interactive prototype) if it is a signature screen; depth/motion changes follow [ADR-0030](docs/adr/0030-afterglow-visual-language.md) |
 | A milestone's scope | `docs/product/ROADMAP.md` + `PRODUCT_SPEC.md` scope table |
 | A new dependency, runtime, or storage decision | A new ADR before the PR, plus the ADR index in `docs/ARCHITECTURE.md` §13 |
 | Deploy topology, env var, port, volume | `docs/ops/DEPLOYMENT.md`, `.env.example`, compose file |

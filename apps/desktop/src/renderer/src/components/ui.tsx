@@ -1,13 +1,17 @@
 import {
+  cloneElement,
+  isValidElement,
   useEffect,
   useId,
   useRef,
   type ButtonHTMLAttributes,
+  type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ChevronDown, LoaderCircle, X } from 'lucide-react';
+import { useOverlayFocus } from '../lib/overlay-focus';
 import { useUi } from '../store/ui';
 
 export function cx(...values: Array<string | false | null | undefined>): string {
@@ -20,27 +24,37 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   loading?: boolean;
   icon?: ReactNode;
+  size?: 'sm' | 'md' | 'lg';
 }
 
 export function Button({
   variant = 'secondary',
   loading = false,
   icon,
+  size = 'md',
   className,
   children,
   disabled,
   ...rest
 }: ButtonProps): ReactNode {
+  const cls =
+    variant === 'primary'
+      ? 'b b-primary'
+      : variant === 'ghost'
+        ? 'b b-ghost'
+        : variant === 'destructive'
+          ? 'b b-danger'
+          : 'b b-glass';
   return (
     <button
       type="button"
-      className={cx('btn', `btn-${variant}`, className)}
+      className={cx(cls, size === 'sm' && 'b-sm', size === 'lg' && 'b-lg', className)}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}
     >
-      {loading ? <LoaderCircle className="icon spin" aria-hidden /> : icon}
-      <span>{children}</span>
+      {loading ? <LoaderCircle className="ic spin" aria-hidden /> : icon}
+      {children !== undefined && children !== null ? <span>{children}</span> : null}
     </button>
   );
 }
@@ -54,7 +68,7 @@ export function IconButton({ label, size = 'md', className, children, ...rest }:
   return (
     <button
       type="button"
-      className={cx('icon-btn', size === 'sm' && 'icon-btn-sm', className)}
+      className={cx('icon-btn', size === 'sm' && 'sm', className)}
       aria-label={label}
       {...rest}
     >
@@ -65,14 +79,13 @@ export function IconButton({ label, size = 'md', className, children, ...rest }:
 
 type SelectProps = SelectHTMLAttributes<HTMLSelectElement>;
 
-/** A native select with a token-coloured chevron; the platform arrow is hidden in CSS. */
 export function Select({ className, children, ...rest }: SelectProps): ReactNode {
   return (
     <span className="select-wrap">
       <select className={cx('select', className)} {...rest}>
         {children}
       </select>
-      <ChevronDown className="icon-sm select-chevron" aria-hidden />
+      <ChevronDown className="ic select-chevron" aria-hidden />
     </span>
   );
 }
@@ -85,11 +98,11 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon, title, action }: EmptyStateProps): ReactNode {
   return (
-    <div className="empty-state" role="status">
-      <span className="empty-icon" aria-hidden>
+    <div className="empty empty-state" role="status">
+      <span className="e-ico empty-icon" aria-hidden>
         {icon}
       </span>
-      <p className="t-title-md">{title}</p>
+      <h3 className="t-title-md">{title}</h3>
       {action}
     </div>
   );
@@ -98,10 +111,10 @@ export function EmptyState({ icon, title, action }: EmptyStateProps): ReactNode 
 export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }): ReactNode {
   return (
     <div className="error-banner" role="alert">
-      <AlertTriangle className="icon" aria-hidden />
+      <AlertTriangle className="ic" aria-hidden />
       <span>{message}</span>
       {onRetry ? (
-        <Button variant="ghost" onClick={onRetry}>
+        <Button variant="ghost" size="sm" onClick={onRetry}>
           Retry
         </Button>
       ) : null}
@@ -114,7 +127,7 @@ export function SkeletonRows({ count = 10, variant = 'row' }: { count?: number; 
     return (
       <div className="album-grid" aria-hidden>
         {Array.from({ length: count }, (_, index) => (
-          <div className="album-card skeleton-card" key={index}>
+          <div className="skeleton-card" key={index}>
             <div className="skeleton skeleton-art" />
             <div className="skeleton skeleton-line" />
             <div className="skeleton skeleton-line short" />
@@ -147,61 +160,36 @@ interface ModalProps {
 export function Modal({ title, onClose, children, footer, wide = false }: ModalProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const previous = useRef<Element | null>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  useEffect(() => {
-    previous.current = document.activeElement;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') closeRef.current();
-      if (event.key !== 'Tab' || !ref.current) return;
-      const focusable = ref.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    const focusTarget = ref.current?.querySelector<HTMLElement>(
-      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
-    );
-    focusTarget?.focus();
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      if (previous.current instanceof HTMLElement) previous.current.focus();
-    };
-  }, []);
+  useOverlayFocus({
+    active: true,
+    containerRef: ref,
+    onEscape: () => onClose(),
+  });
 
   return createPortal(
-    <div className="modal-scrim" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
+    <div
+      className="modal-scrim"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         className={cx('modal', wide && 'modal-wide')}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         ref={ref}
+        tabIndex={-1}
       >
         <header className="modal-head">
           <h2 className="t-title-lg" id={titleId}>
             {title}
           </h2>
           <IconButton label="Close" size="sm" onClick={onClose}>
-            <X className="icon" aria-hidden />
+            <X className="ic" aria-hidden />
           </IconButton>
         </header>
-        <div className="modal-body">{children}</div>
+        <div className="modal-body" tabIndex={0}>{children}</div>
         {footer ? <footer className="modal-foot">{footer}</footer> : null}
       </div>
     </div>,
@@ -256,16 +244,19 @@ export function PageHeader({
   title,
   facts,
   actions,
+  eyebrow,
 }: {
   title: string;
   facts?: ReactNode;
   actions?: ReactNode;
+  eyebrow?: ReactNode;
 }): ReactNode {
   return (
     <header className="page-head">
-      <div className="page-title">
-        <h1 className="t-title-lg">{title}</h1>
-        {facts ? <div className="facts">{facts}</div> : null}
+      <div className="page-title ph-txt">
+        {eyebrow ? <span className="eyebrow-sm">{eyebrow}</span> : null}
+        <h1 className="t-title-lg" tabIndex={-1}>{title}</h1>
+        {facts ? <div className="sub facts">{facts}</div> : null}
       </div>
       {actions ? <div className="page-actions">{actions}</div> : null}
     </header>
@@ -279,7 +270,25 @@ export function Badge({
   children: ReactNode;
   tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'berry' | 'teal';
 }): ReactNode {
-  return <span className={cx('badge', `badge-${tone}`)}>{children}</span>;
+  const cls =
+    tone === 'berry'
+      ? 'pill pill-accent'
+      : tone === 'teal' || tone === 'success'
+        ? 'pill pill-aqua'
+        : tone === 'warning'
+          ? 'pill pill-gold'
+          : tone === 'danger'
+            ? 'pill b-danger-soft'
+            : tone === 'info'
+              ? 'pill pill-aqua'
+              : 'pill';
+  return <span className={cx('badge', cls)}>{children}</span>;
+}
+
+interface FieldChildProps {
+  id?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling';
 }
 
 export function Field({
@@ -291,22 +300,44 @@ export function Field({
   children: ReactNode;
   error?: string | null;
 }): ReactNode {
+  const generatedId = useId();
+  const errorId = `${generatedId}-error`;
+  const child = isValidElement<FieldChildProps>(children)
+    ? (children as ReactElement<FieldChildProps>)
+    : null;
+  const controlId = child?.props.id ?? `${generatedId}-control`;
+  const describedBy = error
+    ? [child?.props['aria-describedby'], errorId].filter(Boolean).join(' ')
+    : child?.props['aria-describedby'];
+  const control =
+    child && error
+      ? cloneElement(child, {
+          id: controlId,
+          'aria-invalid': true,
+          ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+        })
+      : child
+        ? cloneElement(child, { id: controlId })
+        : children;
+
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      {children}
+    <div className="field">
+      <label className="field-label" htmlFor={child ? controlId : undefined}>
+        {label}
+      </label>
+      {control}
       {error ? (
-        <span className="field-error" role="alert">
-          <AlertTriangle className="icon-sm" aria-hidden />
+        <span id={errorId} className="field-error" role="alert">
+          <AlertTriangle className="ic-xs" aria-hidden />
           {error}
         </span>
       ) : null}
-    </label>
+    </div>
   );
 }
 
 export function Spinner(): ReactNode {
-  return <LoaderCircle className="icon spin" aria-hidden />;
+  return <LoaderCircle className="ic spin" aria-hidden />;
 }
 
 export function ToastHost(): ReactNode {
@@ -316,13 +347,13 @@ export function ToastHost(): ReactNode {
   useEffect(() => {
     if (!toast) return;
     if (toast.persistent) return;
-    const timer = setTimeout(dismiss, toast.action ? 8_000 : 6_000);
+    const timer = setTimeout(dismiss, toast.durationMs ?? (toast.action ? 8_000 : 6_000));
     return () => clearTimeout(timer);
   }, [toast, dismiss]);
 
   if (!toast) return null;
   return (
-    <div className="toast" role="status" aria-live="polite" key={toast.id}>
+    <div className="toast app-toast" role="status" aria-live="polite" key={toast.id}>
       <span>{toast.message}</span>
       {toast.action && toast.actionLabel ? (
         <button
@@ -337,7 +368,7 @@ export function ToastHost(): ReactNode {
         </button>
       ) : null}
       <IconButton label="Dismiss" size="sm" onClick={dismiss}>
-        <X className="icon-sm" aria-hidden />
+        <X className="ic-sm" aria-hidden />
       </IconButton>
     </div>
   );

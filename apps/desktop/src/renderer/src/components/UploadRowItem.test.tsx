@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UploadRow } from '@berrydisco/contracts';
 import { UploadRowItem } from './UploadRowItem';
 
@@ -37,6 +37,52 @@ const handlers = {
 
 afterEach(() => {
   cleanup();
+});
+
+beforeEach(() => {
+  for (const handler of Object.values(handlers)) handler.mockClear();
+});
+
+describe('UploadRowItem statuses and actions', () => {
+  it('shows uploading bytes, a real progressbar and cancel', () => {
+    const rowId = '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a99';
+    render(
+      <UploadRowItem
+        row={row({ status: 'uploading', progress: 0.5, receivedBytes: 50, sizeBytes: 100 })}
+        {...handlers}
+      />,
+    );
+
+    expect(screen.getByText('Uploading')).toBeTruthy();
+    expect(screen.getByText('FLAC · 50 B / 100 B · 50%')).toBeTruthy();
+    const progress = screen.getByRole('progressbar', { name: 'a.flac progress' });
+    expect(progress.getAttribute('aria-valuenow')).toBe('50');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    expect(handlers.onCancel).toHaveBeenCalledWith(rowId);
+  });
+
+  it('shows Failed with the one-line error, retry and remove for a retryable failure', () => {
+    render(<UploadRowItem row={row({ status: 'failed', errorCode: 'network_unreachable' })} {...handlers} />);
+
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText('No response from that address.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry upload' }));
+    expect(handlers.onRetry).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Remove from list' })).toBeTruthy();
+  });
+
+  it('opens the existing track from a duplicate row', () => {
+    render(
+      <UploadRowItem
+        row={row({ status: 'duplicate', existingTrackId: 'existing-track' })}
+        {...handlers}
+      />,
+    );
+
+    expect(screen.getByText('Already in library')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(handlers.onOpen).toHaveBeenCalledWith('existing-track');
+  });
 });
 
 describe('UploadRowItem damaged rows', () => {

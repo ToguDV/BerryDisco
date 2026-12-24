@@ -20,6 +20,7 @@ import {
   NO_UPLOADS_CACHE,
   type UploadsCacheState,
 } from '../lib/uploads-cache';
+import { invalidateLibraryQueries } from '../lib/query-invalidation';
 import { useUi } from '../store/ui';
 
 /**
@@ -49,27 +50,6 @@ import { useUi } from '../store/ui';
  * would push a trailing debounce forever and the library would never refresh at all.
  */
 const LIBRARY_REFRESH_MS = 1_500;
-
-/**
- * The query keys an import can change, enumerated.
- *
- * `uploads`, `session` and `album-cover` are deliberately absent: the drawer is fed by
- * the delta stream, a session refresh is a token round trip, and cover art is
- * ETag-cached per album. Prefixes, so `['genres', 'filter']` and `['genres', 'lookup']`
- * are one entry.
- */
-const LIBRARY_QUERY_KEYS: readonly unknown[][] = [
-  ['tracks'],
-  ['albums'],
-  ['album'],
-  ['album-tracks'],
-  ['artists'],
-  ['artist'],
-  ['artist-albums'],
-  ['genres'],
-  ['server-stats'],
-  ['collections'],
-];
 
 export interface UploadActions {
   addPaths: (paths: string[]) => Promise<void>;
@@ -124,9 +104,7 @@ export function UploadsProvider({ children }: { children: ReactNode }): ReactNod
 
   const refreshLibrary = useCallback(() => {
     refreshTimer.current = null;
-    for (const key of LIBRARY_QUERY_KEYS) {
-      void queryClient.invalidateQueries({ queryKey: key });
-    }
+    invalidateLibraryQueries(queryClient);
   }, [queryClient]);
 
   const scheduleLibraryRefresh = useCallback(() => {

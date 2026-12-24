@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Album, ServerInfo, SessionState, Track } from '@berrydisco/contracts';
@@ -24,7 +24,7 @@ vi.mock('../lib/api', () => ({
 
 vi.mock('../lib/session', () => ({
   useSessionState: () => sessionHolder.current,
-  useMediaBaseUrl: () => null,
+  useMediaBaseUrl: () => sessionHolder.current?.mediaBaseUrl ?? null,
 }));
 
 vi.mock('../components/Artwork', () => ({
@@ -38,6 +38,7 @@ vi.mock('../components/TrackTable', () => ({
 }));
 
 import { AlbumPage } from './AlbumPage';
+import { usePlayer } from '../store/player';
 
 const albumFixture: Album = {
   id: 'album-1',
@@ -51,10 +52,10 @@ const albumFixture: Album = {
   hasCover: false,
 };
 
-function track(): Track {
+function track(id = 'track-1', extra: Partial<Track> = {}): Track {
   return {
-    id: 'track-1',
-    title: 'Xtal',
+    id,
+    title: id === 'track-1' ? 'Xtal' : `Track ${id}`,
     albumId: 'album-1',
     albumTitle: 'Selected Album',
     albumArtistId: 'artist-1',
@@ -83,6 +84,7 @@ function track(): Track {
     hasCover: false,
     tagWriteStatus: 'none',
     tagWriteError: null,
+    ...extra,
   };
 }
 
@@ -113,7 +115,7 @@ function serverInfo(enrichment: boolean): ServerInfo {
   } as ServerInfo;
 }
 
-function renderAlbum(enrichment: boolean) {
+function renderAlbum(enrichment: boolean, mediaBaseUrl: string | null = null) {
   sessionHolder.current = {
     signedIn: true,
     serverUrl: 'http://localhost:4310',
@@ -121,7 +123,7 @@ function renderAlbum(enrichment: boolean) {
     serverInfo: serverInfo(enrichment),
     deviceId: 'device-1',
     encryptionAvailable: true,
-    mediaBaseUrl: null,
+    mediaBaseUrl,
   };
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
@@ -142,6 +144,7 @@ let albumImpl: () => Promise<unknown>;
 beforeEach(() => {
   api.get.mockReset();
   api.request.mockReset();
+  usePlayer.getState().clearQueue();
   albumImpl = async () => albumFixture;
   api.get.mockImplementation(async (path: string) => {
     if (path === '/albums/album-1') return albumImpl();
@@ -216,5 +219,56 @@ describe('AlbumPage enrichment polling', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('AlbumPage complete tracks and embedded cover', () => {
+  it('queues every album track page for Play and Add to queue', async () => {
+    const pageOne = [track('track-2', { discNo: 1, trackNo: 2 })];
+    const pageTwo = [track('track-1', { discNo: 1, trackNo: 1 })];
+    api.get.mockImplementation(async (path: string) => {
+      if (path === '/albums/album-1') return { ...albumFixture, trackCount: 2 };
+      if (path.startsWith('/albums?')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/genres')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/playlists')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/tracks')) {
+        if (path.includes('cursor=album-next')) return { items: pageTwo, nextCursor: null, total: 2 };
+        return { items: pageOne, nextCursor: 'album-next', total: 2 };
+      }
+      throw new Error(`unexpected path ${path}`);
+    });
+    renderAlbum(false);
+    expect(await screen.findByRole('heading', { name: 'Selected Album' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual(['track-1', 'track-2']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }));
+    expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([
+      'track-1',
+      'track-2',
+      'track-1',
+      'track-2',
+    ]);
+  });
+
+  it('uses the embedded track cover for the album hero instead of the enrichment route', async () => {
+    api.get.mockImplementation(async (path: string) => {
+      if (path === '/albums/album-1') return { ...albumFixture, hasCover: true };
+      if (path.startsWith('/albums?')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/tracks')) {
+        return {
+          items: [track('track-1', { hasCover: true })],
+          nextCursor: null,
+          total: 1,
+        };
+      }
+      throw new Error(`unexpected path ${path}`);
+    });
+    const { container } = renderAlbum(false, 'http://127.0.0.1:4321/secret');
+    expect(await screen.findByRole('heading', { name: 'Selected Album' })).toBeTruthy();
+    const bg = container.querySelector('.dh-bg');
+    expect(bg?.getAttribute('style') ?? '').toContain('/cover/track-1');
+    expect(bg?.getAttribute('style') ?? '').not.toContain('/album-cover/album-1');
   });
 });

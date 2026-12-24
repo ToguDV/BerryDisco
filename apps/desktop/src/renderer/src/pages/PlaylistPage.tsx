@@ -1,26 +1,33 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronUp, ListMusic, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  ListMusic,
+  Pencil,
+  Play,
+  Plus,
+  Shuffle,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { Playlist, PlaylistItem, SmartRule, SmartRules, Track } from '@berrydisco/contracts';
 import { get, request, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
+import { invalidatePlaylistQueries } from '../lib/query-invalidation';
 import { formatDuration, plural } from '../lib/format';
+import { playPlaylist } from '../lib/playback';
+import { nextRowIndex } from '../lib/roving';
+import { accentForSeed, accentToken, usePageCrumb } from '../lib/afterglow';
+import { artworkIndex } from '../lib/media';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { AddTracksDialog } from '../components/AddTracksDialog';
 import { Artwork } from '../components/Artwork';
 import { PlaylistDialog } from '../components/PlaylistDialog';
-import {
-  Badge,
-  Button,
-  ConfirmDialog,
-  EmptyState,
-  ErrorBanner,
-  IconButton,
-  PageHeader,
-  SkeletonRows,
-} from '../components/ui';
+import { Button, ConfirmDialog, EmptyState, ErrorBanner, IconButton, SkeletonRows, cx } from '../components/ui';
 
 async function loadAllItems(playlistId: string): Promise<PlaylistItem[]> {
   const items: PlaylistItem[] = [];
@@ -44,9 +51,9 @@ function ruleValue(rule: SmartRule): string {
 function RuleSummary({ rules }: { rules: SmartRules }): ReactNode {
   const list = 'all' in rules ? rules.all : rules.any;
   return (
-    <div className="rule-summary">
+    <div className="rule-chips rule-summary">
       {list.map((rule, index) => (
-        <span className="rule-chip t-numeric-md" key={index}>
+        <span className="rule-chip" key={index}>
           {rule.field} {rule.op} {ruleValue(rule)}
         </span>
       ))}
@@ -60,12 +67,17 @@ export function PlaylistPage(): ReactNode {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const playQueue = usePlayer((state) => state.playQueue);
+  const playNext = usePlayer((state) => state.playNext);
+  const addToQueue = usePlayer((state) => state.addToQueue);
   const openTrack = useUi((state) => state.openTrack);
   const showToast = useUi((state) => state.showToast);
 
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [shuffling, setShuffling] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const tableRef = useRef<HTMLTableElement>(null);
 
   const playlist = useQuery({
     queryKey: ['playlist', playlistId],
@@ -80,11 +92,25 @@ export function PlaylistPage(): ReactNode {
     enabled: Boolean(playlistId),
     staleTime: 10_000,
   });
+  usePageCrumb(playlist.data?.name);
+
+  const rowCount = items.data?.length ?? 0;
+  useEffect(() => {
+    setActiveIndex((current) => {
+      if (rowCount === 0) return 0;
+      const next = Math.min(current, rowCount - 1);
+      return next === current ? current : next;
+    });
+  }, [rowCount]);
+
+  const accent = accentForSeed(playlist.data?.id ?? playlistId);
+  const heroStyle = {
+    ['--ambient-a' as string]: accentToken(accent, '500'),
+    ['--ambient-b' as string]: accentToken(accent, '400'),
+  } as CSSProperties;
 
   const invalidate = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ['playlist-items', playlistId] });
-    void queryClient.invalidateQueries({ queryKey: ['playlist', playlistId] });
-    void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+    invalidatePlaylistQueries(queryClient, playlistId);
   };
 
   const reorder = useMutation({
@@ -109,7 +135,7 @@ export function PlaylistPage(): ReactNode {
   const removePlaylist = useMutation({
     mutationFn: () => request('DELETE', `/playlists/${playlistId}`),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      invalidatePlaylistQueries(queryClient);
       showToast('Playlist deleted');
       navigate('/playlists');
     },
@@ -131,6 +157,7 @@ export function PlaylistPage(): ReactNode {
   const value = playlist.data;
   const rows = items.data ?? [];
   const tracks = rows.map((item) => item.track).filter((track): track is Track => track !== null);
+  const coverIds = value.coverTrackIds.slice(0, 4);
 
   const playAt = (index: number): void => {
     if (tracks.length === 0) return;
@@ -140,54 +167,116 @@ export function PlaylistPage(): ReactNode {
     playQueue(tracks, Math.max(0, trackIndex), value.name);
   };
 
+  const handleShuffle = async (): Promise<void> => {
+    if (tracks.length === 0) return;
+    setShuffling(true);
+    try {
+      const played = await playPlaylist(value.id, value.name, true);
+      if (!played) showToast('Playlist empty');
+    } catch (error) {
+      showToast(errorMessage(error instanceof Error ? error.message : null), { persistent: true });
+    } finally {
+      setShuffling(false);
+    }
+  };
+
+  const activeRow = rows.length === 0 ? 0 : Math.min(activeIndex, rows.length - 1);
+  const focusRow = (index: number): void => {
+    setActiveIndex(index);
+    const row = tableRef.current?.querySelector<HTMLElement>(
+      `tr[data-playlist-row-index="${index}"]`,
+    );
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: 'nearest' });
+  };
+
   return (
     <div className="route">
-      <PageHeader
-        title={value.name}
-        facts={
-          <>
-            {value.isSmart ? <Badge tone="berry">Smart</Badge> : null}
+      <div className="detail-hero playlist-hero" style={heroStyle}>
+        <div
+          className={cx('dh-bg', `artwork-${artworkIndex(value.id)}`)}
+          aria-hidden
+        />
+        <div className="dh-scrim" aria-hidden />
+        <div className="pl-cover-mosaic" aria-hidden>
+          {coverIds.length > 0 ? (
+            Array.from({ length: 4 }, (_, index) => {
+              const trackId = coverIds[index % coverIds.length];
+              if (!trackId) return null;
+              return (
+                <Artwork
+                  key={`${trackId}-${index}`}
+                  title={value.name}
+                  seed={trackId}
+                  trackId={trackId}
+                  hasCover
+                  size="fill"
+                />
+              );
+            })
+          ) : (
+            <span className={`pl-cover-empty artwork-${artworkIndex(value.id)}`}>
+              <ListMusic className="ic-xl" aria-hidden />
+            </span>
+          )}
+        </div>
+        <div className="dh-txt">
+          <span className="eyebrow-sm">
+            <span className="num">{value.isSmart ? 'SMART PLAYLIST' : 'PLAYLIST'}</span>
+          </span>
+          <h1 tabIndex={-1}>{value.name}</h1>
+          <div className="dh-meta">
             <span className="t-numeric-md">{plural(value.itemCount, 'track')}</span>
-            <span className="dim">·</span>
+            <span className="dot" aria-hidden />
             <span className="t-numeric-md">{formatDuration(value.durationMs)}</span>
-          </>
-        }
-        actions={
-          <>
+          </div>
+          {value.isSmart && value.rules ? <RuleSummary rules={value.rules} /> : null}
+          <div className="dh-actions">
             <Button
               variant="primary"
-              icon={<Play className="icon" aria-hidden />}
+              size="lg"
+              icon={<Play className="ic-fill ic-sm" aria-hidden />}
               disabled={tracks.length === 0}
               onClick={() => playQueue(tracks, 0, value.name)}
             >
               Play
             </Button>
+            <Button
+              variant="secondary"
+              icon={<Shuffle className="ic-sm" aria-hidden />}
+              disabled={tracks.length === 0}
+              loading={shuffling}
+              onClick={() => void handleShuffle()}
+            >
+              Shuffle
+            </Button>
             {!value.isSmart ? (
-              <Button variant="secondary" icon={<Plus className="icon" aria-hidden />} onClick={() => setAdding(true)}>
+              <Button
+                variant="secondary"
+                icon={<Plus className="ic-sm" aria-hidden />}
+                onClick={() => setAdding(true)}
+              >
                 Add tracks
               </Button>
-            ) : null}
+            ) : (
+              <Button
+                variant="secondary"
+                icon={<SlidersHorizontal className="ic-sm" aria-hidden />}
+                onClick={() => setEditing(true)}
+              >
+                Edit rules
+              </Button>
+            )}
             <IconButton label="Edit playlist" onClick={() => setEditing(true)}>
               <Pencil className="icon" aria-hidden />
             </IconButton>
             <IconButton label="Delete playlist" onClick={() => setConfirmDelete(true)}>
               <Trash2 className="icon" aria-hidden />
             </IconButton>
-          </>
-        }
-      />
-
-      {value.isSmart && value.rules ? (
-        <section className="section rules-section">
-          <div className="section-head">
-            <h2 className="t-title-sm">Rules</h2>
-            <Button variant="ghost" onClick={() => setEditing(true)}>
-              Edit rules
-            </Button>
           </div>
-          <RuleSummary rules={value.rules} />
-        </section>
-      ) : null}
+        </div>
+      </div>
 
       {items.error ? (
         <ErrorBanner
@@ -216,72 +305,124 @@ export function PlaylistPage(): ReactNode {
       ) : null}
 
       {rows.length > 0 ? (
-        <table className="track-table playlist-table" aria-label={`${value.name} tracks`}>
-          <colgroup>
-            <col className="col-index" />
-            <col className="col-title" />
-            <col className="col-album" />
-            <col className="col-duration" />
-            <col className="col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="col-index">#</th>
-              <th>Title</th>
-              <th>Album</th>
-              <th className="col-duration">Time</th>
-              <th className="col-actions">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((item, index) => {
-              const track = item.track;
-              if (!track) return null;
-              return (
-                <tr
-                  key={item.id}
-                  tabIndex={0}
-                  onDoubleClick={() => playAt(index)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      playAt(index);
+        <section className="sec">
+          <div className="sec-heading">
+            <h2>Tracklist</h2>
+            <span className="pill">{value.isSmart ? 'auto-updating' : 'manual order'}</span>
+          </div>
+          <table
+            className="track-table playlist-table"
+            aria-label={`${value.name} tracks`}
+            ref={tableRef}
+          >
+            <colgroup>
+              <col className="col-index" />
+              <col className="col-title" />
+              <col className="col-album" />
+              <col className="col-duration" />
+              <col className="col-actions" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="col-index">#</th>
+                <th>Title</th>
+                <th className="col-album">Album</th>
+                <th className="col-duration">Time</th>
+                <th className="col-actions">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((item, index) => {
+                const track = item.track;
+                if (!track) return null;
+                const tabbable = index === activeRow;
+                return (
+                  <tr
+                    key={item.id}
+                    tabIndex={tabbable ? 0 : -1}
+                    data-playlist-row-index={index}
+                    onDoubleClick={() => playAt(index)}
+                    onFocus={() =>
+                      setActiveIndex((current) => (current === index ? current : index))
                     }
-                  }}
-                >
-                  <td className="col-index t-numeric-md index-number">{index + 1}</td>
-                  <td>
-                    <div className="track-cell">
-                      <Artwork
-                        title={track.title}
-                        seed={track.albumId}
-                        trackId={track.id}
-                        hasCover={track.hasCover}
-                        size="thumb"
-                      />
-                      <div className="track-main">
-                        <button type="button" className="track-title" onClick={() => openTrack(track.id)}>
-                          {track.title}
-                        </button>
-                        <span className="track-artist">
-                          {track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName}
-                        </span>
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing) return;
+                      const navigationKeys = new Set([
+                        'ArrowUp',
+                        'ArrowDown',
+                        'Home',
+                        'End',
+                        'PageUp',
+                        'PageDown',
+                      ]);
+                      if (
+                        navigationKeys.has(event.key) &&
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const next = nextRowIndex(event.key, index, rows.length);
+                        if (next !== null) focusRow(next);
+                        return;
+                      }
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      if (event.shiftKey) playNext(track);
+                      else if (event.ctrlKey || event.metaKey) addToQueue(track);
+                      else playAt(index);
+                    }}
+                  >
+                    <td className="col-index t-numeric-md index-number">{index + 1}</td>
+                    <td>
+                      <div className="track-cell">
+                        <Artwork
+                          title={track.title}
+                          seed={track.albumId}
+                          trackId={track.id}
+                          hasCover={track.hasCover}
+                          size="thumb"
+                        />
+                        <div className="track-main">
+                          <button
+                            type="button"
+                            className="track-title"
+                            title={track.title}
+                            tabIndex={tabbable ? 0 : -1}
+                            onClick={() => openTrack(track.id)}
+                          >
+                            {track.title}
+                          </button>
+                          <span
+                            className="track-artist"
+                            title={
+                              track.artists.map((artist) => artist.name).join(', ') ||
+                              track.albumArtistName
+                            }
+                          >
+                            {track.artists.map((artist) => artist.name).join(', ') ||
+                              track.albumArtistName}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="col-album">
-                    <span className="cell-truncate">{track.albumTitle}</span>
-                  </td>
-                  <td className="col-duration t-numeric-md">{formatDuration(track.durationMs)}</td>
-                  <td className="col-actions">
-                    <div className="row-actions">
+                    </td>
+                    <td className="col-album">
+                      <span className="cell-truncate" title={track.albumTitle}>
+                        {track.albumTitle}
+                      </span>
+                    </td>
+                    <td className="col-duration t-numeric-md">{formatDuration(track.durationMs)}</td>
+                    <td className="col-actions">
                       {!value.isSmart ? (
-                        <>
+                        <div className="row-actions">
                           <IconButton
                             label="Move up"
                             size="sm"
+                            tabIndex={tabbable ? 0 : -1}
                             disabled={index === 0 || reorder.isPending}
                             onClick={() => reorder.mutate({ from: index, to: index - 1 })}
                           >
@@ -290,6 +431,7 @@ export function PlaylistPage(): ReactNode {
                           <IconButton
                             label="Move down"
                             size="sm"
+                            tabIndex={tabbable ? 0 : -1}
                             disabled={index === rows.length - 1 || reorder.isPending}
                             onClick={() => reorder.mutate({ from: index, to: index + 1 })}
                           >
@@ -298,34 +440,31 @@ export function PlaylistPage(): ReactNode {
                           <IconButton
                             label="Remove track"
                             size="sm"
+                            tabIndex={tabbable ? 0 : -1}
                             disabled={removeItem.isPending}
                             onClick={() => removeItem.mutate(item.id)}
                           >
                             <X className="icon-sm" aria-hidden />
                           </IconButton>
-                        </>
+                        </div>
                       ) : null}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
       ) : null}
 
       {value.isSmart ? (
-        <p className="t-numeric-md dim">
+        <p className="playlist-count t-numeric-sm dim">
           {tracks.length} matching {tracks.length === 1 ? 'track' : 'tracks'}
         </p>
       ) : null}
 
       {adding ? (
-        <AddTracksDialog
-          playlistId={value.id}
-          playlistName={value.name}
-          onClose={() => setAdding(false)}
-        />
+        <AddTracksDialog playlistId={value.id} playlistName={value.name} onClose={() => setAdding(false)} />
       ) : null}
       {editing ? (
         <PlaylistDialog

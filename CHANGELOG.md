@@ -10,6 +10,24 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **Afterglow visual language v2.0.0 (ADR-0030).** Accepted
+  [ADR-0030](docs/adr/0030-afterglow-visual-language.md): replaces `design/DESIGN.md` §1.1 R3/R4
+  flat restraint with the Afterglow depth-and-motion policy and restores tokenised gradients,
+  glass, glow and ambient colour ([design/tokens.json](design/tokens.json) v2.0.0, amending
+  ADR-0009). The deep ink palette, artwork-derived ambient colour, `gradient.*`, `color.glass.*` /
+  `glass.*`, `shadow.glow-berry|glow-iris|pop`, display/UI/mono font roles, five motion durations
+  (120/200/320/520/880 ms) with out/spring/in-out/snap easings and radii 6–34/pill are normative
+  in [design/DESIGN_SYSTEM.md](design/DESIGN_SYSTEM.md); glass is limited to floating layers over
+  a scrim with an opaque fallback, and ambient motion pauses with playback or reduced motion.
+  Updated [design/DESIGN.md](design/DESIGN.md) §1.1, §3.1 (Home at `/`, `/tracks` addressable,
+  Now Playing overlay, command palette `⌘K`/`Ctrl+K`, importer drawer), §4 inventory, §8.1
+  computed contrast evidence, §9 density and §10 anti-patterns; [AGENTS.md](AGENTS.md) §2.5/§3;
+  the ADR index and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.2/§13. `design/mockup.html`
+  is replaced by a copy of the curated `design/redesign-v2.html` prototype (kept as the proposal
+  artifact), and the README/docs links describe it as the Afterglow interactive prototype. Also
+  adds the 2026-12-23 visual-baseline note in `docs/qa/TESTING.md` §7.3 that the four committed
+  captures remain pre-Afterglow. No backend, OpenAPI, schema, route or playback-state change.
+
 - **Metadata panel presentation on Album, Artist and Track detail.** The enrichment facts no
   longer reuse the plain stats list (`.stat-list` / `.stat-row`): they sit in a `.metadata-card`
   (`surface.default`, hairline border, `radius.md`) with a responsive fact grid whose terms are

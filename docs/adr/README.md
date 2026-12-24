@@ -41,7 +41,7 @@ Copy [`0000-template.md`](0000-template.md).
 | [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted (amended by 0024, 0026, 0027 and 0028) | Domain |
 | [0007](0007-client-state-and-offline.md) | Client state, IPC custody, offline rules | Accepted (amended by 0018 and 0023) | Clients |
 | [0008](0008-contract-first-api.md) | Contract-first API | Superseded by 0014 | API |
-| [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted (amended by 0018 and 0023) | Design |
+| [0009](0009-design-token-pipeline.md) | Design token pipeline | Accepted (amended by 0018, 0023 and 0030) | Design |
 | [0010](0010-testing-and-ci-gates.md) | Testing strategy and CI gates | Accepted (amended by 0018, 0020 and 0023) | Quality |
 | [0011](0011-observability-and-backups.md) | Observability and backups | Accepted | Ops |
 | [0012](0012-recommendations-approach.md) | Recommendations approach | Accepted | Domain |
@@ -62,3 +62,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0027](0027-automatic-enrichment.md) | Automatic background metadata enrichment | Accepted (amended by 0028 and 0029) | Domain/API |
 | [0028](0028-artist-metadata-and-photos.md) | Artist biographies, photos and open artist metadata | Accepted (amended by 0029) | Domain/API |
 | [0029](0029-fallback-enrichment-providers.md) | Fallback enrichment providers: Deezer and Wikipedia | Accepted | Domain/API |
+| [0030](0030-afterglow-visual-language.md) | Afterglow visual language: deep ink, ambient colour, token glass/gradient/glow and purposeful motion | Accepted | Design |

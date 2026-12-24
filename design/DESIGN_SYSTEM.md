@@ -1,9 +1,10 @@
 # BerryDisco — Design System
 
-> Status: **Accepted draft** (M0) · Scope: M0–M4 · Normative source: [`tokens.json`](tokens.json).
+> Status: **Accepted** (2026-12-23) · Tokens v2.0.0 (`berry-dark`) · Scope: M0–M4 · Normative source: [`tokens.json`](tokens.json).
 > This file explains **how to implement** the tokens; it never invents values. When this document
 > and `tokens.json` disagree, `tokens.json` wins and this file is the bug.
 > Rationale for the token pipeline: [`../docs/adr/0009-design-token-pipeline.md`](../docs/adr/0009-design-token-pipeline.md).
+> Visual language policy: [`../docs/adr/0030-afterglow-visual-language.md`](../docs/adr/0030-afterglow-visual-language.md).
 > UX intent and flows: [`DESIGN.md`](DESIGN.md).
 
 Audience: whoever writes a component in the Electron renderer.
@@ -19,26 +20,33 @@ belong here.
 ```
 design/tokens.json  (DTCG, normative, hand-edited)
         │  pnpm --filter @berrydisco/design-tokens build
-        └──► packages/design-tokens/dist/tokens.css   :root { --color-surface-raised: #1B1822; … }
+        └──► packages/design-tokens/dist/tokens.css   :root { --color-surface-raised: …; … }
 ```
 
 - The build **resolves** DTCG aliases (`{color.accent.berry.500}`) at generation time. Generated
   CSS never contains `var(--x)` chains: every custom property holds a value.
 - Generated files are **build output**. Editing `dist/tokens.css` by hand is a review reject; the
   fix goes into `tokens.json` plus a rebuild. The CSS carries dimensions in px, durations in
-  milliseconds, and `letterSpacing` resolved from `em`.
+  milliseconds, `cubic-bezier(...)` easings, resolved typography composites (font family resolved
+  from `font.display`, `font.ui` or `font.numeric`), and gradient/glass recipes as custom
+  properties.
 - One theme only (`berry-dark`). The surface ramp is named semantically so a light theme can be
   added in M3 by adding `$themes` entries, not by renaming tokens.
 - Adding a value is additive and needs no ADR. **Removing or renaming** a token needs an ADR and a
   codemod, because the shipped renderer consumes it.
-- Current version: **1.3.0** (2026-12-14). Version 1.3.0 removes `layout.mobile` and
-  `platform.mobile` with the Android client ([ADR-0023](../docs/adr/0023-desktop-only-client.md)).
-  The restraint policy in `DESIGN.md` §1.1 (R1–R5) removed the `gradient` group and the accent
-  shadow token, and added the flat `color.artwork.1–6` palette for cover placeholders. A build
-  against 1.1.0 must rebuild. Version 1.3.0 is unchanged by the 2026-12-14 desktop-polish,
-  enrichment and import-integrity slice: the filter select, thumbnail play button, pattern
-  playlist dialog and enrichment panel reuse existing semantic and component tokens and add no
-  token.
+- Current version: **2.0.0** (2026-12-23, Afterglow visual language,
+  [ADR-0030](../docs/adr/0030-afterglow-visual-language.md)). Version 2.0.0 replaces the v1.2.0
+  restraint policy: it restores the `gradient` group (`brand`, `brand-soft`, `vivid`, `warm`,
+  `text`, `sheen`), adds `color.glass.*` (`bg`, `bg-soft`, `bg-strong`, `bg-active`, `stroke`,
+  `stroke-strong`, `fill`, `fill-strong`, `highlight`, `fallback`) and `glass.blur-sm|md|lg` /
+  `glass.saturate|saturate-soft`, `shadow.pop` / `glow-berry` / `glow-iris`, `font.display|ui|mono`
+  roles (`font.sans` and `font.numeric` remain legacy stacks; typography resolves `display`, `ui`
+  and `numeric`), five motion durations (120/200/320/520/880 ms) with `out`, `spring`, `in-out`
+  and `snap` easings, radii 6/10/14/20/26/34/pill, and layout/z tokens for the floating dock, Now
+  Playing, palette and gate. All v1.x semantic and component token names remain valid. Version
+  1.3.0 removed `layout.mobile` and `platform.mobile` with the Android client
+  ([ADR-0023](../docs/adr/0023-desktop-only-client.md)); 1.2.0 was the restraint policy now
+  superseded, and 1.1.0 fixed contrast defects D-01–D-03.
 
 ### 1.2 Naming
 
@@ -54,7 +62,7 @@ never be named after a screen (`player-bg`) or a component's private opinion (`c
 
 Three tiers:
 
-1. **Primitive** — `color.accent.berry.500`, `space.4`, `radius.md`, `motion.duration.fast`. Raw
+1. **Primitive** — `color.accent.berry.500`, `space.4`, `radius.md`, `motion.duration.fast`, `glass.blur-md`. Raw
    values with no opinion about usage.
 2. **Semantic** — `color.text.secondary`, `color.border.strong`, `color.surface.overlay`. They
    answer *what it means*, and they are what screens use.
@@ -65,9 +73,10 @@ Three tiers:
 a Button is a bug; it must be `var(--component-button-primary-bg)`. Screens never reference
 component tokens — a screen places components, it does not paint them.
 
-A component token may alias a semantic token, and a semantic token may alias a primitive. A
-component token may **not** alias another component's token: that couples two components and
-makes the next redesign a refactor instead of a token edit.
+A component token may alias a semantic token or a recipe token (such as `gradient.brand`), and a
+semantic token may alias a primitive. A component token may **not** alias another component's
+token: that couples two components and makes the next redesign a refactor instead of a token
+edit.
 
 ### 1.4 What may be hard-coded
 
@@ -79,7 +88,11 @@ Nothing visual. The complete allow-list:
 | `100%`, `100dvh`, `1fr`, `auto`, `calc()` over tokens | layout | layout math, not design values |
 | `1px` | **only** via `var(--border-width-hairline)` | borders are tokens; the hairline is a token too |
 | `2px` | **only** via `var(--border-width-focus)` | focus ring width |
-| `rgba()` | **never** in component code | scrims, tints and selected-row backgrounds are tokens (`color.scrim.*`, `component.table-row.bg-selected`) |
+| hex, `rgb()`, `hsl()`, raw `rgba()` | **never** in component code | colours, scrims, tints, glass fills and selected-row backgrounds are tokens (`color.*`, `color.glass.*`, `color.scrim.*`, `component.table-row.bg-selected`) |
+| `linear-gradient()`, `radial-gradient()`, `conic-gradient()` | only through `var(--gradient-*)` | gradient stops live in `tokens.json`; no component invents stops |
+| `backdrop-filter` blur/saturate values | only through `blur(var(--glass-blur-*)) saturate(var(--glass-saturate*))`, on the floating layers in §2.5 | glass recipe values are tokens; the `1px` in `@supports (backdrop-filter: blur(1px))` is a feature-query probe, not a style value |
+| `box-shadow` layers | only through `var(--shadow-*)` | neutral elevation and glow recipes are tokens |
+| artwork-derived ambient colour | only a runtime custom property (RGB triplet) painted on an ambient background layer behind content/scrim | the playing cover is user data, not a palette literal; it never colours text, controls, borders, focus or status, and falls back to `color.artwork.*` |
 
 Enforcement: review, per AGENTS.md §2.4 and [ADR-0009](../docs/adr/0009-design-token-pipeline.md) — a new
 literal is caught in code review, not by a linter. The `pnpm tokens` regeneration diff in
@@ -95,164 +108,240 @@ Escape hatches are not offered; if a value is missing, add a token.
 
 | Token group | Use it for | Never for |
 | --- | --- | --- |
-| `surface.canvas` | app background, route background | cards, panels (they need separation) |
-| `surface.sunken` | player bar, inset wells | anything that must look clickable |
-| `surface.default` | sidebar, cards, inputs, table body | modals |
+| `surface.canvas` | app background, route background, Now Playing base | cards, panels (they need separation) |
+| `surface.sunken` | dock backing, inset wells | anything that must look clickable |
+| `surface.default` | sidebar, cards, table body | modals |
 | `surface.raised` | hovered rows, menus, popovers, selected nav item | page background |
-| `surface.overlay` | modals, focused inputs, chips | large areas (it reads as a floating layer) |
+| `surface.overlay` | focused inputs, chips, menus, opaque overlay fallback | large areas (it reads as a floating layer) |
 | `surface.selected` | selected table/list rows | hover state, page background |
 | `border.subtle` | 1 px separators, table dividers, card outlines | focus indication |
 | `border.strong` | table header rule, grouped control edges, emphatic separators | input outlines (use `border.control`), decorative flourishes |
-| `border.control` | input and control outlines — 3.15:1 on canvas | separators (too loud), emphasis |
+| `border.control` | input and control outlines — 3.23:1 on canvas / 3.11 on surface | separators (too loud), emphasis |
 | `text.primary` | titles, row labels, values | long-form prose on `overlay` at 11 px |
 | `text.secondary` | metadata, artist lines, row secondary data, nav labels at rest | the only copy of a critical value |
-| `text.tertiary` | non-essential duplicates, codes, placeholders (5.39:1 on canvas) | labels, actions, anything the user acts on, anything on `surface.overlay` |
+| `text.tertiary` | non-essential duplicates, codes, placeholders (6.51:1 on canvas) | labels, actions, anything the user acts on, essential metadata on overlays (use `text.secondary`) |
+| `text.quaternary` | non-text decorative marks only | any text — even 4.62:1 on canvas is reserved decoration |
 | `text.disabled` | disabled labels and icons only | "unavailable" messaging — that needs words |
-| `text.on-accent` | text/icons on berry.500 fills | text on dark surfaces |
+| `text.on-accent` | text/icons on berry.500/400/300/200 fills | white on berry, `on-accent` on berry.700, text on dark surfaces |
+| `text.on-brand` | white text/icons on `gradient.brand` (min 5.55:1) or berry.700 | plain berry.500/400 fills (contrast fails) |
 | `accent.berry.300` | text and icons on berry-tinted rows | large text blocks |
 | `accent.berry.400` | hover fill, focus ring, link text, hovered icon | resting body text |
 | `accent.berry.500` | primary fill, playhead, active nav rule, selected underline | body text on `raised` |
-| `accent.berry.600` | dropzone border, inset outlines, progress track accent | text, filled buttons with dark labels |
-| `accent.berry.700` | 1 px inset outline on a pressed berry fill | shadows, anything the user reads |
-| `accent.violet.*` | upload progress, stats series, secondary emphasis | success/error meaning |
-| `accent.teal.*` | waveform fill, download ring | success (use `semantic.success`) |
+| `accent.berry.600` | dropzone border, inset outlines, progress track accent | white text, filled buttons with dark labels |
+| `accent.berry.700` | pressed fill (`component.button.primary.bg-pressed`) with `text.on-brand`; deep border/inset | `text.on-accent` (3.53:1), anything the user reads |
+| `accent.violet.*` | upload progress, stats series, secondary emphasis, focus accents | success/error meaning |
+| `accent.teal.*` | waveform fill, data series, success reinforcement | success semantic (use `semantic.success`) |
+| `accent.blue.*`, `accent.gold.*`, `accent.lime.*` | secondary data/editorial accents and artwork-derived ambient harmony | semantic state, body copy alone without a text token |
 | `semantic.*` | status text, status icons, destructive fills | branding, charts series |
-| `status.*` | defined status colours (reserved; the sidebar connection badge using them was removed, and Settings → Server shows no explicit online/offline dot) | general purpose emphasis |
-| `scrim.*` | modal and player backdrops | any surface that stays visible |
+| `status.*` | defined status colours (reserved; Settings → Server shows no explicit online/offline dot) | general purpose emphasis |
+| `scrim.*` | modal and player scrims behind glass/overlays | any surface that stays visible |
+| `color.glass.bg*`, `color.glass.stroke*`, `color.glass.highlight` | floating-layer fills/borders/highlight and neutral secondary-button/input/badge fills | glass recipe on rows, body content or inline controls |
+| `color.glass.fill`, `fill-strong`, `fallback` | dock/drawer/palette/modal/gate fills over a scrim; `fallback` is the opaque no-backdrop-filter surface | text colour, any surface without a scrim or fallback |
 
 ### 2.2 Forbidden combinations (hard rules)
 
-1. `#FFFFFF` on any berry or violet fill (3.51:1). Use `text.on-accent` (5.57:1).
-2. `text.primary` on `accent.berry.500` (3.17:1).
-3. `text.on-accent` on `accent.berry.600` (3.71:1). `berry.600` is a primitive for borders and
-   insets and is never a fill under text; the pressed button is `#EB6698` (D-02,
-   `component.button.primary.bg-pressed`).
-4. `text.tertiary` as the only label, placeholder-as-label, any essential text, or any text on
-   `surface.overlay` (4.38:1).
+1. White on any plain berry or violet fill: 2.86:1 on berry.500, 2.39:1 on berry.400, 4.23:1
+   on violet.500. Use `text.on-accent` on solid berry fills (6.85:1 on berry.500) or `text.on-brand`
+   on `gradient.brand` (≥ 5.55:1 across all stops) or berry.700 (5.55:1).
+2. `text.primary` on `accent.berry.500` (2.63:1) and on `accent.berry.400` (2.21:1).
+3. `text.on-accent` on `accent.berry.700` (3.53:1). Berry.700 carries `text.on-brand` as the
+   pressed primary fill (`component.button.primary.bg-pressed`); berry.600 is a primitive for
+   borders, icons and insets, not a primary fill.
+4. `text.tertiary` as the only label, placeholder-as-label or any essential text, and
+   `text.quaternary` as any text (4.62:1 on canvas, 4.45:1 on surface; reserved non-text
+   decoration). On overlays metadata uses `text.secondary` (9.01:1).
 5. `semantic.success`/`danger`/`warning` as a background for anything but `text.inverse` text,
    and never as a chart series colour.
-6. Any gradient, coloured shadow, halo, decorative blur, shimmer or pulse — on chrome, badges,
-   charts, skeletons or cover placeholders (R3). There is no gradient token and no accent-shadow
-   token; a gradient value pasted into a component is a review reject, not a style choice.
+6. Any raw gradient, glass blur, coloured shadow, halo, shimmer or pulse outside tokens — and
+   any glass recipe on table rows, cards, body content or inline controls (R3, §2.5). There is
+   no `linear-gradient()` literal, no `backdrop-filter: blur(...)` literal and no raw glow in
+   component code: gradient values come from `gradient.*`, glass values from `color.glass.*` +
+   `glass.*`, glow from `shadow.glow-*`.
 7. `accent.berry.*` and `semantic.danger` adjacent as the only distinction between "brand" and
    "destructive" — destructive is always a filled `danger` **and** a verb ("Delete 3 tracks").
-8. Any colour pair below 3:1 for non-text UI boundaries. `border.control` (2.96:1 against
-   `surface.default`) is the one sanctioned case: a persistent visible label identifies the field,
-   so the outline is reinforcement. A field without a visible label may not use it.
+8. Any colour pair below 3:1 for non-text UI boundaries. `border.control` (3.23:1 on canvas,
+   3.11:1 on surface) passes but still pairs with a persistent visible label; `border.subtle` and
+   `border.strong` are 1 px separators, never the only input boundary.
+9. Glass text or controls over arbitrary artwork without a `color.scrim.*` or opaque fallback;
+   more than 3–4 glass layers visible at once; ambient artwork colour behind body text without an
+   ink surface/scrim.
+10. `shadow.glow-berry` / `shadow.glow-iris` on table rows, cards, text, inputs or instead of
+    the focus ring; glow is limited to the primary action/play affordance and ambient artwork
+    accents.
 
-### 2.3 Contrast table (computed, sRGB)
+### 2.3 Contrast table (computed from tokens v2.0.0, sRGB)
+
+Ratios below are computed from the current palette; glass rows are composites over the named
+scrim/fallback.
 
 | Foreground | Background | Ratio | Allowed |
 | --- | --- | --- | --- |
-| text.primary #F5F2F8 | canvas #0B0A0E | 17.80 | yes |
-| text.primary | surface / raised / overlay | 16.76 / 15.78 / 14.47 | yes |
-| text.secondary #B0A7BC | canvas / surface / raised / overlay | 8.55 / 8.05 / 7.58 / 6.95 | yes |
-| text.tertiary #8B8297 | canvas / surface / raised / selected | 5.39 / 5.08 / 4.78 / 4.60 | yes |
-| text.tertiary | overlay #241F2D | 4.38 | no — overlays use `text.secondary` |
-| text.on-accent #1A0510 | berry.500 #F0478B | 5.57 | yes |
-| text.on-accent | berry.400 / berry.300 | 7.52 / 9.97 | yes |
-| text.on-accent | pressed #EB6698 | 6.42 | yes |
-| text.on-accent | berry.600 #C9276B | 3.71 | no — berry.600 is never a fill under text |
-| #FFFFFF | berry.500 | 3.51 | never |
-| text.primary | berry.500 | 3.17 | never |
-| berry.500 / berry.400 | canvas | 5.62 / 7.58 | yes (text, icons) |
-| berry.600 | canvas | 3.75 | icons and borders only |
-| violet.400 / violet.500 | canvas | 7.25 / 5.17 | yes |
-| violet.600 | canvas | 3.47 | decoration only |
-| teal.500 / teal.400 | canvas | 10.57 / 13.34 | yes |
-| success / warning / info | canvas | 11.17 / 10.79 / 9.12 | yes |
-| danger #FF5C5C | canvas / overlay | 6.52 / 5.30 | yes |
-| text.inverse #0B0A0E | danger | 6.52 | yes |
-| focus ring berry.400 | canvas / overlay | 7.58 / 6.16 | yes (needs 3:1) |
-| border.strong #3A3245 | surface | 1.52 | separators only, never an input boundary |
-| border.control #665C74 | canvas / surface | 3.15 / 2.96 | input outlines, with a persistent label |
-| status.offline #7C7389 | raised | 3.89 | icon only; no current UI binding (sidebar badge removed) |
-| selected row surface.selected #2A1724 | primary / secondary / tertiary | 15.19 / 7.30 / 4.60 | yes |
+| text.primary #F7F4FF | canvas #06050D | 18.68 | yes |
+| text.primary | surface / raised / overlay | 17.98 / 17.24 / 16.20 | yes |
+| text.secondary #BEB4DC | canvas / surface / raised / overlay | 10.39 / 10.00 / 9.59 / 9.01 | yes |
+| text.tertiary #968CB8 | canvas / surface / raised / selected | 6.51 / 6.27 / 6.01 / 5.64 | yes (non-essential metadata) |
+| text.tertiary | overlay #1A1530 | 5.65 | yes, but overlays use `text.secondary` for metadata |
+| text.quaternary #7D7399 | canvas / surface | 4.62 / 4.45 | no text; non-text decoration only |
+| text.on-accent #1A0510 | berry.500 #FF5CA8 | 6.85 | yes |
+| text.on-accent | berry.400 / berry.300 / berry.200 | 8.17 / 10.07 / 13.06 | yes |
+| text.on-accent | berry.600 #E0308A / berry.700 #C41E74 | 4.62 / 3.53 | berry.600 pass; berry.700 no |
+| text.on-brand #FFFFFF | gradient.brand stops #C41E74 / #6C3CE0 / #3558D6 | 5.55 / 6.25 / 5.97 | yes — white on brand gradient / berry.700 only |
+| #FFFFFF | berry.500 | 2.86 | never |
+| text.primary | berry.500 | 2.63 | never |
+| berry.500 / berry.400 / berry.300 | canvas | 7.10 / 8.47 / 10.43 | yes (text, icons) |
+| berry.600 | canvas | 4.79 | yes (component use: borders/icons) |
+| violet.400 / violet.500 | canvas | 7.45 / 4.79 | yes |
+| violet.600 | canvas | 3.25 | decoration only |
+| teal.400 / teal.500 | canvas | 13.71 / 10.94 | yes |
+| blue.400 / blue.500 | canvas | 8.21 / 5.49 | yes; blue.600 3.40 fails |
+| gold.400 / gold.500 | canvas | 13.35 / 11.09 | yes |
+| success / warning / info | canvas | 11.80 / 11.09 / 9.55 | yes |
+| danger #FF6470 | canvas / surface / overlay | 7.06 / 6.80 / 6.12 | yes |
+| text.inverse #06050D | danger #FF6470 | 7.06 | yes |
+| focus ring berry.400 | canvas / overlay | 8.47 / 7.34 | yes (needs 3:1) |
+| border.control #665C74 | canvas / surface | 3.23 / 3.11 | input outlines, with a persistent label |
+| status.offline #8B8297 | raised | 5.12 | reserved status colour; no current UI binding |
+| selected row surface.selected #251228 | primary / secondary / tertiary | 16.17 / 8.99 / 5.64 | yes |
+| gradient.text stops #FFC2DD / #FF7BB7 / #C9B8FF / #5EEAD4 | canvas | 13.54 / 8.47 / 11.38 / 13.71 | large display headings only (R3) |
+| glass.fill over scrim.modal over canvas (≈ #0E0A1B) | primary / secondary / tertiary | 17.94 / 9.97 / 6.25 | composite; always with scrim + fallback |
+| glass.fill-strong over scrim.modal over canvas (≈ #110D21) | primary / secondary / tertiary | 17.53 / 9.74 / 6.11 | composite |
+| color.glass.fallback #130F24 | primary / secondary / tertiary | 17.24 / 9.59 / 6.01 | opaque fallback |
 
-### 2.4 Resolved defects (tokens v1.1.0)
+### 2.4 Resolved defects (tokens v1.1.0 history; palette re-based in v2.0.0)
 
-D-01, D-02 and D-03 were fixed in `tokens.json` v1.1.0 on 2026-12-05. They are recorded here
-because the fix changed three visible colours and anyone diffing an older build deserves the
-reason, not just the hex.
+D-01, D-02 and D-03 were fixed in `tokens.json` v1.1.0 on 2026-12-05. The table records the
+v1.1.0 computed evidence; `tokens.json` v2.0.0 (Afterglow,
+[ADR-0030](../docs/adr/0030-afterglow-visual-language.md)) re-based the palette and keeps all three
+closed:
 
-| ID | Was | Now | Evidence |
+| ID | Was (before v1.1.0) | v1.1.0 fix | Evidence at v1.1.0 (historical) |
 | --- | --- | --- | --- |
-| D-01 | `color.text.tertiary` #7C7389 — 4.39 / 4.13 / 3.89 | `#8B8297` | 5.39 / 5.08 / 4.78 / 4.60. 4.38 on `overlay`, so overlays use `text.secondary` for metadata |
-| D-02 | `component.button.primary.bg-pressed` = `{color.accent.berry.600}` — 3.71 with `on-accent` | `#EB6698` (berry.400 −8 % black) | 6.42 with `on-accent`; berry.600 stays a primitive for borders and insets |
-| D-03 | `color.border.strong` as `component.input.border` — 1.52 on surface | new `color.border.control` `#665C74`, wired into `component.input.border` | 3.15 on canvas / 2.96 on surface; identification is carried by the persistent visible label (8.05:1), per 1.4.11 |
+| D-01 | `color.text.tertiary` #7C7389 — 4.39 / 4.13 / 3.89 | `#8B8297` | 5.39 / 5.08 / 4.78 / 4.60; 4.38 on `overlay` |
+| D-02 | `component.button.primary.bg-pressed` = `{color.accent.berry.600}` — 3.71 with `on-accent` | `#EB6698` (berry.400 −8 % black) | 6.42 with `on-accent` |
+| D-03 | `color.border.strong` as `component.input.border` — 1.52 on surface | new `color.border.control` `#665C74` | 3.15 on canvas / 2.96 on surface |
 
-Also in v1.1.0: `component.table-row.bg-selected` no longer carries an `rgba()` literal. It points
-at the new `color.surface.selected` `#2A1724` (berry.500 at 10 % flattened over `surface.default`),
-so selection cannot composite differently depending on what is underneath it.
+Current v2.0.0 equivalents (see §2.3): D-01 `text.tertiary` = 6.51 / 6.27 / 6.01 / 5.64; D-02
+pressed primary is berry.700 with `text.on-brand` = 5.55; D-03 `border.control` = 3.23 / 3.11 wired
+to `component.input.border`, still paired with the persistent visible label. Also since v1.1.0:
+`component.table-row.bg-selected` points at `color.surface.selected` (berry.500 at 10 % flattened
+over `surface.default`) and carries no raw `rgba()` literal.
 
-**v1.2.0 (restraint policy).** The `gradient` group (`gradient.brand`,
-`gradient.artwork-fallback`, `gradient.art-*`) and the accent shadow token were **removed**, not
-deprecated. `color.artwork.1–6` was added: six flat monogram backgrounds for cover placeholders.
-A build that still emits a gradient or an accent shadow is stale and must be regenerated; there is no
-fallback path because there is nothing to fall back to.
+**v1.2.0 (restraint policy, superseded).** The `gradient` group and accent shadow token were
+removed and `color.artwork.1–6` added as flat monogram backgrounds. A build that still emits the
+v1.2.0 flat-only palette is stale and must be regenerated.
+
+**v2.0.0 (Afterglow, ADR-0030).** Restores `gradient.*` (`brand`, `brand-soft`, `vivid`, `warm`,
+`text`, `sheen`) and adds `color.glass.*`, `glass.blur-*` / `saturate*`, `shadow.pop` /
+`glow-berry` / `glow-iris`, display/UI/mono font roles, five motion durations/easings and larger
+radii. All v1.x semantic and component token names remain valid.
 
 Open contrast defects: none. The forbidden combinations in §2.2 remain forbidden — they are rules,
 not bugs.
 
-### 2.5 No decoration
+### 2.5 Depth, glass and motion (Afterglow policy)
 
-The following techniques do not exist in this system. A screen that uses one is not done,
-however quiet it looks (R3, R4).
+`tokens.json` v2.0.0 and [ADR-0030](../docs/adr/0030-afterglow-visual-language.md) replace the flat
+restraint rules R3/R4. Depth is allowed only where it carries hierarchy, state or playback, and
+only through tokens.
 
-| Banned | Why | If you want it, do this instead |
+| Token group | Use | Hard constraints |
 | --- | --- | --- |
-| `linear-gradient`, `radial-gradient`, `conic-gradient`, any `background-image` gradient | reads as decoration at 48 px row density | one flat token: `surface.*`, `accent.*`, `color.artwork.*` |
-| coloured `box-shadow`, glow, blur halo | elevation is the surface ramp plus a 1 px border | `border.subtle` + the next surface step |
-| `filter: blur()` on chrome or as a backdrop | decorative; costs GPU for no information | `surface.overlay` + scrim |
-| shimmer / skeleton sweep | a loading state that moves without data | static `surface.raised` block |
-| pulsing dot, breathing halo, animated equaliser | implies live data that is not there | a static glyph; let the playing row's colour carry the state |
-| sparkle, particle, confetti, animated icon | celebration, not feedback | the state icon, one accent |
-| patterned or textured fill (`repeating-linear-gradient`) | cover placeholders are flat by policy | `color.artwork.1–6` |
+| `gradient.brand` | primary buttons, play affordance, gate CTA | `text.on-brand` only; ≥ 5.55:1 across stops |
+| `gradient.brand-soft`, `gradient.vivid`, `gradient.warm` | hero/ambient backdrops, data fills, progress rings, large accents | no body copy on top unless it sits on an ink surface/scrim with a passing pair; no raw stops |
+| `gradient.text` | large display headings (`display-*`, `title-xl`/`title-lg`) | never body, labels, controls or numbers; stops verified 8.47–13.71 on canvas |
+| `gradient.sheen` | glass/primary highlight layer only | token only; never text colour |
+| `color.glass.bg*`, `stroke*`, `highlight` | neutral secondary-button/input/badge/chip fills and glass borders/highlight | no `backdrop-filter` recipe on rows, cards, body content or inline controls |
+| `color.glass.fill`, `fill-strong` + `glass.blur-sm|md|lg` / `saturate*` | **floating glass layers only**: player dock, Now Playing compact controls, importer drawer, command palette, modal and gate | max 3–4 visible glass layers; always over `color.scrim.modal`/`player`; opaque fallback `color.glass.fallback` (or `surface.overlay`) when `backdrop-filter` is unsupported; never on table rows/content; contrast per §2.3 |
+| `shadow.1`/`2`/`3`, `shadow.pop` | neutral elevation on true overlays/dock; `pop` for palette/drawer | never animate shadows; no shadow on canvas cards/rows |
+| `shadow.glow-berry`, `shadow.glow-iris` | primary action/play glow and ambient artwork accents | never on table rows, cards, text, inputs or as a focus ring |
+| artwork-derived ambient colour | runtime data from the playing cover, painted behind content/scrim as an ambient glow/background | never tints the artwork itself, chrome text, controls, borders, focus or status; fixed fallback `color.artwork.*`; pauses with playback and stops under reduced motion |
+
+Glass recipe (token-only; values come from `tokens.css`):
+
+```css
+background: var(--color-glass-fill);
+backdrop-filter: blur(var(--glass-blur-md)) saturate(var(--glass-saturate));
+border: var(--border-width-hairline) solid var(--color-glass-stroke);
+box-shadow: inset 0 var(--border-width-hairline) 0 var(--color-glass-highlight), var(--shadow-2);
+```
+
+Fallback: when `backdrop-filter` is unsupported (`@supports not (backdrop-filter: blur(1px))`
+or a runtime check), the floating surface uses `color.glass.fallback` (opaque) and keeps its
+`color.border.subtle`/`glass.stroke` border; text contrast then uses the opaque row in §2.3. Never
+leave text over live artwork without a scrim. `backdrop-filter` is never animated.
+
+**Banned:**
+
+| Banned | Why | Instead |
+| --- | --- | --- |
+| raw `linear-gradient()`/`radial-gradient()`/`conic-gradient()` or raw `rgba()` in components | two sources of truth; stops and fills belong to tokens | `var(--gradient-*)`, `color.*`, `color.glass.*`, `color.scrim.*` |
+| glass recipe on table rows, cards, body content or inline controls | costs GPU at density and harms contrast/legibility | solid `surface.*` + 1 px `border.subtle`; `color.glass.bg` as a flat fill only if needed |
+| more than 3–4 glass layers visible at once, or glass without a scrim/fallback | GPU budget and unpredictable backdrop contrast | reduce layers, raise a lower layer to solid ink, keep `color.glass.fallback` |
+| `filter: blur()` on chrome/body or text over untinted artwork without scrim | decorative blur costs GPU; contrast is not guaranteed | `surface.overlay` / `color.glass.fallback` + `color.scrim.*` |
+| glow on rows, cards, text or as focus ring | reads as state that isn't there; fails 1.4.11 chain | `shadow.glow-*` only on primary/play/ambient; `component.focus-ring` for focus |
+| gradient text in small/body/label/numeric type | accessibility and legibility policy | `gradient.text` on large display headings only |
+| shimmer, skeleton sweep, sparkle, particles, confetti | celebration/decoration without data | static `surface.raised` block; state icon/glyph |
+| idle ambient loops or ambient motion while paused/hidden/reduced-motion | animation with no playback meaning | pause with playback/window visibility; stop under reduced motion (R4, §6) |
+| patterned/textured cover placeholders | placeholders are deterministic flat tiles | `color.artwork.1–6` + monogram |
 
 Real album art is user content and may contain anything. The client never adds a gradient, tint,
-blur or overlay on top of it, and never derives a colour from it.
+blur or overlay on top of the artwork itself; ambient colour is derived from the *playing* cover
+only as a separate background layer behind content/scrim. `color.artwork.*` remains the flat
+fallback tile when artwork is absent or extraction fails.
 
 ---
 
 ## 3. Typography
 
-Families: `font.sans` = **Bricolage Grotesque** (display, 700) then **Inter** (UI, 400–600) then
-the system stack. `font.numeric` = **JetBrains Mono** for every number. Both are self-hosted
-woff2 in the desktop bundle; the HTML mockup uses the documented
-system fallback because it must not touch the network.
+Families: `font.display` = **Bricolage Grotesque** (titles and hero, 700), `font.ui` = **Inter**
+(interface, 400–700) and `font.mono` = **JetBrains Mono** (tabular numbers; the numeric typography
+tokens resolve the legacy `font.numeric` alias to the same stack). `font.sans` remains the legacy
+display+UI stack for compatibility. All faces are self-hosted in the desktop bundle; the HTML
+prototype uses the documented system fallback because it must not touch the network. The
+generator resolves every `font.<role>` referenced by a typography composite (`display`, `ui`,
+`numeric`/`mono`, legacy `sans`).
 
-| Token | Size / line / weight | Tracking | Use |
+| Token | Family · size / line / weight | Tracking | Use |
 | --- | --- | --- | --- |
-| `display-lg` | 40 / 44 / 700 | −0.02em | Login headline, empty-state hero, one per screen |
-| `display-md` | 32 / 36 / 700 | −0.02em | Album and artist titles, stats headline |
-| `title-lg` | 20 / 28 / 600 | −0.01em | Screen title (`<h1>`), modal title |
-| `title-md` | 17 / 24 / 600 | −0.01em | Section headings, card titles, dialog titles |
-| `title-sm` | 15 / 20 / 600 | 0 | Row titles in tables, upload filenames, nav group labels |
-| `body-lg` | 15 / 22 / 400 | 0 | Documentation only — there is no in-app prose (R1) |
-| `body-md` | 14 / 20 / 400 | 0 | Default UI text, table cells, menu items |
-| `body-sm` | 13 / 18 / 400 | 0 | Metadata, artist lines, field errors |
-| `label-md` | 13 / 16 / 500 | 0 | Buttons, chips, tabs, badges |
-| `label-xs` | 11 / 14 / 600 | +0.06em, uppercase | Table column headers, section eyebrows, group labels |
-| `numeric-md` | 13 / 18 / 400 mono | 0 | Durations, bitrates, sizes, counts, percentages, timestamps |
+| `display-hero` | display · 46 / 46 / 700 | −0.035em | Hero on Home, Now Playing title, gate |
+| `display-page` | display · 36 / 38 / 700 | −0.032em | Page title (`<h1>`) |
+| `display-lg` | display · 40 / 44 / 700 | −0.03em | Login headline, large header, one per screen |
+| `display-md` | display · 32 / 36 / 700 | −0.025em | Album and artist titles, stats headline |
+| `title-xl` | display · 22 / 28 / 600 | −0.02em | Section hero, playlist title, modal title |
+| `title-lg` | display · 20 / 26 / 700 | −0.02em | Screen section title, dock label |
+| `title-md` | display · 17 / 24 / 600 | −0.015em | Section headings, card titles, dialog titles |
+| `title-sm` | ui · 15 / 20 / 600 | −0.005em | Row titles, upload filenames, nav group labels |
+| `body-lg` | ui · 15 / 22 / 400 | 0 | Documentation only — there is no in-app prose (R1) |
+| `body-md` | ui · 14 / 20 / 400 | 0 | Default UI text, table cells, menu items |
+| `body-sm` | ui · 13 / 18 / 400 | 0 | Metadata, artist lines, field errors |
+| `label-md` | ui · 13 / 16 / 500 | 0 | Buttons, chips, tabs, badges |
+| `label-xs` | ui · 11 / 14 / 700 | +0.14em, uppercase | Table column headers, section eyebrows, group labels |
+| `numeric-md` | numeric · 13 / 18 / 400 | 0 | Durations, bitrates, sizes, counts, percentages, timestamps |
+| `numeric-sm` | numeric · 11 / 14 / 400 | 0 | Dense secondary data (upload meta, queue positions, compact rows) |
+| `numeric-xs` | numeric · 10 / 12 / 500 | +0.02em | Densest mono labels only (micro badges, chart axis ticks) |
 
 **Rules.**
 
 1. **Numbers are mono.** Any value that can change while the user watches — elapsed time,
    remaining time, byte counters, upload %, track count, bitrate, file size, play count — uses
-   `numeric-md`. Separators inside a run stay in the same run (`3:42` not `3` + `:` + `42`).
-2. Mono is **never** used for prose, labels or titles. A filename in `title-sm` is sans; only its
+   `numeric-md` (or `numeric-sm`/`numeric-xs` where the layout is dense and the value is secondary).
+   Separators inside a run stay in the same run (`3:42` not `3` + `:` + `42`).
+2. Mono is **never** used for prose, labels or titles. A filename in `title-sm` is UI; only its
    size and bitrate next to it are mono.
 3. Uppercase exists only via `label-xs`. Applying `text-transform: uppercase` elsewhere is a
    reject; letter-spacing is a token property, not a screen decision.
-4. Never go below 11 px. `label-xs` at 11 px is for headers only, never for content.
+4. Never go below 10 px; `numeric-xs` (10 px) and `label-xs` (11 px) are for dense data/headers
+   only, never for body or essential labels.
 5. Line height is part of the token; components must not override it. Vertical centring in a
-   48 px row is done with flex, not with a line-height change.
+   54 px comfortable (or 42 px compact) row is done with flex, not with a line-height change.
 6. Truncation: one line with `text-overflow: ellipsis` on rows; two lines maximum on album cards
    (`-webkit-line-clamp: 2`); the full value is always reachable in the detail panel or the row's
    own tooltip. A tooltip may carry the truncated value; it never carries an explanation.
 7. Font weight is not an emphasis mechanism on its own — `text.primary` plus `title-*` carries
    hierarchy. Bold body text inside a paragraph is not used, because nothing in this product needs
    an inline emphasis inside prose.
+8. `gradient.text` is allowed only on large display headings (`display-*`, `title-xl`/`title-lg`)
+   and never on body copy, labels, controls or numerics (§2.5).
 
 ---
 
@@ -263,51 +352,77 @@ internals; both resolve to the same numbers.
 
 | Purpose | Comfortable (default) | Compact (option) |
 | --- | --- | --- |
-| Table row height | 48 (`component.table-row.height-comfortable`) | 36 (`…height-compact`) |
+| Table row height | 54 (`component.table-row.height-comfortable` / `layout.desktop.row-height-comfortable`) | 42 (`…height-compact`) |
 | Cell padding vertical | `space.3` (12) | `space.2` (8) |
 | Cell padding horizontal | `space.4` (16) | `space.3` (12) |
-| Gap between icon and label | `space.2` (8) | `space.2` |
+| Gap between icon and label | `space.2` (8) | `space.2` (8) |
 | Button padding-x | `space.4` (16) | `space.3` (12) |
-| Card padding | `space.4` (16) | `space.3` |
+| Card padding | `space.4` (16) | `space.3` (12) |
 | Panel / drawer padding | `space.6` (24) | `space.4` (16) |
-| Section gap | `space.6` (24) | `space.4` |
+| Section gap | `space.6` (24) | `space.4` (16) |
 | Page gutter | `space.8` (32) | `space.6` (24) |
-| Artwork in a row | `size.artwork.thumb` (40) | hidden (row is 36, artwork 40 does not fit) |
+| Artwork in a row | `size.artwork.thumb` (40) | hidden (42 row leaves no room for 40 art) |
 
 Compact mode is a preference (`Settings → Appearance → Density`), applied per window,
 persisted per user. It hides the artwork column and the genre/added columns; it never shrinks a
-pointer target below 28 px, and the player bar stays 88 px.
+pointer target below 28 px (`size.control.sm`), and the floating dock stays 78 px inside the
+92 px `layout.desktop.player-bar-height` clearance.
 
-`space.0`, `space.px` and `space.20` exist for edge alignment and page gutters on large screens;
-`space.5` (20) is the album and artist header padding, the player bar's horizontal inset and the
-modal body's padding. Nothing in between, ever — 18 px and 22 px
-gaps are how a design system stops being one.
+**Radii** (`radius.*`) are token-only and follow the Afterglow ramp:
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `radius.xs` | 6 | row artwork/skeleton, thumbnail play overlay |
+| `radius.sm` | 10 | inputs, ghost buttons, icon buttons, sidebar nav, upload tiles |
+| `radius.md` | 14 | album cards, toast, metadata card, small panes |
+| `radius.lg` | 20 | modals, detail artwork, panels |
+| `radius.xl` | 26 | hero cards, floating dock, large cards |
+| `radius.2xl` | 34 | full-bleed hero/overlay containers |
+| `radius.pill` | 999 | buttons, badges, chips, progress track, switches |
+
+`space.0`, `space.px`, `space.half` and `space.20` exist for edge alignment, optical half-steps and
+large screens; `space.5` (20) is the album and artist header padding, the floating dock's
+horizontal inset (`layout.desktop.player-dock-inset` is 14) and the modal body's padding. Nothing
+in between, ever — 18 px and 22 px gaps are how a design system stops being one.
 
 ---
 
 ## 5. Elevation and the surface ramp
 
-In a near-black UI, a shadow against `#0B0A0E` is invisible; **separation comes from the ramp and
-from hairlines**, and shadows only describe how far a temporary layer floats.
+In a near-black UI, separation comes from the ink surface ramp and hairlines; shadows describe
+how far a floating layer sits above the content, and token glows mark primary actions and
+ambient artwork only.
 
-| Layer | Surface | Separator | Shadow |
+| Layer | Surface / recipe | Separator | Elevation |
 | --- | --- | --- | --- |
 | Canvas / route | `surface.canvas` | — | none |
 | Sidebar, card, table body | `surface.default` | 1 px `border.subtle` | none |
-| Hovered row, active nav | `surface.raised` | — | none — hover is a surface change, not a layer |
-| Menu, popover, tooltip | `surface.raised` | 1 px `border.subtle` | 1, and only there |
-| Modal, drawer | `surface.overlay` | 1 px `border.subtle` + `color.scrim.modal` | 3 (modal), 2 (drawer) |
-| Toast | `surface.overlay` | 1 px `border.subtle` | 2, and only there |
-| Focused input, chip, badge | `surface.overlay` | 1 px `border.control` / `border.strong` | none — an inline control is not a layer |
-| Player bar (docked) | `surface.sunken` | 1 px top `border.subtle` | none — it is structure, not a layer |
+| Hovered row, active nav | `surface.raised` / `gradient.brand-soft` tint | — | none — hover is a surface change, not a layer |
+| Menu, popover, tooltip | `surface.raised` | 1 px `border.subtle` | `shadow.1` |
+| Toast | `surface.overlay` | 1 px `border.subtle` | `shadow.2` |
+| Focused input, chip, badge | `color.glass.bg-soft` / `surface.overlay` | 1 px `color.glass.stroke` or `border.control` | none — inline controls are not floating layers |
+| Player dock | `color.glass.fill` + `glass.blur-md` + `glass.saturate-soft` over `color.scrim.player` | 1 px `color.glass.stroke` + inset `color.glass.highlight` | `shadow.2` |
+| Importer drawer | `color.glass.fill-strong` + `glass.blur-lg` + `glass.saturate` over `color.scrim.modal` | 1 px `color.glass.stroke-strong` | `shadow.3` |
+| Modal / command palette | `color.glass.fill-strong` + `glass.blur-lg` + `glass.saturate` over `color.scrim.modal` | 1 px `color.glass.stroke-strong` | `shadow.pop` (palette) / `shadow.3` (modal) |
+| Gate | `color.glass.fill-strong` + `glass.blur-lg` over `color.scrim.modal` + ambient backdrop | 1 px `color.glass.stroke-strong` | `shadow.pop` |
+| Now Playing overlay | `surface.canvas` + ambient artwork backdrops; chips/controls use `color.glass.bg` + `glass.blur-sm` | `color.glass.stroke` | `shadow.1` on compact controls only |
 
-Rules (R3): elevation is the surface ramp plus a 1 px border, and a shadow is only the neutral
-`shadow.*` ramp on a true overlay — menu, popover, drawer, modal, toast. **Nothing on the
-canvas casts a shadow**: no card, table row, album artwork, button, player bar or halo behind a
-play control. The accent shadow token was removed in tokens v1.2.0 and has no replacement; a
-coloured shadow is a bug. Never animate a shadow; modal and drawer always pair
-shadow with a scrim (`color.scrim.modal`); z-index comes from `z.*` only, and no component invents
-a value between two layers.
+Glass recipes are **token-only** and **floating-layer-only** (§2.5): `color.glass.fill` /
+`fill-strong` + `glass.blur-*` + `glass.saturate*` + `color.glass.stroke*` + optional
+`color.glass.highlight`; the opaque fallback is `color.glass.fallback` (or `surface.overlay`) via
+`@supports not (backdrop-filter: ...)`. The dock uses the soft recipe (`blur-md`, `saturate-soft`),
+the drawer/palette/modal/gate the strong recipe (`blur-lg`, `saturate`). `glass.blur-sm` is for
+compact controls inside Now Playing and palette rows. Max 3–4 visible glass layers; never on
+table rows, cards, body content or inline controls.
+
+Shadows: `shadow.1` (menus/tooltip), `shadow.2` (toast/dock), `shadow.3` (drawer/modal), `shadow.pop`
+(palette/gate) are neutral elevation. `shadow.glow-berry` and `shadow.glow-iris` are allowed only
+on primary actions/play affordances and ambient artwork accents — never on table rows, body
+content or text, and never as a focus indicator. Never animate a shadow; pair every overlay with
+its scrim and opaque fallback. z-index comes from `z.*` only: `z.sticky-header` (10) <
+`z.player-bar`/`z.player-dock` (20/36) < `z.modal` (40) < `z.now-playing` (44) <
+`z.drawer-scrim` (48) < `z.drawer` (49) < `z.tooltip`/`z.palette` (60) < `z.toast` (70) <
+`z.gate` (75); no component invents a value between layers.
 
 ---
 
@@ -315,38 +430,51 @@ a value between two layers.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `duration.instant` | 80 ms | colour on hover/press, icon swap, focus ring appear |
-| `duration.fast` | 140 ms | menu, tooltip, row reveal, toast enter, chip select |
-| `duration.base` | 220 ms | drawer, panel, modal, route change, queue reorder |
-| `duration.slow` | 320 ms | artwork crossfade |
-| `easing.standard` | cubic-bezier(0.2, 0, 0, 1) | transform, size, route |
+| `duration.instant` | 120 ms | tap/press colour, icon swap, focus ring appear |
+| `duration.fast` | 200 ms | hover, chips, rows, menu/tooltip |
+| `duration.base` | 320 ms | panels, drawers, overlays, queue reorder |
+| `duration.slow` | 520 ms | screen and panel transitions, artwork crossfade |
+| `duration.long` | 880 ms | base cycle for ambient motion while music plays |
+| `easing.standard` | cubic-bezier(0.2, 0, 0, 1) | transform, size, default |
 | `easing.decelerate` | cubic-bezier(0, 0, 0, 1) | enter (drawer, modal, toast) |
 | `easing.accelerate` | cubic-bezier(0.3, 0, 1, 1) | exit (dismiss, collapse) |
-| `easing.emphasized` | cubic-bezier(0.2, 0, 0, 1) | artwork crossfade only |
+| `easing.emphasized` | cubic-bezier(0.2, 0, 0, 1) | artwork crossfade / emphasis |
+| `easing.out` | cubic-bezier(0.16, 1, 0.3, 1) | reveals, screen transitions, play affordance |
+| `easing.spring` | cubic-bezier(0.34, 1.56, 0.64, 1) | small confirmation/toast/magnetic affordance only |
+| `easing.in-out` | cubic-bezier(0.65, 0, 0.35, 1) | ambient breathing/loops |
+| `easing.snap` | cubic-bezier(0.2, 0.8, 0.2, 1) | quick snap/toggle/chip state |
+| `motion.reduced-motion.override` | 0 ms | applied under `prefers-reduced-motion: reduce` |
 
-**Allowed motion:** colour/opacity ≤ `instant`, transforms ≤ `fast`/`base`, overlay enter/exit with
-`decelerate`/`accelerate`, artwork crossfade with `slow`, the play/pause glyph swap, and progress
-that moves because bytes or time moved (including the indeterminate travel of a loading bar while
-a request is in flight). That is the complete list.
+**Three jobs, that is the complete list.**
 
-**No decorative loop (R3).** Two loops this document used to allow are removed: the playing
-indicator is a **static** 3-bar mark and skeletons are **static** blocks with no sweep. Nothing
-else may loop — no shimmer, no pulse, no sparkle, no breathing halo, no animated equaliser, no
-marquee, no "new" dot. If an element looks alive it must be carrying live data, and it stops when
-the data stops. A static spec render of an indeterminate bar is a fixed partial fill, not an
-animation.
+1. **Orient** — route/screen changes and overlay enter/exit use transform (≤ 14 px) + opacity with
+   `decelerate`/`accelerate` or `out`, capped at `duration.slow` (drawers/overlays `base`). They
+   never block interaction.
+2. **Confirm** — hover, press, focus, toggle, chip, toast and small button affordances use
+   `instant`/`fast` and `standard`/`snap`/`out`; `spring` is limited to small confirmations
+   (toast, magnetic button tilt, ≤ 1.04 scale) and never to transport, seek or looping motion.
+3. **Accompany playback** — ambient motion (vinyl rotation, progress ring, playing equaliser,
+   artwork glow breathing) runs **only while audio is actively playing and the window is visible**.
+   It pauses with `animation-play-state: paused` when playback pauses or the window is hidden, uses
+   `duration.long` (880 ms) as its base cycle (token-scaled multiples, `linear` for rotation or
+   `in-out` for breathing), and stops on a static frame under reduced motion.
 
-**Banned:** parallax; spring or bounce physics on any transport control; animating `width`,
-`height`, `top` or `box-shadow` (use transform/opacity); auto-playing marquees; staggered list
-entrances longer than 120 ms total; easing on a progress bar (its position is data — `linear`,
-driven by bytes or time); hover scale on anything larger than an album artwork (and there, ≤ 1.02);
-animating a table row's height when it is added or removed.
+Data motion is the remaining exception: progress bars advance `linear` because bytes/time moved;
+indeterminate travel runs only while its request is in flight and stops with it. Staggered
+entrance choreography is limited to non-critical card/row entrance with total delay ≤
+`motion.duration.slow` (520 ms) and is disabled under reduced motion.
 
-**Reduced motion:** when `prefers-reduced-motion: reduce` is set, every duration resolves to
+**Banned:** parallax; spring/bounce physics on transport or seek; animating `width`, `height`,
+`top` or `box-shadow` (use transform/opacity); auto-playing text marquees; repeated stagger on
+focus/typing/table updates; easing on a progress bar; hover scale on anything larger than an
+album artwork (and there, ≤ 1.02); animating a table row's height when added or removed; any
+idle/background loop, shimmer, pulse, sparkle or breathing halo when music is not playing.
+
+**Reduced motion:** when `prefers-reduced-motion: reduce` is set, every duration token resolves to
 `motion.reduced-motion.override` (0 ms): drawers and modals appear, crossfades become cuts, hover
-scale is removed, the playing indicator becomes the static glyph it already is.
-Skeletons need no special case — they are already static. Scrolling still works, progress still
-advances — motion that *is* the information survives as a position update.
+scale and spring are removed, ambient loops stop, and the playing indicator becomes static bars.
+Skeletons are already static. Scrolling still works and progress still advances — motion that
+*is* the information survives as a position update.
 
 ---
 
@@ -364,24 +492,27 @@ Height `component.button.primary.height` (36; the primary CTA of a screen may us
 
 | Variant | Rest | Hover | Pressed | Disabled |
 | --- | --- | --- | --- | --- |
-| Primary | berry.500 bg + on-accent | berry.400 bg | `component.button.primary.bg-pressed` #EB6698 (6.42:1) | 38 % opacity, no events |
-| Secondary | transparent, 1 px border.strong, text.primary | raised bg | raised + 1 px berry.400 border | 38 % opacity |
-| Ghost | transparent, text.secondary | raised bg | raised + text.primary | 38 % opacity |
-| Destructive | danger bg + text.inverse | danger + hover scrim | danger + pressed scrim | 38 % opacity, never a disabled destructive as the only option |
+| Primary | `gradient.brand` bg + `text.on-brand` (≥ 5.55:1) | `gradient.brand` + `shadow.glow-berry` | `component.button.primary.bg-pressed` (berry.700) with `text.on-brand` (5.55:1) | 38 % opacity, no events |
+| Secondary | `color.glass.bg`, 1 px `color.glass.stroke`, `text.primary` | `color.glass.bg-strong` | `surface.raised` + 1 px berry.400 border | 38 % opacity |
+| Ghost | transparent, `text.secondary` | `surface.raised` bg | `surface.raised` + `text.primary` | 38 % opacity |
+| Destructive | `semantic.danger` bg + `text.inverse` (7.06:1) | danger + hover scrim | danger + pressed scrim | 38 % opacity, never a disabled destructive as the only option |
 
 States also include **loading**: 16 px spinner replacing the leading icon, label retained,
-`aria-busy="true"`, width frozen to prevent layout shift.
+`aria-busy="true"`, width frozen to prevent layout shift. Primary gradient/glow comes only from
+tokens; hover glow is `shadow.glow-berry`, never a raw gradient or custom shadow.
 Do: one primary button per region; label is verb + object ("Import 4 files").
 Don't: use primary for Cancel; disable a button to hide a validation error (render the one-line
-field error instead); use white text on a berry fill; put a subtitle, caption or helper line under
-the label — a button is its label and nothing else (R1).
+field error instead); use white text on a plain berry or violet fill; put a subtitle, caption or
+helper line under the label — a button is its label and nothing else (R1).
 
 ### 7.2 Input / Search
 
 Anatomy: optional 20 px leading icon · `<input>` · optional clear button (16 px, appears with a
 value) · optional trailing affordance that is **data**, never prose (e.g. a unit, `kbps`). Height
-36, radius `sm` (6), bg `surface.default`, border `border.control`; focus: bg
+36, radius `sm` (10), bg `color.glass.bg-soft`, border `color.glass.stroke`; focus: bg
 `surface.overlay`, border `berry.400`, plus the focus ring. Placeholder `text.tertiary`, `body-md`.
+Inline inputs are not floating layers: no `backdrop-filter` and no shadow; glass recipe is only
+for the floating surfaces in §2.5.
 
 States: rest, hover (border.control + 8 % white scrim), focus, filled, disabled, invalid (danger
 border + one `body-sm` line, icon first, ≤ 12 words, replacing the border colour), read-only (no
@@ -403,9 +534,11 @@ outline only (needs the 2 px ring); submit on every keystroke; add helper text.
 
 Anatomy: button with a single 20 px icon. Visual box 36×36 (28 for in-row actions); the hit area
 is at least 32×32 and reaches 48×48 via padding where the control is the row's primary pointer
-target. Radius `sm`. Variants: ghost (default), secondary, destructive ghost.
-States: rest (text.secondary), hover (raised bg + text.primary), focus-visible (ring),
+target. Radius `sm` (10). Variants: ghost (default), secondary, destructive ghost.
+States: rest (`text.secondary`), hover (`surface.raised` bg + `text.primary`), focus-visible (ring),
 pressed (pressed scrim), disabled, selected (`aria-pressed`: berry.400 icon + berry-tinted bg).
+On the dock/Now Playing, an active control may use a filled glyph with `berry.300`/`berry.500`
+token fill; glass controls sit over `color.glass.bg` only on floating surfaces.
 Do: require `aria-label`. A tooltip is a
 **discovery aid for a non-conventional glyph only**: ≤ 4 words, the name of the action, never an
 explanation of the control (R2). Conventional glyphs (play, pause, next, search, close,
@@ -415,12 +548,14 @@ than three in a row without grouping; invent an icon for a concept that has a la
 ### 7.4 Sidebar nav item
 
 Anatomy: 20 px icon · label (`body-md`) · optional count badge (`numeric-md`, right-aligned).
-Height 36, padding-x 12, radius `sm`, full-bleed within the 12 px sidebar padding.
-States: rest (text.secondary icon + label), hover (raised bg, text.primary), active (raised bg,
-text.primary, 3 px berry.500 leading rule inset 4 px, icon berry.400), focus-visible ring,
-later destinations (stats) keep their slot and are **not** labelled in the UI — a milestone chip
-in the nav is copy, not information (R1, R4). The milestone lives in the docs and the frame
-caption.
+Height 36, padding-x 12, radius `sm` (10), full-bleed within the 12 px sidebar padding.
+The sidebar is the persistent ink shell (`surface.default`, 1 px `border.subtle`) — not a glass
+floating layer; only the dock/drawer/palette/Now Playing/gate use the glass recipe.
+States: rest (`text.secondary` icon + label), hover (`surface.raised` bg, `text.primary`), active
+(`surface.raised` / `gradient.brand-soft` tint, `text.primary`, 3 px berry.500 leading rule inset
+4 px, `berry.400` icon), focus-visible ring, later destinations (stats) keep their slot and are
+**not** labelled in the UI — a milestone chip in the nav is copy, not information (R1). The
+milestone lives in the docs and the frame caption.
 Do: group with `label-xs` headers ("Browse", "Playlists"); keep order stable across releases;
 keep a count where it is data (a number of tracks). Don't: use an active pill that changes the
 item's width; hide labels at ≥ 1024 px (collapse to 72 px moves labels into tooltips, it does not
@@ -433,15 +568,17 @@ an overlaid icon-only play/pause button (16 px `Play` glyph with accessible name
 secondary, truncated) · genre (badge-less `body-sm` tertiary) · format (`numeric-md`, e.g. `FLAC
 24/96`) · bitrate (`numeric-md`) · duration (`numeric-md`, right-aligned) · row actions on
 hover/focus (Add to queue, More).
-Height 48 comfortable / 36 compact. Divider 1 px `border.subtle` between rows only (not above the
-first). Hover `raised`; selected `surface.selected` #2A1724 + 2 px berry.500 inline-start rule + `aria-selected`;
-playing: **static** 3-bar mark (no animation, no equaliser loop) + berry.500 title, text stays
-primary elsewhere. The title/artist pair is the row's **only** secondary line and it carries data
+Height 54 comfortable / 42 compact. Divider 1 px `border.subtle` between rows only (not above the
+first). Hover `surface.raised`; selected `surface.selected` + 2 px berry.500 inline-start
+rule + `aria-selected`; playing: **playback-linked** equaliser + berry.500 title, text stays
+primary elsewhere. The equaliser animates only while playback is active (it pauses with playback
+or a hidden window and becomes static bars under `prefers-reduced-motion`); no glow on rows. The
+title/artist pair is the row's **only** secondary line and it carries data
 (`Halcyon Drift · 6:12`), never a status phrase or a caption (R1, R5).
 The thumbnail play/pause button is an additional pointer affordance over the artwork:
-`color.scrim.player` fill, `radius.xs`, `text.primary` glyph, hidden at rest (`opacity: 0`, no
+`color.scrim.player` fill, `radius.xs` (6), `text.primary` glyph, hidden at rest (`opacity: 0`, no
 pointer events) and revealed on row hover, row `focus-within` or its own `focus-visible`,
-transitioning opacity with `motion.duration.fast` / `motion.easing.standard`. It plays the row
+transitioning opacity with `motion.duration.fast` (200 ms) / `motion.easing.standard`. It plays the row
 without selecting it or opening details; when that row is the current track it swaps to the
 `Pause` glyph with `aria-label` `Pause <title>` and toggles pause/resume without restarting the
 queue, returning to `Play` on pause or when another track becomes current. `Enter` on the focused
@@ -449,26 +586,27 @@ row and double-click still play, so no action is hover-only.
 Keyboard: roving tabindex, `↑/↓`, `Home/End`, `Enter` play, `Shift+Enter` play next,
 `Ctrl/Cmd+Enter` queue.
 Do: keep duration right-aligned in a fixed-width mono column. Don't: colour a row by file format;
-animate the playing indicator (it is static and must survive reduced motion unchanged); put a
+keep the equaliser moving when paused, hidden or under reduced motion; put a glow on a row; put a
 sentence or a micro-label inside a cell; use `:hover` to reveal the only path to "remove".
 
 ### 7.6 Album card
 
-Anatomy: artwork 168×168 (`radius.md`, 1:1, no baked border) · title (`title-sm`, 2 lines max) ·
+Anatomy: artwork 168×168 (`radius.md` 14, 1:1, no baked border) · title (`title-sm`, 2 lines max) ·
 artist (`body-sm`, secondary) · optional year/count (`numeric-md`, tertiary) · play affordance
-(44 px circle, berry.500, on-accent icon) bottom-right, overlapping the artwork by 12 px.
+(44 px circle, `gradient.brand` fill with `text.on-brand`, optional `shadow.glow-berry` on hover)
+bottom-right, overlapping the artwork by 12 px.
 Grid gap 16/24, card width fluid between 168 and 200, artwork scales with the column.
-States: rest, hover (artwork scale 1.02 + play affordance visible; disabled under reduced motion),
-focus-within (ring on the whole card, play affordance visible), selected (2 px berry.400 outline),
-loading (skeleton block, same aspect).
+States: rest, hover (artwork scale 1.02 + play affordance visible; hover lift via transform only;
+disabled under reduced motion), focus-within (ring on the whole card, play affordance visible),
+selected (2 px berry.400 outline), loading (skeleton block, same aspect).
 Do: make the whole card one link, with the play button as a nested button (`stopPropagation`).
 Don't: crop the artwork to a circle; overlay text on artwork.
 
 ### 7.7 Badge / chip
 
-Badge (read-only status): height 20, radius `pill`, padding-x 8, `label-md`, bg `surface.overlay`,
-text `text.secondary`. Semantic variants add a 6 px dot or a 14 px icon and use the semantic text
-colour on the same neutral background — never a filled red/green pill.
+Badge (read-only status): height 20, radius `pill`, padding-x 8, `label-md`, bg `component.badge.bg`
+(= `color.glass.bg`), text `text.secondary`. Semantic variants add a 6 px dot or a 14 px icon and
+use the semantic text colour on the same neutral background — never a filled red/green pill.
 Tones: neutral, success, warning, danger, info, berry (active filter), teal.
 Chip (interactive filter): height 28, radius `pill`, border `border.strong`,
 text `text.secondary`; selected: `surface.overlay` bg, 1 px berry.400 border, text primary, leading
@@ -486,28 +624,33 @@ with an accessible name and no text. `Already in library` is the name of the dup
 
 ### 7.8 Progress bar and waveform seek
 
-Progress bar: 4 px track (`border.strong`, radius pill), fill berry.500 for playback, violet.500
-for uploads, success/danger on completion/failure. Never a gradient. Always accompanied by a
-`numeric-md` percentage or byte pair, except on the player seek bar where the times carry it.
+Progress bar: 4 px track (`component.player.progress-track`, radius pill), fill from the component
+token: berry.500 for playback, violet.500 for uploads, success/danger on completion/failure. Use
+the component token; a gradient fill is allowed only if a token maps it and never as text. Always
+accompanied by a `numeric-md` percentage or byte pair, except on the player seek bar where the
+times carry it.
 Indeterminate: a 35 % violet fill travelling with `duration.base` `linear` **only while the
 request is in flight**, `aria-valuetext="Processing"`; it stops with the operation and is never a
 loop on an idle screen. A static spec render draws it as a fixed 35 % fill.
 
-Waveform seek (the player bar; real peaks arrive in M4): bar width 3, gap 2, min height 2, played
-`berry.500`, unplayed `teal.500` at 40 % opacity. The waveform is `aria-hidden` decoration drawn
-*inside* a 44 px-high range input; keyboard and screen-reader behaviour come from the range, and
-the drawn bars never imply peak accuracy until audio analysis lands.
+Waveform seek (the dock / Now Playing; real peaks arrive in M4): bar width `flex: 1` between
+`component.player.waveform-bar-min-width` (2) and `max-width` (6), min height 2, max height 28,
+played `component.player.waveform-played` berry.500, unplayed `component.player.waveform-fill`
+teal.400 at `opacity.inactive` (40 %). The waveform is `aria-hidden` decoration drawn *inside* a
+44 px-high range input; keyboard and screen-reader behaviour come from the range, and the drawn
+bars never imply peak accuracy until audio analysis lands.
 Do: keep the hit area 44 px high even when the visual is 4 px. Don't: animate the fill with an
 easing curve; use red for buffering (use `border.strong`); make the waveform the only seek target;
 give the waveform a gradient.
 
 ### 7.9 Upload row
 
-Anatomy: 40 px file/artwork tile or format icon · filename (`title-sm`, truncated, full value in
-tooltip) · meta line (`numeric-md` 11–13, data only: `FLAC · 34.2 MB` then
+Anatomy: 40 px file/artwork tile (`radius.sm` 10) · filename (`title-sm`, truncated, full value in
+tooltip) · meta line (`numeric-md`/`numeric-sm` 11–13, data only: `FLAC · 34.2 MB` then
 `182.4 MB / 412.8 MB · 44 %`) · state indicator (icon or dot + at most one word) · progress bar
-(violet) · actions (pause/resume, retry, remove) · duplicate link.
-Height 72.
+(violet) · actions (pause/resume, retry, remove) · duplicate link. Rows sit in the floating
+importer drawer (§7.21), 72 high; the dropzone glow/ring animates only while a batch is active and
+stops under reduced motion/pause.
 States: `queued`, `hashing`, `uploading`, `paused`, `retrying`
 (`Retrying · 8 s`), `processing` (indeterminate bar, `Processing`), `done` (success check + Open),
 `failed` (danger line ≤ 12 words + Retry where the error code is retryable + Remove), `failed`
@@ -524,10 +667,11 @@ failed row (a codec roadmap is documentation, not a row).
 Anatomy: 20 px icon · message (`body-md`, **one line, ≤ 4 words**) · optional action (text button,
 a verb) · dismiss. No subtext, no secondary line, no detail sentence — the durable record lives in
 the import results, not in the toast (R1).
-Position: bottom-left of the content area (clear of the 248 px sidebar, or the 72 px collapsed
-sidebar), 24 px above the player bar and `space.6` from the content edge, so a persistent toast
-never covers the sidebar's Settings item. Surface `overlay`, 1 px `border.subtle`, shadow 2,
-radius `md`, padding `space.3 space.4`, z `toast`.
+Position: bottom-left of the content area (clear of the 252 px sidebar, or the 72 px collapsed
+sidebar), 24 px above the 92 px dock clearance and `space.6` from the content edge, so a persistent
+toast never covers the sidebar's Settings item. Surface `overlay`, 1 px `border.subtle`, `shadow.2`,
+radius `md` (14), padding `space.3 space.4`, z `toast` (70). Enter with `motion.duration.fast`
+/decelerate or the bounded spring; exit `accelerate`; reduced motion = instant cut.
 Timing: 6 s default, 8 s with an action, **errors persist** until dismissed. Max one visible,
 queued behind it, 3 s minimum between.
 A11y: `role="status"`, `aria-live="polite"`; destructive confirmations never live only here.
@@ -537,10 +681,13 @@ decision; toast upload progress (the drawer owns it); stack them; write a second
 
 ### 7.11 Modal
 
-Modal: max-width 560, padding `space.6`, radius `lg`, surface `overlay`, border
-`border.subtle`, shadow 3, scrim `color.scrim.modal`. Title `title-lg`, actions right-aligned (safe
-on the left, destructive on the right). Focus trap, `Esc`, restore focus.
-States: enter `decelerate` 220, exit `accelerate` 140; reduced motion = instant.
+Modal: max-width 560, padding `space.6`, radius `lg` (20), glass `color.glass.fill-strong` +
+`glass.blur-lg` + `glass.saturate` over `color.scrim.modal` with opaque fallback
+`color.glass.fallback` / `surface.overlay`, border `color.glass.stroke-strong`, shadow `shadow.3`.
+Title `display-md` or `title-xl`, actions right-aligned (safe on the left, destructive on the
+right). Focus trap, `Esc`, restore focus.
+States: enter `decelerate` `duration.base` (320 ms), exit `accelerate` `duration.fast` (200 ms);
+reduced motion = instant.
 
 **Body: data or nothing.** A modal has a title, then either a field set, a list, or a single data
 line (a filename, a count, bytes). It never has an explanatory paragraph, and it never restates
@@ -593,9 +740,10 @@ an action ("Upload"), for a multi-choice, or as a tri-state; add helper copy.
 
 ### 7.15 Transport mode button (shuffle, repeat)
 
-Anatomy: the 48 px IconButton box with a 20 px Lucide glyph — `shuffle`, `repeat` or `repeat-1`.
-Same geometry as the previous/next buttons beside it, so enabling the mode did not reflow the
-transport (`DESIGN.md` §5.5).
+Anatomy: the 48 px hit area around a 44 px (`size.control.lg`) IconButton box with a 20 px Lucide
+glyph — `shuffle`, `repeat` or `repeat-1`. Same geometry as the previous/next buttons beside it, so
+enabling the mode did not reflow the transport (`DESIGN.md` §5.5). Now Playing uses the same glyphs
+in its larger controls.
 States: rest (`text.secondary` glyph, no fill), active (`aria-selected`; berry.400 glyph — colour
 reinforces the state, never carries it alone), pressed (raised bg), focus-visible (ring),
 disabled (38 % `text.disabled`, used only where a mode does not exist).
@@ -676,6 +824,70 @@ existing empty states for an empty artist or genre picker. It builds a smart pla
 vocabulary client-side and posts to the existing `POST /playlists`; no new endpoint or visual token
 exists for it.
 
+### 7.19 Player dock and Now Playing overlay
+
+**Player dock** (persistent, every route): height `layout.desktop.player-dock-height` (78) inside
+the `layout.desktop.player-bar-height` (92) clearance, inset `layout.desktop.player-dock-inset`
+(14), radius `radius.xl` (26). Surface is the floating soft-glass recipe: `color.glass.fill` +
+`glass.blur-md` + `glass.saturate-soft` over `color.scrim.player`, 1 px `color.glass.stroke` +
+inset `color.glass.highlight`, `shadow.2`; z `z.player-dock` (36). Fallback under unsupported
+`backdrop-filter` is `color.glass.fallback` / `surface.overlay`. Anatomy: 56 px artwork
+(`size.artwork.row`, radius `sm` 10) that is also the expand target · title (`title-sm`,
+`text.primary`) over artist (`body-sm`, `text.secondary`) · previous/next icon buttons (48 px hit
+area, 20 px Lucide glyph) · 44 px play/pause button (`size.control.lg`) with `gradient.brand` and
+`text.on-brand`, optional `shadow.glow-berry` while playing · waveform seek (§7.8) · volume ·
+queue toggle (`aria-expanded`) · open Now Playing. It is the named `region` "Player"; controls
+never shift geometry when shuffle/repeat activate.
+
+**Now Playing overlay** (not a route; `z.now-playing` 44): opens from the dock artwork/button,
+closes with `Esc`/close and restores focus to the dock trigger. Full-bleed `surface.canvas` with
+artwork-derived ambient backdrops (runtime colour behind content/scrim only; never tinting the
+artwork or chrome), a large artwork/vinyl (rotation only while playback is active; pauses with
+playback/hidden window; static under reduced motion), progress ring, `display-hero`/`display-md`
+title and `body-md` metadata, the 44 px-high waveform range, transport controls (the primary
+play/pause is `size.control.xl` 56 with `gradient.brand`, `text.on-brand`, optional
+`shadow.glow-berry`), context label (the queue source), and the queue list with the same reorder
+keyboard path (`Alt+↑/↓`). Enter/exit use transform + opacity with `decelerate`/`accelerate`
+(`duration.slow`/`base`), reduced motion = cut. No new endpoint: it reads the existing stream,
+queue and telemetry APIs. Empty queue shows `Nothing queued`; errors use `Could not play this file`
++ Retry and keep the overlay open. Ambient loops stop when playback pauses or the window hides;
+none runs under `prefers-reduced-motion`.
+
+### 7.20 Command palette
+
+Overlay, not a route: `Ctrl/Cmd+K` opens/toggles it on any route (also the topbar search control),
+`Esc` closes and restores focus to the trigger. Panel uses `color.glass.fill-strong` +
+`glass.blur-lg` + `glass.saturate` over `color.scrim.modal`, 1 px `color.glass.stroke-strong`,
+`radius.lg` (20), `shadow.pop`, z `z.palette` (60), opaque fallback `color.glass.fallback`.
+Anatomy: 20 px search glyph · input (`component.input.height`, `body-lg`/`display` input text,
+placeholder `Search or jump to…`) · list of command/result rows grouped by existing destination
+or entity (icon + label `body-md`, optional shortcut `numeric-xs`/kbd chip, selected row
+`surface.selected` + `aria-selected`) · optional footer hint row only if it is keyboard data, not
+prose. Empty/error: `No commands or results for "<query>"` echoes the query as data; results
+come from existing router destinations, existing actions and the existing search endpoint — no
+new API, no new token. Keyboard: `↑/↓`, `Enter`, `Esc`; focus is trapped in the palette and
+restored on close; pointer click runs the same command. Motion: enter `decelerate` `duration.base`
+(320 ms), exit `accelerate` `duration.fast` (200 ms), reduced motion = cut.
+
+### 7.21 Importer drawer
+
+Overlay, not a route: a right-side floating drawer opened by `U`, the topbar upload control or
+the sidebar Upload item, over any route; closing it leaves the route underneath and never cancels
+uploads. Surface is the strong glass recipe: `color.glass.fill-strong` + `glass.blur-lg` +
+`glass.saturate` over `color.scrim.modal` (`z.drawer-scrim` 48), border-left
+`color.glass.stroke-strong`, `shadow.3`, z `z.drawer` (49), opaque fallback
+`color.glass.fallback`; it is a floating layer, never applied to rows/content. Anatomy: header
+`Importer` (`title-md`) + live batch count badge (§7.7) + pause/close buttons · body with
+dropzone (`component.upload.dropzone-bg`, 1 px `component.upload.dropzone-border`, `radius.md` 14;
+its ring/glow animates only while a batch is active and stops under reduced motion) · virtualised
+upload rows (§7.9, 72 px, `radius.md` rows with `color.glass.bg` fills and `border.glass.stroke`) ·
+footer summary (`numeric-md`, e.g. `3 imported · 1 uploading · 1 failed`) and `Retry failed` /
+`Clear finished`. Keep the per-row words and failures from §7.9 (`file_damaged` says `Damaged` and
+has no Retry); never add a second sentence. Motion: enter/exit transform + opacity with
+`duration.base` (320 ms) `decelerate`/`accelerate`; row entrances may stagger up to
+`duration.slow` total, disabled under reduced motion. No new endpoint; uploads/resume stay in the
+main process (ADR-0017).
+
 ---
 
 ## 8. Token mapping
@@ -686,36 +898,38 @@ primitive, never a literal.
 
 | Token | CSS custom property | Where the renderer uses it |
 | --- | --- | --- |
-| `color.surface.canvas` | `--color-surface-canvas` | route background, gate backdrop |
-| `color.surface.default` | `--color-surface-default` | inputs, cards, sidebar |
+| `color.surface.canvas` | `--color-surface-canvas` | route background, Now Playing base, gate backdrop |
+| `color.surface.default` | `--color-surface-default` | sidebar, cards, table body |
 | `color.surface.raised` | `--color-surface-raised` | hovered rows, menus, upload rows |
-| `color.surface.overlay` | `--color-surface-overlay` | modal, focused input, selected chip |
-| `color.surface.sunken` | `--color-surface-sunken` | player bar |
-| `color.text.primary` | `--color-text-primary` | titles, row labels, values |
-| `color.text.secondary` | `--color-text-secondary` | metadata, artist lines, nav labels at rest |
-| `color.accent.berry.500` | `--color-accent-berry-500` | primary fill, active nav rule, playhead |
-| `color.text.on-accent` | `--color-text-on-accent` | label on a berry fill |
+| `color.surface.overlay` | `--color-surface-overlay` | focused input, chip, opaque overlay fallback |
+| `color.surface.sunken` | `--color-surface-sunken` | dock backing, inset wells |
+| `color.surface.selected` | `--color-surface-selected` | selected rows |
+| `color.text.primary` / `secondary` / `tertiary` | `--color-text-primary` … | titles/values · metadata/nav · non-essential metadata |
+| `color.text.quaternary` | `--color-text-quaternary` | non-text decoration only |
+| `color.accent.berry.500` / `400` | `--color-accent-berry-500` … | primary fill/playhead/active rule · focus ring/hover icon |
+| `color.text.on-accent` / `on-brand` | `--color-text-on-accent` … | label on solid berry fills · white label on `gradient.brand` |
 | `color.semantic.danger` | `--color-semantic-danger` | destructive fill, field errors, failed upload rows |
-| `color.border.subtle` | `--color-border-subtle` | hairlines, table dividers, card outlines |
-| `color.border.control` | `--color-border-control` | input and control outlines |
-| `color.artwork.1`–`6` | `--color-artwork-1` … | cover placeholder picks deterministically; never a gradient |
-| `radius.pill` | `--radius-pill` | buttons, chips, badges, progress track |
-| `radius.md` (10) | `--radius-md` | album artwork, modal |
-| `radius.xs` (4) | `--radius-xs` | row artwork, skeleton blocks |
-| `space.4` (16) | `--space-4` | cell padding, button padding-x, grid gap |
-| `typography.body-md` | `.t-body-md` | default UI text, table cells, menu items |
-| `typography.label-xs` | `.t-label-xs` | sticky table headers, section eyebrows (uppercase already applied) |
-| `typography.numeric-md` | `.t-numeric-md` | durations, bitrates, sizes, counts (`font-variant-numeric: tabular-nums`, mono family) |
-| `shadow.2` | `--shadow-2` | menu, toast and drawer elevation — overlays only |
-| `motion.duration.base` | `--motion-duration-base` | drawer and panel transitions |
-| `motion.easing.standard` | `--motion-easing-standard` | transform, size, route |
-| `size.control.md` (36) | `--size-control-md` | input and button height |
-| `size.control.lg` (44) | `--size-control-lg` | the primary CTA of a screen and the album play button |
-| `size.touch-target-min` (48) | `--size-touch-target-min` | the hit area around a transport or seek control |
-| `z.modal` (40) | `--z-modal` | the modal layer |
+| `color.border.subtle` / `control` | `--color-border-subtle` … | hairlines/dividers/card outlines · input outlines |
+| `color.glass.fill` / `fill-strong` / `fallback` | `--color-glass-fill` … | floating dock · drawer/palette/modal/gate · opaque fallback |
+| `color.glass.bg` / `bg-soft` / `stroke` / `highlight` | `--color-glass-bg` … | secondary buttons/inputs/badges, glass borders/inset highlight |
+| `gradient.brand` / `brand-soft` / `vivid` / `warm` / `text` / `sheen` | `--gradient-brand` … | primary fill · accent/ambient backdrops · large display text · highlight |
+| `glass.blur-sm` / `md` / `lg`; `glass.saturate` / `saturate-soft` | `--glass-blur-sm` … | compact floating controls · dock · drawer/palette/modal/gate recipes |
+| `color.artwork.1`–`6` | `--color-artwork-1` … | cover placeholder picks deterministically (flat tile) |
+| `radius.xs` / `sm` / `md` / `lg` / `xl` / `2xl` / `pill` | `--radius-xs` … | 6 / 10 / 14 / 20 / 26 / 34 / 999 |
+| `space.4` | `--space-4` | cell padding, button padding-x, grid gap |
+| `typography.display-*` / `title-*` / `body-*` / `label-*` / `numeric-*` | `--typography-*`, `.t-*` | type roles from §3; `numeric-*` is mono tabular |
+| `shadow.1` / `2` / `3` / `pop` | `--shadow-1` … | menus · toast/dock · drawer/modal · palette/gate |
+| `shadow.glow-berry` / `glow-iris` | `--shadow-glow-berry` … | primary action/play glow and ambient artwork accents only |
+| `motion.duration.instant` / `fast` / `base` / `slow` / `long` | `--motion-duration-*` | 120 / 200 / 320 / 520 / 880 ms (§6) |
+| `motion.easing.standard` / `decelerate` / `accelerate` / `emphasized` / `out` / `spring` / `in-out` / `snap` | `--motion-easing-*` | motion roles in §6 |
+| `size.control.md` (36) / `lg` (44) / `xl` (56) | `--size-control-md` … | input/button · primary CTA/album play · Now Playing play |
+| `size.touch-target-min` (48) | `--size-touch-target-min` | hit area around transport, seek and row controls |
+| `z.player-dock` / `z.now-playing` / `z.palette` | `--z-player-dock` … | floating layers per §5 |
+| `layout.desktop.sidebar-width` (252) / `player-dock-height` (78) / `row-height-comfortable` (54) | `--layout-desktop-*` | shell and density per §4 |
 
-Cover placeholders map to the flat `color.artwork.*` tokens; there is no gradient mapping because
-there is no gradient token.
+Cover placeholders map to the flat `color.artwork.*` tokens; gradient/glass tokens style UI
+accents and ambient layers, never cover placeholders. Artwork-derived ambient colour is runtime
+data painted only behind content/scrim (§2.5), not a token mapping.
 
 ---
 
@@ -725,18 +939,20 @@ there is no gradient token.
   runtime download, no icon font.
 - **Grid:** 24×24 viewBox, stroke only (`fill="none"`), `stroke="currentColor"`,
   `stroke-linecap="round"`, `stroke-linejoin="round"`.
-- **Stroke:** rendered at 20 px, the source `stroke-width` is **1.8** in the
-  24 viewBox so the painted stroke is 1.5 px (1.8 × 20/24). At 16 px use 2.0; at 24 px use 1.5.
-  Never scale a 20 px icon by CSS transform to fake another size.
+- **Stroke:** rendered at 20 px, the painted stroke is **1.75 px**: the source `stroke-width` is
+  **2.1** in the 24 viewBox (2.1 × 20/24 = 1.75). At 16 px use 2.625 and at 24 px use 1.75 in the
+  24 viewBox to keep the painted stroke at 1.75 px. Never scale a 20 px icon by CSS transform to
+  fake another size.
 - **Sizes:** `size.icon.sm` 16 (inline with 11–13 px text), `md` 20 (default: nav, buttons, rows),
   `lg` 24 (player transport secondary), `xl` 32 (empty states).
 - **Colour:** always `currentColor` from the surrounding text token. An icon never has its own
   colour except the playing indicator, the active nav rule and semantic status icons.
-- **Exceptions, and why:** (1) the brand mark is a custom two-shape SVG filled flat
-  `accent.berry.500`; (2) the play/pause glyph is a filled custom shape — Lucide's stroke triangle
-  at 20 px reads light next to a 56 px berry circle; (3) the 3-bar playing indicator is a CSS
-  primitive, **static** (no animation), not an icon; (4) the waveform is data,
-  never an icon.
+- **Exceptions, and why:** (1) the brand mark is a custom two-shape SVG filled from tokens
+  (`gradient.brand` or `accent.berry.500`); (2) the play/pause glyph is a filled custom shape —
+  Lucide's stroke triangle at 20 px reads light next to a 56 px gradient circle; (3) the 3-bar
+  playing indicator is a CSS equaliser primitive, animated only while playback is active and
+  static when paused/hidden/reduced-motion (it is not an icon); (4) the waveform is data, never
+  an icon. Active states in floating controls may be filled + token-tinted, never colour-only.
 - **Labels:** an icon-only control requires `aria-label`.
   A tooltip is a discovery aid for a **non-conventional** glyph only, ≤ 4 words, and never
   an explanation of the control (R2, `DESIGN.md` §7 copy budget). Conventional actions get no
@@ -748,10 +964,10 @@ there is no gradient token.
 
 | Context | Size | Radius | Notes |
 | --- | --- | --- | --- |
-| Table row thumb | 40 (`size.artwork.thumb`) | `xs` 4 | square, `object-fit: cover` |
-| Player bar / upload row / review card | 56 (`size.artwork.row`) | `sm` 6 | |
-| Album card | 168 (`size.artwork.card`) | `md` 10 | grid column, fluid to 200 |
-| Album detail header | 240 (`size.artwork.detail`) | `lg` 14 | fixed, does not scale with viewport |
+| Table row thumb | 40 (`size.artwork.thumb`) | `xs` 6 | square, `object-fit: cover` |
+| Dock / upload row / review card | 56 (`size.artwork.row`) | `sm` 10 | |
+| Album card | 168 (`size.artwork.card`) | `md` 14 | grid column, fluid to 200 |
+| Album detail header | 204 (`size.artwork.detail`) | `lg` 20 | fixed, does not scale with viewport |
 
 The API exposes one cover per track (`GET /tracks/{id}/cover`). The renderer decodes once, caches
 the decoded bitmap, and downscales per target size in memory.
@@ -759,8 +975,15 @@ There is no size query parameter and no per-size request — the client owns ren
 
 **Fallback artwork:** a flat `color.artwork.1`–`6` tile — assigned by a stable hash of the album
 or track id, so a given album always gets the same colour — plus a monogram: first grapheme of the
-album title, uppercased, `font.sans` 600, sized at 40 % of the tile, colour `text.secondary`,
+album title, uppercased, `font.display` 700, sized at 40 % of the tile, colour `text.secondary`,
 optically centred. No icon inside the tile, no gradient, no pattern, no texture (R3).
+
+**Ambient artwork colour:** for the *playing* track only, the renderer may derive 1–3 colours from
+the decoded cover in canvas and set runtime ambient custom properties on background glow/ambient
+layers behind content/scrim. It never tints, blurs, gradients or overlays the artwork itself and
+never colours chrome text, controls, borders, focus or status; `color.artwork.*` is the fallback
+when artwork is absent or extraction fails, and ambient loops pause with playback/window
+visibility and stop under reduced motion.
 
 **Rules:** no text baked into an image; no rounded corners, borders, shadows or overlays baked in
 (the client clips and styles); 1:1 only, never cropped to a circle except the (rejected) avatar
@@ -775,17 +998,20 @@ A component is not merged until all twelve are true.
 
 1. **States:** rest, hover, focus-visible, pressed, disabled, loading (where applicable), empty,
    error — each rendered in Storybook.
-2. **Token-only:** no hex, rgb, px length, ms, or shadow literal outside `tokens.css`. The lint
+2. **Token-only:** no hex, rgb/rgba, px length, ms, gradient, shadow, blur or `backdrop-filter` literal outside `tokens.css`. The lint
    rule passes with no suppression.
-3. **Semantic wiring:** the component reads `component.*` tokens (or `color.text.*` where no
-   component token exists), never primitives directly.
+3. **Semantic wiring:** the component reads `component.*` tokens (or `color.*`, `gradient.*`,
+   `glass.*`, `shadow.*` where no component token exists), never primitives directly; glass
+   recipes use only the tokens in §2.5/§5 with the opaque fallback.
 4. **Keyboard:** every interactive element is reachable and operable by keyboard, with a visible
    ring that is not clipped by `overflow: hidden`.
 5. **Screen reader:** a name, a role, a state; `aria-live` only where a change must be announced;
    no announcement storms from progress ticks.
 6. **Contrast:** every text/background pair it can produce is in the §2.3 table and passes, or the
-   combination is explicitly forbidden in code (not just in the docs).
-7. **Reduced motion:** verified with the OS setting on; nothing disappears when durations are 0.
+   combination is explicitly forbidden in code (not just in the docs); glass text is checked over
+   its scrim and with the opaque fallback.
+7. **Reduced motion:** verified with the OS setting on; nothing disappears when durations are 0,
+   and playback-linked ambient motion stops/pauses with playback and hidden windows.
 8. **Zoom/text scale:** verified at 200 % browser zoom without clipping or overlap.
 9. **Copy:** every string is in `en.json` (`i18n` from day one, `ARCHITECTURE.md` §10) and follows
    `DESIGN.md` §7 — no hard-coded English in the component.
@@ -793,7 +1019,10 @@ A component is not merged until all twelve are true.
     with the theme pinned; diffs require an explicit update commit.
 11. **Docs:** the component's row in this section is updated if anatomy, sizes or states changed —
     the same PR, because a design system that lags the code is just a colour palette.
-12. **Conforms to R1–R5** (`DESIGN.md` §1.1): no gradients, glow, shimmer or pulse; no helper
+12. **Conforms to R1–R5** (`DESIGN.md` §1.1, Afterglow policy): gradients/glass/glow only from
+    tokens and only where they carry hierarchy/state/playback — glass only on floating layers
+    over a scrim with an opaque fallback, never on rows/content; gradient text only large;
+    ambient motion pauses with playback/hidden window and stops under reduced motion; no helper
     text, subtext or explanatory paragraph on screen; every visible string within the §7 copy
     budget; one accent and one filled primary per screen; icon-only with an accessible name where
     the action is conventional.
@@ -804,10 +1033,12 @@ A component is not merged until all twelve are true.
 
 - New token: add to `tokens.json`, rebuild, use it. No ADR.
 - Rename or remove a token: ADR + codemod + a release note, because the shipped renderer consumes
-  it.
+  it. Restoring a previously removed token group also needs an ADR: v2.0.0 restored `gradient` and
+  added `glass`/glow/motion under [ADR-0030](../docs/adr/0030-afterglow-visual-language.md).
 - New component: proposal in an issue with the anatomy drawn in ASCII, then the §11 checklist.
 - New colour, radius, duration or spacing step: needs a stated use case that the existing scale
   cannot express. "It looked better" is not one; `space.5` is not a rounding error to fix.
 - Escape hatches (`platform.*` in `tokens.json`) are for genuine platform differences only, and
   every addition must be justified in this file's §8. There is currently one: `platform.desktop`
-  (density, scrollbar, navigation shape).
+  (density, scrollbar, navigation shape: persistent sidebar + floating glass dock + full-screen
+  Now Playing).

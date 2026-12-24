@@ -112,7 +112,7 @@ berrydisco/
 │   ├── config/              Zod-validated environment, shared presets
 │   ├── redact/              log redaction shared by the API serializers and the desktop drift guard
 │   └── test-utils/          test database, fixtures, auth helpers
-├── design/                  DESIGN.md, DESIGN_SYSTEM.md, tokens.json, mockup.html
+├── design/                  DESIGN.md, DESIGN_SYSTEM.md, tokens.json, mockup.html, redesign-v2.html
 ├── docs/                    architecture, ADRs, product, api, ops, qa
 ├── deploy/                  docker-compose.yml, Caddyfile, Dockerfile, backup scripts
 └── scripts/                 dev bootstrap, contract generation, release helpers
@@ -777,9 +777,13 @@ owner's deferred certificates exist.
 The desktop renderer is the only client, so it is the only consumer of the design tokens
 ([ADR-0023](adr/0023-desktop-only-client.md)). `tokens.json` is normative and generates
 `packages/design-tokens/dist/tokens.css`, which the renderer imports once in `main.tsx`; no
-component or stylesheet writes a colour, spacing or duration by hand, and `design/DESIGN.md` states
-the layout rules while `design/DESIGN_SYSTEM.md` states the component specifications
-([ADR-0009](adr/0009-design-token-pipeline.md)).
+component or stylesheet writes a colour, gradient, glass blur, spacing, radius or duration by
+hand, and `design/DESIGN.md` states the layout rules while `design/DESIGN_SYSTEM.md` states the
+component specifications ([ADR-0009](adr/0009-design-token-pipeline.md)). The Afterglow visual
+language ([ADR-0030](adr/0030-afterglow-visual-language.md), tokens v2.0.0) adds gradient, glass,
+glow/shadow, display/UI/mono font and motion tokens; glass is restricted to floating layers over
+a scrim with an opaque fallback, and the change adds no backend, OpenAPI, schema or playback-state
+surface.
 
 ---
 
@@ -873,7 +877,7 @@ and `playback.resume` capabilities/features in `/server/info`.
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted (amended by 0024, 0026, 0027 and 0028) |
 | [0007](adr/0007-client-state-and-offline.md) | Server-authoritative state; Electron IPC and offline rules | Accepted (amended by 0018 and 0023) |
 | [0008](adr/0008-contract-first-api.md) | Contract-first API | Superseded by 0014 |
-| [0009](adr/0009-design-token-pipeline.md) | One token source generating the renderer's CSS | Accepted (amended by 0018 and 0023) |
+| [0009](adr/0009-design-token-pipeline.md) | One token source generating the renderer's CSS | Accepted (amended by 0018, 0023 and 0030) |
 | [0010](adr/0010-testing-and-ci-gates.md) | Test pyramid and CI gates | Accepted (amended by 0018, 0020 and 0023) |
 | [0011](adr/0011-observability-and-backups.md) | Structured logs + readiness probes + restic backups, no metrics stack at MVP | Accepted |
 | [0012](adr/0012-recommendations-approach.md) | Recommendations: content features first, collaborative later | Accepted |
@@ -894,5 +898,6 @@ and `playback.resume` capabilities/features in `/server/info`.
 | [0027](adr/0027-automatic-enrichment.md) | Automatic background metadata enrichment | Accepted (amended by 0028 and 0029) |
 | [0028](adr/0028-artist-metadata-and-photos.md) | Artist biographies, photos and open artist metadata | Accepted (amended by 0029) |
 | [0029](adr/0029-fallback-enrichment-providers.md) | Fallback enrichment providers: Deezer and Wikipedia | Accepted |
+| [0030](adr/0030-afterglow-visual-language.md) | Afterglow visual language: deep ink, ambient colour, token glass/gradient/glow and purposeful motion | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

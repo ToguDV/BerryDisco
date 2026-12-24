@@ -8,6 +8,13 @@ export interface PlayQueueOptions {
   startMs?: number;
   /** Per-track recommendation reason, shown in the queue while this queue plays. */
   reasons?: ReadonlyMap<string, RecommendationReason>;
+  /**
+   * Start a new shuffled queue at a random slot (a full permutation, no pinned slot 0).
+   * Toggling shuffle on an existing queue keeps pinning the current track instead.
+   */
+  shuffleStart?: boolean;
+  /** Test seam for the shuffle permutation; defaults to `Math.random`. */
+  rng?: () => number;
 }
 
 /** The part of the player bar's `<audio>` element transport commands need. */
@@ -25,6 +32,20 @@ export function registerPlayerAudio(audio: PlayerAudioElement | null): void {
   playerAudio = audio;
 }
 
+export interface QueueSnapshot {
+  queue: Track[];
+  index: number;
+  isPlaying: boolean;
+  currentMs: number;
+  durationMs: number;
+  contextLabel: string;
+  error: string | null;
+  shuffle: boolean;
+  shuffleOrder: number[] | null;
+  reasons: Readonly<Record<string, RecommendationReason>>;
+  pendingSeekMs: number | null;
+}
+
 interface PlayerState {
   queue: Track[];
   index: number;
@@ -32,6 +53,8 @@ interface PlayerState {
   currentMs: number;
   durationMs: number;
   volume: number;
+  /** Last non-zero volume, so Mute/Unmute restores the user's level instead of a magic number. */
+  volumeBeforeMute: number;
   contextLabel: string;
   error: string | null;
   repeatMode: RepeatMode;
@@ -59,6 +82,7 @@ interface PlayerState {
   clearPendingSeek: () => void;
   setProgress: (ms: number, durationMs: number) => void;
   setVolume: (volume: number) => void;
+  toggleMute: () => void;
   setError: (error: string | null) => void;
   addToQueue: (track: Track) => void;
   updateTrack: (track: Track) => void;
@@ -67,6 +91,10 @@ interface PlayerState {
   playNext: (track: Track) => void;
   removeAt: (index: number) => void;
   move: (from: number, to: number) => void;
+  /** Reorder rows in the displayed (`queueDisplayOrder`) sequence. */
+  moveDisplayed: (from: number, to: number) => void;
+  snapshotQueue: () => QueueSnapshot;
+  restoreQueue: (snapshot: QueueSnapshot) => void;
   clearQueue: () => void;
 }
 
@@ -94,6 +122,59 @@ export function buildShuffleOrder(length: number, startIndex: number, rng: () =>
     rest[j] = a;
   }
   return [start, ...rest];
+}
+
+/**
+ * A full Fisher–Yates permutation of every slot, with no slot pinned first. Used when a
+ * Shuffle action starts a new queue: unlike toggling shuffle mid-queue there is no current
+ * row to keep, and pinning slot 0 would make every Shuffle button start with the list's
+ * first (usually alphabetical or track-1) item.
+ */
+export function buildFullShuffleOrder(length: number, rng: () => number): number[] {
+  const order: number[] = [];
+  for (let position = 0; position < length; position += 1) order.push(position);
+  for (let i = length - 1; i > 0; i -= 1) {
+    const j = Math.min(i, Math.max(0, Math.floor(rng() * (i + 1))));
+    const a = order[i] ?? 0;
+    const b = order[j] ?? 0;
+    order[i] = b;
+    order[j] = a;
+  }
+  return order;
+}
+
+function rawPlayOrder(state: Pick<PlayerState, 'queue' | 'shuffleOrder'>): number[] {
+  if (state.shuffleOrder && state.shuffleOrder.length === state.queue.length) {
+    return state.shuffleOrder;
+  }
+  return state.queue.map((_, position) => position);
+}
+
+/**
+ * Queue positions in the order the Now Playing queue shows them: the current track first,
+ * then the rest of the effective play order (shuffle permutation or linear queue), wrapping
+ * back to the rows before the playhead. Reorder controls and removal use this sequence.
+ */
+export function queueDisplayOrder(
+  state: Pick<PlayerState, 'queue' | 'index' | 'shuffleOrder'>,
+): number[] {
+  if (state.queue.length === 0) return [];
+  const order = rawPlayOrder(state);
+  const position = order.indexOf(state.index);
+  if (position < 0) return order.slice();
+  return [...order.slice(position), ...order.slice(0, position)];
+}
+
+function removedBefore(slot: number, removed: ReadonlySet<number>): number {
+  let count = 0;
+  for (const position of removed) {
+    if (position < slot) count += 1;
+  }
+  return count;
+}
+
+function slotAfterRemoval(slot: number, removed: ReadonlySet<number>): number {
+  return slot - removedBefore(slot, removed);
 }
 
 type OrderState = Pick<PlayerState, 'queue' | 'index' | 'shuffleOrder' | 'repeatMode'>;
@@ -177,6 +258,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     currentMs: 0,
     durationMs: 0,
     volume: 0.8,
+    volumeBeforeMute: 0.8,
     contextLabel: '',
     error: null,
     repeatMode: 'off',
@@ -188,7 +270,17 @@ export const usePlayer = create<PlayerState>((set, get) => {
     playQueue: (tracks, startIndex, contextLabel, options) => {
       if (tracks.length === 0) return;
       const state = get();
-      const index = Math.max(0, Math.min(startIndex, tracks.length - 1));
+      const rng = options?.rng ?? Math.random;
+      const shuffleStart = options?.shuffleStart === true;
+      const shuffle = shuffleStart || state.shuffle;
+      const shuffleOrder = shuffleStart
+        ? buildFullShuffleOrder(tracks.length, rng)
+        : shuffle
+          ? buildShuffleOrder(tracks.length, Math.max(0, Math.min(startIndex, tracks.length - 1)), rng)
+          : null;
+      const index = shuffleStart
+        ? (shuffleOrder?.[0] ?? 0)
+        : Math.max(0, Math.min(startIndex, tracks.length - 1));
       const track = tracks[index];
       set({
         queue: tracks,
@@ -198,7 +290,8 @@ export const usePlayer = create<PlayerState>((set, get) => {
         durationMs: track?.durationMs ?? 0,
         contextLabel,
         error: null,
-        shuffleOrder: state.shuffle ? buildShuffleOrder(tracks.length, index, Math.random) : null,
+        shuffle,
+        shuffleOrder,
         reasons: options?.reasons ? Object.fromEntries(options.reasons) : {},
         pendingSeekMs: options?.startMs ?? null,
       });
@@ -280,7 +373,19 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     setProgress: (ms, durationMs) => set({ currentMs: ms, durationMs }),
 
-    setVolume: (volume) => set({ volume: Math.max(0, Math.min(1, volume)) }),
+    setVolume: (volume) => {
+      const next = Math.max(0, Math.min(1, volume));
+      set(next > 0 ? { volume: next, volumeBeforeMute: next } : { volume: next });
+    },
+
+    toggleMute: () => {
+      const state = get();
+      if (state.volume > 0) {
+        set({ volumeBeforeMute: state.volume, volume: 0 });
+        return;
+      }
+      set({ volume: state.volumeBeforeMute > 0 ? state.volumeBeforeMute : 0.8 });
+    },
 
     setError: (error) => set({ error }),
 
@@ -324,7 +429,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       state.queue.forEach((entry, position) => {
         if (removed.has(entry.id)) removedPositions.add(position);
       });
-      const currentId = state.queue[state.index]?.id ?? null;
+      const currentRemoved = removedPositions.has(state.index);
       const queue = state.queue.filter((entry) => !removed.has(entry.id));
       const shuffleOrder = orderAfterRemoval(state.shuffleOrder, removedPositions);
       const reasons = pruneReasons(state.reasons, removed);
@@ -342,9 +447,63 @@ export const usePlayer = create<PlayerState>((set, get) => {
         });
         return;
       }
-      // The row under the playhead is deleted: stop on the track that took its place rather than
-      // skipping it, and reset the clock so the bar never shows a position from another file.
-      if (currentId !== null && removed.has(currentId)) {
+      // The row under the playhead is gone: continue with the actual next slot in the
+      // effective play order, never the linear queue slot or a wrapped history row.
+      if (currentRemoved) {
+        if (state.shuffleOrder && state.shuffleOrder.length === state.queue.length) {
+          const order = state.shuffleOrder;
+          const currentPosition = order.indexOf(state.index);
+          let targetOld: number | undefined;
+          for (let p = Math.max(0, currentPosition + 1); p < order.length; p += 1) {
+            const slot = order[p];
+            if (slot !== undefined && !removedPositions.has(slot)) {
+              targetOld = slot;
+              break;
+            }
+          }
+          if (targetOld === undefined && state.repeatMode === 'all') {
+            for (let p = 0; p < order.length; p += 1) {
+              const slot = order[p];
+              if (slot !== undefined && !removedPositions.has(slot)) {
+                targetOld = slot;
+                break;
+              }
+            }
+          }
+          if (targetOld === undefined) {
+            let lastOld: number | undefined;
+            for (let p = order.length - 1; p >= 0; p -= 1) {
+              const slot = order[p];
+              if (slot !== undefined && !removedPositions.has(slot)) {
+                lastOld = slot;
+                break;
+              }
+            }
+            const endIndex = lastOld === undefined ? 0 : slotAfterRemoval(lastOld, removedPositions);
+            set({
+              queue,
+              index: endIndex,
+              isPlaying: false,
+              currentMs: 0,
+              durationMs: queue[endIndex]?.durationMs ?? 0,
+              shuffleOrder,
+              reasons,
+              pendingSeekMs: null,
+            });
+            return;
+          }
+          const nextIndex = slotAfterRemoval(targetOld, removedPositions);
+          set({
+            queue,
+            index: nextIndex,
+            currentMs: 0,
+            durationMs: queue[nextIndex]?.durationMs ?? 0,
+            shuffleOrder,
+            reasons,
+            pendingSeekMs: null,
+          });
+          return;
+        }
         const nextIndex = Math.min(state.index, queue.length - 1);
         set({
           queue,
@@ -357,8 +516,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         });
         return;
       }
-      const index =
-        currentId === null ? 0 : Math.max(0, queue.findIndex((entry) => entry.id === currentId));
+      const index = slotAfterRemoval(state.index, removedPositions);
       set({ queue, index, shuffleOrder, reasons });
     },
 
@@ -376,8 +534,9 @@ export const usePlayer = create<PlayerState>((set, get) => {
     removeAt: (index) => {
       const state = get();
       if (index < 0 || index >= state.queue.length) return;
+      const removed = new Set([index]);
       const queue = state.queue.filter((_, position) => position !== index);
-      const shuffleOrder = orderAfterRemoval(state.shuffleOrder, new Set([index]));
+      const shuffleOrder = orderAfterRemoval(state.shuffleOrder, removed);
       if (queue.length === 0) {
         set({
           queue: [],
@@ -392,18 +551,73 @@ export const usePlayer = create<PlayerState>((set, get) => {
         });
         return;
       }
-      let nextIndex = state.index;
-      if (index < state.index) nextIndex -= 1;
-      if (index === state.index) nextIndex = Math.min(state.index, queue.length - 1);
-      const next = queue[nextIndex];
-      set({
-        queue,
-        index: nextIndex,
-        currentMs: index === state.index ? 0 : state.currentMs,
-        durationMs: index === state.index ? (next?.durationMs ?? 0) : state.durationMs,
-        shuffleOrder,
-        pendingSeekMs: index === state.index ? null : state.pendingSeekMs,
-      });
+      if (index === state.index) {
+        if (state.shuffleOrder && state.shuffleOrder.length === state.queue.length) {
+          const order = state.shuffleOrder;
+          const currentPosition = order.indexOf(state.index);
+          let targetOld: number | undefined;
+          for (let p = Math.max(0, currentPosition + 1); p < order.length; p += 1) {
+            const slot = order[p];
+            if (slot !== undefined && !removed.has(slot)) {
+              targetOld = slot;
+              break;
+            }
+          }
+          if (targetOld === undefined && state.repeatMode === 'all') {
+            for (let p = 0; p < order.length; p += 1) {
+              const slot = order[p];
+              if (slot !== undefined && !removed.has(slot)) {
+                targetOld = slot;
+                break;
+              }
+            }
+          }
+          if (targetOld === undefined) {
+            let lastOld: number | undefined;
+            for (let p = order.length - 1; p >= 0; p -= 1) {
+              const slot = order[p];
+              if (slot !== undefined && !removed.has(slot)) {
+                lastOld = slot;
+                break;
+              }
+            }
+            const endIndex = lastOld === undefined ? 0 : slotAfterRemoval(lastOld, removed);
+            set({
+              queue,
+              index: endIndex,
+              isPlaying: false,
+              currentMs: 0,
+              durationMs: queue[endIndex]?.durationMs ?? 0,
+              shuffleOrder,
+              pendingSeekMs: null,
+            });
+            return;
+          }
+          const nextIndex = slotAfterRemoval(targetOld, removed);
+          set({
+            queue,
+            index: nextIndex,
+            currentMs: 0,
+            durationMs: queue[nextIndex]?.durationMs ?? 0,
+            shuffleOrder,
+            pendingSeekMs: null,
+          });
+          return;
+        }
+        const nextIndex = Math.min(state.index, queue.length - 1);
+        const next = queue[nextIndex];
+        set({
+          queue,
+          index: nextIndex,
+          currentMs: 0,
+          durationMs: next?.durationMs ?? 0,
+          shuffleOrder,
+          pendingSeekMs: null,
+        });
+        return;
+      }
+      const nextIndex = index < state.index ? state.index - 1 : state.index;
+      set({ queue, index: nextIndex, shuffleOrder });
     },
 
     move: (from, to) => {
@@ -416,6 +630,68 @@ export const usePlayer = create<PlayerState>((set, get) => {
       queue.splice(to, 0, moved);
       const index = currentId ? Math.max(0, queue.findIndex((track) => track.id === currentId)) : 0;
       set({ queue, index, shuffleOrder: orderAfterMove(state.shuffleOrder, from, to) });
+    },
+
+    moveDisplayed: (from, to) => {
+      const state = get();
+      const length = state.queue.length;
+      if (from === to || from < 0 || to < 0 || from >= length || to >= length) return;
+      const display = queueDisplayOrder(state);
+      if (!state.shuffleOrder) {
+        const fromSlot = display[from];
+        const toSlot = display[to];
+        if (fromSlot === undefined || toSlot === undefined) return;
+        // Linear queues keep their raw-array move semantics: the current track follows its
+        // slot, and the displayed rotation reflects the new adjacency.
+        get().move(fromSlot, toSlot);
+        return;
+      }
+      const nextDisplay = [...display];
+      const [moved] = nextDisplay.splice(from, 1);
+      if (moved === undefined) return;
+      nextDisplay.splice(to, 0, moved);
+      const currentPosition = nextDisplay.indexOf(state.index);
+      if (currentPosition < 0) return;
+      set({
+        shuffleOrder: [
+          ...nextDisplay.slice(currentPosition),
+          ...nextDisplay.slice(0, currentPosition),
+        ],
+      });
+    },
+
+    snapshotQueue: () => {
+      const state = get();
+      return {
+        queue: [...state.queue],
+        index: state.index,
+        isPlaying: state.isPlaying,
+        currentMs: state.currentMs,
+        durationMs: state.durationMs,
+        contextLabel: state.contextLabel,
+        error: state.error,
+        shuffle: state.shuffle,
+        shuffleOrder: state.shuffleOrder ? [...state.shuffleOrder] : null,
+        reasons: { ...state.reasons },
+        pendingSeekMs: state.pendingSeekMs,
+      };
+    },
+
+    restoreQueue: (snapshot) => {
+      set({
+        queue: [...snapshot.queue],
+        index: snapshot.index,
+        isPlaying: snapshot.isPlaying,
+        currentMs: snapshot.currentMs,
+        durationMs: snapshot.durationMs,
+        contextLabel: snapshot.contextLabel,
+        error: snapshot.error,
+        shuffle: snapshot.shuffle,
+        shuffleOrder: snapshot.shuffleOrder ? [...snapshot.shuffleOrder] : null,
+        reasons: { ...snapshot.reasons },
+        pendingSeekMs:
+          snapshot.pendingSeekMs ?? (snapshot.currentMs > 0 ? snapshot.currentMs : null),
+      });
     },
 
     clearQueue: () =>

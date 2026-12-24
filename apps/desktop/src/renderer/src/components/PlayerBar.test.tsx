@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@berrydisco/contracts';
 import { PlayerBar } from './PlayerBar';
@@ -8,8 +8,10 @@ import { useUi } from '../store/ui';
 
 // PlayerBar only needs the media base URL and session flag; stubbing the session hook keeps
 // the Electron bridge (`window.berry`) out of a component test.
+const media = vi.hoisted(() => ({ baseUrl: null as string | null }));
+
 vi.mock('../lib/session', () => ({
-  useMediaBaseUrl: () => null,
+  useMediaBaseUrl: () => media.baseUrl,
   useSessionState: () => null,
 }));
 
@@ -67,7 +69,10 @@ function installMediaSession(): Map<MediaSessionAction, MediaSessionActionHandle
 
 beforeEach(() => {
   usePlayer.getState().clearQueue();
+  usePlayer.getState().setShuffle(false);
+  while (usePlayer.getState().repeatMode !== 'off') usePlayer.getState().cycleRepeat();
   useUi.getState().closePanel();
+  media.baseUrl = null;
   // jsdom has no media pipeline: the audio element is only a clock for these tests.
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
@@ -169,5 +174,110 @@ describe('PlayerBar MediaSession transport', () => {
     expect(audio.currentTime).toBe(0);
     expect(currentTrack(usePlayer.getState())?.id).toBe('b');
     expect(usePlayer.getState().currentMs).toBe(0);
+  });
+});
+
+describe('PlayerBar end-of-queue and interrupted play', () => {
+  it('stops at the natural end with repeat off without replaying or setting an error', () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    usePlayer.getState().playQueue(queue, 2, 'ctx');
+    const { container } = render(<PlayerBar />);
+    const audio = container.querySelector('audio');
+    if (!audio) throw new Error('audio element missing');
+    play.mockClear();
+
+    act(() => {
+      audio.currentTime = 180;
+      fireEvent(audio, new Event('ended'));
+    });
+
+    const state = usePlayer.getState();
+    expect(state.isPlaying).toBe(false);
+    expect(state.error).toBeNull();
+    expect(currentTrack(state)?.id).toBe('c');
+    expect(play).not.toHaveBeenCalled();
+
+    // A stale play event cannot resurrect a stopped transport.
+    act(() => {
+      fireEvent(audio, new Event('play'));
+    });
+    expect(usePlayer.getState().isPlaying).toBe(false);
+  });
+
+  it('restarts the same element in place when repeat-one ends the track', () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    usePlayer.getState().playQueue(queue, 1, 'ctx');
+    usePlayer.getState().cycleRepeat();
+    usePlayer.getState().cycleRepeat();
+    expect(usePlayer.getState().repeatMode).toBe('one');
+    const { container } = render(<PlayerBar />);
+    const audio = container.querySelector('audio');
+    if (!audio) throw new Error('audio element missing');
+    play.mockClear();
+
+    act(() => {
+      audio.currentTime = 170;
+      fireEvent(audio, new Event('ended'));
+    });
+
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(audio.currentTime).toBe(0);
+    expect(usePlayer.getState().isPlaying).toBe(true);
+    expect(currentTrack(usePlayer.getState())?.id).toBe('b');
+    expect(usePlayer.getState().error).toBeNull();
+  });
+
+  it('ignores an AbortError from an intentionally interrupted play()', async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    const abort = Object.assign(new Error('The play() request was interrupted'), {
+      name: 'AbortError',
+    });
+    play.mockRejectedValueOnce(abort);
+    usePlayer.getState().playQueue(queue, 0, 'ctx');
+    render(<PlayerBar />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(usePlayer.getState().error).toBeNull();
+    expect(usePlayer.getState().isPlaying).toBe(true);
+  });
+
+  it('reloads the same track source after queue clear and Undo restore', () => {
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    usePlayer.getState().playQueue(queue, 0, 'ctx');
+    const { container } = render(<PlayerBar />);
+    const audio = container.querySelector('audio');
+    if (!audio) throw new Error('audio element missing');
+    expect(audio.getAttribute('src')).toBeTruthy();
+    const snapshot = usePlayer.getState().snapshotQueue();
+
+    act(() => usePlayer.getState().clearQueue());
+    expect(audio.getAttribute('src')).toBeNull();
+
+    act(() => usePlayer.getState().restoreQueue(snapshot));
+    expect(audio.getAttribute('src')).toBeTruthy();
+    expect(audio.dataset.trackId).toBe('a');
+  });
+
+  it('still surfaces a real play failure as playback_failed', async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    play.mockRejectedValueOnce(new Error('decode failed'));
+    usePlayer.getState().playQueue(queue, 0, 'ctx');
+    render(<PlayerBar />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(usePlayer.getState().error).toBe('playback_failed');
+    expect(usePlayer.getState().isPlaying).toBe(false);
   });
 });

@@ -312,3 +312,86 @@ describe('ArtistPage enrichment gating', () => {
     }
   });
 });
+
+describe('ArtistPage complete queues and pagination', () => {
+  it('Play artist queues every cursor page instead of the first feed page', async () => {
+    const pageOne = [track('artist-1'), track('artist-2')];
+    const pageTwo = [track('artist-3')];
+    artistImpl = async () => ({ ...artistFixture, trackCount: 3 });
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/recommendations/radio')) return { items: [] };
+      if (path === '/artists/artist-1') return artistImpl();
+      if (path.startsWith('/albums')) return { items: [albumFixture], nextCursor: null, total: 1 };
+      if (path.startsWith('/tracks')) {
+        if (path.includes('limit=100')) return { items: [track('feed-1')], nextCursor: null, total: 1 };
+        if (path.includes('cursor=artist-next')) return { items: pageTwo, nextCursor: null, total: 3 };
+        return { items: pageOne, nextCursor: 'artist-next', total: 3 };
+      }
+      throw new Error(`unexpected path ${path}`);
+    });
+    renderArtist(false);
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play artist' }));
+
+    await waitFor(() =>
+      expect(usePlayer.getState().queue.map((item) => item.id)).toEqual([
+        'artist-1',
+        'artist-2',
+        'artist-3',
+      ]),
+    );
+    const calls = api.get.mock.calls.map(([path]) => String(path));
+    expect(calls.some((path) => path.includes('artistId=artist-1') && path.includes('limit=200') && path.includes('sort=-playCount'))).toBe(true);
+    expect(calls.some((path) => path.includes('cursor=artist-next'))).toBe(true);
+  });
+
+  it('Add to queue appends all artist pages', async () => {
+    const pageOne = [track('artist-1')];
+    const pageTwo = [track('artist-2')];
+    artistImpl = async () => ({ ...artistFixture, trackCount: 2 });
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/recommendations/radio')) return { items: [] };
+      if (path === '/artists/artist-1') return artistImpl();
+      if (path.startsWith('/albums')) return { items: [albumFixture], nextCursor: null, total: 1 };
+      if (path.startsWith('/tracks')) {
+        if (path.includes('limit=100')) return { items: [track('feed-1')], nextCursor: null, total: 1 };
+        if (path.includes('cursor=artist-next')) return { items: pageTwo, nextCursor: null, total: 2 };
+        return { items: pageOne, nextCursor: 'artist-next', total: 2 };
+      }
+      throw new Error(`unexpected path ${path}`);
+    });
+    renderArtist(false);
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }));
+
+    await waitFor(() =>
+      expect(usePlayer.getState().queue.map((item) => item.id)).toEqual(['artist-1', 'artist-2']),
+    );
+  });
+
+  it('Load more reaches albums past the first page', async () => {
+    const firstAlbum = { ...albumFixture, id: 'album-1', title: 'First Album' };
+    const secondAlbum = { ...albumFixture, id: 'album-2', title: 'Second Album' };
+    api.get.mockImplementation(async (path: string) => {
+      if (path === '/artists/artist-1') return artistFixture;
+      if (path.startsWith('/recommendations/radio')) return { items: [] };
+      if (path.startsWith('/albums')) {
+        if (path.includes('cursor=album-next')) {
+          return { items: [secondAlbum], nextCursor: null, total: 2 };
+        }
+        return { items: [firstAlbum], nextCursor: 'album-next', total: 2 };
+      }
+      if (path.startsWith('/tracks')) return { items: [track('t-1')], nextCursor: null, total: 1 };
+      throw new Error(`unexpected path ${path}`);
+    });
+    renderArtist(false);
+    expect(await screen.findByText('First Album')).toBeTruthy();
+    expect(screen.queryByText('Second Album')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    expect(await screen.findByText('Second Album')).toBeTruthy();
+  });
+});

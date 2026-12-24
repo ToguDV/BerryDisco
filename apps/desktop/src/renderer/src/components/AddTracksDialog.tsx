@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import type { Track } from '@berrydisco/contracts';
 import { get, newIdempotencyKey, request, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
+import { invalidatePlaylistQueries } from '../lib/query-invalidation';
 import { Artwork } from './Artwork';
 import { Button, EmptyState, ErrorBanner, Modal, SkeletonRows } from './ui';
 import { useUi } from '../store/ui';
@@ -67,9 +68,7 @@ export function AddTracksDialog({
         { trackIds: [...selected] },
         { idempotencyKey: newIdempotencyKey() },
       );
-      void queryClient.invalidateQueries({ queryKey: ['playlist-items', playlistId] });
-      void queryClient.invalidateQueries({ queryKey: ['playlist', playlistId] });
-      void queryClient.invalidateQueries({ queryKey: ['playlists'] });
+      invalidatePlaylistQueries(queryClient, playlistId);
       showToast('Tracks added');
       onClose();
     } catch (addError) {

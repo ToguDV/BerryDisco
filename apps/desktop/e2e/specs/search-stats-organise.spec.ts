@@ -114,7 +114,7 @@ test('radio: the album page starts radio from the album seed', async () => {
     const queuePanel = page.getByRole('region', { name: 'Queue' });
     await expect(queuePanel).toContainText(state.seeded!.trackTitle);
     await expect(queuePanel).toContainText(/Similar tracks|Because you play|Rediscover|From your library/);
-    await queuePanel.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Collapse' }).click();
     await expectAccessible(page, 'album radio');
   } finally {
     await launched.close();
@@ -146,7 +146,7 @@ test('radio: the artist page starts radio from the artist seed', async () => {
     const queuePanel = page.getByRole('region', { name: 'Queue' });
     await expect(queuePanel).toContainText(state.seeded!.trackTitle);
     await expect(queuePanel).toContainText(/Similar tracks|Because you play|Rediscover|From your library/);
-    await queuePanel.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Collapse' }).click();
     await expectAccessible(page, 'artist radio');
   } finally {
     await launched.close();

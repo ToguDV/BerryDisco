@@ -111,11 +111,12 @@ describe('useRadio', () => {
     expect(usePlayer.getState().contextLabel).toBe('Selected Album');
   });
 
-  it('queues nothing and does not fire onStarted for an empty list', async () => {
+  it('queues nothing, reports onEmpty and does not fire onStarted for an empty list', async () => {
     api.get.mockResolvedValue({ items: [] });
     const onStarted = vi.fn();
+    const onEmpty = vi.fn();
     const { result } = renderHook(
-      () => useRadio({ type: 'track', id: 't-1' }, 'Radio', { onStarted }),
+      () => useRadio({ type: 'track', id: 't-1' }, 'Radio', { onStarted, onEmpty }),
       { wrapper },
     );
 
@@ -125,6 +126,7 @@ describe('useRadio', () => {
 
     expect(usePlayer.getState().queue).toEqual([]);
     expect(onStarted).not.toHaveBeenCalled();
+    expect(onEmpty).toHaveBeenCalledOnce();
   });
 
   it('maps a failed request through onError and queues nothing', async () => {

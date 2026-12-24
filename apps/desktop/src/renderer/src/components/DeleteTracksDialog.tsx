@@ -9,6 +9,8 @@ export interface DeleteTracksDialogProps {
   /** Set for a single row; a batch names the count only, which is the whole copy budget. */
   trackTitle?: string;
   onClose: () => void;
+  /** Called only after a successful delete, never on Cancel/Escape. */
+  onDeleted?: () => void;
 }
 
 /**
@@ -23,6 +25,7 @@ export function DeleteTracksDialog({
   trackIds,
   trackTitle,
   onClose,
+  onDeleted,
 }: DeleteTracksDialogProps): ReactNode {
   const [deleteFiles, setDeleteFiles] = useState(true);
   const [typed, setTyped] = useState('');
@@ -58,7 +61,12 @@ export function DeleteTracksDialog({
             onClick={() =>
               mutation.mutate(
                 { trackIds, deleteFiles },
-                { onSuccess: () => onClose() },
+                {
+                  onSuccess: () => {
+                    onDeleted?.();
+                    onClose();
+                  },
+                },
               )
             }
           >

@@ -31,6 +31,20 @@ export function isSettled(row: UploadRow): boolean {
   return SETTLED.has(row.status);
 }
 
+/** Terminal rows `Clear finished` actually removes (the engine also clears failed rows). */
+const CLEARABLE: ReadonlySet<UploadRow['status']> = new Set<UploadRow['status']>([
+  'done',
+  'failed',
+  'duplicate',
+  'cancelled',
+]);
+
+export function finishedCount(rows: readonly UploadRow[]): number {
+  let count = 0;
+  for (const row of rows) if (CLEARABLE.has(row.status)) count += 1;
+  return count;
+}
+
 /** Epoch ms the row settled at, or `null` while it is still moving. */
 function settledAt(row: UploadRow): number | null {
   if (!SETTLED.has(row.status)) return null;

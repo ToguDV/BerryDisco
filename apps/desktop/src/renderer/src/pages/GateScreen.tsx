@@ -30,27 +30,44 @@ export function GateScreen(): ReactNode {
   const [password, setPassword] = useState(dev?.password ?? '');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const inFlight = useRef<{ key: string; promise: Promise<ConnectResult | null> } | null>(null);
+  const checkSeq = useRef(0);
 
-  const verify = async (value: string): Promise<ConnectResult | null> => {
+  const verify = (value: string): Promise<ConnectResult | null> => {
     const trimmed = value.trim();
-    if (!trimmed) return null;
+    if (!trimmed) return Promise.resolve(null);
+    if (inFlight.current?.key === trimmed) return inFlight.current.promise;
+    const seq = ++checkSeq.current;
     setCheck({ kind: 'checking' });
-    const result = await window.berry.session.connect({ serverUrl: trimmed });
-    if (!result.ok) {
-      setCheck({ kind: 'error', message: errorMessage(result.error.code) });
-      return null;
-    }
-    setServerUrl(result.value.serverUrl);
-    setCheck({ kind: 'ok', result: result.value });
-    return result.value;
+    const promise = (async (): Promise<ConnectResult | null> => {
+      const result = await window.berry.session.connect({ serverUrl: trimmed });
+      if (seq !== checkSeq.current) return result.ok ? result.value : null;
+      if (!result.ok) {
+        setCheck({ kind: 'error', message: errorMessage(result.error.code) });
+        return null;
+      }
+      setServerUrl(result.value.serverUrl);
+      setCheck({ kind: 'ok', result: result.value });
+      return result.value;
+    })().finally(() => {
+      if (inFlight.current?.key === trimmed) inFlight.current = null;
+    });
+    inFlight.current = { key: trimmed, promise };
+    return promise;
   };
 
   const onConnect = async (): Promise<void> => {
-    const verified = await verify(serverUrl);
-    if (!verified) return;
-    setStep('credentials');
-    setPassword('');
-    setLoginError(null);
+    setConnecting(true);
+    try {
+      const verified = await verify(serverUrl);
+      if (!verified) return;
+      setStep('credentials');
+      setPassword('');
+      setLoginError(null);
+    } finally {
+      setConnecting(false);
+    }
   };
 
   /**
@@ -74,8 +91,13 @@ export function GateScreen(): ReactNode {
       setLoginError(errorMessage(result.error.code));
       return;
     }
-    queryClient.clear();
+    // Keep the session query in the cache and set it directly: clearing the cache first
+    // removes the active observer's query and lets its `session.get()` refetch race the
+    // login result (the browser then stayed on Sign in when the mock/get answered unsigned).
     queryClient.setQueryData(['session'], result.value);
+    queryClient.removeQueries({
+      predicate: (candidate) => candidate.queryKey[0] !== 'session',
+    });
   };
 
   const onLogin = async (): Promise<void> => {
@@ -125,6 +147,9 @@ export function GateScreen(): ReactNode {
               void onConnect();
             }}
           >
+            <span className="eyebrow-sm gate-eyebrow">
+              <span className="num">SERVER</span>
+            </span>
             <h1 className="t-title-lg">Connect</h1>
             <Field label="Server">
               <input
@@ -154,7 +179,7 @@ export function GateScreen(): ReactNode {
               <div className="status-line is-error" role="alert">
                 <AlertTriangle className="icon-sm" aria-hidden />
                 <span>{check.message}</span>
-                <button type="button" className="link-button" onClick={() => void onConnect()}>
+                <button type="button" className="link-button" onClick={() => void verify(serverUrl)}>
                   Test again
                 </button>
               </div>
@@ -165,7 +190,7 @@ export function GateScreen(): ReactNode {
                 Unencrypted connection
               </p>
             ) : null}
-            <Button type="submit" variant="primary" loading={check.kind === 'checking'}>
+            <Button type="submit" variant="primary" loading={connecting}>
               Connect
             </Button>
           </form>
@@ -177,6 +202,9 @@ export function GateScreen(): ReactNode {
               void onLogin();
             }}
           >
+            <span className="eyebrow-sm gate-eyebrow">
+              <span className="num">ACCOUNT</span>
+            </span>
             <h1 className="t-title-lg">Sign in</h1>
             <div className="server-summary">
               <span className="server-summary-host">{hostOf(serverUrl)}</span>

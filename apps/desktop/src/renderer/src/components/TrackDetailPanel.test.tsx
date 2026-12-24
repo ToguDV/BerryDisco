@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerInfo, SessionState, Track } from '@berrydisco/contracts';
 
@@ -75,12 +75,15 @@ function track(): Track {
   };
 }
 
-function serverInfo(enrichment: boolean): ServerInfo {
+function serverInfo(enrichment: boolean, tagWrite = false): ServerInfo {
   return {
     name: 'BerryDisco',
     version: '0.1.1',
     apiVersion: 'v1',
-    capabilities: enrichment ? ['enrichment.musicbrainz'] : [],
+    capabilities: [
+      ...(enrichment ? ['enrichment.musicbrainz'] : []),
+      ...(tagWrite ? ['library.patch.tag-writeback'] : []),
+    ],
     limits: { maxUploadBytes: 1, allowedCodecs: [], maxTrackDurationSec: 1 },
     features: {
       uploadResume: true,
@@ -99,12 +102,12 @@ function serverInfo(enrichment: boolean): ServerInfo {
   } as ServerInfo;
 }
 
-function renderPanel(enrichment: boolean) {
+function renderPanel(enrichment: boolean, tagWrite = false) {
   sessionHolder.current = {
     signedIn: true,
     serverUrl: 'http://localhost:4310',
     user: null,
-    serverInfo: serverInfo(enrichment),
+    serverInfo: serverInfo(enrichment, tagWrite),
     deviceId: 'device-1',
     encryptionAvailable: true,
     mediaBaseUrl: null,
@@ -125,6 +128,7 @@ let trackImpl: () => Promise<unknown>;
 beforeEach(() => {
   api.get.mockReset();
   api.request.mockReset();
+  useUi.getState().dismissToast();
   trackImpl = async () => track();
   api.get.mockImplementation(async (path: string) => {
     if (path === '/tracks/track-1') return trackImpl();
@@ -199,5 +203,231 @@ describe('TrackDetailPanel enrichment polling', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('TrackDetailPanel tag write-back', () => {
+  it('keeps the panel open while pending and closes with Track saved once written', async () => {
+    let getCalls = 0;
+    api.get.mockImplementation(async (path: string) => {
+      if (path === '/tracks/track-1') {
+        getCalls += 1;
+        if (getCalls === 1) return track();
+        if (getCalls === 2) return { ...track(), title: 'Xtal Edited', tagWriteStatus: 'pending' };
+        return { ...track(), title: 'Xtal Edited', tagWriteStatus: 'written' };
+      }
+      if (path.startsWith('/genres')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/playlists')) return { items: [], nextCursor: null, total: 0 };
+      throw new Error(`unexpected path ${path}`);
+    });
+    api.request.mockResolvedValue({
+      ...track(),
+      title: 'Xtal Edited',
+      tagWriteStatus: 'pending',
+    });
+    renderPanel(false, true);
+    await screen.findByRole('button', { name: 'Save changes' });
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Xtal Edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('PATCH', '/tracks/track-1', {
+        title: 'Xtal Edited',
+      }),
+    );
+    expect(await screen.findByText('Saving tags to the file…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+    expect(useUi.getState().toast?.message).toBeUndefined();
+
+    await waitFor(() => expect(useUi.getState().toast?.message).toBe('Track saved'), {
+      timeout: 3_000,
+    });
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(getCalls).toBeGreaterThanOrEqual(3);
+  });
+
+  it('shows a failed file write with Retry instead of claiming the file was written', async () => {
+    let getCalls = 0;
+    api.get.mockImplementation(async (path: string) => {
+      if (path === '/tracks/track-1') {
+        getCalls += 1;
+        if (getCalls === 1) return track();
+        return {
+          ...track(),
+          title: 'Xtal Edited',
+          tagWriteStatus: 'failed',
+          tagWriteError: 'read_only',
+        };
+      }
+      if (path.startsWith('/genres')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/playlists')) return { items: [], nextCursor: null, total: 0 };
+      throw new Error(`unexpected path ${path}`);
+    });
+    api.request.mockResolvedValueOnce({
+      ...track(),
+      title: 'Xtal Edited',
+      tagWriteStatus: 'pending',
+    });
+    renderPanel(false, true);
+    await screen.findByRole('button', { name: 'Save changes' });
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Xtal Edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText(
+        'Saved to your library, but the file was not updated: the file is read-only.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+    expect(useUi.getState().toast?.message).toBeUndefined();
+
+    api.request.mockResolvedValueOnce({
+      ...track(),
+      title: 'Xtal Edited',
+      tagWriteStatus: 'pending',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2));
+    expect(api.request.mock.calls[1]).toEqual([
+      'PATCH',
+      '/tracks/track-1',
+      { title: 'Xtal Edited' },
+    ]);
+  });
+
+  it('explains an unsupported container instead of closing with Track saved', async () => {
+    api.request.mockResolvedValue({
+      ...track(),
+      title: 'Xtal Edited',
+      tagWriteStatus: 'unsupported',
+      tagWriteError: 'unsupported_container',
+    });
+    renderPanel(false, true);
+    await screen.findByRole('button', { name: 'Save changes' });
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Xtal Edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText(
+        'Saved to your library only: this container cannot be tagged in place. This edit will not survive a rescan.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(useUi.getState().toast?.message).toBeUndefined();
+  });
+
+  it('times out waiting for the file write with an honest message, stops polling and resumes on Retry', async () => {
+    vi.useFakeTimers();
+    try {
+      let written = false;
+      let trackGets = 0;
+      api.get.mockImplementation(async (path: string) => {
+        if (path === '/tracks/track-1') {
+          trackGets += 1;
+          if (trackGets === 1) return track();
+          return {
+            ...track(),
+            title: 'Xtal Edited',
+            tagWriteStatus: written ? 'written' : 'pending',
+          };
+        }
+        if (path.startsWith('/genres')) return { items: [], nextCursor: null, total: 0 };
+        if (path.startsWith('/playlists')) return { items: [], nextCursor: null, total: 0 };
+        throw new Error(`unexpected path ${path}`);
+      });
+      api.request.mockResolvedValue({
+        ...track(),
+        title: 'Xtal Edited',
+        tagWriteStatus: 'pending',
+      });
+      renderPanel(false, true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Xtal Edited' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('Saving tags to the file…')).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_500);
+      });
+      expect(screen.queryByText('Saving tags to the file…')).toBeNull();
+      expect(screen.getByText('Saving tags to the file timed out.')).toBeTruthy();
+      const callsAtTimeout = trackGets;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(trackGets).toBe(callsAtTimeout);
+
+      written = true;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(trackGets).toBeGreaterThan(callsAtTimeout);
+      expect(useUi.getState().toast?.message).toBe('Track saved');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is a modal dialog and closes on Escape even when focus is inside a text field', async () => {
+    renderPanel(false);
+    const dialog = await screen.findByRole('dialog', { name: 'Track details' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const album = await screen.findByLabelText('Album');
+    album.focus();
+    expect(document.activeElement).toBe(album);
+    fireEvent.keyDown(album, { key: 'Escape' });
+    await waitFor(() => expect(useUi.getState().panel).toBeNull());
+  });
+
+  it('keeps the track panel backdrop clickable while the dock background is inert', async () => {
+    sessionHolder.current = {
+      signedIn: true,
+      serverUrl: 'http://localhost:4310',
+      user: null,
+      serverInfo: serverInfo(false),
+      deviceId: 'device-1',
+      encryptionAvailable: true,
+      mediaBaseUrl: null,
+    };
+    useUi.getState().openTrack('track-1');
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <div className="player-dock">
+          <button type="button" className="dock-info">
+            Dock
+          </button>
+        </div>
+        <TrackDetailPanel />
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Track details' });
+    const scrim = document.querySelector<HTMLElement>('.overlay-scrim')!;
+    const dock = document.querySelector<HTMLElement>('.player-dock')!;
+    const trigger = document.querySelector<HTMLButtonElement>('.player-dock .dock-info')!;
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(dock.hasAttribute('inert')).toBe(true);
+    expect(dock.getAttribute('aria-hidden')).toBe('true');
+    expect(scrim.hasAttribute('inert')).toBe(false);
+    expect(scrim.getAttribute('aria-hidden')).toBeNull();
+
+    fireEvent.click(scrim);
+    await waitFor(() => expect(useUi.getState().panel).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    expect(dock.hasAttribute('inert')).toBe(false);
   });
 });
