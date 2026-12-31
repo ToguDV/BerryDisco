@@ -12,6 +12,7 @@ import { analyzeImportedTables, importUpload, scanLibrary, type WorkerContext } 
 import { organiseLibrary } from './organise.js';
 import { reapTagWrites, TAG_WRITE_REAP_INTERVAL_MS, writeTrackTags } from './tag-write.js';
 import { runDerivativeJob } from './transcode.js';
+import { advanceSoulseekDownload } from './soulseek.js';
 
 export interface ImportJobData {
   importId: string;
@@ -159,6 +160,29 @@ export async function registerQueues(
             },
             'enrichment.fetch',
           );
+        }
+      },
+    );
+  }
+
+  // Soulseek acquisition is opt-in (ADR-0031). The job is a kick; the two-second sweep in
+  // `server.ts`/`worker.ts` also advances every active row, so a lost job cannot strand a row.
+  if (ctx.config.soulseekEnabled) {
+    await boss.work<{ soulseekDownloadId?: string }>(
+      QUEUES.soulseekDownload,
+      { batchSize: 1 },
+      async (jobs) => {
+        for (const job of jobs) {
+          if (!job.data.soulseekDownloadId) continue;
+          logger.info(
+            {
+              jobId: job.id,
+              downloadId: job.data.soulseekDownloadId,
+              retryCount: job.retryCount,
+            },
+            'soulseek.download',
+          );
+          await advanceSoulseekDownload(ctx, job.data.soulseekDownloadId);
         }
       },
     );

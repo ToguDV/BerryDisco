@@ -281,6 +281,46 @@ one proxy sits in front and the API port is unreachable from anywhere else — w
 ships `true` for that reason. Set it to `false` if clients reach port 8080 directly; a direct
 client can otherwise choose its own rate-limit bucket by sending the header.
 
+### 3.1 Soulseek acquisition profile (opt-in, ADR-0031)
+
+Soulseek acquisition is off by default and adds a companion `slskd` service only when both the
+flag and the compose profile are enabled. It requires a Soulseek account and about 512 MB of RAM
+for the companion; hosts without that headroom leave it off.
+
+```bash
+cd deploy
+# .env: SOULSEEK_ENABLED=true, SOULSEEK_BASE_URL=http://slskd:5030,
+#       SOULSEEK_API_KEY=$(openssl rand -hex 24), SLSKD_SLSK_USERNAME=..., SLSKD_SLSK_PASSWORD=...
+mkdir -p data/soulseek/slskd data/soulseek/downloads data/soulseek/incomplete
+sudo chown -R "${PUID:-1000}:${PGID:-1000}" data/soulseek
+docker compose --profile soulseek up -d
+# with TLS too: docker compose --profile tls --profile soulseek up -d
+```
+
+- The bundled `slskd` service runs headless on the internal compose network only: **no ports are
+  published**, **no directories are shared** (download-only), it is non-root/read-only with
+  `no-new-privileges` and `cap_drop: ALL`, and it never mounts `data/library`. Only
+  `data/soulseek/downloads` is shared with the worker, which moves each completed file out into
+  `data/soulseek/staged` before validation.
+- `SOULSEEK_API_KEY` authenticates BerryDisco to slskd's REST API (`X-API-Key`) and is passed to
+  the bundled container as `SLSKD_API_KEY`; keep it 16–255 characters and never reuse a
+  placeholder. The server refuses to boot with `SOULSEEK_ENABLED=true` and a missing/placeholder
+  key or base URL.
+- Incoming peer connections use slskd's default listen port `50300/tcp` inside the container. It
+  is not published by default; if peers in queue are slow you may publish it deliberately
+  (`ports: ["50300:50300/tcp"]`) knowing it is an unauthenticated P2P port on the host.
+- `data/soulseek` is disposable (slskd config/transfer SQLite, completed/incomplete files and
+  staging) and is **not** part of the backup: only `data/library` is snapshotted (§9). Losing it
+  loses in-flight downloads, not the library. `library.gc` and the Soulseek sweep clean staged
+  files; unanswered confirmation records expire after 48 h.
+- **External slskd:** set `SOULSEEK_BASE_URL` to the external URL and `SOULSEEK_API_KEY` to its API
+  key, and make its completed-downloads directory visible to the worker at
+  `SOULSEEK_DOWNLOADS_DIR` (default `${DATA_DIR}/soulseek/downloads`). The worker must have filesystem
+  access to that directory; slskd does not need to see BerryDisco's library.
+- Turning it off: set `SOULSEEK_ENABLED=false` and remove the `soulseek` profile (or stop it with
+  `docker compose --profile soulseek down`); the routes go back to 404, the client hides the
+  section and no queue or sweep runs. In-flight `soulseek_downloads` rows stay in Postgres.
+
 ## 4. TLS with Caddy (`--profile tls`)
 
 Two variables drive it, both in `.env`:
@@ -449,7 +489,9 @@ imports can spawn ffmpeg concurrently, each capped by `MEDIA_THREADS` threads an
 on an x86 NAS for small MP3s, 4–10 s for a 700 MB FLAC — predate decode validation and need
 re-measuring on the reference host. Transcoded formats (M4) cost about one core per concurrent job,
 once per track — a cache write, not a per-play cost ([ADR-0005](../adr/0005-audio-storage-and-streaming.md)).
-The image bundles `ffmpeg` (~90 MB); `media.derivative` stays single-flight (`batchSize: 1`,
+Enabling Soulseek acquisition adds the opt-in `slskd` companion (ADR-0031), budgeted at 512 MB
+and one CPU on top of the figures above; it is off by default. The image bundles `ffmpeg` (~90
+MB); `media.derivative` stays single-flight (`batchSize: 1`,
 [ADR-0021](../adr/0021-transcode-cache.md)) so at most one derivative encode runs beside the
 imports and decode validations, each process bounded by `MEDIA_THREADS`. Size
 `TRANSCODE_CACHE_MAX_MB` against the free space of the data volume, not against the library.

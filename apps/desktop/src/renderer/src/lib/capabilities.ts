@@ -48,3 +48,8 @@ export function canEnrichMetadata(info: CapabilitySource | null | undefined): bo
     hasServerFeature(info, 'externalEnrichment')
   );
 }
+
+/** Opt-in Soulseek acquisition surface: `soulseek` capability and `features.soulseek`. */
+export function canUseSoulseek(info: CapabilitySource | null | undefined): boolean {
+  return hasServerCapability(info, 'soulseek') && hasServerFeature(info, 'soulseek');
+}

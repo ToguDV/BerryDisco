@@ -3,6 +3,10 @@
 - **Status:** Accepted
 - **Date:** 2026-12-05
 - **Affects:** `packages/db`, `apps/api`, `apps/worker`, `deploy/`
+- **Amended by:** [0031](0031-soulseek-acquisition.md) (2026-12-31) — the opt-in Soulseek
+  acquisition companion (slskd) keeps its own transfer/config SQLite file under
+  `data/soulseek/slskd`, treated as a disposable cache; all product state (download records,
+  uploads, imports, library) stays in Postgres.
 
 ## Context
 

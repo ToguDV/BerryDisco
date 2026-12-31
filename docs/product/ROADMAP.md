@@ -371,6 +371,16 @@ validation and silent FLAC repair shipped the same day
 
 **Not in M4:** collaborative filtering across users (impossible with one user), a hosted
 recommendation service, any model that cannot run on a Pi 5 within a nightly budget.
+**Owner-requested post-M4 slice shipped 2026-12-31: Soulseek acquisition (opt-in).**
+[ADR-0031](../adr/0031-soulseek-acquisition.md) adds server-side search and downloads through an
+operator-run slskd companion (`SOULSEEK_ENABLED=false` by default, bundled `soulseek` compose
+profile or external, no shares, no published ports): async search polling with normalised
+results, a durable `soulseek_downloads` queue with progress/cancel/retry, validation through the
+existing import pipeline and a non-blocking suspected-lossy confirmation before indexing. The
+desktop Adds a capability-gated Downloads page (`soulseek` + `features.soulseek`). Tests cover the
+flow against an injected fake companion; live-network verification is the owner-only row in
+PRODUCT_SPEC §6.1 / TESTING §11.1.
+
 
 ## 3. Why this order
 

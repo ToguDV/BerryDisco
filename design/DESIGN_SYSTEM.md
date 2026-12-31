@@ -914,6 +914,27 @@ has no Retry); never add a second sentence. Motion: enter/exit transform + opaci
 `duration.slow` total, disabled under reduced motion. No new endpoint; uploads/resume stay in the
 main process (ADR-0017).
 
+### 7.22 Downloads page (Soulseek, ADR-0031)
+
+Capability-gated screen (never rendered without `soulseek` and `features.soulseek`). Header and
+search reuse §7.2: `.search-big` holds the search input, a leading search glyph and a `sm` primary
+`Search` button as the row's only action. Results sit in a plain surface table
+(`surface.default`, 1 px `border.subtle`, `radius.lg`, no glass on rows): file name over muted
+folder (`body-sm` + `numeric-xs`, ellipsis), format and `Lossless` chips (§7.7), numeric columns
+(`numeric-sm`), peer name plus a neutral availability chip (`Free slot` uses `aqua`). The action
+column is a `sm` primary `Download` button with an accessible name naming the file; while that
+result has an active download the button is replaced by a neutral status pill (`Queued`,
+`Downloading`, `Checking`, `Importing`).
+
+The queue is a vertical list of surface rows (`download-row`), each with file name, a status pill
+(`accent` active, `gold` awaiting confirmation, `aqua` succeeded, danger-soft failed), a
+`numeric-xs` meta line (`FORMAT · size · peer · bitrate`), a determinate progress bar using the
+upload progress tokens (§7.8) while active, the advisory warning line in `accent.gold.400` with
+`Add anyway` (primary) and `Discard` (ghost), a one-line failure in `semantic.danger` with `Retry`,
+or the success line (`Added to library` / `Already in library`) with `Open track`. Empty states
+and banners reuse §7.12 and the error banner; no helper sentence is added. All colours, spacing,
+radii, type and motion come from existing tokens; no token was added.
+
 ---
 
 ## 8. Token mapping

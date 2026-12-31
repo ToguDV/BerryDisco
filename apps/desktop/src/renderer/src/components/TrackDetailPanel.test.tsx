@@ -100,6 +100,7 @@ function serverInfo(enrichment: boolean, tagWrite = false): ServerInfo {
       externalEnrichment: enrichment,
       recommendations: false,
       totp: false,
+      soulseek: false,
     },
   } as ServerInfo;
 }

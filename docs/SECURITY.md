@@ -53,6 +53,7 @@ Invariants, each asserted by a test in [TESTING §4](qa/TESTING.md):
 | Device/session inventory | integrity high | Required to revoke a lost installation |
 | Server availability | availability high | One legitimate client, always the owner |
 | Backups (`pg_dump` + restic) | confidentiality **critical** | Aggregate of everything above; highest-value artefact |
+| `data/soulseek/**` | integrity low, availability medium | Disposable companion state and download staging; never authoritative, excluded from backups (ADR-0031) |
 
 ### 2.2 Adversaries, by likelihood
 
@@ -115,6 +116,7 @@ flowchart LR
 | B3 api/worker ↔ postgres | SQL | **trusted** | Port never published, `internal: true` network |
 | B4 api/worker ↔ volume | `fs` syscalls | trusted code, **untrusted content** | §6.1, `O_NOFOLLOW`, no shell |
 | B5 api/worker ↔ third parties | outbound HTTPS | **untrusted response** | Host allow-list, public-IP guard, rate limit, cache/attempt policy (§6.6) |
+| B6 api/worker ↔ slskd companion (opt-in) | HTTP REST on the internal network or an operator URL | **trusted transport, untrusted remote content** | API key, operator-configured URL (never user input), no redirects, response size cap; downloaded bytes stay untrusted and pass §6.5 validation (§6.7) |
 
 B4 is the boundary usually assumed safe and is not: paths and bytes are different trust domains,
 and both are attacker-influenced. B5 (API to third-party APIs) is left out of the diagram to
@@ -159,6 +161,10 @@ keep it readable; it is drawn in words in §6.6.
 | 31 | Container | Escape via capabilities or a socket mount | E | `user: 10001`, `cap_drop: ALL`, `no-new-privileges`, read-only rootfs + `tmpfs /tmp`, no socket | §9 |
 | 32 | Desktop | Renderer loads remote content and reaches `node` | E | `setWindowOpenHandler` deny, navigation allow-list, `will-attach-webview` blocked, CSP, `sandbox` | §4.1 |
 | 33 | Desktop | Token exfiltration by injected script | I | Refresh token in main only; renderer holds a 15-min access token in a module variable | §4.1 |
+| 34 | Soulseek | Remote peer name/path escapes the staging directory | T/E | Remote names are sanitised for display only; the worker stages under a server-chosen download id, checks containment and validates the file through the import pipeline | `packages/soulseek/src/normalize.ts`, `apps/worker/src/soulseek.ts` |
+| 35 | Soulseek | Malicious downloaded audio reaches a parser or library | T/E | Same worker validation as uploads (magic bytes, metadata limits, hardened ffmpeg decode, FLAC repair, sha256 dedupe) before indexing | `apps/worker/src/soulseek.ts`, `apps/worker/src/audio-integrity.ts` |
+| 36 | Soulseek | API key or companion URL leaks into logs or follows a redirect | I | API key only in the `X-API-Key` header; client refuses redirects, caps responses and never echoes URL/key/body in errors; config rejects credential-bearing URLs | `packages/soulseek/src/client.ts`, `packages/config/src/index.ts` |
+| 37 | Soulseek | Disabled deployment exposes acquisition routes or a companion is exposed | S/E | Off by default; disabled routes answer 404 before quota; bundled slskd is a profile with no published ports, no shared directories and non-root/read-only hardening | `apps/api/src/routes/soulseek.ts`, `deploy/docker-compose.yml` |
 
 Repudiation is deliberately thin: with one user, "who" is not a research problem. "When" is, which
 the append-only `play_events` table and `auth.*` log events answer.
@@ -327,6 +333,8 @@ one place to look, and the contract wins if the two drift.
 | `GET /library/organise/plan` | 30 | 1 min | account | planning is a full-library read per call |
 | `POST /library/organise/apply` | 6 | 1 min | account | a retry loop queueing sweeps of the same library |
 | `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account | outbound MusicBrainz lookups (also serialized at 1 req/s) |
+| `POST /soulseek/searches` | 30 | 1 min | account | Soulseek network search churn (disabled returns 404 before this bucket) |
+| `POST /soulseek/downloads` | 60 | 1 min | account | download queue churn; active records are additionally capped at 10 |
 
 The three enrich routes share one 10/min per-account bucket; with `ENABLE_ENRICHMENT=false` the
 flag is checked before that bucket, so every call answers 404 `not_found` with
@@ -594,7 +602,7 @@ no exceptions:
 
 ### 6.6 Outbound requests
 
-The server's only outbound HTTP is metadata enrichment: MusicBrainz lookups (ADR-0024), the
+The server's outbound HTTPS is metadata enrichment: MusicBrainz lookups (ADR-0024), the
 Wikipedia/Wikidata biography and Wikimedia thumbnail (ADR-0028), and the Deezer fallback — facts,
 artist photos, album covers and popularity — with English and Spanish Wikipedia search when
 MusicBrainz has no match or is unavailable (ADR-0029). It is enabled by default per ADR-0026 and
@@ -718,6 +726,37 @@ files) and GC attempt cleanup with a fake enricher and no network.
 `LIBRARY_SCAN_ROOTS` needs no such machinery because those are **paths, never URLs**: absolute,
 existing, under a mounted volume, not `/`, `/proc`, `/sys`, `/dev`, and not a parent of the
 database directory. A bad root is a fatal config error at boot.
+
+### 6.7 Soulseek companion (opt-in, ADR-0031)
+
+Soulseek acquisition is off by default. With `SOULSEEK_ENABLED=true` the server requires an
+operator-configured `SOULSEEK_BASE_URL` (http/https, no embedded credentials) and a non-placeholder
+`SOULSEEK_API_KEY` of 16–255 characters; the key is sent only as the `X-API-Key` request header and
+never logged. The URL is configuration, not request input, so the client is not an SSRF surface
+for users; it still refuses redirects (`redirect: 'error'`), applies a 15 s timeout and an 8 MiB
+response cap, and maps network/HTTP/parse failures to `SoulseekUnavailableError` with a fixed
+message that echoes neither the URL, the key nor the upstream body. The bundled compose service
+runs with the same non-root/read-only/no-new-privileges hardening as the rest of the stack, on the
+internal `app` network only, publishes **no ports**, mounts **no share directories** and sets a
+private API key; `data/library` is never mounted into it. `data/soulseek` — slskd's config/transfer
+SQLite file, completed/incomplete transfers and the worker's staging tree — is disposable and
+excluded from backups (ADR-0003 amendment).
+
+Search responses are untrusted peer input: `packages/soulseek/src/normalize.ts` filters by the
+server's allowed extensions and `MAX_UPLOAD_MB`, sanitises control characters from display names
+and folders, caps results at 200 and assigns deterministic ids. The client never sends a remote
+path: `POST /soulseek/downloads` accepts `(searchId, resultId)` and the server resolves the remote
+filename from the companion's stored search again. A worker stages completed bytes under
+`data/soulseek/staged/<downloadId>` (never `data/library`) and validates them through
+`detectAudio`, `preflightTrackLimits`, `ensureImportableAudio` and the hardened ffmpeg contract of
+§6.5, plus a short advisory spectral check (`apps/worker/src/lossy-detector.ts`) that uses the same
+spawn contract and only holds a download for user confirmation. Only validated bytes become a
+synthetic upload + `import.upload` job; the `soulseek_downloads` row is product state in Postgres,
+its staged bytes are removed on failure/cancel/expiry, and disabling the flag removes the
+capability, answers 404 `not_found` (`details.reason: soulseek_disabled`) before any rate-limit
+bucket, and leaves slskd unused. Tests: `packages/soulseek/src/*.test.ts`,
+`apps/api/test/integration/soulseek.test.ts`, `apps/worker/test/integration/soulseek.test.ts`,
+`apps/api/test/security/rate-limits.test.ts` and `deploy-artifacts.test.ts`.
 
 ## 7. HTTP surface hardening
 

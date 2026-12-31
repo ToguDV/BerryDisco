@@ -5,6 +5,9 @@ const bool = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
 
+const emptyToUndefined = (value: unknown): unknown =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
 /**
  * Decode cap in seconds for analysis (ADR-0012 amendment): the worker decodes at most this
  * many seconds, and the analysis window cannot exceed it — a window above the cap would
@@ -114,11 +117,31 @@ const envSchema = z.object({
       })
       .default(DEFAULT_ENRICHMENT_CONTACT),
   ),
+
+  // Soulseek acquisition through an operator-run slskd companion (ADR-0031). Off by default:
+  // the server advertises the `soulseek` capability and registers its routes/queue only when
+  // SOULSEEK_ENABLED=true. Never holds Soulseek credentials: those belong to slskd; this is
+  // slskd's base URL and optional API key. SOULSEEK_DOWNLOADS_DIR is the path the worker reads
+  // completed transfers from (default: ${DATA_DIR}/soulseek/downloads).
+  SOULSEEK_ENABLED: bool.prefault('false'),
+  SOULSEEK_BASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  SOULSEEK_API_KEY: z.preprocess(emptyToUndefined, z.string().min(16).max(255).optional()),
+  SOULSEEK_DOWNLOADS_DIR: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
 });
 
 export type RawEnv = z.infer<typeof envSchema>;
 
-export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS' | 'LIBRARY_SCAN_ROOTS'> {
+export interface AppConfig
+  extends Omit<
+    RawEnv,
+    | 'ALLOWED_CODECS'
+    | 'CORS_ORIGINS'
+    | 'LIBRARY_SCAN_ROOTS'
+    | 'SOULSEEK_ENABLED'
+    | 'SOULSEEK_BASE_URL'
+    | 'SOULSEEK_API_KEY'
+    | 'SOULSEEK_DOWNLOADS_DIR'
+  > {
   dataDir: string;
   allowedCodecs: string[];
   corsOrigins: string[];
@@ -135,6 +158,14 @@ export interface AppConfig extends Omit<RawEnv, 'ALLOWED_CODECS' | 'CORS_ORIGINS
   enableEnrichment: boolean;
   /** Contact string embedded in the MusicBrainz User-Agent; defaults to `DEFAULT_ENRICHMENT_CONTACT`. */
   enrichmentContact: string;
+  /** Whether the opt-in Soulseek acquisition surface (ADR-0031) is enabled. */
+  soulseekEnabled: boolean;
+  /** Base URL of the operator-run slskd companion; required when `soulseekEnabled` is true. */
+  soulseekBaseUrl?: string;
+  /** Optional slskd API key (`X-API-Key`); never logged. */
+  soulseekApiKey?: string;
+  /** Directory the worker reads slskd's completed downloads from (`SOULSEEK_DOWNLOADS_DIR`). */
+  soulseekDownloadsDir: string;
 }
 
 /**
@@ -203,6 +234,35 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('DATABASE_URL must be a postgres:// connection string');
   }
 
+  let soulseekBaseUrl: string | undefined;
+  if (raw.SOULSEEK_ENABLED) {
+    if (!raw.SOULSEEK_BASE_URL) {
+      throw new Error(
+        'SOULSEEK_ENABLED=true requires SOULSEEK_BASE_URL (for example http://slskd:5030, ADR-0031)',
+      );
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(raw.SOULSEEK_BASE_URL);
+    } catch {
+      throw new Error('SOULSEEK_BASE_URL must be a valid http:// or https:// URL');
+    }
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw new Error('SOULSEEK_BASE_URL must be a valid http:// or https:// URL');
+    }
+    if (parsedUrl.username || parsedUrl.password) {
+      throw new Error('SOULSEEK_BASE_URL must not contain credentials; use SOULSEEK_API_KEY');
+    }
+    soulseekBaseUrl = raw.SOULSEEK_BASE_URL.replace(/\/+$/, '');
+    if (!raw.SOULSEEK_API_KEY) {
+      throw new Error(
+        'SOULSEEK_ENABLED=true requires SOULSEEK_API_KEY (16-255 characters, shared with slskd)',
+      );
+    }
+    assertNotPlaceholder(raw.SOULSEEK_API_KEY, 'SOULSEEK_API_KEY');
+  }
+  const dataDir = resolve(raw.DATA_DIR);
+
   const allowedCodecs = raw.ALLOWED_CODECS.split(',')
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
@@ -210,7 +270,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return {
     ...raw,
-    dataDir: resolve(raw.DATA_DIR),
+    dataDir,
     allowedCodecs: effectiveAllowedCodecs(allowedCodecs, raw.TRANSCODE_ENABLED),
     corsOrigins: raw.CORS_ORIGINS.split(',')
       .map((value) => value.trim())
@@ -226,6 +286,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     isProduction: raw.NODE_ENV === 'production',
     enableEnrichment: raw.ENABLE_ENRICHMENT,
     enrichmentContact: raw.ENRICHMENT_CONTACT,
+    soulseekEnabled: raw.SOULSEEK_ENABLED,
+    ...(soulseekBaseUrl ? { soulseekBaseUrl } : {}),
+    ...(raw.SOULSEEK_API_KEY ? { soulseekApiKey: raw.SOULSEEK_API_KEY } : {}),
+    soulseekDownloadsDir: resolve(dataDir, raw.SOULSEEK_DOWNLOADS_DIR ?? 'soulseek/downloads'),
   };
 }
 
@@ -239,4 +303,14 @@ export function derivedDir(config: AppConfig): string {
 
 export function inboxDir(config: AppConfig): string {
   return resolve(config.dataDir, 'inbox');
+}
+
+/** Disposable companion tree for the optional Soulseek acquisition (ADR-0031). */
+export function soulseekDir(config: AppConfig): string {
+  return resolve(config.dataDir, 'soulseek');
+}
+
+/** Worker staging for a completed download before it becomes a synthetic upload. */
+export function soulseekStagingDir(config: AppConfig): string {
+  return resolve(soulseekDir(config), 'staged');
 }

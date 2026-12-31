@@ -34,6 +34,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { RateLimiter } from '../../src/lib/rate-limit.js';
+import type { SoulseekClient } from '@berrydisco/soulseek';
 import { call, createHarness, login, type Harness } from '../helpers.js';
 
 interface RefreshBody {
@@ -382,4 +383,102 @@ describe('tracks delete window', () => {
     expect(retryAfter).toBeGreaterThan(0);
     expect(retryAfter).toBeLessThanOrEqual(60);
   }, 120_000);
+});
+
+describe('soulseek search window (SECURITY §5.3: 30/min per account)', () => {
+  let h: Harness;
+  let token: string;
+  const fake: SoulseekClient = {
+    async startSearch(input) {
+      return { id: input.id, query: input.query, isComplete: false, responses: [] };
+    },
+    async getSearch() {
+      return null;
+    },
+    async enqueueDownload() {
+      return { enqueued: true, failures: [] };
+    },
+    async listDownloads() {
+      return [];
+    },
+    async cancelDownload() {
+      return undefined;
+    },
+  };
+
+  beforeAll(async () => {
+    h = await createHarness({
+      overrides: { soulseekEnabled: true, soulseekBaseUrl: 'http://slskd:5030' },
+      soulseek: fake,
+    });
+    token = (await login(h.baseUrl)).accessToken;
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 31st search of one account and leaves the download bucket alone', async () => {
+    for (let index = 1; index <= 30; index += 1) {
+      const response = await call(h.baseUrl, 'POST', '/soulseek/searches', {
+        token,
+        body: { query: `xtal ${index}` },
+      });
+      expect(response.status, `search ${index}`).toBe(202);
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'POST', '/soulseek/searches', {
+      token,
+      body: { query: 'xtal 31' },
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+});
+
+describe('soulseek download window (SECURITY §5.3: 60/min per account)', () => {
+  let h: Harness;
+  let token: string;
+  const fake: SoulseekClient = {
+    async startSearch(input) {
+      return { id: input.id, query: input.query, isComplete: false, responses: [] };
+    },
+    async getSearch() {
+      return null;
+    },
+    async enqueueDownload() {
+      return { enqueued: true, failures: [] };
+    },
+    async listDownloads() {
+      return [];
+    },
+    async cancelDownload() {
+      return undefined;
+    },
+  };
+
+  beforeAll(async () => {
+    h = await createHarness({
+      overrides: { soulseekEnabled: true, soulseekBaseUrl: 'http://slskd:5030' },
+      soulseek: fake,
+    });
+    token = (await login(h.baseUrl)).accessToken;
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('rate-limits the 61st download request of one account after spending the bucket', async () => {
+    const body = {
+      searchId: '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71',
+      resultId: '6f1c9a0b2d3e4f5061728394a5b6c7d8',
+    };
+    for (let index = 1; index <= 60; index += 1) {
+      const response = await call(h.baseUrl, 'POST', '/soulseek/downloads', { token, body });
+      expect(response.status, `download ${index}`).toBe(404);
+    }
+    const limited = await call<ErrorBody>(h.baseUrl, 'POST', '/soulseek/downloads', { token, body });
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('rate_limited');
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
 });

@@ -156,6 +156,18 @@ describe('docker-compose.yml', () => {
     expect(compose.services.api!.stop_grace_period).toBe('30s');
   });
 
+  it('keeps the opt-in slskd companion unpublished, hardened and share-free', () => {
+    const slskd = compose.services.slskd!;
+    expect(slskd.profiles).toEqual(['soulseek']);
+    expect(slskd.ports).toBeUndefined();
+    expect(slskd.security_opt).toContain('no-new-privileges:true');
+    expect(slskd.cap_drop).toContain('ALL');
+    expect(slskd.networks).toEqual(['app']);
+    expect(slskd.environment?.SLSKD_HEADLESS).toBe('true');
+    expect(slskd.environment?.SLSKD_SHARED_DIR).toBeUndefined();
+    expect(slskd.volumes?.some((volume) => volume.endsWith(':/downloads'))).toBe(true);
+  });
+
   it('gates Caddy behind a profile and gives it only the bind capability back', () => {
     const caddy = compose.services.caddy!;
     expect(caddy.profiles).toEqual(['tls']);

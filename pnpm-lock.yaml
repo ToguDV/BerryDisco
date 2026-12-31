@@ -128,6 +128,9 @@ importers:
       '@berrydisco/fs':
         specifier: workspace:*
         version: link:../../packages/fs
+      '@berrydisco/soulseek':
+        specifier: workspace:*
+        version: link:../../packages/soulseek
       '@fastify/cors':
         specifier: ^11.2.0
         version: 11.4.3
@@ -246,6 +249,9 @@ importers:
       '@berrydisco/fs':
         specifier: workspace:*
         version: link:../../packages/fs
+      '@berrydisco/soulseek':
+        specifier: workspace:*
+        version: link:../../packages/soulseek
       dotenv:
         specifier: ^17.2.2
         version: 17.4.2
@@ -327,6 +333,18 @@ importers:
   packages/fs: {}
 
   packages/redact: {}
+
+  packages/soulseek:
+    dependencies:
+      '@berrydisco/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@berrydisco/db':
+        specifier: workspace:*
+        version: link:../db
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/test-utils:
     dependencies:

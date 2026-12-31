@@ -9,6 +9,9 @@ import {
   type ErrorCode,
   playlistCreateSchema,
   smartRulesSchema,
+  soulseekDownloadRequestSchema,
+  soulseekDownloadListQuerySchema,
+  soulseekSearchRequestSchema,
   trackQuerySchema,
   uploadCancelAllResultSchema,
   uploadRowSchema,
@@ -180,5 +183,27 @@ describe('genrePatchSchema bounds (openapi.yaml GenrePatch.name maxLength 120)',
   it('rejects a genre name the document forbids', () => {
     expect(() => genrePatchSchema.parse({ name: 'x'.repeat(121) })).toThrow();
     expect(genrePatchSchema.parse({ name: 'x'.repeat(120) }).name).toHaveLength(120);
+  });
+});
+
+describe('soulseek request schemas', () => {
+  it('trims the query and enforces the 1-200 character bound', () => {
+    expect(soulseekSearchRequestSchema.parse({ query: '  xtal  ' }).query).toBe('xtal');
+    expect(() => soulseekSearchRequestSchema.parse({ query: '   ' })).toThrow();
+    expect(() => soulseekSearchRequestSchema.parse({ query: 'x'.repeat(201) })).toThrow();
+    expect(() => soulseekSearchRequestSchema.parse({ query: 'x', extra: true })).toThrow();
+  });
+
+  it('requires a uuid search id and a 32-hex result id', () => {
+    const valid = {
+      searchId: '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71',
+      resultId: '6f1c9a0b2d3e4f5061728394a5b6c7d8',
+    };
+    expect(soulseekDownloadRequestSchema.parse(valid)).toEqual(valid);
+    expect(() => soulseekDownloadRequestSchema.parse({ ...valid, resultId: 'abc' })).toThrow();
+    expect(() => soulseekDownloadRequestSchema.parse({ ...valid, searchId: 'x' })).toThrow();
+    expect(soulseekDownloadListQuerySchema.parse({}).limit).toBe(50);
+    expect(soulseekDownloadListQuerySchema.parse({ limit: '200' }).limit).toBe(200);
+    expect(() => soulseekDownloadListQuerySchema.parse({ limit: '201' })).toThrow();
   });
 });

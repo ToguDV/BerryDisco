@@ -40,6 +40,7 @@ import { SearchPage } from './pages/SearchPage';
 import { StatsPage } from './pages/StatsPage';
 import { OrganisePage } from './pages/OrganisePage';
 import { ForYouPage } from './pages/ForYouPage';
+import { DownloadsPage } from './pages/DownloadsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function hasMediaSession(): boolean {
@@ -323,6 +324,7 @@ const ROUTES = (
     <Route path="/stats" element={<StatsPage />} />
     <Route path="/organise" element={<OrganisePage />} />
     <Route path="/for-you" element={<ForYouPage />} />
+    <Route path="/downloads" element={<DownloadsPage />} />
     <Route path="/settings" element={<SettingsPage />} />
     <Route
       path="*"

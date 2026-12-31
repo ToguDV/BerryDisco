@@ -129,6 +129,7 @@ M0 is this documentation set; it ships nothing executable.
 | **M2 — Client MVP** | The Electron desktop client: server connect, login + refresh, single/folder upload with progress and resume, browse, play with seek and queue, playlist create/reorder and smart-collection rules form, batched play-event capture | Auto-update (M3), search (M3), stats surfaces (M3) |
 | **M3 — Library UX** | Text search, play stats surfaces, resumable-upload polish, playback polish (shuffle/repeat), "organise library" (rename to canonical tree), multi-device resume between desktop installs; owner-requested post-1.0 slices shipped 2026-12-14: opt-in MusicBrainz metadata enrichment ([ADR-0024](../adr/0024-metadata-enrichment.md)) and upload-integrity validation with silent FLAC repair ([ADR-0025](../adr/0025-import-integrity-repair.md)) | Audio analysis (M4), transcoding (M4), recommendations (M4) |
 | **M4 — Analysis and recommendations** | Audio feature extraction (`essentia.js`), transcode cache for ALAC/APE/WMA/DSD, recommendation surfaces built on features + play history | Anything that adds a stateful service; cloud enrichment as a default |
+| **M5 — Acquisition (opt-in, post-M4)** | Server-side Soulseek search and download through an operator-run slskd companion, validated through the upload import pipeline with an advisory suspected-lossy confirmation (ADR-0031). Off by default (`SOULSEEK_ENABLED=false`); bundled as the `soulseek` compose profile or external | Sharing the library back to Soulseek peers; multi-provider acquisition; automatic quality thresholds; any request that downloads without the user choosing a result |
 
 ### 6.1 Deferral register
 
@@ -179,6 +180,7 @@ Other documents link to this section (§6.1) or to the owning document;
 | 50 rps browse measurement (O15) | **Owner-only** — index row | Registered in [`../qa/LOAD_TEST.md`](../qa/LOAD_TEST.md) §7.1. Missing thing: a load window above the shipped 600 reads/min rate limit, or an owner decision to raise it for a measurement. |
 | Real security mailbox (O16) | **Owner-only** — index row | Registered in [`../SECURITY.md`](../SECURITY.md) §12. Missing thing: a monitored mailbox address the owner supplies. |
 | Release-channel ADR (O19) | **Owner-only** — index row | Registered in [ROADMAP](ROADMAP.md) M2 exit 5. Missing thing: the owner's release-channel decision recorded as an ADR. |
+| Live Soulseek network verification (A29) | **Owner-only.** → open, [TESTING §11.1](../qa/TESTING.md) | Exact missing thing: one real search plus one completed download and import through the `soulseek` compose profile on the owner's host with the owner's Soulseek account (no credentials belong in the repository). CI tests the flow against an injected fake companion; the live-network half is unverified until that run and is reported as an owner-run step, never claimed from fake tests. |
 
 **Promotions** (owner decisions, recorded here because they change the acceptance surface, not just
 a date): on 2026-12-05, **playlists and smart collections were promoted from M3 into the MVP**
@@ -361,6 +363,13 @@ recently added and most played build a smart playlist's rules with the existing 
 vocabulary and the existing `POST /playlists` route. No new API endpoint or rule field exists for
 patterns.
 
+### 7.12 Soulseek acquisition (opt-in, post-M4)
+
+- **AC-31** Given a server with `SOULSEEK_ENABLED=false`, when the owner opens the client, then `/server/info` omits the `soulseek` capability and `features.soulseek` is false, the Downloads section is hidden, and every `/soulseek/*` request answers 404 without spending its rate-limit bucket. Given `SOULSEEK_ENABLED=true` with a reachable slskd and non-placeholder `SOULSEEK_API_KEY`, then the capability and flag are advertised and the section appears.
+- **AC-32** Given a text query, when the owner searches from the Downloads page, then the server starts an asynchronous search and the client polls it; results show file name, format, size, bitrate, duration, peer and availability, filtered to the server's allowed extensions and `MAX_UPLOAD_MB`, with unsupported or oversize results absent and normalised remote names never used as server paths. When slskd is unreachable the search answers 503 `service_unavailable` and the page shows a one-line error with Retry.
+- **AC-33** Given a chosen search result, when the owner presses Download, then the server creates a durable download record and the worker downloads through slskd, validates the bytes with the same magic-byte, metadata-limit, full-decode and FLAC-repair pipeline as an upload, and only then indexes them through the import pipeline. A corrupt or rejected file fails the download with a stable error code (`file_damaged`, `unsupported_codec` or `import_failed`), leaves no track or library file, and the download row shows the reason so the owner can choose another result; a digest already in the library succeeds with the existing track and no second file.
+- **AC-34** Given a completed lossless download whose spectrum suggests a lossy source, when validation passes, then the record stops in the confirmation state with a one-line advisory warning and no track is indexed; Add anyway imports it normally through the import pipeline, Discard cancels it, and an unanswered record expires after 48 h with no track. Active downloads show progress, can be cancelled, and a failed or cancelled download can be retried; the download queue survives a worker restart, and slskd never receives a mount of `data/library` and is configured with no shares.
+
 ## 8. Non-goals
 
 Hard list. Adding one is a product change requiring an ADR, not a feature request.
@@ -380,7 +389,9 @@ Hard list. Adding one is a product change requiring an ADR, not a feature reques
 - **No cloud dependency.** No account with a third party, no hosted metadata service on the
   critical path, no object storage, no telemetry endpoint. Optional enrichment uses only open
   no-auth sources (MusicBrainz, English Wikipedia/Wikimedia) and never needs a third-party
-  credential (ADR-0028).
+  credential (ADR-0028). Optional Soulseek acquisition (ADR-0031) is an operator-run local
+  companion, off by default, with no BerryDisco account and no library sharing; enabling it needs
+  only the operator's own slskd deployment and Soulseek credentials.
 - **No telemetry by default.** Crash reporting is opt-in and off; the server never phones home.
 - **No plugin system, no themes, no scripting hooks.** One product, one configuration.
 

@@ -232,7 +232,7 @@ The desktop client exposes the content model (`tracks`, `albums`, `artists`, `ge
 Routes are addressable, and are the ones the desktop router registers: `/` (Home), `/home`
 (redirects to `/`), `/tracks` (still addressable), `/albums`, `/albums/:albumId`, `/artists`,
 `/artists/:artistId`, `/genres`, `/genres/:genreId`, `/playlists`, `/playlists/:playlistId`,
-`/needs-review`, `/search`, `/stats`, `/organise`, `/for-you` and `/settings`, so that Back, deep
+`/needs-review`, `/search`, `/stats`, `/organise`, `/for-you`, `/downloads` and `/settings`, so that Back, deep
 links and window restore behave.
 Overlays (Now Playing with its queue, importer/upload drawer, command palette) are NOT routes: closing
 the overlay returns to the route underneath. Home is the root landing; with an empty library it
@@ -278,13 +278,15 @@ open plan carries them. A screen marked M3 is present in navigation on day one b
 | 22 | Home | Root landing `/`; continue listening, album of the week, year pulse, Made for you, recent additions, artists, genres and rediscoveries with server reasons | Continue listening / open destination | **MVP — Afterglow** | E: icon + `Library empty` + Upload as the one action · L: skeleton hero + rails · Err: one line + Retry; reads existing list/stats/recommendation endpoints and capability gates only; ambient colour from the playing artwork behind content |
 | 23 | Now Playing overlay | Full-screen playback from the dock artwork: scratchable vinyl, progress ring, waveform/seek, transport, queue and radio | Play / pause / seek / scratch | **MVP — Afterglow** | Overlay, not a route; `Esc`/close returns focus to the dock · L: neutral artwork placeholder + disabled transport · E: `Nothing queued` · Err: `Could not play this file` + Retry · ambient rotation/equaliser/glow pause with playback or hidden window and stop under reduced motion; the waveform is a focusable `role="slider"` with `aria-valuetext` and Home/End/arrow keys · the drawn record is a vertical `role="slider"` (`Scratch record`): drag up/down or hold `↑`/`↓` to bend pitch 0.5–1.75× while held, releasing restores 1× |
 | 24 | Command palette | `⌘K` / `Ctrl+K` overlay for navigation, actions and library results on any route | Run command / open result | **MVP — Afterglow** | Overlay, not a route; `↑/↓`, `Enter`, `Esc`, focus trap and focus restore · E: `No commands or results for "<query>"` echoing the query as data · L: pending results within the existing search route; no new endpoint |
+| 25 | Downloads | Opt-in Soulseek search and durable download queue (ADR-0031): search results show file, format, size, bitrate, length and peer; each download shows status, progress, advisory warning, error and its resulting track | Search / Download / Add anyway / Retry | **Post-M4 — shipped**, gated on both `soulseek` and `features.soulseek` | E: `No downloads` · `No results for "<query>"` · L: 5 skeleton rows while a search runs, 3 while the queue loads · Err: one-line banner with Retry · awaiting-confirmation shows the suspected-lossy line with `Add anyway` and `Discard`; failed shows the reason with `Retry`; succeeded shows `Already in library` or `Added to library` and `Open track` |
 
 Screens 22–24 are the Afterglow surfaces ([ADR-0030](../docs/adr/0030-afterglow-visual-language.md));
 they use the existing MVP routes/data and add no endpoint. One row is
 labelled and absent in v1: 14 (Sessions) exposes only `POST /auth/logout {allDevices:true}`
 and gains the per-device list with M3. The rest ship: 17 (stats) is gated on `stats.detail` and
 `features.statsDetail`, 18 (search) on `features.search`, 19 (recommendations) on the `/for-you`
-route, and 21 (organise) is Settings → Library behind the typed `ORGANISE` gate.
+route, 21 (organise) is Settings → Library behind the typed `ORGANISE` gate, and 25 (Downloads)
+is gated on both `soulseek` and `features.soulseek`.
 
 ---
 
@@ -459,6 +461,28 @@ server without `playback.resume` shows nothing.
 8. Batch-level recovery: **Retry failed (2)** re-enters the pipeline for failed rows only;
    successfully imported rows are untouched. A digest of the batch ("3 imported, 2 failed") stays
    in the drawer footer until dismissed.
+
+### 5.7 Soulseek download (opt-in)
+
+1. The owner opens **Downloads** (only when `/server/info` carries `soulseek` and
+   `features.soulseek`) and types a query. `POST /soulseek/searches` starts the search; the page
+   polls `GET /soulseek/searches/{searchId}` and shows results arriving (a `Searching` status,
+   skeleton rows until the first result), each row naming the file, format, size, bitrate, length
+   and peer availability.
+2. **Download** on one result. `POST /soulseek/downloads` accepts only `(searchId, resultId)`;
+   the server re-resolves the remote path, enforces the free-space and active-download bounds
+   and returns a durable record. The button becomes a status pill on the result; the queue at
+   the bottom shows the record and polls while anything is active.
+3. The worker downloads through slskd, validates through the same integrity pipeline as an
+   upload and, when it is not flagged, hands the bytes to `import.upload`. Success shows
+   **Added to library** (or **Already in library** with the existing track) and **Open track**;
+   a rejection shows its one-line reason and **Retry** without adding a track.
+4. A lossless file that looks like it came from a lossy source stops at **Check file** with the
+   advisory line and two actions: **Add anyway** continues the import; **Discard** cancels the
+   record and deletes the staged bytes. An unanswered record expires after 48 hours.
+5. Active records show a determinate progress bar with **Cancel**; failed or cancelled records
+   show **Retry**. Nothing in this flow is a modal dialog; the page reports failures in one line
+   with **Retry**.
 
 ---
 

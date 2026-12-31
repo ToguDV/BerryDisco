@@ -109,6 +109,8 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         // MusicBrainz enrichment (ADR-0024), enabled by default (ADR-0026): advertised while
         // ENABLE_ENRICHMENT is on; `ENABLE_ENRICHMENT=false` omits it.
         ...(ctx.config.enableEnrichment ? ['enrichment.musicbrainz'] : []),
+        // Opt-in Soulseek acquisition (ADR-0031): advertised only while SOULSEEK_ENABLED is on.
+        ...(ctx.config.soulseekEnabled ? ['soulseek'] : []),
       ],
       limits: {
         maxUploadBytes: ctx.config.maxUploadBytes,
@@ -128,6 +130,7 @@ export function registerServerRoutes(app: FastifyInstance, ctx: AppContext): voi
         externalEnrichment: ctx.config.enableEnrichment,
         recommendations: true,
         totp: false,
+        soulseek: ctx.config.soulseekEnabled,
       },
     };
     return reply.code(200).send(info);

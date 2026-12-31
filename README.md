@@ -77,6 +77,11 @@ A single-user backend in one Compose stack:
   rule vocabulary evaluated as SQL, and seeded collections (Recently added, Needs review, Never
   played, Lossless).
 - **Playback telemetry:** batched, idempotent play events deduped on `(deviceId, eventId)`.
+- **Soulseek acquisition (opt-in, ADR-0031):** server-side search and download through an
+  operator-run slskd companion (`SOULSEEK_ENABLED=false` by default, bundled `soulseek` compose
+  profile or external, no shares), durable download queue with progress/cancel/retry, validation
+  through the same import pipeline and a non-blocking suspected-lossy confirmation before
+  indexing.
 - **Metadata enrichment:** automatic background MusicBrainz lookups in the worker, cached in
   `metadata_enrichments` and shown beside tags, on by default and needing no configuration
   (`ENABLE_ENRICHMENT`, `ENRICHMENT_CONTACT` falling back to the project URL, ADR-0024, ADR-0026,
@@ -99,7 +104,7 @@ success ([ADR-0015](docs/adr/0015-tag-writeback.md)).
 The desktop client implements the M2 core flows (connect, login, library, upload with resume,
 player, playlists, smart rules, metadata review) plus the surfaces it ships from M3/M4: search,
 stats, organise library, shuffle and repeat, cross-device resume, recommendations, auto-update,
-smart playlists from patterns and capability- and feature-gated automatic metadata enrichment (MusicBrainz with a Deezer/Wikipedia fallback).
+smart playlists from patterns, capability- and feature-gated automatic metadata enrichment (MusicBrainz with a Deezer/Wikipedia fallback), and the opt-in Soulseek Downloads page (search, queue, confirmation, cancel, retry).
 The API contract in [`docs/api/openapi.yaml`](docs/api/openapi.yaml) is additive-only within
 `/api/v1` ([`docs/api/API.md`](docs/api/API.md) §12). The macOS and Windows installers ship
 unsigned — signing and notarisation stay owner-deferred exceptions — and what is and is not

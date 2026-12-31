@@ -85,6 +85,14 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'GET', path: '/imports' },
   { method: 'POST', path: '/imports' },
   { method: 'GET', path: '/search' },
+  { method: 'POST', path: '/soulseek/searches' },
+  { method: 'GET', path: `/soulseek/searches/${IMPORT}` },
+  { method: 'GET', path: '/soulseek/downloads' },
+  { method: 'POST', path: '/soulseek/downloads' },
+  { method: 'GET', path: `/soulseek/downloads/${IMPORT}` },
+  { method: 'POST', path: `/soulseek/downloads/${IMPORT}/confirm` },
+  { method: 'POST', path: `/soulseek/downloads/${IMPORT}/cancel` },
+  { method: 'POST', path: `/soulseek/downloads/${IMPORT}/retry` },
 ];
 
 const PUBLIC = [

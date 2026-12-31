@@ -70,6 +70,13 @@ tags:
       Full-text search over tracks, albums and artists. Ranked by Postgres `tsvector` with
       `unaccent` and `pg_trgm` typo tolerance; grouped and cursor-paginated.
     x-berry-milestone: M3
+  - name: Soulseek
+    description: >-
+      Opt-in acquisition through an operator-run slskd companion (ADR-0031). Search against the
+      Soulseek network, queue a download and watch the server validate and import it through the
+      same pipeline as a client upload. Every route answers 404 `not_found` with
+      `details.reason: soulseek_disabled` while `SOULSEEK_ENABLED=false`.
+    x-berry-milestone: Post-M4
 paths:
   /health:
     get:
@@ -202,6 +209,7 @@ paths:
                   externalEnrichment: true
                   recommendations: true
                   totp: false
+                  soulseek: false
         "401":
           $ref: '#/components/responses/Unauthorized'
         "429":
@@ -1941,6 +1949,402 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /soulseek/searches:
+    post:
+      operationId: startSoulseekSearch
+      summary: Start a Soulseek search
+      description: >-
+        Starts an asynchronous search on the Soulseek network through the configured slskd
+        companion and answers 202 immediately. Poll `GET /soulseek/searches/{searchId}` to watch
+        results arrive; the network search completes after about 15 seconds of quiet. Results
+        are filtered to the server's allowed extensions and `limit` and de-duplicated per
+        `(username, filename, size)`. A server with `SOULSEEK_ENABLED=false` answers 404
+        `not_found` with `details.reason: soulseek_disabled` before spending its rate-limit
+        bucket; an unreachable slskd answers 503 `service_unavailable` with
+        `details.reason: soulseek_unavailable`.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoulseekSearchRequest'
+            example:
+              query: Aphex Twin - Xtal
+      responses:
+        "202":
+          description: Search accepted; poll the search resource for results.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterOptional'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekSearch'
+              example:
+                searchId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+                query: Aphex Twin - Xtal
+                state: running
+                results: []
+                truncated: false
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /soulseek/searches/{searchId}:
+    get:
+      operationId: getSoulseekSearch
+      summary: Poll a Soulseek search
+      description: >-
+        Returns the current state and normalised results of a search started by
+        `POST /soulseek/searches`. `state` is `running` until the network search completes and
+        `complete` afterwards; `results` grows while running. The response is capped at the
+        server's result limit and `truncated` says whether further matches were dropped. A
+        search id the companion does not know answers 404 `not_found`.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      parameters:
+        - name: searchId
+          in: path
+          required: true
+          description: Search id returned by `POST /soulseek/searches`.
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+      responses:
+        "200":
+          description: Current search state and normalised results.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekSearch'
+              example:
+                searchId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+                query: Aphex Twin - Xtal
+                state: complete
+                results:
+                  - id: 6f1c9a0b2d3e4f5061728394a5b6c7d8
+                    username: peer_one
+                    filename: 01 Xtal.flac
+                    folder: Music\Aphex Twin\Selected Ambient Works 85-92
+                    format: flac
+                    sizeBytes: 30015488
+                    bitrateKbps: 812
+                    durationMs: 293000
+                    sampleRateHz: 44100
+                    bitDepth: 16
+                    lossless: true
+                    freeUploadSlot: true
+                    queueLength: 0
+                    uploadSpeedBps: 1250000
+                truncated: false
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /soulseek/downloads:
+    get:
+      operationId: listSoulseekDownloads
+      summary: List recent Soulseek downloads
+      description: >-
+        Returns the most recent download records, newest first. Each record carries its durable
+        state, progress, validation warning (if any), terminal error and linked track. Poll
+        while any item is in a non-terminal state (`queued`, `downloading`, `validating`,
+        `awaiting_confirmation`, `importing`).
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of records to return (newest first).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          example: 50
+      responses:
+        "200":
+          description: Recent download records, newest first.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekDownloadList'
+              example:
+                items: []
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createSoulseekDownload
+      summary: Download a Soulseek search result
+      description: >-
+        Resolves `resultId` against the companion's stored search `searchId` — the client never
+        sends a remote path — and queues one durable download. The worker asks slskd for the
+        file, validates the completed bytes with the same metadata, decode and integrity checks
+        as an upload, and then indexes them through `import.upload`. A lossless file that looks
+        like it came from a lossy source is held in `awaiting_confirmation` instead of being
+        indexed; confirm it or discard it. If validation rejects the file the download fails
+        with a stable error code and nothing enters the library. A file whose digest is already
+        indexed succeeds with `alreadyInLibrary: true` and the existing `trackId`.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoulseekDownloadRequest'
+            example:
+              searchId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+              resultId: 6f1c9a0b2d3e4f5061728394a5b6c7d8
+      responses:
+        "202":
+          description: Download queued; poll the download record for progress.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterOptional'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekDownload'
+              example:
+                downloadId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+                status: queued
+                progress: 0
+                searchId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+                resultId: 6f1c9a0b2d3e4f5061728394a5b6c7d8
+                username: peer_one
+                filename: 01 Xtal.flac
+                folder: Music\Aphex Twin\Selected Ambient Works 85-92
+                format: flac
+                sizeBytes: 30015488
+                bytesTransferred: 0
+                bitrateKbps: 812
+                durationMs: 293000
+                sampleRateHz: 44100
+                bitDepth: 16
+                lossless: true
+                warnings: []
+                error: null
+                trackId: null
+                alreadyInLibrary: false
+                createdAt: "2026-12-31T10:00:00Z"
+                finishedAt: null
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/ValidationFailed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /soulseek/downloads/{downloadId}:
+    get:
+      operationId: getSoulseekDownload
+      summary: Read one Soulseek download
+      description: Returns one download record by id, including its progress, warning, error and linked track.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      parameters:
+        - name: downloadId
+          in: path
+          required: true
+          description: 'Download record id.'
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+      responses:
+        "200":
+          description: The download record.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekDownload'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /soulseek/downloads/{downloadId}/confirm:
+    post:
+      operationId: confirmSoulseekDownload
+      summary: Add a flagged download to the library anyway
+      description: >-
+        Resumes a download held in `awaiting_confirmation` after the suspected-lossy-source
+        heuristic flagged it. Enqueues the import pipeline; the response is the updated record
+        in `importing`. Any other state answers 409 `conflict`.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      parameters:
+        - name: downloadId
+          in: path
+          required: true
+          description: 'Download record id.'
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+      responses:
+        "202":
+          description: Confirmation accepted; the import pipeline was enqueued.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterOptional'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekDownload'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /soulseek/downloads/{downloadId}/cancel:
+    post:
+      operationId: cancelSoulseekDownload
+      summary: Cancel or discard a Soulseek download
+      description: >-
+        Cancels a queued, downloading, validating or awaiting-confirmation download, asks slskd
+        to cancel any active transfer and removes staged bytes. Cancelling an already cancelled
+        record is a no-op and returns it; an `importing`, `succeeded` or `failed` record answers
+        409 `conflict` — an in-progress import is not cancelled through this route.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      parameters:
+        - name: downloadId
+          in: path
+          required: true
+          description: 'Download record id.'
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+      responses:
+        "200":
+          description: The cancelled download record.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekDownload'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /soulseek/downloads/{downloadId}/retry:
+    post:
+      operationId: retrySoulseekDownload
+      summary: Retry a failed or cancelled Soulseek download
+      description: >-
+        Resets a failed or cancelled download to `queued` with a fresh batch id and enqueues it
+        again, keeping the same record id. Only `failed` and `cancelled` records are retryable;
+        every other state answers 409 `conflict`.
+      tags: [Soulseek]
+      x-berry-milestone: Post-M4
+      parameters:
+        - name: downloadId
+          in: path
+          required: true
+          description: 'Download record id.'
+          schema:
+            type: string
+            format: uuid
+          example: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+      responses:
+        "202":
+          description: Retry queued; poll the record for progress.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfterOptional'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoulseekDownload'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /uploads:
     post:
       operationId: initUpload
@@ -5938,7 +6342,7 @@ components:
       required: [code, message]
       properties:
         code: {type: string, description: "Stable warning code, for example `year_missing`."}
-        message: {type: string, description: Human-readable explanation.}
+        message: {type: string, description: 'Human-readable explanation.'}
       example:
         code: year_missing
         message: No release year was found in the tags; the album year is unknown.
@@ -5954,7 +6358,7 @@ components:
           type: string
           enum: [unsupported_codec, file_damaged, import_failed, duplicate_track, internal_error]
           description: Stable failure code.
-        message: {type: string, description: Human-readable explanation.}
+        message: {type: string, description: 'Human-readable explanation.'}
       example:
         code: unsupported_codec
         message: The file is encoded with WMA, which v1 cannot import.
@@ -5986,7 +6390,7 @@ components:
           type: string
           enum: [queued, running, succeeded, failed, partial]
           description: Terminal states are `succeeded`, `failed` and `partial`.
-        progress: {type: integer, minimum: 0, maximum: 100, description: Completion percentage.}
+        progress: {type: integer, minimum: 0, maximum: 100, description: 'Completion percentage.'}
         trackId:
           type: [string, "null"]
           format: uuid
@@ -6086,6 +6490,7 @@ components:
         - externalEnrichment
         - recommendations
         - totp
+        - soulseek
       properties:
         uploadResume: {type: boolean, description: Chunked resumable uploads are available.}
         dedupeBySha256: {type: boolean, description: Duplicate detection by content digest.}
@@ -6099,6 +6504,7 @@ components:
         externalEnrichment: {type: boolean, description: "External metadata enrichment (MusicBrainz with Deezer/Wikipedia fallback; ADR-0026, ADR-0029); true only when `ENABLE_ENRICHMENT` is enabled (the default) and `enrichment.musicbrainz` is advertised; false when `ENABLE_ENRICHMENT=false`."}
         recommendations: {type: boolean, description: Recommendation surface (M4).}
         totp: {type: boolean, description: TOTP second factor (post-v1).}
+        soulseek: {type: boolean, description: "Opt-in Soulseek acquisition through an operator-run slskd companion (ADR-0031); true only when `SOULSEEK_ENABLED=true` and the `soulseek` capability is advertised."}
       example:
         uploadResume: true
         dedupeBySha256: true
@@ -6112,6 +6518,7 @@ components:
         externalEnrichment: true
         recommendations: true
         totp: false
+        soulseek: false
     ServerInfo:
       type: object
       description: >-
@@ -6184,6 +6591,7 @@ components:
           externalEnrichment: true
           recommendations: true
           totp: false
+          soulseek: false
     ServerStats:
       type: object
       description: >-
@@ -6696,6 +7104,236 @@ components:
         tracks: {type: [string, "null"], description: Cursor for the next page of tracks.}
         albums: {type: [string, "null"], description: Cursor for the next page of albums.}
         artists: {type: [string, "null"], description: Cursor for the next page of artists.}
+    SoulseekSearchRequest:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'Search text sent to the Soulseek network; trimmed and bounded.'
+      example:
+        query: Aphex Twin - Xtal
+    SoulseekSearchResult:
+      type: object
+      additionalProperties: false
+      description: >-
+        One downloadable audio file from a Soulseek peer, normalised by the server. `filename` is
+        the sanitised base name and `folder` the sanitised remote directory; `format` is the
+        lower-case extension the server's allow-list accepted. `id` is a deterministic hash of
+        the peer, remote path and size and is what `POST /soulseek/downloads` accepts.
+      required:
+        - id
+        - username
+        - filename
+        - folder
+        - format
+        - sizeBytes
+        - bitrateKbps
+        - durationMs
+        - sampleRateHz
+        - bitDepth
+        - lossless
+        - freeUploadSlot
+        - queueLength
+        - uploadSpeedBps
+      properties:
+        id: {type: string, pattern: '^[a-f0-9]{32}$', description: 'Deterministic result identifier.'}
+        username: {type: string, description: 'Soulseek peer username.'}
+        filename: {type: string, description: 'Sanitised remote base name.'}
+        folder: {type: string, description: 'Remote directory as reported by the peer.'}
+        format: {type: string, description: 'Lower-case extension (flac, mp3, m4a, ogg, opus, wav, aiff, aac).'}
+        sizeBytes: {type: integer, minimum: 1, description: 'File size reported by the peer.'}
+        bitrateKbps: {type: [integer, "null"], minimum: 0, description: 'Reported bitrate, or null when unknown.'}
+        durationMs: {type: [integer, "null"], minimum: 0, description: 'Reported duration, or null when unknown.'}
+        sampleRateHz: {type: [integer, "null"], minimum: 0, description: 'Reported sample rate, or null when unknown.'}
+        bitDepth: {type: [integer, "null"], minimum: 0, description: 'Reported bit depth, or null when unknown.'}
+        lossless: {type: boolean, description: 'True for the lossless container extensions flac, wav, aiff, ape and dsf.'}
+        freeUploadSlot: {type: boolean, description: 'Whether the peer reported a free upload slot.'}
+        queueLength: {type: [integer, "null"], minimum: 0, description: 'Peer queue length, or null when unavailable.'}
+        uploadSpeedBps: {type: [integer, "null"], minimum: 0, description: 'Peer-reported upload speed in bytes per second, or null.'}
+    SoulseekSearch:
+      type: object
+      additionalProperties: false
+      description: >-
+        State and normalised results of one Soulseek search. `state` stays `running` until the
+        network search completes (about 15 seconds after the last peer response) and becomes
+        `complete` afterwards. Results are capped by the server; `truncated` reports whether
+        matches were dropped by filtering or the cap.
+      required: [searchId, query, state, results, truncated]
+      properties:
+        searchId: {type: string, format: uuid, description: 'Search identifier used for polling and download creation.'}
+        query: {type: string, description: 'Search text echoed from the companion.'}
+        state:
+          type: string
+          enum: [running, complete]
+          description: Whether the network search is still collecting responses.
+        results:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/SoulseekSearchResult'
+        truncated: {type: boolean, description: 'True when matches were filtered out or the result cap was reached.'}
+    SoulseekDownloadRequest:
+      type: object
+      additionalProperties: false
+      required: [searchId, resultId]
+      properties:
+        searchId: {type: string, format: uuid, description: 'Search id that produced the result.'}
+        resultId: {type: string, pattern: '^[a-f0-9]{32}$', description: 'Result id from GET /soulseek/searches/{searchId}.'}
+      example:
+        searchId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+        resultId: 6f1c9a0b2d3e4f5061728394a5b6c7d8
+    SoulseekDownloadWarning:
+      type: object
+      additionalProperties: false
+      description: Non-fatal quality note on a completed download.
+      required: [code, message, detectedCutoffHz]
+      properties:
+        code:
+          type: string
+          enum: [suspected_lossy_source]
+          description: Stable warning code.
+        message: {type: string, description: 'Human-readable one-line explanation.'}
+        detectedCutoffHz: {type: [integer, "null"], minimum: 0, description: 'Estimated upper spectral cutoff, or null when not measurable.'}
+    SoulseekDownloadError:
+      type: object
+      additionalProperties: false
+      description: Terminal failure summary for a download record.
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - download_failed
+            - size_mismatch
+            - unsupported_codec
+            - file_damaged
+            - track_too_long
+            - sample_rate_too_high
+            - channels_unsupported
+            - import_failed
+            - confirmation_expired
+            - internal_error
+          description: Stable failure code.
+        message: {type: string, description: 'Human-readable explanation.'}
+    SoulseekDownload:
+      type: object
+      additionalProperties: false
+      description: >-
+        One durable Soulseek download record. `progress` is a percentage (0-100): bytes received
+        while `downloading`, the import job's progress while `importing`, and 100 once the
+        download part is complete. `error` is set only when `status` is `failed`; `warnings`
+        carries the suspected-lossy-source note while `awaiting_confirmation` (and after, for
+        history). `trackId` is set once the track is indexed; `alreadyInLibrary` says the bytes
+        matched an existing track.
+      required:
+        - downloadId
+        - status
+        - progress
+        - searchId
+        - resultId
+        - username
+        - filename
+        - folder
+        - format
+        - sizeBytes
+        - bytesTransferred
+        - bitrateKbps
+        - durationMs
+        - sampleRateHz
+        - bitDepth
+        - lossless
+        - warnings
+        - error
+        - trackId
+        - alreadyInLibrary
+        - createdAt
+        - finishedAt
+      properties:
+        downloadId: {type: string, format: uuid, description: 'Download record id.'}
+        status:
+          type: string
+          enum:
+            - queued
+            - downloading
+            - validating
+            - awaiting_confirmation
+            - importing
+            - succeeded
+            - failed
+            - cancelled
+          description: Durable download state.
+        progress: {type: integer, minimum: 0, maximum: 100, description: 'Completion percentage.'}
+        searchId: {type: string, format: uuid, description: 'Originating search id.'}
+        resultId: {type: string, pattern: '^[a-f0-9]{32}$', description: 'Originating search result id.'}
+        username: {type: string}
+        filename: {type: string, description: 'Sanitised remote base name.'}
+        folder: {type: string, description: 'Remote directory, sanitised.'}
+        format: {type: string}
+        sizeBytes: {type: integer, minimum: 1}
+        bytesTransferred: {type: integer, minimum: 0}
+        bitrateKbps: {type: [integer, "null"], minimum: 0}
+        durationMs: {type: [integer, "null"], minimum: 0}
+        sampleRateHz: {type: [integer, "null"], minimum: 0}
+        bitDepth: {type: [integer, "null"], minimum: 0}
+        lossless: {type: boolean}
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SoulseekDownloadWarning'
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/SoulseekDownloadError'
+            - type: "null"
+        trackId:
+          type: [string, "null"]
+          format: uuid
+          description: 'Indexed track id once the import succeeds, otherwise null.'
+        alreadyInLibrary: {type: boolean, description: 'True when the downloaded bytes matched an existing track.'}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: [string, "null"], format: date-time, description: 'Terminal instant, or null while active.'}
+      example:
+        downloadId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+        status: awaiting_confirmation
+        progress: 100
+        searchId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+        resultId: 6f1c9a0b2d3e4f5061728394a5b6c7d8
+        username: peer_one
+        filename: 01 Xtal.flac
+        folder: Music\Aphex Twin\Selected Ambient Works 85-92
+        format: flac
+        sizeBytes: 30015488
+        bytesTransferred: 30015488
+        bitrateKbps: 812
+        durationMs: 293000
+        sampleRateHz: 44100
+        bitDepth: 16
+        lossless: true
+        warnings:
+          - code: suspected_lossy_source
+            message: This lossless file looks like it was made from a lossy source.
+            detectedCutoffHz: 16000
+        error: null
+        trackId: null
+        alreadyInLibrary: false
+        createdAt: "2026-12-31T10:00:00Z"
+        finishedAt: null
+    SoulseekDownloadList:
+      type: object
+      additionalProperties: false
+      description: Recent download records, newest first.
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/SoulseekDownload'
+      example:
+        items: []
     HealthStatus:
       type: object
       description: Liveness payload. It says nothing about dependencies; use readiness for that.
