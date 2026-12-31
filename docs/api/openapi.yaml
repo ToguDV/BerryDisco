@@ -4680,6 +4680,7 @@ components:
         - addedAt
         - updatedAt
         - hasCover
+        - hasExternalCover
       properties:
         id: {type: string, format: uuid, description: Track UUIDv7.}
         title: {type: string, description: Track title after normalisation.}
@@ -4743,6 +4744,7 @@ components:
         addedAt: {type: string, format: date-time, description: When the track entered the index.}
         updatedAt: {type: string, format: date-time, description: When metadata last changed; drives the ETag.}
         hasCover: {type: boolean, description: "Whether cover art can be fetched from `/tracks/{id}/cover`."}
+        hasExternalCover: {type: boolean, description: "Whether the track's album has a cached external cover that `/albums/{albumId}/cover` serves (ADR-0029)."}
         tagWriteStatus:
           type: string
           enum: [none, pending, running, written, failed, unsupported]
@@ -4799,6 +4801,7 @@ components:
         addedAt: "2026-10-01T09:15:00Z"
         updatedAt: "2026-10-01T09:15:00Z"
         hasCover: true
+        hasExternalCover: false
     TrackEnrichment:
       type: object
       additionalProperties: false
@@ -4949,7 +4952,7 @@ components:
       description: >-
         An album row derived from its tracks. Tracks are not embedded; request
         `GET /tracks?albumId={albumId}` for them.
-      required: [id, title, albumArtistId, albumArtistName, year, trackCount, durationMs, addedAt, hasCover]
+      required: [id, title, albumArtistId, albumArtistName, year, trackCount, durationMs, addedAt, hasCover, hasExternalCover]
       properties:
         id: {type: string, format: uuid, description: Album UUIDv7.}
         title: {type: string, description: Album title.}
@@ -4964,6 +4967,7 @@ components:
         durationMs: {type: integer, minimum: 0, description: Summed track duration in milliseconds.}
         addedAt: {type: string, format: date-time, description: When the most recent track was added.}
         hasCover: {type: boolean, description: Whether artwork exists for this album.}
+        hasExternalCover: {type: boolean, description: "Whether a cached external cover exists and `/albums/{albumId}/cover` serves it (ADR-0029); lists carry this flag instead of the enrichment payload."}
         enrichment:
           oneOf:
             - $ref: '#/components/schemas/AlbumEnrichment'
@@ -4982,6 +4986,7 @@ components:
         durationMs: 4201000
         addedAt: "2026-10-01T09:15:00Z"
         hasCover: true
+        hasExternalCover: false
     AlbumEnrichment:
       type: object
       additionalProperties: false
@@ -6241,7 +6246,7 @@ components:
     TrackStat:
       type: object
       description: Per-track play aggregate derived from `play_events` over the requested window.
-      required: [trackId, title, albumId, albumTitle, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, hasCover]
+      required: [trackId, title, albumId, albumTitle, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, hasCover, hasExternalCover]
       properties:
         trackId: {type: string, format: uuid}
         title: {type: string}
@@ -6254,6 +6259,7 @@ components:
         totalMsPlayed: {type: integer, minimum: 0, description: Sum of `msPlayed` in the window.}
         completedCount: {type: integer, minimum: 0, description: Events completed in the window.}
         hasCover: {type: boolean, description: "Whether cover art can be fetched from `/tracks/{trackId}/cover`."}
+        hasExternalCover: {type: boolean, description: "Whether the track's album has a cached external cover that `/albums/{albumId}/cover` serves (ADR-0029)."}
       example:
         trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
         title: Track One
@@ -6266,6 +6272,7 @@ components:
         totalMsPlayed: 3528000
         completedCount: 10
         hasCover: true
+        hasExternalCover: false
     TrackStatsList:
       type: object
       description: Ranked per-track aggregates plus the window they were computed over.
@@ -6303,7 +6310,7 @@ components:
     AlbumStat:
       type: object
       description: Per-album play aggregate derived from `play_events` over the requested window.
-      required: [albumId, title, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount, hasCover]
+      required: [albumId, title, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount, hasCover, hasExternalCover]
       properties:
         albumId: {type: string, format: uuid}
         title: {type: string}
@@ -6315,6 +6322,7 @@ components:
         completedCount: {type: integer, minimum: 0}
         playedTrackCount: {type: integer, minimum: 0, description: Distinct tracks of the album played in the window.}
         hasCover: {type: boolean, description: "Whether the album has embedded cover art, the same flag `Album.hasCover` exposes."}
+        hasExternalCover: {type: boolean, description: "Whether a cached external cover exists, the same flag `Album.hasExternalCover` exposes."}
       example:
         albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
         title: Album One
@@ -6326,6 +6334,7 @@ components:
         completedCount: 30
         playedTrackCount: 9
         hasCover: true
+        hasExternalCover: false
     AlbumStatsList:
       type: object
       description: Ranked per-album aggregates plus the window they were computed over.

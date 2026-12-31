@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Album } from '@berrydisco/contracts';
+import type { Album, Track } from '@berrydisco/contracts';
 import {
   albumRepresentativeTrackKey,
   fetchAlbumRepresentativeTrack,
@@ -117,14 +117,15 @@ export function AlbumArtwork({
   className,
 }: {
   /** Minimal album shape so stats/list rows can reuse the component without a full `Album`. */
-  album: Pick<Album, 'id' | 'title' | 'hasCover'> & { enrichment?: Album['enrichment'] };
+  album: Pick<Album, 'id' | 'title' | 'hasCover' | 'hasExternalCover'>;
   size: ArtworkSize;
   className?: string;
 }): ReactNode {
   const mediaBaseUrl = useMediaBaseUrl();
   // `Album.hasCover` is the embedded-cover flag (`albums.cover_sha256`), while the album-cover
-  // route only serves cached external enrichment covers. Embedded covers are reached through
-  // a representative track's `/tracks/{id}/cover` (ADR-0029) instead of a guaranteed 404.
+  // route only serves cached external enrichment covers (`Album.hasExternalCover`, ADR-0029).
+  // Embedded covers are reached through a representative track's `/tracks/{id}/cover` instead of
+  // a guaranteed 404.
   const representative = useQuery({
     queryKey: albumRepresentativeTrackKey(album.id),
     queryFn: () => fetchAlbumRepresentativeTrack(album.id),
@@ -134,7 +135,7 @@ export function AlbumArtwork({
   });
   const embeddedTrackId = album.hasCover ? (representative.data?.id ?? null) : null;
   const hasEmbeddedCover = Boolean(album.hasCover && embeddedTrackId);
-  const hasExternalCover = Boolean(!album.hasCover && album.enrichment?.cover);
+  const hasExternalCover = Boolean(!album.hasCover && album.hasExternalCover);
   return (
     <Artwork
       title={album.title}
@@ -144,6 +145,34 @@ export function AlbumArtwork({
       hasCover={hasEmbeddedCover}
       albumCoverId={album.id}
       hasAlbumCover={hasExternalCover}
+      className={className}
+    />
+  );
+}
+
+/**
+ * A track's thumbnail: embedded cover first, the album's cached external cover otherwise, the
+ * monogram last. Every track artwork in the client goes through here so the two flags cannot
+ * drift from the payload that carries them.
+ */
+export function TrackArtwork({
+  track,
+  size,
+  className,
+}: {
+  track: Pick<Track, 'id' | 'title' | 'albumId' | 'hasCover' | 'hasExternalCover'>;
+  size: ArtworkSize;
+  className?: string;
+}): ReactNode {
+  return (
+    <Artwork
+      title={track.title}
+      seed={track.albumId}
+      trackId={track.id}
+      hasCover={track.hasCover}
+      albumCoverId={track.albumId}
+      hasAlbumCover={track.hasExternalCover}
+      size={size}
       className={className}
     />
   );

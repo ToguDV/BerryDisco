@@ -747,8 +747,10 @@ facts exist; detail queries poll every 5 s while `enrichment` is null and the ga
 most a 60 s window per detail view, stopping when facts arrive. Artist detail shows the cached
 photo (Deezer or Wikimedia, through the loopback media proxy, monogram fallback) and the Metadata
 facts list renders the description, aliases, genres, members, popularity counters (`Fans`,
-`Albums`) and safe links; album and track panels show genres/links and album detail uses the
-cached external cover when no embedded cover exists (ADR-0028, ADR-0029). Server state is TanStack
+`Albums`) and safe links; album and track panels show genres/links. Artwork everywhere — album
+cards, track thumbnails, the player dock and the ambient backgrounds — resolves the embedded
+cover first, then the cached external album cover, then the monogram (ADR-0028, ADR-0029); list
+payloads carry `hasExternalCover` for it because they omit `enrichment`. Server state is TanStack
 Query throughout; nothing moves on the dry-run.
 
 **Which files may be queued.** Every path into the queue (dialog, drop, IPC `upload:add`) goes

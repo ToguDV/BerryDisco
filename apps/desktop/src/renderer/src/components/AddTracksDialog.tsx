@@ -5,7 +5,7 @@ import type { Track } from '@berrydisco/contracts';
 import { get, newIdempotencyKey, request, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { invalidatePlaylistQueries } from '../lib/query-invalidation';
-import { Artwork } from './Artwork';
+import { TrackArtwork } from './Artwork';
 import { Button, EmptyState, ErrorBanner, Modal, SkeletonRows } from './ui';
 import { useUi } from '../store/ui';
 
@@ -118,13 +118,7 @@ export function AddTracksDialog({
                 checked={selected.has(track.id)}
                 onChange={() => toggle(track.id)}
               />
-              <Artwork
-                title={track.title}
-                seed={track.albumId}
-                trackId={track.id}
-                hasCover={track.hasCover}
-                size="thumb"
-              />
+              <TrackArtwork track={track} size="thumb" />
               <span className="picker-main">
                 <span className="picker-title">{track.title}</span>
                 <span className="picker-sub">

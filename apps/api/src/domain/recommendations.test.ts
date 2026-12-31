@@ -36,6 +36,7 @@ function track(id: string, overrides: Partial<Track> = {}): Track {
     addedAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
     hasCover: false,
+    hasExternalCover: false,
     tagWriteStatus: 'none',
     tagWriteError: null,
     ...overrides,

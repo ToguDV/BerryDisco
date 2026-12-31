@@ -2,7 +2,14 @@ import type { Album, Artist, SearchQuery, SearchResults, Track } from '@berrydis
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
-import { artistImagePresent, mapAlbum, mapArtist, type RawAlbumRow, type RawArtistRow } from './browse.js';
+import {
+  albumExternalCoverPresent,
+  artistImagePresent,
+  mapAlbum,
+  mapArtist,
+  type RawAlbumRow,
+  type RawArtistRow,
+} from './browse.js';
 import { FROM_TRACK, SELECT_TRACK, mapTrack, type RawTrackRow } from './tracks.js';
 
 type Fragment = SqlFragment;
@@ -439,6 +446,7 @@ async function searchAlbums(
     )
     SELECT al.id, al.title, al.album_artist_id, aa.name AS album_artist_name, al.year,
            al.cover_sha256, agg.track_count::int, agg.duration_ms, agg.added_at,
+           ${albumExternalCoverPresent(sql)} AS has_external_cover,
            p.score, NULL AS sort_value, 1 AS total
     FROM page p
     JOIN albums al ON al.id = p.id
@@ -449,6 +457,8 @@ async function searchAlbums(
              max(t.added_at) AS added_at
       FROM tracks t WHERE t.album_id = al.id
     ) agg ON true
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'album' AND me.entity_id = al.id
     ORDER BY p.score DESC, al.id ASC
   `;
 

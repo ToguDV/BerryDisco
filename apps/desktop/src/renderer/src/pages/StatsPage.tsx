@@ -304,6 +304,8 @@ export function StatsPage(): ReactNode {
                           seed={item.albumId}
                           trackId={item.trackId}
                           hasCover={item.hasCover}
+                          albumCoverId={item.albumId}
+                          hasAlbumCover={item.hasExternalCover}
                           size="thumb"
                           className="stat-art"
                         />
@@ -335,7 +337,12 @@ export function StatsPage(): ReactNode {
                       <Link className="stat-top-row" to={`/albums/${item.albumId}`}>
                         <span className="stat-rank t-numeric-xs">{index + 1}</span>
                         <AlbumArtwork
-                          album={{ id: item.albumId, title: item.title, hasCover: item.hasCover }}
+                          album={{
+                            id: item.albumId,
+                            title: item.title,
+                            hasCover: item.hasCover,
+                            hasExternalCover: item.hasExternalCover,
+                          }}
                           size="thumb"
                           className="stat-art"
                         />

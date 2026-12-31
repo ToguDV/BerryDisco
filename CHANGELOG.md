@@ -318,6 +318,20 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **Track thumbnails and album cards showed monograms for albums with only an enrichment
+  cover.** `Album`, `Track`, `AlbumStat` and `TrackStat` gain a required boolean presence flag,
+  `hasExternalCover`, derived from the cached enrichment payload the way `GET /albums/{albumId}/cover`
+  reads it (list reads join `metadata_enrichments` for it, since they omit `enrichment`), so a
+  downloaded file with no embedded artwork still renders its album's cached cover. A new
+  `TrackArtwork` component resolves a track's thumbnail embedded first, then the album's external
+  cover, then the monogram, and every track surface uses it (`TrackTable`, Now Playing, the
+  player dock, the vinyl, track detail, playlists, Home, For You, Needs review, stats and the
+  picker); `AlbumArtwork` reads the flag instead of `enrichment.cover`, so album cards on the
+  Artists, Albums, Home, Search and Stats screens show the external cover, and the Album page
+  hero and the Artist/Genre/Home ambient backgrounds follow the same order. Guarded by
+  `apps/desktop/src/renderer/src/components/Artwork.test.tsx` and
+  `apps/api/test/integration/album-cover.test.ts`.
+
 - **Rankings and artist lists showed monograms instead of artwork.** `Artist` (list and detail
   reads), `TrackStat`, `AlbumStat` and `ArtistStat` gain a required boolean presence flag —
   `hasImage` on `Artist`/`ArtistStat`, `hasCover` on `TrackStat`/`AlbumStat` — derived from the same

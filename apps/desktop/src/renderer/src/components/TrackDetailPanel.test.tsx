@@ -35,6 +35,7 @@ vi.mock('./Artwork', () => ({
   Artwork: () => null,
   AlbumArtwork: () => null,
   ArtistArtwork: () => null,
+  TrackArtwork: () => null,
 }));
 
 import { TrackDetailPanel } from './TrackDetailPanel';
@@ -70,6 +71,7 @@ function track(): Track {
     addedAt: '2026-12-10T00:00:00Z',
     updatedAt: '2026-12-10T00:00:00Z',
     hasCover: false,
+    hasExternalCover: false,
     tagWriteStatus: 'none',
     tagWriteError: null,
   };

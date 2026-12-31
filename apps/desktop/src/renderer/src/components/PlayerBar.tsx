@@ -23,12 +23,12 @@ import {
 } from 'lucide-react';
 import type { TelemetryEventInput } from '@berrydisco/contracts';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
-import { coverUrl, streamUrl } from '../lib/media';
+import { streamUrl, trackCoverUrl } from '../lib/media';
 import { formatDuration } from '../lib/format';
 import { buildWave } from '../lib/waveform';
 import { currentTrack, registerPlayerAudio, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
-import { Artwork } from './Artwork';
+import { TrackArtwork } from './Artwork';
 import { IconButton } from './ui';
 
 function isAbortError(error: unknown): boolean {
@@ -240,7 +240,7 @@ export function PlayerBar(): ReactNode {
       mediaSession.metadata = null;
       return;
     }
-    const artworkUrl = track.hasCover ? coverUrl(mediaBaseUrl, track.id) : null;
+    const artworkUrl = trackCoverUrl(mediaBaseUrl, track);
     const metadata: MediaMetadataInit = {
       title: track.title,
       artist: track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName,
@@ -403,13 +403,7 @@ export function PlayerBar(): ReactNode {
         {track ? (
           <>
             <span className="dock-art">
-              <Artwork
-                title={track.title}
-                seed={track.albumId}
-                trackId={track.id}
-                hasCover={track.hasCover}
-                size="fill"
-              />
+              <TrackArtwork track={track} size="fill" />
               <span className="dock-expand" aria-hidden>
                 <ChevronUp className="ic-sm" />
               </span>

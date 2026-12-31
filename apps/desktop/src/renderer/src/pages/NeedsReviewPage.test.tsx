@@ -33,6 +33,7 @@ vi.mock('../components/Artwork', () => ({
   Artwork: () => null,
   AlbumArtwork: () => null,
   ArtistArtwork: () => null,
+  TrackArtwork: () => null,
 }));
 
 function track(id: string, title: string): Track {
@@ -65,6 +66,7 @@ function track(id: string, title: string): Track {
     addedAt: '2026-12-10T00:00:00Z',
     updatedAt: '2026-12-10T00:00:00Z',
     hasCover: false,
+    hasExternalCover: false,
     tagWriteStatus: 'none',
     tagWriteError: null,
   };

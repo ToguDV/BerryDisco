@@ -26,7 +26,7 @@ import { artworkIndex } from '../lib/media';
 import { currentTrack, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { AddTracksDialog } from '../components/AddTracksDialog';
-import { Artwork } from '../components/Artwork';
+import { Artwork, TrackArtwork } from '../components/Artwork';
 import { PlaylistDialog } from '../components/PlaylistDialog';
 import { Button, ConfirmDialog, EmptyState, ErrorBanner, IconButton, SkeletonRows, cx } from '../components/ui';
 
@@ -389,13 +389,7 @@ export function PlaylistPage(): ReactNode {
                     <td>
                       <div className="track-cell">
                         <div className="track-art">
-                          <Artwork
-                            title={track.title}
-                            seed={track.albumId}
-                            trackId={track.id}
-                            hasCover={track.hasCover}
-                            size="thumb"
-                          />
+                          <TrackArtwork track={track} size="thumb" />
                           <button
                             type="button"
                             className="track-play"

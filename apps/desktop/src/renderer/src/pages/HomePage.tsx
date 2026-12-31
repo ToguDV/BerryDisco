@@ -45,12 +45,12 @@ import {
   hasRecommendations,
   reasonLabel,
 } from '../lib/recommendations';
-import { coverUrl } from '../lib/media';
+import { trackCoverUrl } from '../lib/media';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
 import { currentTrack, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { useRadio, type RadioSeed } from '../hooks/useRadio';
-import { AlbumArtwork, Artwork, ArtistArtwork } from '../components/Artwork';
+import { AlbumArtwork, Artwork, ArtistArtwork, TrackArtwork } from '../components/Artwork';
 import { Button, ErrorBanner, SkeletonRows, cx } from '../components/ui';
 
 function formatHoursMinutes(ms: number): string {
@@ -183,13 +183,7 @@ function MixCard({
         <Link to={to} className="mix-art-link">
           <span className="sr-only">Open {title}</span>{' '}
           {artTrack ? (
-            <Artwork
-              title={artTrack.title}
-              seed={artTrack.albumId}
-              trackId={artTrack.id}
-              hasCover={artTrack.hasCover}
-              size="fill"
-            />
+            <TrackArtwork track={artTrack} size="fill" />
           ) : artAlbum ? (
             <AlbumArtwork album={artAlbum} size="fill" />
           ) : (
@@ -512,17 +506,18 @@ export function HomePage(): ReactNode {
           <div className="bento">
             {heroTrack ? (
               <article className={cx('hero-continue', !isPlaying && 'is-paused')}>
-                {heroTrack.hasCover ? (
-                  <div
-                    className="hc-bg"
-                    style={{
-                      backgroundImage: `url("${coverUrl(mediaBaseUrl, heroTrack.id) ?? ''}")`,
-                    }}
-                    aria-hidden
-                  />
-                ) : (
-                  <div className={`hc-bg artwork-${((heroTrack.albumId.charCodeAt(0) || 1) % 6) + 1}`} aria-hidden />
-                )}
+                {(() => {
+                  const heroCover = trackCoverUrl(mediaBaseUrl, heroTrack);
+                  return heroCover ? (
+                    <div
+                      className="hc-bg"
+                      style={{ backgroundImage: `url("${heroCover}")` }}
+                      aria-hidden
+                    />
+                  ) : (
+                    <div className={`hc-bg artwork-${((heroTrack.albumId.charCodeAt(0) || 1) % 6) + 1}`} aria-hidden />
+                  );
+                })()}
                 <div className="hc-scrim" aria-hidden />
                 <div className="hc-copy">
                   <span className="hc-live">
@@ -586,7 +581,7 @@ export function HomePage(): ReactNode {
                 <div className="hc-art" aria-hidden>
                   <div className="hc-vinyl" />
                   <div className="hc-lp">
-                    <AlbumArtwork album={{ id: heroTrack.albumId, title: heroTrack.albumTitle, hasCover: heroTrack.hasCover }} size="fill" />
+                    <AlbumArtwork album={{ id: heroTrack.albumId, title: heroTrack.albumTitle, hasCover: heroTrack.hasCover, hasExternalCover: heroTrack.hasExternalCover }} size="fill" />
                   </div>
                 </div>
               </article>
@@ -828,14 +823,7 @@ export function HomePage(): ReactNode {
                       onClick={() => playForgottenAt(index)}
                     >
                       <span className="sr-only">Play</span>{' '}
-                      <Artwork
-                        title={item.track.title}
-                        seed={item.track.albumId}
-                        trackId={item.track.id}
-                        hasCover={item.track.hasCover}
-                        size="thumb"
-                        className="redis-cover"
-                      />
+                      <TrackArtwork track={item.track} size="thumb" className="redis-cover" />
                       <span className="rc-t">
                         <b>{item.track.title}</b>
                         <span>

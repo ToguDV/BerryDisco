@@ -32,7 +32,7 @@ import { reasonLabel, hasRecommendations } from '../lib/recommendations';
 import { canOrganiseLibrary } from '../lib/capabilities';
 import { useSessionState } from '../lib/session';
 import { useRadio } from '../hooks/useRadio';
-import { Artwork } from './Artwork';
+import { TrackArtwork } from './Artwork';
 import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
 import { Button, IconButton, SkeletonRows, cx } from './ui';
@@ -254,13 +254,7 @@ const TrackRow = memo(
         <td>
           <div className="track-cell">
             <div className="track-art">
-              <Artwork
-                title={track.title}
-                seed={track.albumId}
-                trackId={track.id}
-                hasCover={track.hasCover}
-                size="thumb"
-              />
+              <TrackArtwork track={track} size="thumb" />
               <button
                 type="button"
                 className="track-play"
