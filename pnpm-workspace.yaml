@@ -30,9 +30,22 @@ onlyBuiltDependencies:
   - "@node-rs/argon2"
 
 overrides:
-  tar: ^8.0.0
-  glob: ^14.0.6
-  minimatch: ^11.0.8
+  # GHSA-4fq2-59rh-c7cw (symlink escape on extract, patched 8.1.9) and GHSA-q375-c72j-q2hj
+  # (Windows drive-root bypass of preservePaths, patched 8.2.1): every tar copy is transitive
+  # through electron-builder's tree, so override to the patched 8.2.x line.
+  tar: ^8.2.1
+  # GHSA-ph72-6qx5-m2gq (childrenIgnored/leak via includeChildMatches, patched 15.0.5) and
+  # GHSA-w4g8-mp59-hhc3 (literal-prefix childrenIgnored bypass, patched 15.0.14): the patched
+  # glob is 15.x, so the override jumps a major from the previous ^14.0.6 floor.
+  glob: ^15.0.14
+  # GHSA-2mvf-44v5-7m6v, GHSA-x3pc-7mcg-p4r2 (cache poisoning and cache weight retention, patched
+  # 11.0.12 and 11.0.14), GHSA-p9q2-3w37-w9wr (DFA cache eviction bypass, patched 11.0.23) and
+  # GHSA-49wm-jrhm-7jr8 (patched 11.0.25); the patched minimatch also pulls
+  # @isaacs/nonrecursive-glob-match >=1.1.13, clearing GHSA-69rp-mmxg-f33g (patched 1.1.11).
+  minimatch: ^11.0.25
+  # GHSA-2xrw-5p2q-h55j (uncontrolled resource consumption, patched 4.3.3): js-yaml is only
+  # reached through eslint's @eslint/eslintrc, so the override stays on the 4.x line.
+  js-yaml: ^4.3.3
   # GHSA-rfgr-cjwv-66j6 (semver ReDoS in range parsing), patched in 7.8.6; the 5.x/6.x copies
   # electron-builder's tree also carries are outside the vulnerable range and keep their major.
   "semver@^7.0.0": ^7.8.6
