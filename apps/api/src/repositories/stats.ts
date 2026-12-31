@@ -8,6 +8,7 @@ import type {
 } from '@berrydisco/contracts';
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { joinFragments } from '../lib/sql.js';
+import { artistImagePresent } from './browse.js';
 
 type Fragment = SqlFragment;
 
@@ -72,6 +73,7 @@ interface TrackAggRow {
   last_played_at: Date | string;
   total_ms_played: string | number;
   completed_count: number;
+  has_cover: boolean;
 }
 
 function mapTrackStat(row: TrackAggRow): TrackStat {
@@ -86,6 +88,7 @@ function mapTrackStat(row: TrackAggRow): TrackStat {
     lastPlayedAt: new Date(row.last_played_at).toISOString(),
     totalMsPlayed: Number(row.total_ms_played),
     completedCount: Number(row.completed_count),
+    hasCover: Boolean(row.has_cover),
   };
 }
 
@@ -110,7 +113,8 @@ export async function trackStats(
       t.id AS track_id, t.title,
       al.id AS album_id, al.title AS album_title,
       aa.id AS album_artist_id, aa.name AS album_artist_name,
-      agg.play_count, agg.last_played_at, agg.total_ms_played, agg.completed_count
+      agg.play_count, agg.last_played_at, agg.total_ms_played, agg.completed_count,
+      (al.cover_sha256 IS NOT NULL) AS has_cover
     FROM agg
     JOIN tracks t ON t.id = agg.id
     JOIN albums al ON al.id = t.album_id
@@ -131,6 +135,7 @@ interface AlbumAggRow {
   total_ms_played: string | number;
   completed_count: number;
   played_track_count: number;
+  has_cover: boolean;
 }
 
 export async function albumStats(
@@ -156,7 +161,8 @@ export async function albumStats(
       al.id AS album_id, al.title,
       aa.id AS album_artist_id, aa.name AS album_artist_name,
       agg.play_count, agg.last_played_at, agg.total_ms_played,
-      agg.completed_count, agg.played_track_count
+      agg.completed_count, agg.played_track_count,
+      (al.cover_sha256 IS NOT NULL) AS has_cover
     FROM agg
     JOIN albums al ON al.id = agg.id
     JOIN artists aa ON aa.id = al.album_artist_id
@@ -174,6 +180,7 @@ export async function albumStats(
       totalMsPlayed: Number(row.total_ms_played),
       completedCount: Number(row.completed_count),
       playedTrackCount: Number(row.played_track_count),
+      hasCover: Boolean(row.has_cover),
     })),
     ...window,
   };
@@ -213,6 +220,7 @@ interface ArtistAggRow {
   total_ms_played: string | number;
   completed_count: number;
   played_track_count: number;
+  has_image: boolean;
 }
 
 export async function artistStats(
@@ -236,9 +244,12 @@ export async function artistStats(
     SELECT
       a.id AS artist_id, a.name,
       agg.play_count, agg.last_played_at, agg.total_ms_played,
-      agg.completed_count, agg.played_track_count
+      agg.completed_count, agg.played_track_count,
+      ${artistImagePresent(sql)} AS has_image
     FROM agg
     JOIN artists a ON a.id = agg.id
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'artist' AND me.entity_id = a.id
     ORDER BY ${sortColumn(sql, query.sort)} DESC, a.id ASC
     LIMIT ${query.limit}
   `;
@@ -251,6 +262,7 @@ export async function artistStats(
       totalMsPlayed: Number(row.total_ms_played),
       completedCount: Number(row.completed_count),
       playedTrackCount: Number(row.played_track_count),
+      hasImage: Boolean(row.has_image),
     })),
     ...window,
   };

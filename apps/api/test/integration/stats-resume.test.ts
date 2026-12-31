@@ -66,9 +66,16 @@ describe('stats.detail and playback.resume', () => {
     await sql`INSERT INTO artists (id, name, name_key, sort_name)
       VALUES (${ARTIST_1}, 'Artist One', 'artist one', 'Artist One'),
              (${ARTIST_2}, 'Artist Two', 'artist two', 'Artist Two')`;
-    await sql`INSERT INTO albums (id, album_artist_id, title, title_key, year)
-      VALUES (${ALBUM_1}, ${ARTIST_1}, 'Album One', 'album one', 2020),
-             (${ALBUM_2}, ${ARTIST_2}, 'Album Two', 'album two', 2021)`;
+    await sql`INSERT INTO albums (id, album_artist_id, title, title_key, year, cover_sha256)
+      VALUES (${ALBUM_1}, ${ARTIST_1}, 'Album One', 'album one', 2020, ${'a'.repeat(64)}),
+             (${ALBUM_2}, ${ARTIST_2}, 'Album Two', 'album two', 2021, NULL)`;
+    // Artist One carries a cached photo; Artist Two has no enrichment row at all.
+    await sql`INSERT INTO metadata_enrichments
+        (entity_type, entity_id, source, musicbrainz_id, payload, fetched_at)
+      VALUES (
+        'artist', ${ARTIST_1}, 'musicbrainz', 'f22942d8-1f0c-4c3d-9e2d-1a2b3c4d5e6f',
+        ${sql.json({ image: { contentType: 'image/png', sha256: 'b'.repeat(64) } })}, now()
+      )`;
 
     for (let n = 1; n <= 10; n += 1) {
       const albumId = n <= 6 ? ALBUM_1 : ALBUM_2;
@@ -162,6 +169,7 @@ describe('stats.detail and playback.resume', () => {
         totalMsPlayed: number;
         completedCount: number;
         lastPlayedAt: string;
+        hasCover: boolean;
       }[];
       from: string | null;
       to: string | null;
@@ -182,6 +190,9 @@ describe('stats.detail and playback.resume', () => {
     // The twice-in-one-session track ranks first, and the 2025 listen is out.
     expect(response.body.items[0]).toMatchObject({ trackId: T1, playCount: 2, title: 'Track 01' });
     expect(response.body.items.find((item) => item.trackId === T7)?.playCount).toBe(1);
+    // `hasCover` mirrors the album's embedded cover flag, so the stats row can show real art.
+    expect(response.body.items.find((item) => item.trackId === T1)?.hasCover).toBe(true);
+    expect(response.body.items.find((item) => item.trackId === T7)?.hasCover).toBe(false);
   });
 
   it('sorts the ranking by the requested metric', async () => {
@@ -213,6 +224,7 @@ describe('stats.detail and playback.resume', () => {
         playCount: number;
         playedTrackCount: number;
         albumArtistName: string;
+        hasCover: boolean;
       }[];
     }>(h.baseUrl, 'GET', `/server/stats/albums?${window}`, { token });
     expect(albums.body.items).toHaveLength(2);
@@ -221,16 +233,34 @@ describe('stats.detail and playback.resume', () => {
       albumArtistName: 'Artist One',
       playCount: 4,
       playedTrackCount: 3,
+      hasCover: true,
     });
+    expect(albums.body.items.find((item) => item.albumId === ALBUM_2)?.hasCover).toBe(false);
 
     const artists = await call<{
-      items: { artistId: string; name: string; playCount: number; playedTrackCount: number }[];
+      items: {
+        artistId: string;
+        name: string;
+        playCount: number;
+        playedTrackCount: number;
+        hasImage: boolean;
+      }[];
     }>(h.baseUrl, 'GET', `/server/stats/artists?${window}`, { token });
     const byId = new Map(artists.body.items.map((item) => [item.artistId, item]));
     // Artist One: T1 x2 + T2 (co-credit) + T3 (album-artist fallback) = 4 plays, 3 tracks.
-    expect(byId.get(ARTIST_1)).toMatchObject({ name: 'Artist One', playCount: 4, playedTrackCount: 3 });
-    // Artist Two: T2 (co-credit) + T7 = 2 plays, 2 tracks.
-    expect(byId.get(ARTIST_2)).toMatchObject({ name: 'Artist Two', playCount: 2, playedTrackCount: 2 });
+    expect(byId.get(ARTIST_1)).toMatchObject({
+      name: 'Artist One',
+      playCount: 4,
+      playedTrackCount: 3,
+      hasImage: true,
+    });
+    // Artist Two: T2 (co-credit) + T7 = 2 plays, 2 tracks, and no cached photo.
+    expect(byId.get(ARTIST_2)).toMatchObject({
+      name: 'Artist Two',
+      playCount: 2,
+      playedTrackCount: 2,
+      hasImage: false,
+    });
   });
 
   it('year-in-review aggregates the calendar year', async () => {

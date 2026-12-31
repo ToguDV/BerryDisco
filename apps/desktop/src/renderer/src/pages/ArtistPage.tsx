@@ -328,7 +328,13 @@ export function ArtistPage(): ReactNode {
           <div className="fans-row">
             {otherArtists.map((other) => (
               <Link key={other.id} to={`/artists/${other.id}`} className="fan-card">
-                <ArtistArtwork name={other.name} seed={other.id} artistId={other.id} size="row" />
+                <ArtistArtwork
+                  name={other.name}
+                  seed={other.id}
+                  artistId={other.id}
+                  hasImage={other.hasImage}
+                  size="row"
+                />
                 <span className="fan-card-text">
                   <b>{other.name}</b>
                   <span>{plural(other.albumCount, 'album')}</span>

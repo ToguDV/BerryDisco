@@ -217,6 +217,7 @@ export interface RawArtistRow {
   sort_name: string;
   album_count: number;
   track_count: number;
+  has_image?: boolean | null;
   sort_value: string | null;
   total: string | number;
   enrichment_payload?: unknown;
@@ -230,8 +231,16 @@ export function mapArtist(row: RawArtistRow): Artist {
     sortName: row.sort_name,
     albumCount: Number(row.album_count),
     trackCount: Number(row.track_count),
+    hasImage: Boolean(row.has_image),
   };
 }
+
+/**
+ * Presence of the cached artist photo inside the enrichment payload, the same field
+ * `GET /artists/{artistId}/image` serves. Needs `metadata_enrichments` joined as `me`.
+ */
+export const artistImagePresent = (sql: Sql): Fragment =>
+  sql`(NULLIF(me.payload -> 'image', 'null'::jsonb) IS NOT NULL)`;
 
 function mapArtistDetail(row: RawArtistRow): Artist {
   return {
@@ -273,6 +282,7 @@ export async function listArtists(sql: Sql, query: ArtistQuery): Promise<Page<Ar
 
   const rows = await sql<RawArtistRow[]>`
     SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
+           ${artistImagePresent(sql)} AS has_image,
            a.name_key AS sort_value
     FROM artists a
     JOIN LATERAL (
@@ -281,6 +291,8 @@ export async function listArtists(sql: Sql, query: ArtistQuery): Promise<Page<Ar
     JOIN LATERAL (
       SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
     ) tc ON true
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'artist' AND me.entity_id = a.id
     WHERE ${joinFragments(sql, conditions, sql`AND`)}
     ORDER BY a.name_key ${order(sql, direction)}, a.id ${order(sql, direction)}
     LIMIT ${query.limit + 1}
@@ -302,6 +314,7 @@ export async function listArtists(sql: Sql, query: ArtistQuery): Promise<Page<Ar
 export async function getArtist(sql: Sql, id: string): Promise<Artist | null> {
   const rows = await sql<RawArtistRow[]>`
     SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
+           ${artistImagePresent(sql)} AS has_image,
            NULL AS sort_value, 1 AS total,
            me.payload AS enrichment_payload, me.fetched_at AS enrichment_fetched_at
     FROM artists a

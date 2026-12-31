@@ -2,7 +2,7 @@ import type { Album, Artist, SearchQuery, SearchResults, Track } from '@berrydis
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { errors } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.js';
-import { mapAlbum, mapArtist, type RawAlbumRow, type RawArtistRow } from './browse.js';
+import { artistImagePresent, mapAlbum, mapArtist, type RawAlbumRow, type RawArtistRow } from './browse.js';
 import { FROM_TRACK, SELECT_TRACK, mapTrack, type RawTrackRow } from './tracks.js';
 
 type Fragment = SqlFragment;
@@ -509,6 +509,7 @@ async function searchArtists(
       LIMIT ${query.limit + 1}
     )
     SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
+           ${artistImagePresent(sql)} AS has_image,
            p.score, NULL AS sort_value, 1 AS total
     FROM page p
     JOIN artists a ON a.id = p.id
@@ -518,6 +519,8 @@ async function searchArtists(
     JOIN LATERAL (
       SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
     ) tc ON true
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'artist' AND me.entity_id = a.id
     ORDER BY p.score DESC, a.id ASC
   `;
 

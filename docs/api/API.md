@@ -376,7 +376,10 @@ retry. `GET /artists/{artistId}/image` returns the cached artist photo as `image
 `image/png` or `image/webp`, with a weak `ETag` derived from its SHA-256 and the same
 `Cache-Control: private, max-age=86400`; `If-None-Match` answers 304 and an absent artist,
 metadata row, digest or file answers 404 `not_found` with `details.reason: no_image` - render a
-placeholder, never retry. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) unless the server's
+placeholder, never retry. Every payload that carries an artist or an aggregate carries the
+matching presence flag — `Artist.hasImage`, `ArtistStat.hasImage`, `Track.hasCover`,
+`TrackStat.hasCover` and `AlbumStat.hasCover` — so a client requests the media route only when
+it can answer 200 and falls back to its monogram placeholder otherwise. ALAC, APE, WMA and DSD are rejected at import (`unsupported_codec`) unless the server's
 transcode cache is enabled; with `TRANSCODE_ENABLED` the worker produces
 `derived/transcode/{sha256}/{profile}.{ext}`, the stream serves it, and a play that arrives before
 it exists gets the original bytes plus `X-Berry-Audio-Source: original` while the job is queued.

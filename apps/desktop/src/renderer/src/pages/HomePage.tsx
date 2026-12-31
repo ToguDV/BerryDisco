@@ -586,7 +586,7 @@ export function HomePage(): ReactNode {
                 <div className="hc-art" aria-hidden>
                   <div className="hc-vinyl" />
                   <div className="hc-lp">
-                    <AlbumArtwork album={{ id: heroTrack.albumId, title: heroTrack.albumTitle, hasCover: heroTrack.hasCover } as Album} size="fill" />
+                    <AlbumArtwork album={{ id: heroTrack.albumId, title: heroTrack.albumTitle, hasCover: heroTrack.hasCover }} size="fill" />
                   </div>
                 </div>
               </article>
@@ -882,7 +882,13 @@ export function HomePage(): ReactNode {
                         className="artist-row"
                         onClick={() => navigate(`/artists/${artist.artistId}`)}
                       >
-                        <ArtistArtwork name={artist.name} seed={artist.artistId} artistId={artist.artistId} size="sm" />
+                        <ArtistArtwork
+                          name={artist.name}
+                          seed={artist.artistId}
+                          artistId={artist.artistId}
+                          hasImage={artist.hasImage}
+                          size="sm"
+                        />
                         <span className="ar-t">
                           <b>{artist.name}</b>
                           <span>{plural(artist.playCount, 'play')}</span>
@@ -900,7 +906,13 @@ export function HomePage(): ReactNode {
                         className="artist-row"
                         onClick={() => navigate(`/artists/${artist.id}`)}
                       >
-                        <ArtistArtwork name={artist.name} seed={artist.id} artistId={artist.id} size="sm" />
+                        <ArtistArtwork
+                          name={artist.name}
+                          seed={artist.id}
+                          artistId={artist.id}
+                          hasImage={artist.hasImage}
+                          size="sm"
+                        />
                         <span className="ar-t">
                           <b>{artist.name}</b>
                           <span>{plural(artist.albumCount, 'album')}</span>

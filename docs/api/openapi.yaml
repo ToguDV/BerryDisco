@@ -297,6 +297,7 @@ paths:
                     lastPlayedAt: "2026-12-04T22:41:09Z"
                     totalMsPlayed: 3528000
                     completedCount: 10
+                    hasCover: true
                 from: null
                 to: null
                 generatedAt: "2026-12-05T10:15:00Z"
@@ -348,6 +349,7 @@ paths:
                     totalMsPlayed: 10080000
                     completedCount: 30
                     playedTrackCount: 9
+                    hasCover: true
                 from: null
                 to: null
                 generatedAt: "2026-12-05T10:15:00Z"
@@ -398,6 +400,7 @@ paths:
                     totalMsPlayed: 10080000
                     completedCount: 30
                     playedTrackCount: 9
+                    hasImage: false
                 from: null
                 to: null
                 generatedAt: "2026-12-05T10:15:00Z"
@@ -480,6 +483,7 @@ paths:
                     lastPlayedAt: "2026-12-04T22:41:09Z"
                     totalMsPlayed: 35280000
                     completedCount: 100
+                    hasCover: true
                 generatedAt: "2026-12-05T10:15:00Z"
         "304":
           $ref: '#/components/responses/NotModified'
@@ -1674,11 +1678,13 @@ paths:
                     sortName: Aphex Twin
                     albumCount: 6
                     trackCount: 104
+                    hasImage: true
                   - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32
                     name: Autechre
                     sortName: Autechre
                     albumCount: 4
                     trackCount: 61
+                    hasImage: false
                 nextCursor: null
                 total: 214
         "304":
@@ -1721,6 +1727,7 @@ paths:
                 sortName: Aphex Twin
                 albumCount: 6
                 trackCount: 104
+                hasImage: true
         "304":
           $ref: '#/components/responses/NotModified'
         "401":
@@ -3558,6 +3565,7 @@ paths:
                     sortName: Aphex Twin
                     albumCount: 6
                     trackCount: 104
+                    hasImage: true
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -5058,13 +5066,14 @@ components:
     Artist:
       type: object
       description: An artist row, either an album artist or a track-level performer.
-      required: [id, name, sortName, albumCount, trackCount]
+      required: [id, name, sortName, albumCount, trackCount, hasImage]
       properties:
         id: {type: string, format: uuid, description: Artist UUIDv7.}
         name: {type: string, description: Display name.}
         sortName: {type: string, description: "Name used for sorting, without leading articles."}
         albumCount: {type: integer, minimum: 0, description: Albums where this artist is the album artist.}
         trackCount: {type: integer, minimum: 0, description: Tracks crediting this artist in any role.}
+        hasImage: {type: boolean, description: "Whether a cached artist photo can be fetched from `/artists/{artistId}/image`."}
         enrichment:
           oneOf:
             - $ref: '#/components/schemas/ArtistEnrichment'
@@ -5079,6 +5088,7 @@ components:
         sortName: Aphex Twin
         albumCount: 6
         trackCount: 104
+        hasImage: true
     EnrichmentLink:
       type: object
       additionalProperties: false
@@ -6231,7 +6241,7 @@ components:
     TrackStat:
       type: object
       description: Per-track play aggregate derived from `play_events` over the requested window.
-      required: [trackId, title, albumId, albumTitle, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount]
+      required: [trackId, title, albumId, albumTitle, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, hasCover]
       properties:
         trackId: {type: string, format: uuid}
         title: {type: string}
@@ -6243,6 +6253,7 @@ components:
         lastPlayedAt: {type: string, format: date-time, description: Latest event start in the window.}
         totalMsPlayed: {type: integer, minimum: 0, description: Sum of `msPlayed` in the window.}
         completedCount: {type: integer, minimum: 0, description: Events completed in the window.}
+        hasCover: {type: boolean, description: "Whether cover art can be fetched from `/tracks/{trackId}/cover`."}
       example:
         trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
         title: Track One
@@ -6254,6 +6265,7 @@ components:
         lastPlayedAt: "2026-12-04T22:41:09Z"
         totalMsPlayed: 3528000
         completedCount: 10
+        hasCover: true
     TrackStatsList:
       type: object
       description: Ranked per-track aggregates plus the window they were computed over.
@@ -6284,13 +6296,14 @@ components:
             lastPlayedAt: "2026-12-04T22:41:09Z"
             totalMsPlayed: 3528000
             completedCount: 10
+            hasCover: true
         from: null
         to: null
         generatedAt: "2026-12-05T10:15:00Z"
     AlbumStat:
       type: object
       description: Per-album play aggregate derived from `play_events` over the requested window.
-      required: [albumId, title, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount]
+      required: [albumId, title, albumArtistId, albumArtistName, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount, hasCover]
       properties:
         albumId: {type: string, format: uuid}
         title: {type: string}
@@ -6301,6 +6314,7 @@ components:
         totalMsPlayed: {type: integer, minimum: 0}
         completedCount: {type: integer, minimum: 0}
         playedTrackCount: {type: integer, minimum: 0, description: Distinct tracks of the album played in the window.}
+        hasCover: {type: boolean, description: "Whether the album has embedded cover art, the same flag `Album.hasCover` exposes."}
       example:
         albumId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a21
         title: Album One
@@ -6311,6 +6325,7 @@ components:
         totalMsPlayed: 10080000
         completedCount: 30
         playedTrackCount: 9
+        hasCover: true
     AlbumStatsList:
       type: object
       description: Ranked per-album aggregates plus the window they were computed over.
@@ -6338,6 +6353,7 @@ components:
             totalMsPlayed: 10080000
             completedCount: 30
             playedTrackCount: 9
+            hasCover: true
         from: null
         to: null
         generatedAt: "2026-12-05T10:15:00Z"
@@ -6346,7 +6362,7 @@ components:
       description: >-
         Per-artist play aggregate. The artist identity is the credited performer
         (`track_artists`), falling back to the album artist when a track has no credit.
-      required: [artistId, name, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount]
+      required: [artistId, name, playCount, lastPlayedAt, totalMsPlayed, completedCount, playedTrackCount, hasImage]
       properties:
         artistId: {type: string, format: uuid}
         name: {type: string}
@@ -6355,6 +6371,7 @@ components:
         totalMsPlayed: {type: integer, minimum: 0}
         completedCount: {type: integer, minimum: 0}
         playedTrackCount: {type: integer, minimum: 0}
+        hasImage: {type: boolean, description: "Whether a cached artist photo can be fetched from `/artists/{artistId}/image`."}
       example:
         artistId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a31
         name: The Artist
@@ -6363,6 +6380,7 @@ components:
         totalMsPlayed: 10080000
         completedCount: 30
         playedTrackCount: 9
+        hasImage: false
     ArtistStatsList:
       type: object
       description: Ranked per-artist aggregates plus the window they were computed over.
@@ -6388,6 +6406,7 @@ components:
             totalMsPlayed: 10080000
             completedCount: 30
             playedTrackCount: 9
+            hasImage: false
         from: null
         to: null
         generatedAt: "2026-12-05T10:15:00Z"
@@ -6472,6 +6491,7 @@ components:
             lastPlayedAt: "2026-12-04T22:41:09Z"
             totalMsPlayed: 35280000
             completedCount: 100
+            hasCover: true
         generatedAt: "2026-12-05T10:15:00Z"
     PlaybackResume:
       type: object

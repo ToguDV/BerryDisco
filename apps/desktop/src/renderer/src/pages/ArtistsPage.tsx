@@ -97,6 +97,7 @@ export function ArtistsPage(): ReactNode {
                       name={artist.name}
                       seed={artist.id}
                       artistId={artist.id}
+                      hasImage={artist.hasImage}
                       size="fill"
                     />
                   </div>

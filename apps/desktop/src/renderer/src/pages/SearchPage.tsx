@@ -198,6 +198,7 @@ export function SearchPage(): ReactNode {
                     name={artist.name}
                     seed={artist.id}
                     artistId={artist.id}
+                    hasImage={artist.hasImage}
                     size="sm"
                   />
                   <span className="sr-artist-text">

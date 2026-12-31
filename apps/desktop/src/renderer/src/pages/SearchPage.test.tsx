@@ -120,7 +120,7 @@ beforeEach(() => {
     albums: [
       { id: 'album-1', title: 'Midnight Bloom', albumArtistName: 'Nova Sol', year: 2025, trackCount: 2 },
     ],
-    artists: [{ id: 'artist-1', name: 'Nova Sol', trackCount: 2, albumCount: 1 }],
+    artists: [{ id: 'artist-1', name: 'Nova Sol', trackCount: 2, albumCount: 1, hasImage: false }],
   }) as unknown as SearchResults);
 });
 
