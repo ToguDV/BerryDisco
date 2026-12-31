@@ -10,7 +10,7 @@ import {
   Radio,
   Shuffle,
 } from 'lucide-react';
-import type { Album, Artist, Track } from '@berrydisco/contracts';
+import type { Album, Artist, RelatedArtistList, Track } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
 import { errorMessage } from '../lib/errors';
 import { plural } from '../lib/format';
@@ -69,9 +69,10 @@ export function ArtistPage(): ReactNode {
   const items = flattenTracks(tracks.data);
   const albumItems = albums.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const moreArtists = useQuery({
-    queryKey: ['artists', 'more', artistId],
-    queryFn: () => get<Page<Artist>>(`/artists${queryString({ limit: 4, sort: 'title' })}`),
+  const relatedArtists = useQuery({
+    queryKey: ['artists', 'related', artistId],
+    queryFn: () =>
+      get<RelatedArtistList>(`/artists/${artistId}/related${queryString({ limit: 4 })}`),
     enabled: Boolean(artistId),
     retry: false,
     staleTime: 60_000,
@@ -138,7 +139,7 @@ export function ArtistPage(): ReactNode {
         }
   ) as CSSProperties;
   const feedError = albums.error ?? tracks.error;
-  const otherArtists = (moreArtists.data?.items ?? []).filter((item) => item.id !== artistId);
+  const otherArtists = relatedArtists.data?.items ?? [];
 
   const handlePlayArtist = async (shuffle: boolean): Promise<void> => {
     try {

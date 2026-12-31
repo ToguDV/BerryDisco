@@ -610,6 +610,7 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Browse | [`enrichAlbum`](./openapi.yaml) | `POST /albums/{albumId}/enrich` | Bearer | Manual refresh of MusicBrainz metadata for one album on the automatic system; cached result (on by default, 404 when disabled). |
 | Browse | [`listArtists`](./openapi.yaml) | `GET /artists` | Bearer | Artists with album and track counts. |
 | Browse | [`getArtist`](./openapi.yaml) | `GET /artists/{artistId}` | Bearer | One artist. |
+| Browse | [`getRelatedArtists`](./openapi.yaml) | `GET /artists/{artistId}/related` | Bearer | Related artists ranked by shared genres (2 points) and shared album credits (1 point); deterministic, no cursor, empty rather than a fallback. |
 | Browse | [`enrichArtist`](./openapi.yaml) | `POST /artists/{artistId}/enrich` | Bearer | Manual refresh of MusicBrainz metadata for one artist on the automatic system; cached result (on by default, 404 when disabled). |
 | Browse | [`listGenres`](./openapi.yaml) | `GET /genres` | Bearer | Canonical genres after alias normalisation. |
 | Browse | [`patchGenre`](./openapi.yaml) | `PATCH /genres/{genreId}` | Bearer | Rename a genre; the slug is immutable. |

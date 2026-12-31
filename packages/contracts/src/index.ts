@@ -9,6 +9,7 @@ export type AuthTokens = Schema['AuthTokens'];
 export type Track = Schema['Track'];
 export type Album = Schema['Album'];
 export type Artist = Schema['Artist'];
+export type RelatedArtistList = Schema['RelatedArtistList'];
 export type ArtistEnrichment = Schema['ArtistEnrichment'];
 export type AlbumEnrichment = Schema['AlbumEnrichment'];
 export type TrackEnrichment = Schema['TrackEnrichment'];
@@ -84,6 +85,8 @@ export const MAX_IMPORT_BATCH = 100;
  */
 export const DEFAULT_RECOMMENDATION_LIMIT = 20;
 export const MAX_RECOMMENDATION_LIMIT = 50;
+export const DEFAULT_RELATED_ARTIST_LIMIT = 8;
+export const MAX_RELATED_ARTIST_LIMIT = 50;
 
 export const CAPABILITIES = [
   'auth.refresh-rotation',
@@ -535,6 +538,16 @@ export const genreQuerySchema = z.object({
   sort: sortSchema(['title'], 'title'),
 });
 
+const relatedArtistLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_RELATED_ARTIST_LIMIT)
+  .default(DEFAULT_RELATED_ARTIST_LIMIT);
+
+/** `GET /artists/{artistId}/related` — relevance-ranked, no cursor. */
+export const relatedArtistQuerySchema = z.object({ limit: relatedArtistLimitSchema });
+
 export const playlistQuerySchema = z.object({
   limit: limitSchema,
   cursor: cursorSchema,
@@ -802,6 +815,7 @@ export type SoulseekDownloadRequest = z.infer<typeof soulseekDownloadRequestSche
 export type SoulseekDownloadListQuery = z.infer<typeof soulseekDownloadListQuerySchema>;
 export type RecommendationRadioQuery = z.infer<typeof recommendationRadioQuerySchema>;
 export type RecommendationQuery = z.infer<typeof recommendationQuerySchema>;
+export type RelatedArtistQuery = z.infer<typeof relatedArtistQuerySchema>;
 
 export function formatZodIssues(error: z.ZodError): { path: string; message: string }[] {
   return error.issues.map((issue) => ({

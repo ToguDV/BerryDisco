@@ -23,15 +23,16 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
 ```text
   e2e        19 tests         desktop 11 spec files / 19 tests
   contract    2 checks        contract:check + the route-table test (§5)
-  integration 34 files / 276 cases   api routes, tag write-back, uploads/throughput/batch status, worker batching/shutdown, import integrity, enrichment routes/cache/cover and background enrichment, Soulseek acquisition with a fake companion, lyrics routes/handler with a fake provider chain, real Postgres 16
+  integration 35 files / 281 cases   api routes (including related-artists ranking), tag write-back, uploads/throughput/batch status, worker batching/shutdown, import integrity, enrichment routes/cache/cover and background enrichment, Soulseek acquisition with a fake companion, lyrics routes/handler with a fake provider chain, real Postgres 16
   security    17 files / 151 cases   every ID in §4 plus the enrichment outbound guard and the Soulseek rate-limit/deploy guards, from token forgery to the cover decompression bomb
-  unit        120 files / 1046 cases contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, lyrics LRC parser/provider chain, slskd client/normaliser and lossy detector, queue wiring, docs-truth guards, desktop main + renderer
+  unit        120 files / 1049 cases contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, lyrics LRC parser/provider chain, slskd client/normaliser and lossy detector, queue wiring, docs-truth guards, desktop main + renderer
 ```
 
-Counts are from `npx vitest list` at 2026-12-31 after the lyrics view restyle: **171 files, 1473
-cases** (120 unit + 17 security + 34 integration; 1046 + 151 + 276); `pnpm test` is green on that
-total on 2026-12-31 (`171 passed / 1473 passed`), and `pnpm coverage` runs the same suite
-instrumented. The previous recorded totals were 171 files / 1468 cases after the lyrics slice and
+Counts are from `pnpm test` after the related-artists slice: **172 files, 1481 cases** (120 unit
++ 17 security + 35 integration; 1049 + 151 + 281); `pnpm test` is green on that total
+(`172 passed / 1481 passed`), and `pnpm coverage` runs the same suite instrumented. The previous
+recorded totals were 171 files / 1473 cases after the lyrics view restyle, 171 files / 1468 cases
+after the lyrics slice and
 first-load polling fix, 164 files / 1368 cases after the Soulseek
 slice and the artwork presence flag, 164 files / 1363 cases after the Soulseek slice alone and
 157 files / 1300 cases on 2026-12-23. `pnpm test:e2e:desktop` was

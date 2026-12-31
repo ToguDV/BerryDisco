@@ -577,6 +577,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/artists/{artistId}/related": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List artists related to one artist
+         * @description Deterministic related-artist list computed from stored library metadata only: no external call and no cache row. Relatedness is scored against the seed's owned tracks (tracks where the artist is the album artist or a credited track artist): 2 points per genre shared with the seed's top eight genres (ordered by track count descending, then genre id ascending) and 1 point per album on which both artists are credited (as album artist or track artist). Only artists with a score above zero and at least one album or credited track are returned, ordered by score descending, display name ascending, then id ascending. `total` counts every artist with a non-zero score before `limit` is applied. The seed never appears; a library with no shared genres or credits answers an empty list rather than a fallback.
+         */
+        get: operations["getRelatedArtists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/artists/{artistId}/image": {
         parameters: {
             query?: never;
@@ -3856,6 +3876,18 @@ export interface components {
             total: number;
         };
         /**
+         * @description Related artists in deterministic relevance order; not paginated.
+         * @example {
+         *       "items": [],
+         *       "total": 3
+         *     }
+         */
+        RelatedArtistList: {
+            items: components["schemas"]["Artist"][];
+            /** @description Artists with a non-zero relation score, before `limit` is applied. */
+            total: number;
+        };
+        /**
          * @description Cursor page of genres. No `total` in v1.
          * @example {
          *       "items": [],
@@ -4265,6 +4297,11 @@ export interface components {
          * @example 20
          */
         LimitRecommendations: number;
+        /**
+         * @description Maximum related artists returned; `total` still counts every related artist.
+         * @example 4
+         */
+        LimitRelatedArtists: number;
         /** @description Opaque cursor from the previous page's `nextCursor`. Operators are opaque and single-use per query: combining a cursor with a different `sort` or filter set returns 400 `invalid_request` (`details.reason: cursor_query_mismatch`). */
         CursorParam: components["schemas"]["Cursor"];
         /**
@@ -6495,6 +6532,64 @@ export interface operations {
                 };
             };
             304: components["responses"]["NotModified"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRelatedArtists: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum related artists returned; `total` still counts every related artist.
+                 * @example 4
+                 */
+                limit?: components["parameters"]["LimitRelatedArtists"];
+            };
+            header?: {
+                /**
+                 * @description Weak ETag from a previous response. A match returns 304 with no body, which is the cheapest way to revalidate a cached list or detail.
+                 * @example W/"7f3c9a21b84d0e5f"
+                 */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+            };
+            path: {
+                /** @description Artist UUIDv7. */
+                artistId: components["parameters"]["ArtistId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Related artists in relevance order, at most `limit` items. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32",
+                     *           "name": "Autechre",
+                     *           "sortName": "Autechre",
+                     *           "albumCount": 4,
+                     *           "trackCount": 61,
+                     *           "hasImage": false
+                     *         }
+                     *       ],
+                     *       "total": 3
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RelatedArtistList"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
