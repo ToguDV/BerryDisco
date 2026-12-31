@@ -367,6 +367,11 @@ are met (first `1.0.0`).
   interceptor now leaves links on the app's own origin to the router and only forwards external
   `http`/`https` links (`apps/desktop/src/preload/links.ts`, regression test in
   `apps/desktop/src/preload/links.test.ts`).
+- **`pnpm dev:desktop` failed when the dev Postgres container was stopped.** `scripts/dev-stack.sh`
+  looked for Postgres only among running containers, so a `berrydisco-dev-db` left over from a
+  previous run (`Exited`) was invisible to it and `docker run --name berrydisco-dev-db` aborted on
+  the name conflict. The script now restarts the existing container in place (keeping its data)
+  and only creates one when none exists; the header comment says so.
 
 ## [1.0.0] - 2026-12-15
 
