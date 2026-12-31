@@ -17,11 +17,12 @@ One user, one server, on hardware they own. No on-call rotation, no SLO review, 
    Prometheus. Shipping a metrics *stack* is out of scope for the MVP.
 3. **No phone-home.** No analytics endpoint, no update ping, no crash ingestion server. The server
    makes no outbound request by default; the only outbound traffic is the ACME certificate request
-   from Caddy and metadata enrichment (`musicbrainz.org`, the Deezer fallback `api.deezer.com` /
+   from Caddy, metadata enrichment (`musicbrainz.org`, the Deezer fallback `api.deezer.com` /
    `cdn-images.dzcdn.net`, `en.wikipedia.org`, `es.wikipedia.org`, `www.wikidata.org` and Wikimedia
    image hosts `upload.wikimedia.org` / `thumb.wikimedia.org`), which is enabled by default and
-   runs automatically in the background worker (ADR-0024, ADR-0026, ADR-0027, ADR-0028, ADR-0029,
-   [SECURITY §6.6](../SECURITY.md)) unless `ENABLE_ENRICHMENT=false`.
+   runs automatically in the background worker (ADR-0024, ADR-0026, ADR-0027, ADR-0028, ADR-0029),
+   and floor lyrics lookups (`lrclib.net`, `api.lyrics.ovh`; ADR-0032), fetched on demand while
+   `ENABLE_LYRICS` is on ([SECURITY §6.6](../SECURITY.md)) unless the matching flag is `false`.
 4. **Diagnosis must survive the container.** stdout only, no log files in the image, no state that
    disappears on `docker compose down`. Rotation is Docker's job (`logging: max-size`).
 
@@ -87,7 +88,11 @@ or `not_found`/`unavailable` with the reason, `msg: "enrichment provider unavail
 `entityType`, `stage` (`wikipedia_summary` | `wikipedia_image` | `deezer_artist` |
 `deezer_artist_image` | `deezer_album` | `deezer_album_cover` | `deezer_track`) and `reason`
 only, and `msg: "enrichment backfill sweep"` with the enqueued count (ADR-0027, ADR-0028,
-ADR-0029).
+ADR-0029). Lyrics log `msg: "lyrics.fetch"` per job with `jobId`, `trackId`, `retryCount` and
+`outcome` (`stored` | `skipped-cached` | `not_found` | `missing-track`), `msg:
+"lyrics provider unavailable"` with `stage` (`lrclib` | `lyricsovh`) and `reason` only — never
+the query, title, artist or upstream body — and `msg: "lyrics lookup unavailable"` with
+`trackId` and `reason` for a manual refresh (ADR-0032).
 
 ## 4. Levels and what is never logged
 

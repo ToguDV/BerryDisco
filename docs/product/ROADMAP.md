@@ -381,6 +381,17 @@ desktop Adds a capability-gated Downloads page (`soulseek` + `features.soulseek`
 flow against an injected fake companion; live-network verification is the owner-only row in
 PRODUCT_SPEC §6.1 / TESTING §11.1.
 
+**Owner-requested post-M4 slice shipped 2026-12-31: song lyrics (ADR-0032).** `ENABLE_LYRICS`
+(default `true`, independent of `ENABLE_ENRICHMENT`) advertises the `lyrics` capability and
+`features.lyrics`; `GET /tracks/{trackId}/lyrics` is a cache read over `track_lyrics` whose miss
+enqueues one deduplicated `lyrics.fetch` job and answers 404 `details.reason: lyrics_pending`,
+and `POST /tracks/{trackId}/lyrics/refresh` is the manual refresh (10/min per account). The
+provider chain is LRCLIB primary (synced LRC + plain, strict name + ±2 s duration match) with
+lyrics.ovh fallback (plain); both hosts are in the exact outbound allow-list behind the guarded
+1 req/s client, and failed lookups use 30-day `not_found` / 15-minute `unavailable` attempt
+windows. The desktop Now Playing overlay gains a full synced lyric view (active line highlighted
+and auto-centred, transport pinned) and a one-line live subtitle. No library-wide backfill.
+
 
 ## 3. Why this order
 

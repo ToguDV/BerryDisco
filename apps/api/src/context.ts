@@ -9,6 +9,7 @@ import type { AuthService } from './lib/auth.js';
 import type { RateLimiter } from './lib/rate-limit.js';
 import { createApiMetrics, type MetricsRegistry } from './lib/metrics.js';
 import type { Enricher } from '@berrydisco/enrichment';
+import type { LyricsFetcher } from '@berrydisco/lyrics';
 import type { SoulseekClient } from '@berrydisco/soulseek';
 
 export interface EnqueueOptions {
@@ -39,6 +40,8 @@ export interface AppContext {
   metrics: MetricsRegistry;
   /** Real MusicBrainz client when ENABLE_ENRICHMENT is true, unless a test injected a fake. */
   enricher?: Enricher;
+  /** Real lyrics provider chain when ENABLE_LYRICS is true, unless a test injected a fake. */
+  lyricsFetcher?: LyricsFetcher;
   /** slskd client when SOULSEEK_ENABLED is true, unless a test injected a fake. */
   soulseek?: SoulseekClient;
 }
@@ -51,6 +54,7 @@ export function createContext(
   enqueue: EnqueueFn,
   enricher?: Enricher,
   soulseek?: SoulseekClient,
+  lyricsFetcher?: LyricsFetcher,
 ): AppContext {
   return {
     sql,
@@ -63,6 +67,7 @@ export function createContext(
     inboxRoot: inboxDir(config),
     metrics: createApiMetrics(),
     ...(enricher ? { enricher } : {}),
+    ...(lyricsFetcher ? { lyricsFetcher } : {}),
     ...(soulseek ? { soulseek } : {}),
   };
 }

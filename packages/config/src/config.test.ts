@@ -94,6 +94,23 @@ describe('enrichment configuration', () => {
   });
 });
 
+describe('lyrics configuration (ADR-0032)', () => {
+  it('is on by default', () => {
+    const config = loadConfig(baseEnv);
+    expect(config.enableLyrics).toBe(true);
+    expect(config.ENABLE_LYRICS).toBe(true);
+  });
+
+  it('can be disabled with ENABLE_LYRICS=false', () => {
+    const config = loadConfig({ ...baseEnv, ENABLE_LYRICS: 'false' });
+    expect(config.enableLyrics).toBe(false);
+  });
+
+  it('rejects a value that is not a boolean', () => {
+    expect(() => loadConfig({ ...baseEnv, ENABLE_LYRICS: 'sometimes' })).toThrow(/ENABLE_LYRICS/);
+  });
+});
+
 describe('metrics configuration', () => {
   it('is off by default and needs no token', () => {
     const config = loadConfig(baseEnv);

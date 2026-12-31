@@ -23,6 +23,7 @@ function info(overrides: Partial<ServerInfo>): ServerInfo {
       recommendations: false,
       totp: false,
       soulseek: false,
+      lyrics: false,
     },
     ...overrides,
   } as ServerInfo;

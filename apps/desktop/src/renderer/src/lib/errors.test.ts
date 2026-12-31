@@ -87,6 +87,10 @@ describe('QueryError', () => {
     expect(error.code).toBe('rate_limited');
     expect(error.status).toBe(429);
     expect(error.requestId).toBe('req-1');
+    expect(error.details).toBeNull();
     expect(new QueryError('internal_error', null, null).status).toBeNull();
+    expect(
+      new QueryError('not_found', 404, null, { reason: 'lyrics_pending' }).details,
+    ).toEqual({ reason: 'lyrics_pending' });
   });
 });

@@ -74,6 +74,7 @@ function fromApi<T>(response: Awaited<ReturnType<ApiClient['request']>>): ApiRes
         code: response.error.code,
         status: response.error.status,
         requestId: response.error.requestId,
+        ...(response.error.details ? { details: response.error.details } : {}),
       },
     };
   }

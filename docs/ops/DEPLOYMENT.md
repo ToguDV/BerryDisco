@@ -268,7 +268,21 @@ fallback source/id columns relaxed by `0012_enrichment_fallback_sources.sql`). A
 album covers are cached under `derived/enrichment/artist/<sha256>.<ext>` and
 `derived/enrichment/album/<sha256>.<ext>`, served by `GET /artists/{artistId}/image` and
 `GET /albums/{albumId}/cover`, and unreferenced files are pruned by `library.gc`; no Cover Art
-Archive image is downloaded (its redirects leave the exact allow-list). `POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder
+Archive image is downloaded (its redirects leave the exact allow-list).
+
+Song lyrics ([ADR-0032](../adr/0032-lyrics.md)) add `ENABLE_LYRICS` (`true` by default) and need
+no other setting. Enabled, the API serves `GET /tracks/{trackId}/lyrics` (a cache read; a miss
+enqueues one `lyrics.fetch` job and answers 404 `details.reason: lyrics_pending`) and
+`POST /tracks/{trackId}/lyrics/refresh` (manual refresh, 10/min per account), the worker works
+`lyrics.fetch` at one job at a time, and both processes make outbound HTTPS to `lrclib.net:443`
+(primary) and `api.lyrics.ovh:443` (fallback) through the same guard and a 1 req/s per-process
+limiter. With `ENABLE_LYRICS=false` the `lyrics` capability is absent, `features.lyrics` is
+false, the worker neither creates nor works the queue and both routes answer 404 `not_found`
+with `details.reason: lyrics_disabled` before spending quota. The host needs egress to those two
+hosts unless lyrics are disabled; the cache is `track_lyrics` (migration
+`0014_track_lyrics.sql`), cascade-deleted with the track.
+
+`POSTGRES_PASSWORD`, `JWT_SECRET` and a non-placeholder
 `ADMIN_PASSWORD` are mandatory and have no working defaults, ever. `BERRYDISCO_TAG` is a Compose substitution variable
 only — the application never reads it. `LIBRARY_SCAN_ROOTS` is parsed by `packages/config` and
 consumed by no code path in v1: the manual rescan takes an explicit path (`pnpm cli rescan --path`),

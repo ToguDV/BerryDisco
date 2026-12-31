@@ -104,7 +104,12 @@ await mkdir(`${ctx.derivedRoot}/cover`, { recursive: true });
 try {
   await assertSchemaCurrent(sql);
   const boss = await startBoss(config.DATABASE_URL, logger, {
-    queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment, config.soulseekEnabled),
+    queues: enabledQueues(
+      config.TRANSCODE_ENABLED,
+      config.enableEnrichment,
+      config.soulseekEnabled,
+      config.enableLyrics,
+    ),
   });
   // Late-bound so a context can exist before pg-boss does: `importUpload` enqueues the derivative
   // after its row commits (ADR-0021). `boss.send` only inserts a row, so awaiting it costs nothing
@@ -179,6 +184,7 @@ try {
       maxParallelImports: MAX_PARALLEL_IMPORTS,
       queues: Object.values(QUEUES),
       transcodeEnabled: config.TRANSCODE_ENABLED,
+      lyricsEnabled: config.enableLyrics,
       soulseekEnabled: config.soulseekEnabled,
     },
     queues.importConcurrency < queues.requestedConcurrency

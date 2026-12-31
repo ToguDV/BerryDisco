@@ -40,6 +40,7 @@ function serverInfo(): ServerInfo {
       recommendations: false,
       totp: false,
       soulseek: false,
+      lyrics: false,
     },
   } as ServerInfo;
 }

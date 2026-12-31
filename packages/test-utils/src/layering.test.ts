@@ -26,6 +26,7 @@ const SOURCE_ROOTS = [
   'packages/fs/src',
   'packages/redact/src',
   'packages/enrichment/src',
+  'packages/lyrics/src',
   'packages/soulseek/src',
   'packages/test-utils/src',
   'apps/api/src',

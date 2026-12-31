@@ -264,7 +264,7 @@ describe('SECURITY §6.6 outbound guard', () => {
     expect(oversized.destroyed()).toBe(true);
   });
 
-  it('allows only the exact Wikipedia, Wikimedia, Wikidata and Deezer hosts and rejects look-alikes', async () => {
+  it('allows only the exact enrichment and lyrics hosts and rejects look-alikes', async () => {
     const { calls, transport } = recordingTransport(() => fakeResponse(200, '{}').response);
     const client = guardClient(publicDns, transport);
     await expect(
@@ -294,6 +294,12 @@ describe('SECURITY §6.6 outbound guard', () => {
       client.fetchJson('https://api.deezer.com/search/artist?q=Aphex%20Twin'),
     ).resolves.toEqual({});
     await expect(
+      client.fetchJson('https://lrclib.net/api/get?track_name=Xtal&artist_name=Aphex%20Twin'),
+    ).resolves.toEqual({});
+    await expect(
+      client.fetchJson('https://api.lyrics.ovh/v1/Queen/Bohemian%20Rhapsody'),
+    ).resolves.toEqual({});
+    await expect(
       client.fetchBytes(
         'https://cdn-images.dzcdn.net/images/artist/22545b72/1000x1000-000000-80-0-0.jpg',
         { maxBytes: ENRICHMENT_MAX_IMAGE_BYTES, accept: 'image/jpeg, image/png, image/webp' },
@@ -309,6 +315,10 @@ describe('SECURITY §6.6 outbound guard', () => {
       'https://deezer.com/search/artist',
       'https://api.deezer.com.evil.test/search/artist',
       'https://cdn-images.dzcdn.net.evil.test/a.jpg',
+      'https://lrclib.net.evil.test/api/get',
+      'https://www.lrclib.net/api/get',
+      'https://api.lyrics.ovh.evil.test/v1/Queen/Bohemian%20Rhapsody',
+      'https://lyrics.ovh/v1/Queen/Bohemian%20Rhapsody',
     ]) {
       await expect(client.fetchJson(url), url).rejects.toMatchObject({
         reason: 'blocked_host',
@@ -321,6 +331,8 @@ describe('SECURITY §6.6 outbound guard', () => {
       'thumb.wikimedia.org',
       'www.wikidata.org',
       'api.deezer.com',
+      'lrclib.net',
+      'api.lyrics.ovh',
       'cdn-images.dzcdn.net',
     ]);
   });
@@ -334,6 +346,8 @@ describe('SECURITY §6.6 outbound guard', () => {
       'www.wikidata.org',
       'api.deezer.com',
       'cdn-images.dzcdn.net',
+      'lrclib.net',
+      'api.lyrics.ovh',
     ]) {
       const { calls, transport } = recordingTransport(() => fakeResponse(200, '{}').response);
       const dns: EnrichmentDnsLookup = async () => [{ address: '10.0.0.9', family: 4 }];

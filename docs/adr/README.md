@@ -64,3 +64,4 @@ Copy [`0000-template.md`](0000-template.md).
 | [0029](0029-fallback-enrichment-providers.md) | Fallback enrichment providers: Deezer and Wikipedia | Accepted | Domain/API |
 | [0030](0030-afterglow-visual-language.md) | Afterglow visual language: deep ink, ambient colour, token glass/gradient/glow and purposeful motion | Accepted | Design |
 | [0031](0031-soulseek-acquisition.md) | Soulseek acquisition through an opt-in slskd companion | Accepted | Media |
+| [0032](0032-lyrics.md) | Lyrics from public keyless providers: LRCLIB → lyrics.ovh, cached on demand, synced view in Now Playing | Accepted | Domain/API/Clients |

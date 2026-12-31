@@ -5,6 +5,7 @@ import {
   canOrganiseLibrary,
   canSearch,
   canUseSoulseek,
+  canViewLyrics,
   canViewStats,
 } from './capabilities';
 
@@ -29,6 +30,7 @@ function info(overrides: Partial<ServerInfo> = {}): ServerInfo {
       recommendations: false,
       totp: false,
       soulseek: false,
+      lyrics: false,
     },
     ...overrides,
   };
@@ -43,6 +45,8 @@ describe('desktop capability gating', () => {
     expect(canEnrichMetadata(undefined)).toBe(false);
     expect(canUseSoulseek(undefined)).toBe(false);
     expect(canUseSoulseek(null)).toBe(false);
+    expect(canViewLyrics(undefined)).toBe(false);
+    expect(canViewLyrics(null)).toBe(false);
   });
 
   it('shows search only when capability and flag agree', () => {
@@ -82,6 +86,17 @@ describe('desktop capability gating', () => {
       canEnrichMetadata(info({ features: { ...info().features, externalEnrichment: true } })),
     ).toBe(false);
     expect(canEnrichMetadata(info({ capabilities: ['search'] }))).toBe(false);
+  });
+
+  it('shows lyrics only when the capability and features.lyrics agree', () => {
+    const on = info({
+      capabilities: ['lyrics'],
+      features: { ...info().features, lyrics: true },
+    });
+    expect(canViewLyrics(on)).toBe(true);
+    expect(canViewLyrics(info({ capabilities: ['lyrics'] }))).toBe(false);
+    expect(canViewLyrics(info({ features: { ...info().features, lyrics: true } }))).toBe(false);
+    expect(canViewLyrics(info({ capabilities: ['search'] }))).toBe(false);
   });
 
   it('shows Soulseek only when the capability and the opt-in flag agree', () => {

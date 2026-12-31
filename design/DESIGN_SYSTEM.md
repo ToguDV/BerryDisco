@@ -248,6 +248,7 @@ only through tokens.
 | --- | --- | --- |
 | `gradient.brand` | primary buttons, play affordance, gate CTA | `text.on-brand` only; ≥ 5.55:1 across stops |
 | `gradient.brand-soft`, `gradient.vivid`, `gradient.warm` | hero/ambient backdrops, data fills, progress rings, large accents | no body copy on top unless it sits on an ink surface/scrim with a passing pair; no raw stops |
+| `gradient.lyric-fade` | vertical edge mask of the Now Playing lyric viewport (`mask-image`) | alpha stops only; never a painted background, text colour or fill |
 | `gradient.text` | large display headings (`display-*`, `title-xl`/`title-lg`) | never body, labels, controls or numbers; stops verified 8.47–13.71 on canvas |
 | `gradient.sheen` | glass/primary highlight layer only | token only; never text colour |
 | `color.glass.bg*`, `stroke*`, `highlight` | neutral secondary-button/input/badge/chip fills and glass borders/highlight | no `backdrop-filter` recipe on rows, cards, body content or inline controls |
@@ -879,6 +880,36 @@ queue and telemetry APIs. Empty queue shows `Nothing queued`; errors use `Could 
 + Retry and keep the overlay open. Ambient loops stop when playback pauses or the window hides;
 none runs under `prefers-reduced-motion`.
 
+**Lyrics mode (ADR-0032).** The secondary row carries a `Lyrics` toggle (`aria-pressed`); in
+lyrics mode the title block and queue are replaced by a `.np-lyrics` view: a compact
+`.np-lyrics-head` with the 40 px `TrackArtwork` thumbnail (`size.artwork.thumb`, `radius.sm`),
+track title (`title-sm` `text.primary`), artist (`body-sm` `text.secondary`) and right-aligned
+provider name (`numeric-xs` capitals `text.tertiary`) plus the `Refresh lyrics` icon button, with
+no hairline divider. Below it `.np-lyrics-scroll` is the scrollable, centred lyric column
+(`role="region"`, `aria-label="Lyrics"`, `tabIndex={0}`, focus ring drawn inside the edge), with
+`calc(space.20 * 2)` block padding so the first and last lines can reach the vertical centre and
+a tokenised vertical fade mask (`mask-image: var(--gradient-lyric-fade)`, `gradient.lyric-fade`)
+toward the top and bottom edges. Lines form a centred size/colour ladder computed by
+`lyricLineDistance`: `.is-active` `display-md` `text.primary`; `.is-near` (±1) `title-lg`
+`text.secondary`; `.is-mid` (±2) `title-sm` `text.tertiary`; `.is-far` (≥3) `body-md`
+`text.tertiary`. The active line settles in with `transform` (translate + scale 0.97→1) over
+`motion-duration-base` `motion-easing-out`; a duplicate `aria-hidden` `.np-lyric-fill` layer in
+`accent.berry.300` is revealed left-to-right by `clip-path: inset(...)` from the `--lyric-progress`
+custom property (0–1 from `lyricLineProgress` between the line's `timeMs` and the next one's),
+written inside the rAF loop while playing without a React re-render. Paused, the store's
+`currentMs` updates the active line and the fill on seek. The active line is auto-centred in the
+scroll area (`scrollTo` `smooth`, `auto` under reduced motion) and carries `aria-current="true"`.
+Under reduced motion the rAF loop is skipped, the duplicate fill layer is not rendered, the
+active line stays static `text.primary` and scrolling is instant; the waveform, transport and
+secondary row stay pinned below. At `max-height: 620px` the active line swaps to `title-xl` with
+`space.3` gaps and `space.12` block padding. Plain-only lyrics render as centred static `title-md`
+`text.secondary` lines in the same scroll region without highlight, mask or rAF; an instrumental
+track shows `Instrumental`. In track view the live subtitle is a `.np-lyric-sub` button
+(`body-sm` `text.secondary`, ellipsis, hover `color.glass.bg`) under the artist/album meta with
+`aria-label="Lyrics: <line>"`. Loading shows a centred `role="status"` `title-md` line; empty
+shows centred `MicVocal` + `No lyrics`; failures reuse the centred `ErrorBanner` (`Could not load
+lyrics` + `Retry`).
+
 ### 7.20 Command palette
 
 Overlay, not a route: `Ctrl/Cmd+K` opens/toggles it on any route (also the topbar search control),
@@ -960,6 +991,7 @@ primitive, never a literal.
 | `color.glass.fill` / `fill-strong` / `fallback` | `--color-glass-fill` … | floating dock · drawer/palette/modal/gate · opaque fallback |
 | `color.glass.bg` / `bg-soft` / `stroke` / `highlight` | `--color-glass-bg` … | secondary buttons/inputs/badges, glass borders/inset highlight |
 | `gradient.brand` / `brand-soft` / `vivid` / `warm` / `text` / `sheen` | `--gradient-brand` … | primary fill · accent/ambient backdrops · large display text · highlight |
+| `gradient.lyric-fade` | `--gradient-lyric-fade` | vertical edge fade mask of the Now Playing lyric viewport (`mask-image`) |
 | `glass.blur-sm` / `md` / `lg`; `glass.saturate` / `saturate-soft` | `--glass-blur-sm` … | compact floating controls · dock · drawer/palette/modal/gate recipes |
 | `color.artwork.1`–`6` | `--color-artwork-1` … | cover placeholder picks deterministically (flat tile) |
 | `radius.xs` / `sm` / `md` / `lg` / `xl` / `2xl` / `pill` | `--radius-xs` … | 6 / 10 / 14 / 20 / 26 / 34 / 999 |

@@ -14,6 +14,7 @@ export default defineConfig({
       '@berrydisco/test-utils': `${root}packages/test-utils/src/index.ts`,
       '@berrydisco/redact': `${root}packages/redact/src/index.ts`,
       '@berrydisco/enrichment': `${root}packages/enrichment/src/index.ts`,
+      '@berrydisco/lyrics': `${root}packages/lyrics/src/index.ts`,
       '@berrydisco/soulseek': `${root}packages/soulseek/src/index.ts`,
     },
   },

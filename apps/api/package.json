@@ -13,6 +13,7 @@
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/db": "workspace:*",
     "@berrydisco/enrichment": "workspace:*",
+    "@berrydisco/lyrics": "workspace:*",
     "@berrydisco/soulseek": "workspace:*",
     "@berrydisco/fs": "workspace:*",
     "@fastify/cors": "^11.2.0",

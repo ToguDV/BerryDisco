@@ -5,6 +5,7 @@ export class QueryError extends Error {
     readonly code: string,
     readonly status: number | null,
     readonly requestId: string | null,
+    readonly details: Record<string, unknown> | null = null,
   ) {
     super(code);
     this.name = 'QueryError';

@@ -463,6 +463,31 @@ describe('IPC contract: behaviour behind the boundary', () => {
       ok: false,
       error: { code: 'forbidden', status: 403, requestId: 'req-1' },
     });
+
+    stubs.api.requestResolved.mockResolvedValueOnce({
+      status: 404,
+      data: null,
+      error: {
+        code: 'not_found',
+        status: 404,
+        requestId: 'req-2',
+        details: { reason: 'lyrics_pending' },
+      },
+      etag: null,
+      notModified: false,
+      retryAfterMs: null,
+    });
+    expect(
+      await invokeTrusted(ipcChannels.apiRequest, { method: 'GET', path: `/tracks/${UUID}/lyrics` }),
+    ).toEqual({
+      ok: false,
+      error: {
+        code: 'not_found',
+        status: 404,
+        requestId: 'req-2',
+        details: { reason: 'lyrics_pending' },
+      },
+    });
   });
 
   it('validates a queue result against the contract before answering the renderer', async () => {

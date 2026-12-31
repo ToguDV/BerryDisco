@@ -2191,6 +2191,150 @@
     },
     {
       "schema": "public",
+      "name": "track_lyrics",
+      "columns": [
+        {
+          "name": "track_id",
+          "position": 1,
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "source",
+          "position": 2,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "provider_id",
+          "position": 3,
+          "type": "integer",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "instrumental",
+          "position": 4,
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "plain_lyrics",
+          "position": 5,
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "synced_lyrics",
+          "position": 6,
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "fetched_at",
+          "position": 7,
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        }
+      ],
+      "indexes": [
+        {
+          "name": "track_lyrics_pkey",
+          "unique": true,
+          "definition": "CREATE UNIQUE INDEX track_lyrics_pkey ON public.track_lyrics USING btree (track_id)"
+        }
+      ],
+      "constraints": [
+        {
+          "name": "track_lyrics_pkey",
+          "type": "PRIMARY KEY",
+          "columns": [
+            "track_id"
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "track_lyrics_attempts",
+      "columns": [
+        {
+          "name": "track_id",
+          "position": 1,
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "outcome",
+          "position": 2,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "attempted_at",
+          "position": 3,
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        }
+      ],
+      "indexes": [
+        {
+          "name": "track_lyrics_attempts_pkey",
+          "unique": true,
+          "definition": "CREATE UNIQUE INDEX track_lyrics_attempts_pkey ON public.track_lyrics_attempts USING btree (track_id)"
+        }
+      ],
+      "constraints": [
+        {
+          "name": "track_lyrics_attempts_pkey",
+          "type": "PRIMARY KEY",
+          "columns": [
+            "track_id"
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "public",
       "name": "tracks",
       "columns": [
         {

@@ -93,6 +93,14 @@ A single-user backend in one Compose stack:
   `features.externalEnrichment` is false while the routes answer 404; enabled routes share a
   10/min per-account bucket and outbound HTTPS is guarded and limited to 1 req/s per process.
   Never fetched in the import transaction and no Cover Art Archive image download.
+- **Lyrics (ADR-0032):** on-demand lyrics from public keyless providers — LRCLIB primary
+  (synced LRC + plain text) with lyrics.ovh as the plain-text fallback — cached per track in
+  `track_lyrics` (1 req/s outbound limiter, 30-day `not_found` / 15-minute `unavailable` attempt
+  windows) and shown in the desktop Now Playing overlay as a full scrolling lyric view with the
+  active synced line highlighted, plus a one-line live subtitle under the track meta.
+  `GET /tracks/{id}/lyrics` (cache read; a miss enqueues one job), `POST
+  /tracks/{id}/lyrics/refresh`, capability `lyrics` + `features.lyrics`; `ENABLE_LYRICS=false`
+  disables it all.
 - **Ops:** Postgres-only state, pg-boss jobs, readiness probe, GC, `rescan`/`reset-password`/
   `revoke-sessions`/`unblock` CLI, Docker image, Caddy TLS profile and a backup script.
 

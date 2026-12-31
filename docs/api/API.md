@@ -512,7 +512,13 @@ printable-ASCII value of at most 200 characters after trim. `features.externalEn
 the flag. The flag is checked before the shared enrich rate-limit bucket, so with
 `ENABLE_ENRICHMENT=false` `features.externalEnrichment` is `false`, the three enrich operations
 answer 404 `not_found` with `details.reason: enrichment_disabled` on every call without spending
-quota, and no client may wait for the capability. The background worker and the enrich lookups
+quota, and no client may wait for the capability. `lyrics` is advertised while the server runs
+with `ENABLE_LYRICS` enabled (the default; ADR-0032) and `features.lyrics` mirrors it; lyrics are
+fetched on demand from LRCLIB (primary, synced LRC + plain text) with lyrics.ovh as the plain
+fallback and cached in `track_lyrics`. With `ENABLE_LYRICS=false` the capability is absent,
+`features.lyrics` is `false`, both lyrics operations answer 404 `not_found` with
+`details.reason: lyrics_disabled` on every call before spending quota, and no client may wait for
+the capability. The background worker and the enrich lookups
 send only stored names of the selected entity: an artist's stored name; an album's stored title
 and credited artist; a track's stored title and credited artist (no album title). The transcode
 cache, recommendation surfaces and enrichment are advertised independently: any can be on while
@@ -541,15 +547,18 @@ the others are off.
 | `library.organise` | `GET /library/organise/plan` and `POST /library/organise/apply` exist; the apply moves files. Absent on a server without the action. |
 | `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
 | `enrichment.musicbrainz` | External metadata enrichment from MusicBrainz with the Deezer + Wikipedia/Wikidata fallback (ADR-0024, ADR-0028, ADR-0029; enabled by default per ADR-0026, automatic background backfill per ADR-0027): `ENABLE_ENRICHMENT` on by default, `ENABLE_ENRICHMENT=false` disables every provider; the worker fills `metadata_enrichments` automatically and the three POST routes are manual refresh; result returned on detail reads; endpoints answer 404 `not_found` when disabled. |
+| `lyrics` | On-demand song lyrics from public keyless providers — LRCLIB primary (synced LRC + plain text), lyrics.ovh fallback (plain text) — cached in `track_lyrics` (ADR-0032): `ENABLE_LYRICS` on by default, `ENABLE_LYRICS=false` disables the providers, both routes answer 404 `not_found` with `details.reason: lyrics_disabled`; `GET /tracks/{trackId}/lyrics` is a cache read and a miss enqueues one `lyrics.fetch` job (`details.reason: lyrics_pending`). |
 | `recommendations` | `GET /recommendations/radio`, `/forgotten` and `/discovery`; every row carries a `reason` (see §15). |
 | `soulseek` | Opt-in Soulseek acquisition through an operator-run slskd companion (ADR-0031): async search, durable downloads, validation through the import pipeline, advisory suspected-lossy confirmation. Advertised only when `SOULSEEK_ENABLED=true`; absent otherwise (see §16). |
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
-`multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`, `soulseek`) so a UI can hide a screen
+`multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`, `soulseek`, `lyrics`) so a UI can hide a screen
 without parsing strings. `features.externalEnrichment` is true only when `ENABLE_ENRICHMENT` is
 on (the default) and the `enrichment.musicbrainz` capability is advertised; it is `false` with
 `ENABLE_ENRICHMENT=false`. `features.soulseek` is true only when `SOULSEEK_ENABLED=true` and the
-`soulseek` capability is advertised. Ignore unknown capabilities and feature keys.
+`soulseek` capability is advertised. `features.lyrics` is true only when `ENABLE_LYRICS` is on
+(the default) and the `lyrics` capability is advertised; it is `false` with
+`ENABLE_LYRICS=false`. Ignore unknown capabilities and feature keys.
 
 The `stats.detail` rankings aggregate `play_events` at read time over an optional `[from, to)`
 window on event starts, ranked by `playCount` (default), `lastPlayedAt` or `totalMsPlayed`
@@ -585,6 +594,8 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Library | [`listTracks`](./openapi.yaml) | `GET /tracks` | Bearer | Filtered, cursor-paginated track index. |
 | Library | [`getTrack`](./openapi.yaml) | `GET /tracks/{trackId}` | Bearer | One track with ETag revalidation. |
 | Library | [`enrichTrack`](./openapi.yaml) | `POST /tracks/{trackId}/enrich` | Bearer | Manual refresh of MusicBrainz metadata for one track on the automatic system; cached result (on by default, 404 when disabled). |
+| Lyrics | [`getTrackLyrics`](./openapi.yaml) | `GET /tracks/{trackId}/lyrics` | Bearer | Cached lyrics with parsed synced lines; a cache miss enqueues one fetch and answers 404 `lyrics_pending` (ADR-0032). |
+| Lyrics | [`refreshTrackLyrics`](./openapi.yaml) | `POST /tracks/{trackId}/lyrics/refresh` | Bearer | Manual lyrics refresh from LRCLIB → lyrics.ovh; 404 no match, 503 upstream failure, 10/min per account. |
 | Library | [`patchTrack`](./openapi.yaml) | `PATCH /tracks/{trackId}` | Bearer | Edit title, artist, album, numbering, year, genre; the edit is written into the file (see §8.1). |
 | Library | [`deleteTrack`](./openapi.yaml) | `DELETE /tracks/{trackId}` | Bearer | Delete the row; `?deleteFiles=false` by default. |
 | Library | [`deleteTracks`](./openapi.yaml) | `POST /tracks/delete` | Bearer | Delete up to 200 rows in one request; unknown ids come back in `missing` (see §8.2). |
@@ -664,6 +675,7 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | `GET /library/organise/plan` | 30 | 1 min | account |
 | `POST /library/organise/apply` | 6 | 1 min | account |
 | `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account |
+| `POST /tracks/{trackId}/lyrics/refresh` | 10 | 1 min | account |
 | `POST /soulseek/searches` | 30 | 1 min | account |
 | `POST /soulseek/downloads` | 60 | 1 min | account |
 
@@ -683,7 +695,12 @@ open-session cap answers `429 rate_limited` with `details.reason: too_many_open_
 completes or `DELETE`s its session. The three enrich routes share one 10/min per-account bucket;
 the 11th enabled call in the minute answers `429 rate_limited` with a positive integer
 `Retry-After` in 1–60 s. With `ENABLE_ENRICHMENT=false` the flag is checked first and every call
-answers 404 `not_found` (`details.reason: enrichment_disabled`), never 429. The artist image route
+answers 404 `not_found` (`details.reason: enrichment_disabled`), never 429.
+`POST /tracks/{trackId}/lyrics/refresh` has its own 10/min per-account bucket with the same
+`Retry-After`; with `ENABLE_LYRICS=false` the flag is checked first and every call answers 404
+`not_found` (`details.reason: lyrics_disabled`), never 429. `GET /tracks/{trackId}/lyrics` is an
+ordinary authenticated JSON read under the 600/min window: it never calls a provider, and a cache
+miss only enqueues one deduplicated `lyrics.fetch` job. The artist image route
 shares the cover-art 600/min per-account bucket; it is not a separate bucket.
 
 Enrichment responses are additive within v1 (ADR-0028, ADR-0029): `ArtistEnrichment` may carry
@@ -716,15 +733,14 @@ cover-art 600/min per-account bucket.
 | Area | Status | Notes |
 | --- | --- | --- |
 | No device list | M3, **not shipped** | Only `logout` with `allDevices` manages sessions; there is no per-device revoke endpoint. |
-| Lyrics | M4, **not shipped** | No `lyrics` column, no endpoint and no `features.lyrics` key in v1. |
 | Recommendation audio features | M4 | The three `/recommendations/*` surfaces rank from stored metadata and play history and state a `reason` on every row (§15). The `track_features` side is populated by the worker, but no surface ranks on it yet, so `similar_to` does not mean "sounds like". |
 | Transcode cache | M4, opt-in | `features.transcodeCache` gates it (ADR-0021). Off by default: those codecs are rejected at import. On: the worker produces `derived/transcode/{sha256}/{profile}.{ext}` and `/stream` serves it; `/download` stays original. |
 | TOTP second factor | post-v1 | Designed, not implemented; `features.totp` is false. |
 | Prometheus `/metrics` | ops, off by default | Not part of this JSON contract: Prometheus text on the same port, `METRICS_ENABLED=true` plus `METRICS_TOKEN` (401 without it), route absent while off. Metric names: [`OBSERVABILITY.md`](../ops/OBSERVABILITY.md) §6. |
-| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no lyrics or album/playlist ZIP downloads. |
+| Other omissions | n/a | No scan trigger, no `?ids=` batch fetch of library entities (`GET /imports?ids=` polls import jobs only), no album/playlist ZIP downloads, and no offline or embedded-tag lyrics: lyrics are the cached public-provider answer of [ADR-0032](../adr/0032-lyrics.md), synced when LRCLIB has them and plain only otherwise. |
 | Web UI, multi-user, sharing | product non-goals | Not API work at any milestone. |
 
-A milestone name in this table records where an item was scheduled, not that a milestone delivered it: no device list and no lyrics shipped with M3/M4, and no open plan currently carries them. Recording a destination for either is an owner decision, as `PRODUCT_SPEC.md` §6.1 requires.
+A milestone name in this table records where an item was scheduled, not that a milestone delivered it: no device list shipped with M3/M4, and no open plan currently carries it. Recording a destination for it is an owner decision, as `PRODUCT_SPEC.md` §6.1 requires. Lyrics were scheduled for M4, did not ship with it, and later shipped as an owner-requested post-1.0 slice ([ADR-0032](../adr/0032-lyrics.md)).
 ## 14. Client integration checklist
 
 The desktop client must implement all of this before shipping.

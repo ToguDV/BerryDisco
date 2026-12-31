@@ -112,6 +112,7 @@ function serverInfo(capable: boolean): ServerInfo {
       recommendations: false,
       totp: false,
       soulseek: false,
+      lyrics: false,
     },
   } as ServerInfo;
 }

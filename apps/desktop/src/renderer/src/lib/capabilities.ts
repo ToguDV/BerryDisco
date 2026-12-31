@@ -49,6 +49,11 @@ export function canEnrichMetadata(info: CapabilitySource | null | undefined): bo
   );
 }
 
+/** Lyrics surface: the `lyrics` capability and `features.lyrics` (ADR-0032). */
+export function canViewLyrics(info: CapabilitySource | null | undefined): boolean {
+  return hasServerCapability(info, 'lyrics') && hasServerFeature(info, 'lyrics');
+}
+
 /** Opt-in Soulseek acquisition surface: `soulseek` capability and `features.soulseek`. */
 export function canUseSoulseek(info: CapabilitySource | null | undefined): boolean {
   return hasServerCapability(info, 'soulseek') && hasServerFeature(info, 'soulseek');

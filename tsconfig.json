@@ -45,6 +45,9 @@
       "@berrydisco/enrichment": [
         "packages/enrichment/src/index.ts"
       ],
+      "@berrydisco/lyrics": [
+        "packages/lyrics/src/index.ts"
+      ],
       "@berrydisco/soulseek": [
         "packages/soulseek/src/index.ts"
       ]

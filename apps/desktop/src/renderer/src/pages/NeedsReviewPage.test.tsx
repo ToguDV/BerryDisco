@@ -93,6 +93,7 @@ function serverInfo(tagWrite = false): ServerInfo {
       recommendations: false,
       totp: false,
       soulseek: false,
+      lyrics: false,
     },
   } as ServerInfo;
 }

@@ -248,8 +248,8 @@ the UI is persisted.
 ## 4. Screen inventory
 
 Milestones: **MVP** = M2 client scope, **M3** = stats, search, multi-device resume,
-**M4** = analysis, transcode, recommendations. Lyrics were scheduled for M4 and did not ship; no
-open plan carries them. A screen marked M3 is present in navigation on day one but renders the
+**M4** = analysis, transcode, recommendations. Lyrics were scheduled for M4, did not ship with it,
+and shipped as a post-1.0 slice ([ADR-0032](../docs/adr/0032-lyrics.md)). A screen marked M3 is present in navigation on day one but renders the
 *labelled* placeholder, never a dead link.
 
 | # | Screen | Purpose | Primary action | Milestone | Empty / loading / error |
@@ -425,6 +425,27 @@ the bar did not reflow when they were enabled. State is announced, never colour 
 uses `aria-pressed` with the `is-active` transport fill and no mode label, and the berry tint is
 reinforcement. Telemetry reports the playhead as `positionMs`, which is what `GET /server/playback`
 resumes from.
+
+**Lyrics (ADR-0032).** A `Lyrics` toggle in the Now Playing secondary row swaps the right column's
+title block and queue for the full lyric view: a compact track header (40 px artwork thumbnail,
+`title-sm` title over `body-sm` artist, provider and `Refresh lyrics` control) over a centred
+lyric column masked by a vertical edge fade (`gradient.lyric-fade`). Lines follow a size/colour
+ladder from the active line (`display-md` `text.primary`) through its neighbours (±1 `title-lg`
+`text.secondary`, ±2 `title-sm` `text.tertiary`) to far lines (`body-md` `text.tertiary`),
+auto-centred in the scroll area (`smooth`, `auto` under reduced motion). The active line settles
+in with a transform transition and a duplicate `aria-hidden` berry layer fills it left-to-right
+as the line is sung (`--lyric-progress` from the rAF loop while playing). While playing, the
+active line follows the `<audio>` element on animation frames (the store's `currentMs` ticks only
+on `timeupdate`); paused it follows `currentMs`, so a seek updates it immediately. Under reduced
+motion the rAF loop and fill layer are dropped and the active line stays static `text.primary`.
+The waveform, transport and secondary row stay pinned. In track view the current synced line
+appears as a one-line truncated subtitle under the artist/album meta and opens the lyric view on
+click; it is hidden before the first line, for plain-only lyrics and for instrumental tracks.
+Plain-only lyrics render as static centred lines; an instrumental track shows `Instrumental`.
+States: `Loading lyrics` (1.5 s polling bounded to 30 s while the worker fetches), `No lyrics`,
+`Could not load lyrics` + `Retry`, and a `Refresh lyrics` control that calls the manual refresh
+route. The surface renders only when `/server/info` advertises `lyrics` and `features.lyrics`;
+`ENABLE_LYRICS=false` hides it.
 
 **Resume from another device** is an offer, not an action, and it is asked once per session from
 `GET /server/playback`, filtered to other devices and to listens that did not finish. It is a
@@ -823,8 +844,8 @@ These are decisions, not preferences. A PR that introduces one is rejected with 
    reports `positionMs` with every listen so a later session has a position. The offer is a
    persistent toast (see §5.5). A "continue listening" list across tracks is not built; the queue
    stays the user's.
-   **Lyrics stay deferred** (item 5): nothing in this release promises time-sync.
 4. **Smart collection editor.** Rules are a closed enum; the UX is a form of three rows, not a
    query builder. Needs a dedicated screen spec before M3.
-5. **Lyrics (deferred, unassigned).** Static first, time-synced later; nothing may promise sync
-   until `lyrics` lands. M4 shipped without it.
+5. **Lyrics (shipped, ADR-0032).** On-demand LRCLIB → lyrics.ovh lookup cached in `track_lyrics`,
+   shown as a full synced lyric view plus a one-line live subtitle in Now Playing. No offline or
+   embedded-tag lyrics; plain-only answers are not time-synced.

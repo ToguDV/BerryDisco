@@ -126,6 +126,7 @@ function serverInfo(recommendations: boolean, enrichment: EnrichmentGate = 'off'
       recommendations: false,
       totp: false,
       soulseek: false,
+      lyrics: false,
     },
   } as ServerInfo;
 }

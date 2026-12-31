@@ -333,12 +333,18 @@ one place to look, and the contract wins if the two drift.
 | `GET /library/organise/plan` | 30 | 1 min | account | planning is a full-library read per call |
 | `POST /library/organise/apply` | 6 | 1 min | account | a retry loop queueing sweeps of the same library |
 | `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account | outbound MusicBrainz lookups (also serialized at 1 req/s) |
+| `POST /tracks/{trackId}/lyrics/refresh` | 10 | 1 min | account | outbound lyrics lookups (also serialized at 1 req/s) |
 | `POST /soulseek/searches` | 30 | 1 min | account | Soulseek network search churn (disabled returns 404 before this bucket) |
 | `POST /soulseek/downloads` | 60 | 1 min | account | download queue churn; active records are additionally capped at 10 |
 
 The three enrich routes share one 10/min per-account bucket; with `ENABLE_ENRICHMENT=false` the
 flag is checked before that bucket, so every call answers 404 `not_found` with
-`details.reason: enrichment_disabled` and spends no quota.
+`details.reason: enrichment_disabled` and spends no quota. `POST /tracks/{trackId}/lyrics/refresh`
+has its own 10/min per-account bucket (`lyrics:<userId>`); with `ENABLE_LYRICS=false` the flag is
+checked before that bucket, so every call answers 404 `not_found` with
+`details.reason: lyrics_disabled` and spends no quota. `GET /tracks/{trackId}/lyrics` is a cache
+read under the ordinary 600/min read window and never performs an outbound call; a cache miss
+enqueues at most one deduplicated `lyrics.fetch` job per track.
 
 `POST /auth/refresh` is keyed on the token family (`refresh-family:<family_id>`), resolved from
 `refresh_tokens.token_hash` before the attempt is spent. A token that matches no row has no family
@@ -602,10 +608,11 @@ no exceptions:
 
 ### 6.6 Outbound requests
 
-The server's outbound HTTPS is metadata enrichment: MusicBrainz lookups (ADR-0024), the
+The server's outbound HTTPS is metadata enrichment — MusicBrainz lookups (ADR-0024), the
 Wikipedia/Wikidata biography and Wikimedia thumbnail (ADR-0028), and the Deezer fallback — facts,
 artist photos, album covers and popularity — with English and Spanish Wikipedia search when
-MusicBrainz has no match or is unavailable (ADR-0029). It is enabled by default per ADR-0026 and
+MusicBrainz has no match or is unavailable (ADR-0029) — and song lyrics (ADR-0032: LRCLIB primary,
+lyrics.ovh fallback). It is enabled by default per ADR-0026 and
 runs automatically in the background worker per ADR-0027. The shared guard lives
 in `packages/enrichment/src/musicbrainz.ts` (and the Deezer/fallback chain in
 `packages/enrichment/src/deezer.ts` and `packages/enrichment/src/fallback.ts`), used by both the
@@ -627,7 +634,8 @@ When enabled, every request — API refresh or automatic worker lookup — goes 
   (`validateEnrichmentUrl()`).
 - Exact host allow-list: `musicbrainz.org`, `coverartarchive.org`, `en.wikipedia.org`,
   `es.wikipedia.org`, `upload.wikimedia.org`, `thumb.wikimedia.org`, `www.wikidata.org`,
-  `api.deezer.com` and `cdn-images.dzcdn.net` (`ENRICHMENT_ALLOWED_HOSTS`).
+  `api.deezer.com`, `cdn-images.dzcdn.net`, `lrclib.net` and `api.lyrics.ovh`
+  (`ENRICHMENT_ALLOWED_HOSTS`).
   `coverartarchive.org` stays listed for the
   cover metadata relation but no Cover Art Archive image is downloaded: its image redirects leave
   the exact allow-list, so ADR-0028 keeps it out. Artist photos come from the Deezer image CDN
@@ -700,6 +708,28 @@ When enabled, every request — API refresh or automatic worker lookup — goes 
   with an hour-long singleton throttle, and runs at worker boot, after import/scan/GC and on a
   15-minute retry timer; the cache is display-only — it never modifies files or tags.
 
+Song lyrics (ADR-0032) use the same guard through `packages/lyrics`: `ENABLE_LYRICS` defaults to
+`true` and the worker registers `lyrics.fetch` only while it is on; `GET /tracks/{trackId}/lyrics`
+never performs an outbound call (a cache miss enqueues one deduplicated job and answers 404
+`lyrics_pending`), and `POST /tracks/{trackId}/lyrics/refresh` looks up synchronously behind its
+own 10/min per-account bucket. Only the track's stored title, credited artist (album-artist
+fallback) and duration leave the server — no album title, ISRC, path, library id or listening
+history. LRCLIB is primary (`/api/get` exact lookup with a ±2 s duration tolerance, then a strict
+normalised-name `/api/search` fallback); a record is accepted only when its normalised title and
+artist equal the stored ones and its duration is within ±2 s; lyrics.ovh supplies plain text when
+LRCLIB has no match or is unavailable. Lyrics keep their own process-wide 1 req/s limiter. Provider
+text is untrusted: BOM, CRLF and C0/C1 control characters except newline and tab are stripped and
+the text is capped (plain 20 000 characters, synced LRC 40 000 characters, 1 500 lines, 400
+characters per line); `synced_lyrics` is parsed on read with a pure LRC parser. A non-2xx answer
+keeps its `statusCode` on `EnrichmentUnavailableError` so a 404 is a miss, not a provider failure;
+malformed records are `invalid_response` and nothing is persisted. Failed lookups record
+`track_lyrics_attempts` (`not_found` suppressed 30 days, `unavailable` 15 minutes); both writes
+lock the track row `FOR KEY SHARE`, and `track_lyrics` / `track_lyrics_attempts` cascade with the
+track. With `ENABLE_LYRICS=false` the `lyrics` capability and `features.lyrics` are absent, both
+routes answer 404 `not_found` with `details.reason: lyrics_disabled` before quota, and the worker
+neither creates nor works the queue. Lyrics warnings log only the stage (`lrclib` | `lyricsovh`)
+and reason, never the query, title, artist or upstream body.
+
 Tests: `apps/api/test/security/enrichment-ssrf.test.ts` pins the scheme, host, port and credential
 refusals, every blocked address family (including NAT64/6to4/Teredo/benchmarking/ORCHID/3fff/5f00),
 per-hop DNS, redirect and timeout/size limits (including the 2 MiB `fetchBytes` cap and the
@@ -718,6 +748,13 @@ name matching, homonym rejection, Deezer mapping and error handling;
 tracking; `packages/enrichment/src/repository.test.ts` pins `fetched_at` authority, payload
 sanitisation (including fallback provenance) and the attempt retry policy;
 `apps/api/test/integration/album-cover.test.ts` pins `GET /albums/{albumId}/cover`;
+`apps/api/test/integration/lyrics.test.ts` pins the two lyrics routes, the pending enqueue, the
+attempt windows, the cascade and the 10/min refresh bucket; `apps/worker/test/integration/lyrics.test.ts`
+pins the `lyrics.fetch` handler (stored, cached skip, not_found, unavailable retry, missing track,
+mid-lookup delete race, cascade) with a fake provider chain and no network;
+`packages/lyrics/src/{lrc,providers,present}.test.ts` pin LRC parsing, text caps, the strict-match
+LRCLIB → lyrics.ovh chain and 404-as-miss; `apps/api/test/security/protected-routes.test.ts`
+includes both lyrics routes;
 `apps/worker/test/integration/enrichment.test.ts` pins the background handler
 (stored, skipped, not_found, unavailable retry, missing entity, failed-lookup delete race without
 orphan attempts), sweep selection/throttle, artist image storage/GC (including stale `.part-`
@@ -956,6 +993,12 @@ leaked too.
   The sweep is bounded and cached: successful rows skip forever, a `not_found` attempt suppresses
   the sweep for 30 days and an `unavailable` attempt for 15 minutes; it never runs in the import
   transaction and no Cover Art Archive image is downloaded in this slice.
+- **Lyrics** ([ADR-0032](adr/0032-lyrics.md)) are looked up on demand while `ENABLE_LYRICS` is on
+  (the default; `ENABLE_LYRICS=false` disables it completely). A lookup sends only one track's
+  stored title, credited artist (album-artist fallback) and duration to LRCLIB (primary) and, when
+  LRCLIB has no match or is unavailable, to lyrics.ovh; no album title, library id, file path,
+  audio or listening history is sent, and a cached row stays in `track_lyrics` until the track is
+  deleted.
 - **Play history is the most sensitive table.** It never appears in `/server/info`, never goes to a
   third party, and never ships in a bug-report bundle: a support request asks for logs, not a dump.
 - **Logs and PII.** The container runtime's `json-file` driver rotates the API and worker logs
