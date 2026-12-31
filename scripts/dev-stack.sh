@@ -5,7 +5,8 @@
 #   pnpm dev:stack      only the backend; prints the URLs
 #   pnpm dev:stop       stops the API and the worker this script started
 #
-# It is idempotent: an already-running Postgres, API or worker is reused, not restarted.
+# It is idempotent: an already-running Postgres, API or worker is reused, not restarted; a stopped
+# `berrydisco-dev-db` container is restarted in place rather than colliding with its name.
 # The API and worker run detached with logs under /tmp/berrydisco-dev so Ctrl-C on the
 # client does not kill them and the next run starts in a second. The dev client also runs on
 # its own Electron profile ($STATE/userdata), never the installed app's, because a packaged
@@ -71,13 +72,20 @@ docker info >/dev/null 2>&1 || die "the docker daemon is not running."
 # --- 1. Postgres --------------------------------------------------------------
 CONTAINER=$(docker ps --format '{{.Names}} {{.Ports}}' | awk -v port=":$DB_PORT->" 'index($0, port) { print $1; exit }')
 if [ -z "$CONTAINER" ]; then
-  log "starting Postgres on 127.0.0.1:$DB_PORT"
-  docker run -d --name berrydisco-dev-db \
-    -e POSTGRES_USER="$DB_USER" \
-    -e POSTGRES_PASSWORD="$DB_PASS" \
-    -e POSTGRES_DB="$DB_NAME" \
-    -p "127.0.0.1:$DB_PORT:5432" \
-    postgres:16-alpine >/dev/null
+  # A container left over from a previous run is stopped, not gone: `docker ps` cannot see it,
+  # and `docker run --name berrydisco-dev-db` would fail on the name conflict. Reuse it.
+  if docker container inspect berrydisco-dev-db >/dev/null 2>&1; then
+    log "restarting existing Postgres container on 127.0.0.1:$DB_PORT"
+    docker start berrydisco-dev-db >/dev/null
+  else
+    log "starting Postgres on 127.0.0.1:$DB_PORT"
+    docker run -d --name berrydisco-dev-db \
+      -e POSTGRES_USER="$DB_USER" \
+      -e POSTGRES_PASSWORD="$DB_PASS" \
+      -e POSTGRES_DB="$DB_NAME" \
+      -p "127.0.0.1:$DB_PORT:5432" \
+      postgres:16-alpine >/dev/null
+  fi
   CONTAINER=berrydisco-dev-db
   for _ in $(seq 1 40); do
     docker exec "$CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1 && break
