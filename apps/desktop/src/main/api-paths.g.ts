@@ -38,6 +38,7 @@ export const API_PATHS = {
   getPlaybackResume: '/api/v1/server/playback',
   getPlaylist: '/api/v1/playlists/{playlistId}',
   getReadiness: '/api/v1/health/ready',
+  getRelatedArtists: '/api/v1/artists/{artistId}/related',
   getServerInfo: '/api/v1/server/info',
   getServerStats: '/api/v1/server/stats',
   getSoulseekDownload: '/api/v1/soulseek/downloads/{downloadId}',

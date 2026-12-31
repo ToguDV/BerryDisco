@@ -58,6 +58,7 @@ const PROTECTED: { method: string; path: string }[] = [
   { method: 'POST', path: `/albums/${TRACK}/enrich` },
   { method: 'GET', path: '/artists' },
   { method: 'GET', path: `/artists/${TRACK}` },
+  { method: 'GET', path: `/artists/${TRACK}/related` },
   { method: 'GET', path: `/artists/${TRACK}/image` },
   { method: 'POST', path: `/artists/${TRACK}/enrich` },
   { method: 'POST', path: `/tracks/${TRACK}/enrich` },

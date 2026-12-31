@@ -8,6 +8,7 @@ import {
   ipcChannels,
   type ErrorCode,
   playlistCreateSchema,
+  relatedArtistQuerySchema,
   smartRulesSchema,
   soulseekDownloadRequestSchema,
   soulseekDownloadListQuerySchema,
@@ -78,6 +79,13 @@ describe('query schemas', () => {
 
   it('accepts negative sorts', () => {
     expect(trackQuerySchema.parse({ sort: '-playCount' }).sort).toBe('-playCount');
+  });
+
+  it('defaults the related-artists limit to 8 and refuses values above 50', () => {
+    expect(relatedArtistQuerySchema.parse({}).limit).toBe(8);
+    expect(relatedArtistQuerySchema.parse({ limit: '4' }).limit).toBe(4);
+    expect(() => relatedArtistQuerySchema.parse({ limit: '51' })).toThrow();
+    expect(() => relatedArtistQuerySchema.parse({ limit: '0' })).toThrow();
   });
 });
 

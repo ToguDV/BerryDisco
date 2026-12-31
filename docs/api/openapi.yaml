@@ -1850,6 +1850,59 @@ paths:
           $ref: '#/components/responses/RateLimited'
         "500":
           $ref: '#/components/responses/InternalError'
+  /artists/{artistId}/related:
+    get:
+      operationId: getRelatedArtists
+      summary: List artists related to one artist
+      description: >-
+        Deterministic related-artist list computed from stored library metadata only: no external
+        call and no cache row. Relatedness is scored against the seed's owned tracks (tracks where
+        the artist is the album artist or a credited track artist): 2 points per genre shared with
+        the seed's top eight genres (ordered by track count descending, then genre id ascending)
+        and 1 point per album on which both artists are credited (as album artist or track
+        artist). Only artists with a score above zero and at least one album or credited track are
+        returned, ordered by score descending, display name ascending, then id ascending. `total`
+        counts every artist with a non-zero score before `limit` is applied. The seed never
+        appears; a library with no shared genres or credits answers an empty list rather than a
+        fallback.
+      tags: [Browse]
+      parameters:
+        - $ref: '#/components/parameters/ArtistId'
+        - $ref: '#/components/parameters/LimitRelatedArtists'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        "200":
+          description: Related artists in relevance order, at most `limit` items.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelatedArtistList'
+              example:
+                items:
+                  - id: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32
+                    name: Autechre
+                    sortName: Autechre
+                    albumCount: 4
+                    trackCount: 61
+                    hasImage: false
+                total: 3
+        "304":
+          $ref: '#/components/responses/NotModified'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
   /artists/{artistId}/image:
     get:
       operationId: getArtistImage
@@ -4190,6 +4243,18 @@ components:
         maximum: 50
         default: 20
       example: 20
+    LimitRelatedArtists:
+      name: limit
+      in: query
+      required: false
+      description: >-
+        Maximum related artists returned; `total` still counts every related artist.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 8
+      example: 4
     CursorParam:
       name: cursor
       in: query
@@ -7613,6 +7678,22 @@ components:
         items: []
         nextCursor: null
         total: 214
+    RelatedArtistList:
+      type: object
+      description: Related artists in deterministic relevance order; not paginated.
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Artist'
+        total:
+          type: integer
+          minimum: 0
+          description: Artists with a non-zero relation score, before `limit` is applied.
+      example:
+        items: []
+        total: 3
     Paginated_genre:
       type: object
       description: Cursor page of genres. No `total` in v1.

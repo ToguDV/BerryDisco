@@ -10,6 +10,20 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Related artists on the artist page.** Additive contract operation `getRelatedArtists`
+  (`GET /artists/{artistId}/related?limit=`, default 8, maximum 50) with the `RelatedArtistList`
+  schema (`items`, `total`), validated by `relatedArtistQuerySchema`. Relevance is computed from
+  stored library metadata only, with no external call and no new table: 2 points per genre shared
+  with the seed's top eight genres and 1 point per album on which both artists are credited (album
+  artist or track artist); only artists with a positive score and at least one album or credited
+  track are returned, ordered by score descending, display name ascending, then id ascending, and
+  the seed never appears. An artist the library does not hold answers 404; a library without
+  shared genres or credits answers an empty list rather than an alphabetical fallback. The
+  desktop artist page's `More artists` row now reads this route (limit 4) instead of the first
+  page of `GET /artists?sort=title`, and hides the row when no artist scores. Covered by
+  `apps/api/test/integration/related-artists.test.ts`, the contract and protected-route sweeps,
+  and `apps/desktop/src/renderer/src/pages/ArtistPage.test.tsx`.
+
 - **Song lyrics from public keyless providers, cached on demand and shown in Now Playing
   (ADR-0032).** `ENABLE_LYRICS` (default `true`, independent of `ENABLE_ENRICHMENT`) advertises
   the `lyrics` capability and `features.lyrics`, registers the `lyrics.fetch` queue when enabled

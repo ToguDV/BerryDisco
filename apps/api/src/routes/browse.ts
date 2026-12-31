@@ -4,6 +4,7 @@ import {
   artistQuerySchema,
   genrePatchSchema,
   genreQuerySchema,
+  relatedArtistQuerySchema,
 } from '@berrydisco/contracts';
 import type { AppContext } from '../context.js';
 import { parseBody, parseQuery, parseUuidParam, requireAuth } from '../context.js';
@@ -12,6 +13,7 @@ import { sendJson } from '../lib/etag.js';
 import {
   getAlbum,
   getArtist,
+  getRelatedArtists,
   listAlbums,
   listArtists,
   listGenres,
@@ -47,6 +49,17 @@ export function registerBrowseRoutes(app: FastifyInstance, ctx: AppContext): voi
       throw errors.notFound('The requested artist does not exist.', { resource: 'artist', id });
     }
     return sendJson(request, reply, artist);
+  });
+
+  app.get('/artists/:artistId/related', async (request, reply) => {
+    requireAuth(request);
+    const id = parseUuidParam((request.params as { artistId: string }).artistId, 'artist');
+    const query = parseQuery(relatedArtistQuerySchema, request.query);
+    const related = await getRelatedArtists(ctx.sql, id, query.limit);
+    if (!related) {
+      throw errors.notFound('The requested artist does not exist.', { resource: 'artist', id });
+    }
+    return sendJson(request, reply, related);
   });
 
   app.get('/genres', async (request, reply) => {

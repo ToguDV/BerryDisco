@@ -135,6 +135,7 @@ let radioImpl: () => Promise<unknown> = async () => ({
   items: [{ track: track('t-2'), reason: 'similar_to' }],
 });
 let artistImpl: () => Promise<unknown> = async () => artistFixture;
+let relatedImpl: () => Promise<unknown> = async () => ({ items: [], total: 0 });
 
 function renderArtist(recommendations: boolean, enrichment: EnrichmentGate = 'off') {
   sessionHolder.current = {
@@ -166,8 +167,10 @@ beforeEach(() => {
   usePlayer.getState().clearQueue();
   radioImpl = async () => ({ items: [{ track: track('t-2'), reason: 'similar_to' }] });
   artistImpl = async () => artistFixture;
+  relatedImpl = async () => ({ items: [], total: 0 });
   api.get.mockImplementation(async (path: string) => {
     if (path.startsWith('/recommendations/radio')) return radioImpl();
+    if (path === '/artists/artist-1/related?limit=4') return relatedImpl();
     if (path === '/artists/artist-1') return artistImpl();
     if (path.startsWith('/albums')) return { items: [albumFixture], nextCursor: null, total: 1 };
     if (path.startsWith('/tracks')) return { items: [track('t-1')], nextCursor: null, total: 1 };
@@ -222,6 +225,31 @@ describe('ArtistPage radio', () => {
 
     expect(await screen.findByText('That item is no longer in your library.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  });
+});
+
+describe('ArtistPage related artists', () => {
+  it('fills More artists from the related route instead of the alphabetical catalogue', async () => {
+    relatedImpl = async () => ({
+      items: [
+        { ...artistFixture, id: 'artist-2', name: 'Genre Twin' },
+        { ...artistFixture, id: 'artist-3', name: 'Alpha Related' },
+      ],
+      total: 2,
+    });
+    renderArtist(false);
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+    expect(await screen.findByText('Genre Twin')).toBeTruthy();
+    expect(screen.getByText('Alpha Related')).toBeTruthy();
+    const paths = api.get.mock.calls.map(([path]) => String(path));
+    expect(paths).toContain('/artists/artist-1/related?limit=4');
+    expect(paths.some((path) => path.startsWith('/artists?'))).toBe(false);
+  });
+
+  it('hides More artists when no artist is related', async () => {
+    renderArtist(false);
+    expect(await screen.findByRole('heading', { name: 'Aphex Twin' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'More artists' })).toBeNull();
   });
 });
 
@@ -326,6 +354,7 @@ describe('ArtistPage complete queues and pagination', () => {
     artistImpl = async () => ({ ...artistFixture, trackCount: 3 });
     api.get.mockImplementation(async (path: string) => {
       if (path.startsWith('/recommendations/radio')) return { items: [] };
+      if (path === '/artists/artist-1/related?limit=4') return { items: [], total: 0 };
       if (path === '/artists/artist-1') return artistImpl();
       if (path.startsWith('/albums')) return { items: [albumFixture], nextCursor: null, total: 1 };
       if (path.startsWith('/tracks')) {
@@ -358,6 +387,7 @@ describe('ArtistPage complete queues and pagination', () => {
     artistImpl = async () => ({ ...artistFixture, trackCount: 2 });
     api.get.mockImplementation(async (path: string) => {
       if (path.startsWith('/recommendations/radio')) return { items: [] };
+      if (path === '/artists/artist-1/related?limit=4') return { items: [], total: 0 };
       if (path === '/artists/artist-1') return artistImpl();
       if (path.startsWith('/albums')) return { items: [albumFixture], nextCursor: null, total: 1 };
       if (path.startsWith('/tracks')) {
@@ -382,6 +412,7 @@ describe('ArtistPage complete queues and pagination', () => {
     const secondAlbum = { ...albumFixture, id: 'album-2', title: 'Second Album' };
     api.get.mockImplementation(async (path: string) => {
       if (path === '/artists/artist-1') return artistFixture;
+      if (path === '/artists/artist-1/related?limit=4') return { items: [], total: 0 };
       if (path.startsWith('/recommendations/radio')) return { items: [] };
       if (path.startsWith('/albums')) {
         if (path.includes('cursor=album-next')) {

@@ -7,6 +7,7 @@ import type {
   ArtistQuery,
   Genre,
   GenreQuery,
+  RelatedArtistList,
 } from '@berrydisco/contracts';
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { errors } from '../lib/errors.js';
@@ -343,6 +344,114 @@ export async function getArtist(sql: Sql, id: string): Promise<Artist | null> {
     WHERE a.id = ${id}
   `;
   return rows[0] ? mapArtistDetail(rows[0]) : null;
+}
+
+/**
+ * Artists related to one artist from stored library metadata only, as documented on
+ * `getRelatedArtists`: 2 points per genre shared with the seed's top eight genres (ordered by
+ * track count descending, then genre id ascending) and 1 point per album on which both artists
+ * are credited (album artist or track artist). Deterministic: score descending, display name
+ * ascending, id ascending. The seed's genres are capped at eight before the overlap, so the
+ * query does not grow with the catalogue. Returns null when the seed artist does not exist.
+ */
+export async function getRelatedArtists(
+  sql: Sql,
+  id: string,
+  limit: number,
+): Promise<RelatedArtistList | null> {
+  const exists = await sql<{ id: string }[]>`SELECT id FROM artists WHERE id = ${id} LIMIT 1`;
+  if (!exists[0]) return null;
+
+  const rows = await sql<RawArtistRow[]>`
+    WITH seed_genres AS (
+      SELECT t.genre_id
+      FROM tracks t
+      JOIN albums al ON al.id = t.album_id
+      WHERE t.genre_id IS NOT NULL
+        AND (
+          al.album_artist_id = ${id}
+          OR EXISTS (
+            SELECT 1 FROM track_artists ta WHERE ta.track_id = t.id AND ta.artist_id = ${id}
+          )
+        )
+      GROUP BY t.genre_id
+      ORDER BY count(*) DESC, t.genre_id ASC
+      LIMIT 8
+    ),
+    seed_albums AS (
+      SELECT al.id AS album_id
+      FROM albums al
+      WHERE al.album_artist_id = ${id}
+      UNION
+      SELECT t.album_id
+      FROM tracks t
+      JOIN track_artists ta ON ta.track_id = t.id
+      WHERE ta.artist_id = ${id}
+    ),
+    genre_overlap AS (
+      SELECT credited.artist_id, count(DISTINCT t.genre_id)::int AS shared_genres
+      FROM seed_genres sg
+      JOIN tracks t ON t.genre_id = sg.genre_id
+      JOIN albums al ON al.id = t.album_id
+      CROSS JOIN LATERAL (
+        SELECT al.album_artist_id AS artist_id
+        UNION
+        SELECT ta.artist_id FROM track_artists ta WHERE ta.track_id = t.id
+      ) credited
+      WHERE credited.artist_id <> ${id}
+      GROUP BY credited.artist_id
+    ),
+    album_overlap AS (
+      SELECT credited.artist_id, count(DISTINCT credited.album_id)::int AS shared_albums
+      FROM (
+        SELECT al.id AS album_id, al.album_artist_id AS artist_id
+        FROM albums al
+        JOIN seed_albums sa ON sa.album_id = al.id
+        UNION
+        SELECT t.album_id, ta.artist_id
+        FROM tracks t
+        JOIN seed_albums sa ON sa.album_id = t.album_id
+        JOIN track_artists ta ON ta.track_id = t.id
+      ) credited
+      WHERE credited.artist_id <> ${id}
+      GROUP BY credited.artist_id
+    ),
+    scores AS (
+      SELECT artist_id, sum(points)::int AS score
+      FROM (
+        SELECT artist_id, shared_genres * 2 AS points FROM genre_overlap
+        UNION ALL
+        SELECT artist_id, shared_albums AS points FROM album_overlap
+      ) parts
+      GROUP BY artist_id
+    ),
+    related AS (
+      SELECT a.id, a.name, a.sort_name, ac.album_count::int, tc.track_count::int,
+             ${artistImagePresent(sql)} AS has_image,
+             a.name_key AS sort_value,
+             s.score,
+             count(*) OVER ()::int AS total
+      FROM scores s
+      JOIN artists a ON a.id = s.artist_id
+      JOIN LATERAL (
+        SELECT count(*)::int AS album_count FROM albums al WHERE al.album_artist_id = a.id
+      ) ac ON true
+      JOIN LATERAL (
+        SELECT count(*)::int AS track_count FROM track_artists ta WHERE ta.artist_id = a.id
+      ) tc ON true
+      LEFT JOIN metadata_enrichments me
+        ON me.entity_type = 'artist' AND me.entity_id = a.id
+      WHERE s.score > 0 AND ac.album_count + tc.track_count > 0
+    )
+    SELECT id, name, sort_name, album_count, track_count, has_image, sort_value, total
+    FROM related
+    ORDER BY score DESC, sort_value ASC, id ASC
+    LIMIT ${limit}
+  `;
+  return {
+    items: rows.map(mapArtist),
+    total: Number(rows[0]?.total ?? 0),
+  };
 }
 
 interface RawGenreRow {

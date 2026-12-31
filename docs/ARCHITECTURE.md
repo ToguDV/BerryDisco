@@ -824,7 +824,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Library | `GET /tracks`, `GET /tracks/{id}`, `POST /tracks/{id}/enrich`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}`, `POST /tracks/delete` |
 | Lyrics | `GET /tracks/{id}/lyrics` (cache read; a miss enqueues one `lyrics.fetch` job and answers 404 `lyrics_pending`), `POST /tracks/{id}/lyrics/refresh` (manual refresh) — capability `lyrics` + `features.lyrics`, absent while `ENABLE_LYRICS=false` (ADR-0032) |
 | Media | `GET /tracks/{id}/stream`, `HEAD /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover`, `GET /artists/{id}/image`, `GET /albums/{id}/cover` |
-| Browse | `GET /albums`, `GET /albums/{id}`, `POST /albums/{id}/enrich`, `GET /artists`, `GET /artists/{id}`, `POST /artists/{id}/enrich`, `GET /genres`, `PATCH /genres/{id}` |
+| Browse | `GET /albums`, `GET /albums/{id}`, `POST /albums/{id}/enrich`, `GET /artists`, `GET /artists/{id}`, `GET /artists/{id}/related`, `POST /artists/{id}/enrich`, `GET /genres`, `PATCH /genres/{id}` |
 | Upload | `POST /uploads`, `GET /uploads/{id}`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
 | Playlists | `GET/POST /playlists`, `PATCH/DELETE /playlists/{id}`, `POST/PATCH /playlists/{id}/items`, `DELETE /playlists/{id}/items/{itemId}`, `POST /playlists/mutations` (batched, ordered, idempotent replay, M3) — manual and smart playlists share one table and one surface |
 | Collections | `GET /collections`, `GET /collections/{id}/tracks` — rule evaluation over `tracks`, including the seeded "Needs review" collection |
