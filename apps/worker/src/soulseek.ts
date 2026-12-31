@@ -513,11 +513,29 @@ async function handleImporting(ctx: WorkerContext, row: RawSoulseekDownloadRow):
   });
 }
 
+// The pg-boss kick and the two-second sweep can both reach the same row; a second concurrent
+// slskd enqueue gets 429 from the companion's single-request limiter and, worse, can collide
+// with the first one's batch insert as a 409. Serialise per download inside this process.
+const advancesInFlight = new Set<string>();
+
 /**
  * Advances one download record by one step. Safe to call repeatedly and from both the pg-boss
  * kick and the periodic sweep: every transition is conditional on the status it observed.
  */
 export async function advanceSoulseekDownload(
+  ctx: WorkerContext,
+  downloadId: string,
+): Promise<void> {
+  if (advancesInFlight.has(downloadId)) return;
+  advancesInFlight.add(downloadId);
+  try {
+    await advanceSoulseekDownloadOnce(ctx, downloadId);
+  } finally {
+    advancesInFlight.delete(downloadId);
+  }
+}
+
+async function advanceSoulseekDownloadOnce(
   ctx: WorkerContext,
   downloadId: string,
 ): Promise<void> {
@@ -545,10 +563,11 @@ export async function advanceSoulseekDownload(
           sizeBytes: Number(row.size_bytes),
         });
         if (!result.enqueued && result.failures.some((failure) => failure.message === 'duplicate')) {
-          // A previous attempt may have reached slskd before the connection dropped; a batch
-          // already there is our download, not a failure.
-          const transfer = await findTransfer(client, batchId);
-          if (transfer) result = { enqueued: true, failures: [] };
+          // A previous attempt reached slskd before the connection dropped; a batch already
+          // there is our download, not a failure. The companion may not have written the
+          // transfer rows yet, so do not require them here: `downloading` looks the transfer
+          // up (with its own grace period) instead of failing the record on this 409.
+          result = { enqueued: true, failures: [] };
         }
         accepted = result.enqueued;
         failureReason = result.failures[0]?.message;

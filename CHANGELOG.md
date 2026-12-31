@@ -44,7 +44,11 @@ are met (first `1.0.0`).
   `apps/api/test/integration/soulseek.test.ts`, `apps/worker/test/integration/soulseek.test.ts`,
   `apps/api/test/security/{rate-limits,deploy-artifacts}.test.ts`,
   `apps/desktop/src/renderer/src/{pages/DownloadsPage,lib/soulseek,lib/capabilities}.test.tsx?`.
-  Live Soulseek network verification remains an owner-only step.
+  Two defects a live slskd run exposed are fixed in the same change: the client sends
+  `searchTimeout` in milliseconds (slskd 0.26.2 forwards it to Soulseek.NET as-is, so the 15
+  expired every search in ~17 ms) and an enqueue `409 duplicate` is accepted instead of failing
+  the record before the companion's transfer rows are visible. Live Soulseek network
+  verification beyond that dev-host run remains an owner-only step.
 
 ### Changed
 

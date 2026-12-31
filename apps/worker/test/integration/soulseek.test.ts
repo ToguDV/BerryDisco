@@ -25,7 +25,7 @@ const silentLogger = {
 interface FakeSoulseek extends SoulseekClient {
   enqueueInputs: { batchId: string; username: string; filename: string; sizeBytes: number }[];
   transfers: SlskdTransfer[];
-  enqueueOutcome: 'ok' | 'offline' | 'unavailable';
+  enqueueOutcome: 'ok' | 'offline' | 'unavailable' | 'duplicate';
 }
 
 function fakeSoulseek(): FakeSoulseek {
@@ -44,6 +44,9 @@ function fakeSoulseek(): FakeSoulseek {
       if (fake.enqueueOutcome === 'unavailable') throw new SoulseekUnavailableError('network');
       if (fake.enqueueOutcome === 'offline') {
         return { enqueued: false, failures: [{ filename: input.filename, message: 'peer_offline' }] };
+      }
+      if (fake.enqueueOutcome === 'duplicate') {
+        return { enqueued: false, failures: [{ filename: input.filename, message: 'duplicate' }] };
       }
       return { enqueued: true, failures: [] };
     },
@@ -408,6 +411,37 @@ describe('Soulseek worker pipeline', () => {
     expect(failed.status).toBe('failed');
     expect(failed.error_code).toBe('download_failed');
     expect(failed.error_message).toBe('The peer is offline.');
+  });
+
+  it('treats an enqueue 409 duplicate as accepted instead of failing before the transfer is visible', async () => {
+    const id = await seedDownload({ displayFilename: 'a.flac', extension: 'flac', sizeBytes: 10 });
+    await advanceSoulseekDownload(ctx, id);
+    const batchId = fake.enqueueInputs[0]!.batchId;
+    await sql`UPDATE soulseek_downloads SET status = 'queued' WHERE id = ${id}`;
+    fake.enqueueOutcome = 'duplicate';
+    enqueued.length = 0;
+
+    await advanceSoulseekDownload(ctx, id);
+    expect((await downloadRow(id)).status).toBe('downloading');
+
+    // The companion's transfer rows become visible on a later sweep, not the 409 response.
+    fake.enqueueOutcome = 'ok';
+    fake.transfers = [
+      {
+        id: uuidv7(),
+        batchId,
+        username: 'peer_one',
+        filename: 'Music\\Album\\a.flac',
+        size: 10,
+        state: 'Completed, TimedOut',
+        bytesTransferred: 0,
+        percentComplete: 0,
+        placeInQueue: null,
+        exception: null,
+      },
+    ];
+    await advanceSoulseekDownload(ctx, id);
+    expect((await downloadRow(id)).status).toBe('failed');
   });
 
   it('maps a failed transfer state to download_failed', async () => {

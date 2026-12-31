@@ -9,7 +9,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('slskd client', () => {
-  it('starts a search with the search id, timeout and API key header', async () => {
+  it('starts a search with the search id, timeout in milliseconds and API key header', async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({
         id: '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71',
@@ -37,7 +37,7 @@ describe('slskd client', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({
       id: '0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71',
       searchText: 'xtal',
-      searchTimeout: 15,
+      searchTimeout: 15_000,
       responseLimit: 100,
       fileLimit: 10000,
     });

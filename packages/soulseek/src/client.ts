@@ -302,7 +302,10 @@ export function createSlskdClient(options: SlskdClientOptions): SoulseekClient {
         body: {
           id: input.id,
           searchText: input.query,
-          searchTimeout: input.timeoutSec ?? 15,
+          // slskd 0.26.2 passes this straight through to Soulseek.NET, which reads it as
+          // milliseconds (an unmultiplied 15 times a live search out in ~17 ms with zero
+          // responses, despite the DTO comment saying seconds). Send milliseconds.
+          searchTimeout: (input.timeoutSec ?? 15) * 1000,
           responseLimit: 100,
           fileLimit: 10_000,
         },
