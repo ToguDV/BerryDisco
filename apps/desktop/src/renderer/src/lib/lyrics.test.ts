@@ -6,6 +6,8 @@ import {
   activeLyricLine,
   LYRICS_PENDING_POLL_MS,
   LYRICS_PENDING_WINDOW_MS,
+  lyricLineDistance,
+  lyricLineProgress,
   lyricsErrorReason,
   lyricsStatus,
   nextLyricsPoll,
@@ -49,6 +51,53 @@ describe('activeLyricIndex', () => {
     expect(activeLyricLine(LINES, 6_600)?.text).toBe('Is this just fantasy?');
     expect(activeLyricLine(LINES, 10)).toBeNull();
     expect(activeLyricLine(null, 1_000)).toBeNull();
+  });
+});
+
+describe('lyricLineDistance', () => {
+  it('buckets lines around the active one: active, ±1 near, ±2 mid, the rest far', () => {
+    expect(lyricLineDistance(2, 2)).toBe('active');
+    expect(lyricLineDistance(1, 2)).toBe('near');
+    expect(lyricLineDistance(3, 2)).toBe('near');
+    expect(lyricLineDistance(0, 2)).toBe('mid');
+    expect(lyricLineDistance(4, 2)).toBe('mid');
+    expect(lyricLineDistance(5, 2)).toBe('far');
+  });
+
+  it('counts upcoming lines from the first one before the track reaches a timestamp', () => {
+    expect(lyricLineDistance(0, -1)).toBe('near');
+    expect(lyricLineDistance(1, -1)).toBe('mid');
+    expect(lyricLineDistance(2, -1)).toBe('far');
+  });
+});
+
+describe('lyricLineProgress', () => {
+  it('returns the elapsed fraction between the line start and the next timestamp, clamped to 0–1', () => {
+    expect(lyricLineProgress(LINES, 0, 0)).toBe(0);
+    expect(lyricLineProgress(LINES, 0, 50)).toBe(0);
+    expect(lyricLineProgress(LINES, 0, (50 + 6_510) / 2)).toBeCloseTo(0.5, 5);
+    expect(lyricLineProgress(LINES, 0, 6_510)).toBe(1);
+    expect(lyricLineProgress(LINES, 0, 6_600)).toBe(1);
+  });
+
+  it('lends the last line the previous line duration and yields 0 for degenerate inputs', () => {
+    expect(lyricLineProgress(LINES, 2, 13_750)).toBe(0);
+    expect(lyricLineProgress(LINES, 2, 13_750 + (13_750 - 6_510) / 2)).toBeCloseTo(0.5, 5);
+    expect(lyricLineProgress(LINES, 2, 999_999)).toBe(1);
+    expect(lyricLineProgress(LINES, -1, 1_000)).toBe(0);
+    expect(lyricLineProgress(LINES, 9, 1_000)).toBe(0);
+    expect(lyricLineProgress(LINES, 0, Number.NaN)).toBe(0);
+    expect(lyricLineProgress([{ timeMs: 0, text: 'one' }], 0, 500)).toBe(0);
+    expect(
+      lyricLineProgress(
+        [
+          { timeMs: 0, text: 'one' },
+          { timeMs: 0, text: 'two' },
+        ],
+        0,
+        500,
+      ),
+    ).toBe(0);
   });
 });
 

@@ -80,6 +80,19 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **Restyled the Now Playing lyrics view with a Spotify-like centred lyric column and
+  playback-driven fill.** The lyrics head now shows a compact track identity (40 px artwork
+  thumbnail, title, artist) beside the provider and `Refresh lyrics` control. Synced lines are
+  centred in a size/colour ladder (`display-md` active `text.primary`, `title-lg` `text.secondary`
+  near, `title-sm` / `body-md` `text.tertiary` further out) over generous block padding and a
+  vertical edge fade mask, with the active line settling in via transform and an `aria-hidden`
+  duplicate layer revealed left-to-right (`clip-path` driven by a `--lyric-progress` custom
+  property in the existing rAF loop) as each line is sung; paused seeks update both the line and
+  the fill, and reduced motion drops the rAF loop and fill layer for a static active line and
+  instant scroll. Plain-only lyrics, instrumental/empty/loading/error states share the centred
+  language; added the additive `gradient.lyric-fade` mask token (`design/tokens.json`, regenerated
+  design-tokens dist).
+
 - **Afterglow visual language v2.0.0 (ADR-0030).** Accepted
   [ADR-0030](docs/adr/0030-afterglow-visual-language.md): replaces `design/DESIGN.md` §1.1 R3/R4
   flat restraint with the Afterglow depth-and-motion policy and restores tokenised gradients,

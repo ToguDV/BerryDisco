@@ -427,19 +427,25 @@ reinforcement. Telemetry reports the playhead as `positionMs`, which is what `GE
 resumes from.
 
 **Lyrics (ADR-0032).** A `Lyrics` toggle in the Now Playing secondary row swaps the right column's
-title block and queue for the full lyric view: stacked lines in `body-md` `text.tertiary`, the
-active synced line in `title-md` `text.primary` with a berry accent rule and its neighbours in
-`text.secondary`, auto-centred in the scroll area (`smooth`, `auto` under reduced motion). While
-playing, the active line follows the `<audio>` element on animation frames (the store's
-`currentMs` ticks only on `timeupdate`); paused it follows `currentMs`, so a seek updates it
-immediately. The waveform, transport and secondary row stay pinned. In track view the current
-synced line appears as a one-line truncated subtitle under the artist/album meta and opens the
-lyric view on click; it is hidden before the first line, for plain-only lyrics and for
-instrumental tracks. Plain-only lyrics render as static lines; an instrumental track shows
-`Instrumental`. States: `Loading lyrics` (1.5 s polling bounded to 30 s while the worker fetches),
-`No lyrics`, `Could not load lyrics` + `Retry`, and a `Refresh lyrics` control that calls the
-manual refresh route. The surface renders only when `/server/info` advertises `lyrics` and
-`features.lyrics`; `ENABLE_LYRICS=false` hides it.
+title block and queue for the full lyric view: a compact track header (40 px artwork thumbnail,
+`title-sm` title over `body-sm` artist, provider and `Refresh lyrics` control) over a centred
+lyric column masked by a vertical edge fade (`gradient.lyric-fade`). Lines follow a size/colour
+ladder from the active line (`display-md` `text.primary`) through its neighbours (±1 `title-lg`
+`text.secondary`, ±2 `title-sm` `text.tertiary`) to far lines (`body-md` `text.tertiary`),
+auto-centred in the scroll area (`smooth`, `auto` under reduced motion). The active line settles
+in with a transform transition and a duplicate `aria-hidden` berry layer fills it left-to-right
+as the line is sung (`--lyric-progress` from the rAF loop while playing). While playing, the
+active line follows the `<audio>` element on animation frames (the store's `currentMs` ticks only
+on `timeupdate`); paused it follows `currentMs`, so a seek updates it immediately. Under reduced
+motion the rAF loop and fill layer are dropped and the active line stays static `text.primary`.
+The waveform, transport and secondary row stay pinned. In track view the current synced line
+appears as a one-line truncated subtitle under the artist/album meta and opens the lyric view on
+click; it is hidden before the first line, for plain-only lyrics and for instrumental tracks.
+Plain-only lyrics render as static centred lines; an instrumental track shows `Instrumental`.
+States: `Loading lyrics` (1.5 s polling bounded to 30 s while the worker fetches), `No lyrics`,
+`Could not load lyrics` + `Retry`, and a `Refresh lyrics` control that calls the manual refresh
+route. The surface renders only when `/server/info` advertises `lyrics` and `features.lyrics`;
+`ENABLE_LYRICS=false` hides it.
 
 **Resume from another device** is an offer, not an action, and it is asked once per session from
 `GET /server/playback`, filtered to other devices and to listens that did not finish. It is a

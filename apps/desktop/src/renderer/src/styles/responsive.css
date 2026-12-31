@@ -199,6 +199,7 @@
   }
   .np-lyrics-scroll {
     max-height: calc(var(--size-control-xl) * 6.5);
+    padding: var(--space-12) var(--space-2);
   }
   .np-queue-list {
     max-height: calc(var(--size-control-xl) * 5.5);
@@ -505,6 +506,17 @@
   .np-panel {
     max-height: none;
     overflow: visible;
+  }
+  .np-lyrics-scroll {
+    gap: var(--space-3);
+    padding: var(--space-12) var(--space-2);
+  }
+  .np-lyric-line.is-active {
+    font-family: var(--typography-title-xl-font-family);
+    font-size: var(--typography-title-xl-font-size);
+    line-height: var(--typography-title-xl-line-height);
+    font-weight: var(--typography-title-xl-font-weight);
+    letter-spacing: var(--typography-title-xl-letter-spacing);
   }
   .pal-results {
     max-height: 46vh;

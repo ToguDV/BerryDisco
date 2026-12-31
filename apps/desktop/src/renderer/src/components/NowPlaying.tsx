@@ -300,9 +300,13 @@ export function NowPlaying(): ReactNode {
           <div className="np-panel">
             {showLyrics ? (
               <div className="np-lyrics-head">
-                <span className="np-eyebrow">
-                  <MicVocal className="ic-xs" aria-hidden /> Lyrics
-                </span>
+                <div className="np-lyrics-id">
+                  <TrackArtwork track={track} size="thumb" className="np-lyrics-art" />
+                  <span className="np-lyrics-meta">
+                    <span className="np-lyrics-title t-title-sm">{track.title}</span>
+                    <span className="np-lyrics-artist t-body-sm">{artistText}</span>
+                  </span>
+                </div>
                 <span className="np-lyrics-tools">
                   {lyrics?.source ? (
                     <span className="np-lyrics-source">

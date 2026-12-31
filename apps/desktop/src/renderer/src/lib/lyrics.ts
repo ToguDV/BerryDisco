@@ -47,6 +47,43 @@ export function activeLyricLine(
   return index >= 0 ? (lines[index] ?? null) : null;
 }
 
+export type LyricLineDistance = 'active' | 'near' | 'mid' | 'far';
+
+/**
+ * Visual distance bucket of a line from the active one: the active line, its direct neighbours
+ * (±1), the second ring (±2) and everything beyond. Before the first line (`activeIndex < 0`)
+ * line 0 is the nearest upcoming line and the ring counts from there.
+ */
+export function lyricLineDistance(index: number, activeIndex: number): LyricLineDistance {
+  const distance = activeIndex >= 0 ? Math.abs(index - activeIndex) : index + 1;
+  if (activeIndex >= 0 && distance === 0) return 'active';
+  if (distance <= 1) return 'near';
+  if (distance === 2) return 'mid';
+  return 'far';
+}
+
+/**
+ * Fraction (0–1) of the active line elapsed at `positionMs`, from its `timeMs` to the next
+ * line's `timeMs`; the last line borrows the previous line's duration so it can still fill, and
+ * single/duplicate-timestamp lines report 0.
+ */
+export function lyricLineProgress(
+  lines: readonly LyricsLine[],
+  index: number,
+  positionMs: number,
+): number {
+  if (index < 0 || index >= lines.length || !Number.isFinite(positionMs)) return 0;
+  const start = lines[index]!.timeMs;
+  const next = lines[index + 1];
+  const duration = next
+    ? next.timeMs - start
+    : index > 0
+      ? start - lines[index - 1]!.timeMs
+      : 0;
+  if (duration <= 0) return 0;
+  return Math.max(0, Math.min(1, (positionMs - start) / duration));
+}
+
 export function splitPlainLyrics(plain: string | null | undefined): string[] {
   if (!plain) return [];
   return plain

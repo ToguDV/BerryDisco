@@ -10,6 +10,8 @@ const LINES: LyricsLine[] = [
   { timeMs: 50, text: 'Is this the real life?' },
   { timeMs: 6_510, text: 'Is this just fantasy?' },
   { timeMs: 13_750, text: 'Caught in a landslide' },
+  { timeMs: 20_000, text: 'No escape from reality' },
+  { timeMs: 27_000, text: 'Open your eyes' },
 ];
 
 const SYNCED: TrackLyrics = {
@@ -94,18 +96,25 @@ function renderLyrics(
   );
 }
 
+function lyricLines(): HTMLElement[] {
+  const region = screen.getByRole('region', { name: 'Lyrics' });
+  return Array.from(region.querySelectorAll<HTMLElement>('.np-lyric-line'));
+}
+
 describe('NowPlayingLyrics', () => {
-  it('highlights the active synced line, dims its neighbours and marks it aria-current', () => {
+  it('highlights the active synced line, grades its neighbours and marks it aria-current', () => {
     renderLyrics();
-    const lines = screen.getAllByText(/./, { selector: '.np-lyric-line' });
-    expect(lines).toHaveLength(3);
+    const lines = lyricLines();
+    expect(lines).toHaveLength(5);
     expect(lines.every((line) => !line.classList.contains('is-active'))).toBe(true);
 
     setPosition(100);
     expect(lines[0]!.classList.contains('is-active')).toBe(true);
     expect(lines[0]!.getAttribute('aria-current')).toBe('true');
     expect(lines[1]!.classList.contains('is-near')).toBe(true);
-    expect(lines[2]!.classList.contains('is-near')).toBe(false);
+    expect(lines[2]!.classList.contains('is-mid')).toBe(true);
+    expect(lines[3]!.classList.contains('is-far')).toBe(true);
+    expect(lines[4]!.classList.contains('is-far')).toBe(true);
 
     setPosition(7_000);
     expect(lines[0]!.classList.contains('is-active')).toBe(false);
@@ -113,9 +122,11 @@ describe('NowPlayingLyrics', () => {
     expect(lines[1]!.getAttribute('aria-current')).toBe('true');
     expect(lines[0]!.classList.contains('is-near')).toBe(true);
     expect(lines[2]!.classList.contains('is-near')).toBe(true);
+    expect(lines[3]!.classList.contains('is-mid')).toBe(true);
+    expect(lines[4]!.classList.contains('is-far')).toBe(true);
 
     setPosition(60_000);
-    expect(lines[2]!.classList.contains('is-active')).toBe(true);
+    expect(lines[4]!.classList.contains('is-active')).toBe(true);
   });
 
   it('centres the active line in the scroll area, with smooth scrolling unless motion is reduced', () => {
@@ -132,10 +143,14 @@ describe('NowPlayingLyrics', () => {
     expect(scrollTo.mock.calls.at(-1)![0]).toMatchObject({ behavior: 'auto' });
   });
 
-  it('follows the audio element on animation frames while playing and re-renders on line change', () => {
+  it('follows the audio element on animation frames and fills the active line progressively', () => {
     const audio = document.createElement('audio');
     document.body.appendChild(audio);
-    Object.defineProperty(audio, 'currentTime', { value: 6.6, writable: true, configurable: true });
+    Object.defineProperty(audio, 'currentTime', {
+      value: 10.13,
+      writable: true,
+      configurable: true,
+    });
     act(() => {
       usePlayer.getState().setPlaying(true);
     });
@@ -145,12 +160,29 @@ describe('NowPlayingLyrics', () => {
     act(() => {
       frames.at(-1)!(16);
     });
-    const lines = screen.getAllByText(/./, { selector: '.np-lyric-line' });
+    const lines = lyricLines();
     expect(lines[1]!.classList.contains('is-active')).toBe(true);
+    expect(Number(lines[1]!.style.getPropertyValue('--lyric-progress'))).toBeCloseTo(0.5, 2);
+    const fill = lines[1]!.querySelector('.np-lyric-fill');
+    expect(fill).not.toBeNull();
+    expect(fill!.getAttribute('aria-hidden')).toBe('true');
+    expect(fill!.textContent).toBe('Is this just fantasy?');
+    expect(lines[0]!.querySelector('.np-lyric-fill')).toBeNull();
     audio.remove();
   });
 
-  it('does not schedule animation frames while paused or under reduced motion', () => {
+  it('tracks the store position while paused without scheduling animation frames', () => {
+    renderLyrics();
+    expect(frames).toHaveLength(0);
+    setPosition(10_130);
+    const lines = lyricLines();
+    expect(lines[1]!.classList.contains('is-active')).toBe(true);
+    expect(Number(lines[1]!.style.getPropertyValue('--lyric-progress'))).toBeCloseTo(0.5, 2);
+    expect(lines[1]!.querySelector('.np-lyric-fill')).not.toBeNull();
+    expect(frames).toHaveLength(0);
+  });
+
+  it('does not schedule animation frames or render a fill layer under reduced motion', () => {
     renderLyrics();
     expect(frames).toHaveLength(0);
     expect(activeFrames.size).toBe(0);
@@ -163,6 +195,13 @@ describe('NowPlayingLyrics', () => {
     renderLyrics();
     // `useReducedMotion` resolves on mount and the effect cleans up the first frame.
     expect(activeFrames.size).toBe(0);
+    act(() => {
+      usePlayer.getState().setProgress(10_130, 180_000);
+    });
+    const lines = lyricLines();
+    expect(lines[1]!.classList.contains('is-active')).toBe(true);
+    expect(lines[1]!.style.getPropertyValue('--lyric-progress')).toBe('');
+    expect(screen.queryByText('Is this just fantasy?', { selector: '.np-lyric-fill' })).toBeNull();
   });
 
   it('renders plain-only lyrics as static lines without highlighting', () => {
