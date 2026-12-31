@@ -16,12 +16,12 @@ import { hasRecommendations } from '../lib/recommendations';
 import { canEnrichMetadata } from '../lib/capabilities';
 import { useSessionState, useMediaBaseUrl } from '../lib/session';
 import { accentForSeed, accentToken, useAmbientPalette, usePageCrumb } from '../lib/afterglow';
-import { albumCoverUrl, artworkIndex, coverUrl } from '../lib/media';
+import { albumCoverUrl, artworkIndex, trackCoverUrl } from '../lib/media';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { useRadio } from '../hooks/useRadio';
 import { useEnrichmentPoll } from '../hooks/useEnrichmentPoll';
-import { Artwork } from '../components/Artwork';
+import { Artwork, TrackArtwork } from '../components/Artwork';
 import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { TrackTable } from '../components/TrackTable';
 import { Button, ErrorBanner, SkeletonRows, cx } from '../components/ui';
@@ -68,13 +68,11 @@ export function AlbumPage(): ReactNode {
   const lead = tracks[0];
   // Embedded cover art lives behind `/tracks/{id}/cover`; the album-cover route is
   // enrichment-only (ADR-0029), so only use it when the album has no embedded cover.
-  const bgSrc = mediaBaseUrl
-    ? lead?.hasCover
-      ? coverUrl(mediaBaseUrl, lead.id)
-      : album.data?.enrichment?.cover
-        ? albumCoverUrl(mediaBaseUrl, albumId)
-        : null
-    : null;
+  const bgSrc = lead
+    ? trackCoverUrl(mediaBaseUrl, lead)
+    : mediaBaseUrl && album.data?.hasExternalCover
+      ? albumCoverUrl(mediaBaseUrl, albumId)
+      : null;
   const ambient = useAmbientPalette(bgSrc);
 
   const radio = useRadio({ type: 'album', id: albumId }, album.data?.title ?? 'Radio', {
@@ -135,21 +133,14 @@ export function AlbumPage(): ReactNode {
           aria-hidden
         />
         <div className="dh-scrim" aria-hidden />
-        {lead?.hasCover ? (
-          <Artwork
-            title={value.title}
-            seed={value.id}
-            trackId={lead.id}
-            hasCover
-            size="detail"
-            className="dh-cover"
-          />
+        {lead ? (
+          <TrackArtwork track={lead} size="detail" className="dh-cover" />
         ) : (
           <Artwork
             title={value.title}
             seed={value.id}
             albumCoverId={value.id}
-            hasAlbumCover={Boolean(!value.hasCover && value.enrichment?.cover)}
+            hasAlbumCover={value.hasExternalCover}
             size="detail"
             className="dh-cover"
           />

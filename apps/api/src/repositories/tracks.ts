@@ -8,6 +8,7 @@ import { decodeCursor, encodeCursor, queryFingerprint } from '../lib/pagination.
 import { joinFragments, sqlOrder } from '../lib/sql.js';
 import { iso, requiredIso } from '../lib/time.js';
 import { inTransaction } from '../lib/tx.js';
+import { albumExternalCoverPresent } from './browse.js';
 import { decodeStoredEnrichment } from '@berrydisco/enrichment';
 
 type Fragment = SqlFragment;
@@ -43,6 +44,7 @@ export interface RawTrackRow {
   added_at: Date | string;
   updated_at: Date | string;
   cover_sha256: string | null;
+  has_external_cover?: boolean | null;
   sort_value?: string | number | Date | null;
   enrichment_payload?: unknown;
   enrichment_fetched_at?: Date | string | null;
@@ -67,7 +69,8 @@ export const SELECT_TRACK = (sql: Sql) => sql`
     SELECT json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY ta.position, a.name)
     FROM track_artists ta JOIN artists a ON a.id = ta.artist_id
     WHERE ta.track_id = t.id
-  ), '[]'::json) AS artists
+  ), '[]'::json) AS artists,
+  ${albumExternalCoverPresent(sql, 'ma')} AS has_external_cover
 `;
 
 export const FROM_TRACK = (sql: Sql) => sql`
@@ -75,6 +78,8 @@ export const FROM_TRACK = (sql: Sql) => sql`
   JOIN albums al ON al.id = t.album_id
   JOIN artists aa ON aa.id = al.album_artist_id
   LEFT JOIN genres g ON g.id = t.genre_id
+  LEFT JOIN metadata_enrichments ma
+    ON ma.entity_type = 'album' AND ma.entity_id = al.id
   LEFT JOIN LATERAL (
     SELECT count(*)::int AS play_count, max(pe.started_at) AS last_played_at
     FROM play_events pe WHERE pe.track_id = t.id
@@ -124,6 +129,7 @@ export function mapTrack(row: RawTrackRow): Track {
     addedAt: requiredIso(row.added_at),
     updatedAt: requiredIso(row.updated_at),
     hasCover: Boolean(row.cover_sha256),
+    hasExternalCover: Boolean(row.has_external_cover),
   };
 }
 

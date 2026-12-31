@@ -2,8 +2,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Album } from '@berrydisco/contracts';
-import { AlbumArtwork, Artwork, ArtistArtwork } from './Artwork';
+import type { Album, Track } from '@berrydisco/contracts';
+import { AlbumArtwork, Artwork, ArtistArtwork, TrackArtwork } from './Artwork';
 
 const media = vi.hoisted(() => ({ baseUrl: 'http://127.0.0.1:4321/secret' as string | null }));
 const api = vi.hoisted(() => ({ get: vi.fn() }));
@@ -28,6 +28,44 @@ function albumFixture(extra: Partial<Album> = {}): Album {
     durationMs: 180_000,
     addedAt: '2026-12-10T00:00:00Z',
     hasCover: false,
+    hasExternalCover: false,
+    ...extra,
+  };
+}
+
+function trackFixture(extra: Partial<Track> = {}): Track {
+  return {
+    id: 'track-1',
+    title: 'Xtal',
+    albumId: 'album-1',
+    albumTitle: 'Selected Album',
+    albumArtistId: 'artist-1',
+    albumArtistName: 'Aphex Twin',
+    artists: [{ id: 'artist-1', name: 'Aphex Twin' }],
+    genreId: null,
+    genreSlug: null,
+    genreName: null,
+    trackNo: 1,
+    discNo: 1,
+    year: 1992,
+    durationMs: 293_000,
+    codec: 'flac',
+    container: 'flac',
+    bitrateKbps: 900,
+    bitrateMode: 'lossless',
+    sampleRateHz: 44_100,
+    channels: 2,
+    fileSizeBytes: 30_000_000,
+    sha256: 'b'.repeat(64),
+    metadataConfidence: 'high',
+    tagWriteStatus: 'none',
+    tagWriteError: null,
+    playCount: 0,
+    lastPlayedAt: null,
+    addedAt: '2026-12-10T00:00:00Z',
+    updatedAt: '2026-12-10T00:00:00Z',
+    hasCover: false,
+    hasExternalCover: false,
     ...extra,
   };
 }
@@ -120,31 +158,39 @@ describe('AlbumArtwork embedded covers', () => {
   });
 
   it('uses the cached external cover only when the album has no embedded cover', async () => {
-    renderAlbumArtwork(
-      albumFixture({
-        hasCover: false,
-        enrichment: {
-          source: 'deezer',
-          musicbrainzId: null,
-          title: 'Selected Album',
-          artistCredit: 'Aphex Twin',
-          firstReleaseDate: '1992-02-12',
-          primaryType: 'Album',
-          secondaryTypes: [],
-          tags: [],
-          cover: {
-            sha256: 'a'.repeat(64),
-            contentType: 'image/jpeg',
-            source: 'deezer',
-          },
-          fetchedAt: '2026-12-22T10:00:00Z',
-        },
-      }),
-    );
+    renderAlbumArtwork(albumFixture({ hasCover: false, hasExternalCover: true }));
 
     expect(document.querySelector('img')?.getAttribute('src')).toBe(
       'http://127.0.0.1:4321/secret/album-cover/album-1',
     );
     expect(api.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrackArtwork', () => {
+  it('uses the embedded cover when the track has one', () => {
+    render(<TrackArtwork track={trackFixture({ hasCover: true })} size="thumb" />);
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'http://127.0.0.1:4321/secret/cover/track-1',
+    );
+  });
+
+  it('falls back to the album external cover when the track has no embedded art', () => {
+    render(
+      <TrackArtwork
+        track={trackFixture({ hasCover: false, hasExternalCover: true })}
+        size="thumb"
+      />,
+    );
+    expect(document.querySelector('img')?.getAttribute('src')).toBe(
+      'http://127.0.0.1:4321/secret/album-cover/album-1',
+    );
+    expect(document.querySelector('.art-monogram')).toBeNull();
+  });
+
+  it('shows the monogram when neither the track nor its album has art', () => {
+    render(<TrackArtwork track={trackFixture()} size="thumb" />);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.getByText('X')).toBeTruthy();
   });
 });

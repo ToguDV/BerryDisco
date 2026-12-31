@@ -31,6 +31,7 @@ vi.mock('../components/Artwork', () => ({
   Artwork: () => null,
   AlbumArtwork: () => null,
   ArtistArtwork: () => null,
+  TrackArtwork: () => null,
 }));
 
 function serverInfo(capable: boolean): ServerInfo {

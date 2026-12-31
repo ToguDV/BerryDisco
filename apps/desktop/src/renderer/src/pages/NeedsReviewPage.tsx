@@ -18,7 +18,7 @@ import { flattenTracks, useTrackFeed } from '../hooks/useTracks';
 import { useSessionState } from '../lib/session';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
-import { Artwork } from '../components/Artwork';
+import { TrackArtwork } from '../components/Artwork';
 import { EnrichmentPanel } from '../components/EnrichmentPanel';
 import { Button, EmptyState, ErrorBanner, Field, PageHeader, SkeletonRows, cx } from '../components/ui';
 
@@ -236,13 +236,7 @@ function ReviewEditor({
   return (
     <div className="editor-card">
       <div className="editor-top">
-        <Artwork
-          title={track.title}
-          seed={track.albumId}
-          trackId={track.id}
-          hasCover={track.hasCover}
-          size="row"
-        />
+        <TrackArtwork track={track} size="row" />
         <div className="editor-meta">
           <b>{track.title}</b>
           <span>
@@ -461,13 +455,7 @@ export function NeedsReviewPage(): ReactNode {
                           }}
                         >
                           <span className="sr-only">Review</span>{' '}
-                          <Artwork
-                            title={track.title}
-                            seed={track.albumId}
-                            trackId={track.id}
-                            hasCover={track.hasCover}
-                            size="thumb"
-                          />
+                          <TrackArtwork track={track} size="thumb" />
                           <span className="review-row-text">
                             <b>{track.title}</b>
                             <span>

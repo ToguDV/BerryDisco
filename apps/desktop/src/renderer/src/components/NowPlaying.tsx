@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { formatBitrate, formatDuration, formatSampleRate } from '../lib/format';
 import { accentForSeed, accentToken } from '../lib/afterglow';
-import { coverUrl, artworkIndex } from '../lib/media';
+import { artworkIndex, trackCoverUrl } from '../lib/media';
 import { buildWave } from '../lib/waveform';
 import { hasRecommendations, reasonLabel } from '../lib/recommendations';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
@@ -31,7 +31,7 @@ import { currentTrack, queueDisplayOrder, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { useRadio } from '../hooks/useRadio';
 import { useOverlayFocus } from '../lib/overlay-focus';
-import { Artwork } from './Artwork';
+import { TrackArtwork } from './Artwork';
 import { Vinyl } from './Vinyl';
 import { ErrorBanner, IconButton, ToastHost } from './ui';
 
@@ -157,7 +157,7 @@ export function NowPlaying(): ReactNode {
     );
   }
 
-  const coverSrc = track.hasCover ? coverUrl(mediaBaseUrl, track.id) : null;
+  const coverSrc = trackCoverUrl(mediaBaseUrl, track);
   const artClass = `artwork-${artworkIndex(track.albumId)}`;
   const artistText = track.artists.map((artist) => artist.name).join(', ') || track.albumArtistName;
 
@@ -485,13 +485,7 @@ export function NowPlaying(): ReactNode {
                           <span className="np-q-index">{queueIndex + 1}</span>
                         )}
                         <div className="track-art np-q-art">
-                          <Artwork
-                            title={item.title}
-                            seed={item.albumId}
-                            trackId={item.id}
-                            hasCover={item.hasCover}
-                            size="fill"
-                          />
+                          <TrackArtwork track={item} size="fill" />
                           <button
                             type="button"
                             className="track-play"

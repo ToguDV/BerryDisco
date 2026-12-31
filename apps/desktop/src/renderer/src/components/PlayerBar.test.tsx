@@ -45,6 +45,7 @@ function track(id: string, title = id): Track {
     addedAt: '2026-12-10T00:00:00Z',
     updatedAt: '2026-12-10T00:00:00Z',
     hasCover: false,
+    hasExternalCover: false,
     tagWriteStatus: 'none',
     tagWriteError: null,
   };

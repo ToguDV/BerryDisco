@@ -18,7 +18,7 @@ import {
   SCRATCH_MAX_RATE,
   SCRATCH_MIN_RATE,
 } from '../lib/scratch';
-import { Artwork } from './Artwork';
+import { TrackArtwork } from './Artwork';
 
 interface VinylProps {
   track: Track;
@@ -205,14 +205,7 @@ export function Vinyl({ track, ratio, accent }: VinylProps): ReactNode {
         onKeyUp={onKeyUp}
         onBlur={endScratch}
       >
-        <Artwork
-          title={track.title}
-          seed={track.albumId}
-          trackId={track.id}
-          hasCover={track.hasCover}
-          size="fill"
-          className="vinyl-art"
-        />
+        <TrackArtwork track={track} size="fill" className="vinyl-art" />
         <div className="vinyl-spindle" aria-hidden />
       </div>
     </div>

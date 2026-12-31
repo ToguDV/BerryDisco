@@ -86,11 +86,20 @@ export interface RawAlbumRow {
   duration_ms: number | string;
   added_at: Date | string;
   cover_sha256: string | null;
+  has_external_cover?: boolean | null;
   sort_value: string | number | Date | null;
   total: string | number;
   enrichment_payload?: unknown;
   enrichment_fetched_at?: Date | string | null;
 }
+
+/**
+ * Presence of the cached external album cover inside the enrichment payload, the same field
+ * `GET /albums/{albumId}/cover` serves (ADR-0029). Needs `metadata_enrichments` joined under
+ * `alias`, because track reads already join the table for the track's own enrichment.
+ */
+export const albumExternalCoverPresent = (sql: Sql, alias = 'me'): Fragment =>
+  sql`(NULLIF(${sql(alias)}.payload -> 'cover' -> 'sha256', 'null'::jsonb) IS NOT NULL)`;
 
 export function mapAlbum(row: RawAlbumRow): Album {
   return {
@@ -103,6 +112,7 @@ export function mapAlbum(row: RawAlbumRow): Album {
     durationMs: Number(row.duration_ms),
     addedAt: requiredIso(row.added_at),
     hasCover: Boolean(row.cover_sha256),
+    hasExternalCover: Boolean(row.has_external_cover),
   };
 }
 
@@ -163,6 +173,7 @@ export async function listAlbums(sql: Sql, query: AlbumQuery): Promise<Page<Albu
   const rows = await sql<RawAlbumRow[]>`
     SELECT al.id, al.title, al.album_artist_id, aa.name AS album_artist_name, al.year,
            al.cover_sha256, agg.track_count::int, agg.duration_ms, agg.added_at,
+           ${albumExternalCoverPresent(sql)} AS has_external_cover,
            ${expr} AS sort_value
     FROM albums al
     JOIN artists aa ON aa.id = al.album_artist_id
@@ -172,6 +183,8 @@ export async function listAlbums(sql: Sql, query: AlbumQuery): Promise<Page<Albu
              max(t.added_at) AS added_at
       FROM tracks t WHERE t.album_id = al.id
     ) agg ON true
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'album' AND me.entity_id = al.id
     WHERE ${joinFragments(sql, conditions, sql`AND`)}
     ORDER BY ${expr} ${order(sql, direction)} NULLS LAST, al.id ${order(sql, direction)}
     LIMIT ${query.limit + 1}
@@ -194,6 +207,7 @@ export async function getAlbum(sql: Sql, id: string): Promise<Album | null> {
   const rows = await sql<RawAlbumRow[]>`
     SELECT al.id, al.title, al.album_artist_id, aa.name AS album_artist_name, al.year,
            al.cover_sha256, agg.track_count::int, agg.duration_ms, agg.added_at,
+           ${albumExternalCoverPresent(sql)} AS has_external_cover,
            NULL AS sort_value, 1 AS total,
            me.payload AS enrichment_payload, me.fetched_at AS enrichment_fetched_at
     FROM albums al

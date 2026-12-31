@@ -8,7 +8,7 @@ import { errorMessage } from '../lib/errors';
 import { plural } from '../lib/format';
 import { fetchGenreTracks, playGenre } from '../lib/playback';
 import { accentForSeed, accentToken, useAmbientPalette, usePageCrumb } from '../lib/afterglow';
-import { artworkIndex, coverUrl } from '../lib/media';
+import { artworkIndex, trackCoverUrl } from '../lib/media';
 import { useMediaBaseUrl } from '../lib/session';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
@@ -34,7 +34,7 @@ export function GenrePage(): ReactNode {
   const tracks = useTrackFeed({ genreId, limit: 100 }, Boolean(genreId));
   const items = flattenTracks(tracks.data);
   const lead = items[0];
-  const coverSrc = mediaBaseUrl && lead?.hasCover ? coverUrl(mediaBaseUrl, lead.id) : null;
+  const coverSrc = lead ? trackCoverUrl(mediaBaseUrl, lead) : null;
   const ambient = useAmbientPalette(coverSrc);
   usePageCrumb(genre?.name);
 

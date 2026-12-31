@@ -20,7 +20,7 @@ import { canEnrichMetadata } from '../lib/capabilities';
 import { useSessionState, useMediaBaseUrl } from '../lib/session';
 import { accentForSeed, accentToken, useAmbientPalette, usePageCrumb } from '../lib/afterglow';
 import { albumRepresentativeTrackKey, fetchAlbumRepresentativeTrack } from '../lib/album-cover';
-import { artistImageUrl, artworkIndex, coverUrl } from '../lib/media';
+import { albumCoverUrl, artistImageUrl, artworkIndex, coverUrl } from '../lib/media';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { useTrackFeed, flattenTracks } from '../hooks/useTracks';
@@ -78,21 +78,26 @@ export function ArtistPage(): ReactNode {
   });
 
   const hasImage = Boolean(artist.data?.enrichment?.image);
-  const coverAlbum = albumItems.find((album) => album.hasCover);
+  // Prefer an album with embedded art (reached through a track); otherwise the first album with a
+  // cached external cover answers `/albums/{albumId}/cover` (ADR-0029).
+  const embeddedAlbum = albumItems.find((album) => album.hasCover);
+  const externalAlbum = albumItems.find((album) => !album.hasCover && album.hasExternalCover);
   const coverTrack = useQuery({
-    queryKey: albumRepresentativeTrackKey(coverAlbum?.id ?? ''),
-    queryFn: () => fetchAlbumRepresentativeTrack(coverAlbum?.id ?? ''),
-    enabled: Boolean(mediaBaseUrl && !hasImage && coverAlbum?.hasCover),
+    queryKey: albumRepresentativeTrackKey(embeddedAlbum?.id ?? ''),
+    queryFn: () => fetchAlbumRepresentativeTrack(embeddedAlbum?.id ?? ''),
+    enabled: Boolean(mediaBaseUrl && !hasImage && embeddedAlbum?.hasCover),
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const bgSrc = mediaBaseUrl
-    ? hasImage
+  const bgSrc = !mediaBaseUrl
+    ? null
+    : hasImage
       ? artistImageUrl(mediaBaseUrl, artistId)
       : coverTrack.data?.hasCover
         ? coverUrl(mediaBaseUrl, coverTrack.data.id)
-        : null
-    : null;
+        : externalAlbum
+          ? albumCoverUrl(mediaBaseUrl, externalAlbum.id)
+          : null;
   const ambient = useAmbientPalette(bgSrc);
 
   const radio = useRadio({ type: 'artist', id: artistId }, artist.data?.name ?? 'Radio', {

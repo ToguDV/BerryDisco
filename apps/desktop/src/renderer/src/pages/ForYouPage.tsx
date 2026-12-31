@@ -16,7 +16,7 @@ import { useSessionState } from '../lib/session';
 import { useRadio } from '../hooks/useRadio';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
-import { Artwork } from '../components/Artwork';
+import { TrackArtwork } from '../components/Artwork';
 import { TrackTable } from '../components/TrackTable';
 import { Button, EmptyState, ErrorBanner, PageHeader, SkeletonRows, cx } from '../components/ui';
 
@@ -238,14 +238,7 @@ export function ForYouPage(): ReactNode {
               >
                 <span className="sr-only">Play</span>{' '}
                 <span className="disc-top">
-                  <Artwork
-                    title={item.track.title}
-                    seed={item.track.albumId}
-                    trackId={item.track.id}
-                    hasCover={item.track.hasCover}
-                    size="fill"
-                    className="disc-art"
-                  />
+                  <TrackArtwork track={item.track} size="fill" className="disc-art" />
                   <span className="disc-text">
                     <b>{item.track.title}</b>
                     <span>

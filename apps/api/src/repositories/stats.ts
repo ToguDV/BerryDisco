@@ -8,7 +8,7 @@ import type {
 } from '@berrydisco/contracts';
 import type { Sql, SqlFragment } from '@berrydisco/db';
 import { joinFragments } from '../lib/sql.js';
-import { artistImagePresent } from './browse.js';
+import { albumExternalCoverPresent, artistImagePresent } from './browse.js';
 
 type Fragment = SqlFragment;
 
@@ -74,6 +74,7 @@ interface TrackAggRow {
   total_ms_played: string | number;
   completed_count: number;
   has_cover: boolean;
+  has_external_cover: boolean;
 }
 
 function mapTrackStat(row: TrackAggRow): TrackStat {
@@ -89,6 +90,7 @@ function mapTrackStat(row: TrackAggRow): TrackStat {
     totalMsPlayed: Number(row.total_ms_played),
     completedCount: Number(row.completed_count),
     hasCover: Boolean(row.has_cover),
+    hasExternalCover: Boolean(row.has_external_cover),
   };
 }
 
@@ -114,11 +116,14 @@ export async function trackStats(
       al.id AS album_id, al.title AS album_title,
       aa.id AS album_artist_id, aa.name AS album_artist_name,
       agg.play_count, agg.last_played_at, agg.total_ms_played, agg.completed_count,
-      (al.cover_sha256 IS NOT NULL) AS has_cover
+      (al.cover_sha256 IS NOT NULL) AS has_cover,
+      ${albumExternalCoverPresent(sql)} AS has_external_cover
     FROM agg
     JOIN tracks t ON t.id = agg.id
     JOIN albums al ON al.id = t.album_id
     JOIN artists aa ON aa.id = al.album_artist_id
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'album' AND me.entity_id = al.id
     ORDER BY ${sortColumn(sql, query.sort)} DESC, t.id ASC
     LIMIT ${query.limit}
   `;
@@ -136,6 +141,7 @@ interface AlbumAggRow {
   completed_count: number;
   played_track_count: number;
   has_cover: boolean;
+  has_external_cover: boolean;
 }
 
 export async function albumStats(
@@ -162,10 +168,13 @@ export async function albumStats(
       aa.id AS album_artist_id, aa.name AS album_artist_name,
       agg.play_count, agg.last_played_at, agg.total_ms_played,
       agg.completed_count, agg.played_track_count,
-      (al.cover_sha256 IS NOT NULL) AS has_cover
+      (al.cover_sha256 IS NOT NULL) AS has_cover,
+      ${albumExternalCoverPresent(sql)} AS has_external_cover
     FROM agg
     JOIN albums al ON al.id = agg.id
     JOIN artists aa ON aa.id = al.album_artist_id
+    LEFT JOIN metadata_enrichments me
+      ON me.entity_type = 'album' AND me.entity_id = al.id
     ORDER BY ${sortColumn(sql, query.sort)} DESC, al.id ASC
     LIMIT ${query.limit}
   `;
@@ -181,6 +190,7 @@ export async function albumStats(
       completedCount: Number(row.completed_count),
       playedTrackCount: Number(row.played_track_count),
       hasCover: Boolean(row.has_cover),
+      hasExternalCover: Boolean(row.has_external_cover),
     })),
     ...window,
   };

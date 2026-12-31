@@ -31,6 +31,7 @@ vi.mock('../components/Artwork', () => ({
   Artwork: () => null,
   AlbumArtwork: () => null,
   ArtistArtwork: () => null,
+  TrackArtwork: () => null,
 }));
 
 vi.mock('../components/TrackTable', () => ({
@@ -50,6 +51,7 @@ const albumFixture: Album = {
   durationMs: 180_000,
   addedAt: '2026-12-10T00:00:00Z',
   hasCover: false,
+  hasExternalCover: false,
 };
 
 function track(id = 'track-1', extra: Partial<Track> = {}): Track {
@@ -82,6 +84,7 @@ function track(id = 'track-1', extra: Partial<Track> = {}): Track {
     addedAt: '2026-12-10T00:00:00Z',
     updatedAt: '2026-12-10T00:00:00Z',
     hasCover: false,
+    hasExternalCover: false,
     tagWriteStatus: 'none',
     tagWriteError: null,
     ...extra,
@@ -270,5 +273,27 @@ describe('AlbumPage complete tracks and embedded cover', () => {
     const bg = container.querySelector('.dh-bg');
     expect(bg?.getAttribute('style') ?? '').toContain('/cover/track-1');
     expect(bg?.getAttribute('style') ?? '').not.toContain('/album-cover/album-1');
+  });
+
+  it('falls back to the album external cover when the track has no embedded art', async () => {
+    // A Soulseek download without an embedded picture: the album's only art is the cached
+    // external cover, which the hero must still render (ADR-0029).
+    api.get.mockImplementation(async (path: string) => {
+      if (path === '/albums/album-1') return { ...albumFixture, hasExternalCover: true };
+      if (path.startsWith('/albums?')) return { items: [], nextCursor: null, total: 0 };
+      if (path.startsWith('/tracks')) {
+        return {
+          items: [track('track-1', { hasCover: false, hasExternalCover: true })],
+          nextCursor: null,
+          total: 1,
+        };
+      }
+      throw new Error(`unexpected path ${path}`);
+    });
+    const { container } = renderAlbum(false, 'http://127.0.0.1:4321/secret');
+    expect(await screen.findByRole('heading', { name: 'Selected Album' })).toBeTruthy();
+    const bg = container.querySelector('.dh-bg');
+    expect(bg?.getAttribute('style') ?? '').toContain('/album-cover/album-1');
+    expect(bg?.getAttribute('style') ?? '').not.toContain('/cover/track-1');
   });
 });

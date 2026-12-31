@@ -14,6 +14,18 @@ export function albumCoverUrl(mediaBaseUrl: string | null, albumId: string): str
   return mediaBaseUrl ? `${mediaBaseUrl}/album-cover/${albumId}` : null;
 }
 
+/**
+ * Cover URL for a track: its embedded cover when present, the album's cached external cover
+ * otherwise (ADR-0029). Null when neither exists, so callers fall back to the monogram.
+ */
+export function trackCoverUrl(
+  mediaBaseUrl: string | null,
+  track: { id: string; albumId: string; hasCover: boolean; hasExternalCover?: boolean },
+): string | null {
+  if (track.hasCover) return coverUrl(mediaBaseUrl, track.id);
+  return track.hasExternalCover ? albumCoverUrl(mediaBaseUrl, track.albumId) : null;
+}
+
 export function artworkIndex(seed: string): number {
   let hash = 0;
   for (let index = 0; index < seed.length; index += 1) {

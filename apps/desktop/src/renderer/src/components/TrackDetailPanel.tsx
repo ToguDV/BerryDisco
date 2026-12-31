@@ -21,7 +21,7 @@ import {
 } from '../lib/tag-write';
 import { useSessionState } from '../lib/session';
 import { useUi } from '../store/ui';
-import { Artwork } from './Artwork';
+import { TrackArtwork } from './Artwork';
 import { DeleteTracksDialog } from './DeleteTracksDialog';
 import { EnrichmentPanel } from './EnrichmentPanel';
 import { Button, ErrorBanner, Field, IconButton, SkeletonRows } from './ui';
@@ -294,13 +294,7 @@ function TrackDetailForm({
   return (
     <>
       <div className="detail-identity">
-        <Artwork
-          title={track.title}
-          seed={track.albumId}
-          trackId={track.id}
-          hasCover={track.hasCover}
-          size="row"
-        />
+        <TrackArtwork track={track} size="row" />
         <div className="detail-identity-text">
           <div className="t-title-md">{track.title}</div>
           <div className="t-body-sm dim">{track.albumArtistName}</div>

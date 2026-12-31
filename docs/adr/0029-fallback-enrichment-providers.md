@@ -120,7 +120,10 @@ chain, with per-data provenance.**
    ETag from the SHA-256, `If-None-Match` → 304, `Cache-Control: private, max-age=86400` and 404
    `no_cover` when absent, sharing the cover-art 600/min per-account bucket. The album detail
    header keeps the embedded cover when present and uses the external cover through the existing
-   loopback media proxy (`album-cover/<albumId>`) otherwise, falling back to the monogram.
+   loopback media proxy (`album-cover/<albumId>`) otherwise, falling back to the monogram. Every
+   album, track and aggregate payload carries a `hasExternalCover` presence bit (implemented
+   2026-12-31), so list responses, which omit `enrichment`, render the external cover in cards and
+   thumbnails too; the desktop resolves a track's artwork embedded → album external → monogram.
    Artist detail shows the artist photo as before (Deezer photo preferred, Wikimedia fallback).
    The Metadata panel shows `Fans` and `Albums` from `popularity` when present and labels the
    refresh action generically (`Refresh metadata`) since either provider may answer.
@@ -157,12 +160,11 @@ cache, attempt, limiter and guard; `ENABLE_ENRICHMENT=false` remains a complete 
   be chosen; the strict match rejects partial and fuzzy matches.
 - Deezer has no MusicBrainz identifiers, so its rows have `musicbrainzId: null`; a later
   successful MusicBrainz refresh replaces them and records the Deezer id beside it.
-- Album cover fallback adds one more media route and an external cover directory to GC; album
-  lists still use embedded covers and only the detail header uses the external cover.
+- Album cover fallback adds one more media route and an external cover directory to GC. Album
+  and track payloads carry `hasExternalCover`, and one extra `metadata_enrichments` lookup per
+  list row, so cards and thumbnails can ask for the external cover.
 
 ## Revisit if
 
 Deezer changes its public API, rate limits or image CDN; MusicBrainz becomes reliably available
-enough to drop the fallback; the owner wants non-English biographies beyond Spanish; or the album
-cover fallback should also appear in album cards and the player bar (which needs list responses to
-carry a cover presence bit rather than an embedded enrichment).
+enough to drop the fallback; or the owner wants non-English biographies beyond Spanish.

@@ -1321,7 +1321,8 @@ export interface components {
          *       "lastPlayedAt": "2026-12-01T20:11:03Z",
          *       "addedAt": "2026-10-01T09:15:00Z",
          *       "updatedAt": "2026-10-01T09:15:00Z",
-         *       "hasCover": true
+         *       "hasCover": true,
+         *       "hasExternalCover": false
          *     }
          */
         Track: {
@@ -1414,6 +1415,8 @@ export interface components {
             updatedAt: string;
             /** @description Whether cover art can be fetched from `/tracks/{id}/cover`. */
             hasCover: boolean;
+            /** @description Whether the track's album has a cached external cover that `/albums/{albumId}/cover` serves (ADR-0029). */
+            hasExternalCover: boolean;
             /**
              * @description State of the file's embedded tags relative to the index (ADR-0015). `none` means no edit has been attempted since import, `pending`/`running` mean a write is queued or in progress, `written` means the file matches the index, `failed` carries a stable code in `tagWriteError`, and `unsupported` means the container cannot be tagged in place so the edit lives in the index only. Always present; optional in the schema for forward compatibility.
              * @enum {string}
@@ -1552,7 +1555,8 @@ export interface components {
          *       "trackCount": 13,
          *       "durationMs": 4201000,
          *       "addedAt": "2026-10-01T09:15:00Z",
-         *       "hasCover": true
+         *       "hasCover": true,
+         *       "hasExternalCover": false
          *     }
          */
         Album: {
@@ -1583,6 +1587,8 @@ export interface components {
             addedAt: string;
             /** @description Whether artwork exists for this album. */
             hasCover: boolean;
+            /** @description Whether a cached external cover exists and `/albums/{albumId}/cover` serves it (ADR-0029); lists carry this flag instead of the enrichment payload. */
+            hasExternalCover: boolean;
             /** @description Cached external enrichment (MusicBrainz primary, Deezer fallback; ADR-0024, ADR-0029), present on detail reads once fetched (by the automatic background backfill or an explicit refresh) and `null` when not cached yet. List responses omit it. */
             enrichment?: components["schemas"]["AlbumEnrichment"] | null;
         };
@@ -2768,7 +2774,8 @@ export interface components {
          *       "lastPlayedAt": "2026-12-04T22:41:09Z",
          *       "totalMsPlayed": 3528000,
          *       "completedCount": 10,
-         *       "hasCover": true
+         *       "hasCover": true,
+         *       "hasExternalCover": false
          *     }
          */
         TrackStat: {
@@ -2794,6 +2801,8 @@ export interface components {
             completedCount: number;
             /** @description Whether cover art can be fetched from `/tracks/{trackId}/cover`. */
             hasCover: boolean;
+            /** @description Whether the track's album has a cached external cover that `/albums/{albumId}/cover` serves (ADR-0029). */
+            hasExternalCover: boolean;
         };
         /**
          * @description Ranked per-track aggregates plus the window they were computed over.
@@ -2848,7 +2857,8 @@ export interface components {
          *       "totalMsPlayed": 10080000,
          *       "completedCount": 30,
          *       "playedTrackCount": 9,
-         *       "hasCover": true
+         *       "hasCover": true,
+         *       "hasExternalCover": false
          *     }
          */
         AlbumStat: {
@@ -2867,6 +2877,8 @@ export interface components {
             playedTrackCount: number;
             /** @description Whether the album has embedded cover art, the same flag `Album.hasCover` exposes. */
             hasCover: boolean;
+            /** @description Whether a cached external cover exists, the same flag `Album.hasExternalCover` exposes. */
+            hasExternalCover: boolean;
         };
         /**
          * @description Ranked per-album aggregates plus the window they were computed over.

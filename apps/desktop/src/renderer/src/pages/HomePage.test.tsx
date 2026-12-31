@@ -56,13 +56,14 @@ const track: Track = {
   addedAt: '2026-12-20T00:00:00Z',
   updatedAt: '2026-12-20T00:00:00Z',
   hasCover: false,
+  hasExternalCover: false,
   tagWriteStatus: 'none',
   tagWriteError: null,
 };
 
 const responses: Array<[RegExp, unknown]> = [
   [/^\/server\/stats$/, { trackCount: 3, albumCount: 1, artistCount: 1, totalFileSizeBytes: 100_000_000 }],
-  [/^\/albums\?/, { items: [{ id: 'album-1', title: 'Midnight Bloom', albumArtistId: 'artist-1', albumArtistName: 'Nova Sol', year: 2025, trackCount: 4, durationMs: 800_000, addedAt: '2026-12-20T00:00:00Z', hasCover: false }], nextCursor: null }],
+  [/^\/albums\?/, { items: [{ id: 'album-1', title: 'Midnight Bloom', albumArtistId: 'artist-1', albumArtistName: 'Nova Sol', year: 2025, trackCount: 4, durationMs: 800_000, addedAt: '2026-12-20T00:00:00Z', hasCover: false, hasExternalCover: false }], nextCursor: null }],
   [/^\/artists\?/, { items: [{ id: 'artist-1', name: 'Nova Sol', albumCount: 1, trackCount: 3, hasImage: false }], nextCursor: null }],
   [/^\/tracks\?/, { items: [track], nextCursor: null }],
   [/^\/genres\?/, { items: [{ id: 'genre-1', slug: 'synthwave', name: 'Synthwave', trackCount: 3 }], nextCursor: null }],
