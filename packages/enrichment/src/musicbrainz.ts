@@ -18,7 +18,8 @@ import {
 import { matchNames } from './normalize.js';
 
 /**
- * Outbound metadata enrichment (ADR-0024, ADR-0026, ADR-0027, docs/SECURITY.md §6.6).
+ * Outbound metadata enrichment (ADR-0024, ADR-0026, ADR-0027) and song lyrics (ADR-0032,
+ * docs/SECURITY.md §6.6).
  *
  * Everything that leaves the process goes through `createSafeEnrichmentHttpClient`: HTTPS only,
  * exact host allow-list, every resolved address public (checked per redirect hop), at most two
@@ -36,6 +37,9 @@ export const ENRICHMENT_ALLOWED_HOSTS = [
   'www.wikidata.org',
   'api.deezer.com',
   'cdn-images.dzcdn.net',
+  // Song lyrics providers (ADR-0032): LRCLIB primary, lyrics.ovh fallback.
+  'lrclib.net',
+  'api.lyrics.ovh',
 ] as const;
 export const WIKIMEDIA_IMAGE_HOSTS = ['upload.wikimedia.org', 'thumb.wikimedia.org'] as const;
 export const DEEZER_IMAGE_HOSTS = ['cdn-images.dzcdn.net'] as const;
@@ -86,14 +90,21 @@ export class EnrichmentNotFoundError extends Error {
 
 export class EnrichmentUnavailableError extends Error {
   readonly reason: EnrichmentUnavailableReason;
+  /**
+   * Final HTTP status when the request reached the upstream and answered non-2xx, so callers can
+   * distinguish a `404` no-match from a provider failure without parsing the message.
+   */
+  readonly statusCode?: number;
 
   constructor(
     reason: EnrichmentUnavailableReason,
     message = 'Metadata provider did not answer.',
+    statusCode?: number,
   ) {
     super(message);
     this.name = 'EnrichmentUnavailableError';
     this.reason = reason;
+    if (statusCode !== undefined) this.statusCode = statusCode;
   }
 }
 
@@ -617,7 +628,7 @@ export function createSafeEnrichmentHttpClient(
           attempt += 1;
           continue;
         }
-        throw new EnrichmentUnavailableError('http_error');
+        throw new EnrichmentUnavailableError('http_error', undefined, response.statusCode);
       }
       return {
         bytes: response.body,
@@ -1058,8 +1069,12 @@ export function mapTrackEnrichment(lookup: unknown, fetchedAt: string): TrackEnr
   };
 }
 
-export function musicBrainzUserAgent(contact: string): string {
+export function berryDiscoUserAgent(contact: string): string {
   return `BerryDisco/${SERVER_VERSION} (${contact.trim()})`;
+}
+
+export function musicBrainzUserAgent(contact: string): string {
+  return berryDiscoUserAgent(contact);
 }
 
 export function buildMusicBrainzSearchUrl(entityPath: string, query: string): URL {

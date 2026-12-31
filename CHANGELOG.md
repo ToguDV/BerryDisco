@@ -10,6 +10,34 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Song lyrics from public keyless providers, cached on demand and shown in Now Playing
+  (ADR-0032).** `ENABLE_LYRICS` (default `true`, independent of `ENABLE_ENRICHMENT`) advertises
+  the `lyrics` capability and `features.lyrics`, registers the `lyrics.fetch` queue when enabled
+  and adds two additive contract operations, `getTrackLyrics` (`GET /tracks/{trackId}/lyrics`)
+  and `refreshTrackLyrics` (`POST /tracks/{trackId}/lyrics/refresh`), with `TrackLyrics` and
+  `LyricsLine` schemas. New workspace package `@berrydisco/lyrics` holds the guarded provider
+  chain — LRCLIB primary (`/api/get` exact lookup with a ±2 s duration tolerance and a strict
+  normalized-name `/api/search` fallback, synced LRC + plain text) and lyrics.ovh fallback
+  (plain text) — with a dedicated 1 req/s limiter, text sanitisation/caps and the LRC parser;
+  `lrclib.net` and `api.lyrics.ovh` join the exact outbound allow-list and
+  `EnrichmentUnavailableError` now carries the upstream `statusCode` so a 404 is a miss, not a
+  failure. Additive migration `0014_track_lyrics.sql` adds `track_lyrics` and
+  `track_lyrics_attempts` (both `ON DELETE CASCADE`; 30-day `not_found` / 15-minute
+  `unavailable` windows; schema snapshot regenerated). `GET` is a cache read only: a miss
+  enqueues one deduplicated `lyrics.fetch` job and answers 404 `details.reason: lyrics_pending`
+  (`lyrics_not_found` / `lyrics_unavailable` on a fresh attempt); `POST .../refresh` is the
+  synchronous manual refresh sharing the 10/min per-account bucket. With `ENABLE_LYRICS=false`
+  both routes answer 404 `details.reason: lyrics_disabled` before quota and the worker neither
+  creates nor works the queue. Desktop: the Now Playing overlay gains a full lyric mode (active
+  synced line bright with a berry accent rule, neighbours dimmed, auto-centred via `scrollTo`,
+  `requestAnimationFrame` following the audio element while playing, reduced motion respected)
+  toggled from a `Lyrics` control, plus a one-line live subtitle under the track meta that opens
+  it; plain-only lyrics render statically, instrumental/no-lyrics/loading/error states are
+  covered, and the surface is capability-gated. Covered by `packages/lyrics/src/*.test.ts`,
+  `apps/api/test/integration/lyrics.test.ts`, `apps/worker/test/integration/lyrics.test.ts`,
+  `apps/api/test/security/{enrichment-ssrf,protected-routes}.test.ts`, `packages/config` and
+  `packages/contracts`, and the desktop `lib/lyrics`, `NowPlayingLyrics` and `NowPlaying` suites.
+
 - **Opt-in Soulseek acquisition through a slskd companion (ADR-0031, amending ADR-0003 and
   ADR-0025).** `SOULSEEK_ENABLED=true` (default false, requiring `SOULSEEK_BASE_URL` and a
   16–255 character `SOULSEEK_API_KEY`) advertises the `soulseek` capability and

@@ -70,6 +70,13 @@ tags:
       Full-text search over tracks, albums and artists. Ranked by Postgres `tsvector` with
       `unaccent` and `pg_trgm` typo tolerance; grouped and cursor-paginated.
     x-berry-milestone: M3
+  - name: Lyrics
+    description: >-
+      Cached song lyrics fetched on demand from public keyless providers (LRCLIB primary with
+      synced LRC and plain text, lyrics.ovh fallback with plain text; ADR-0032). Display only:
+      lyrics never modify tags or audio files. Every route answers 404 `not_found` with
+      `details.reason: lyrics_disabled` while `ENABLE_LYRICS=false`.
+    x-berry-milestone: Post-M4
   - name: Soulseek
     description: >-
       Opt-in acquisition through an operator-run slskd companion (ADR-0031). Search against the
@@ -1082,6 +1089,103 @@ paths:
                 isrcs: [GBBPJ9200001]
                 tags: [ambient, electronic]
                 fetchedAt: "2026-12-14T10:17:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /tracks/{trackId}/lyrics:
+    get:
+      operationId: getTrackLyrics
+      summary: Read the cached lyrics for a track
+      description: >-
+        Returns the cached lyrics for one track, fetched on demand from public keyless providers
+        (LRCLIB primary with synced LRC and plain text, lyrics.ovh fallback with plain text;
+        ADR-0032) and stored in `track_lyrics`. The route never performs an outbound request on
+        the request path: on a cache miss it enqueues one deduplicated `lyrics.fetch` worker job
+        and answers 404 `not_found` with `details.reason: lyrics_pending`, so the client polls
+        until the row exists or a fresh failure window applies. A track with no provider match
+        answers 404 with `details.reason: lyrics_not_found` (suppressed 30 days); a recent
+        provider failure answers 404 with `details.reason: lyrics_unavailable` (suppressed
+        15 minutes). With `ENABLE_LYRICS=false` every call answers 404 `not_found` with
+        `details.reason: lyrics_disabled` before spending quota.
+      tags: [Lyrics]
+      x-berry-milestone: Post-M4
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+      responses:
+        "200":
+          description: The cached lyrics for the track.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackLyrics'
+              example:
+                trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                source: lrclib
+                instrumental: false
+                synced: true
+                plain: "Is this the real life?\nIs this just fantasy?"
+                lines:
+                  - timeMs: 50
+                    text: Is this the real life?
+                  - timeMs: 6510
+                    text: Is this just fantasy?
+                fetchedAt: "2026-12-31T10:15:00Z"
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+  /tracks/{trackId}/lyrics/refresh:
+    post:
+      operationId: refreshTrackLyrics
+      summary: Refresh and cache lyrics for a track
+      description: >-
+        Manual refresh that looks up the track's stored title, credited artist and duration on the
+        public lyrics providers now, stores the result in `track_lyrics` and returns it. Shares a
+        10-request / 60-second per-account bucket with the other refresh calls on this route; a
+        provider with no match answers 404 `not_found` (`details.reason: lyrics_not_found`), an
+        upstream failure answers 503 `service_unavailable`, and a disabled server
+        (`ENABLE_LYRICS=false`) answers 404 `not_found` (`details.reason: lyrics_disabled`)
+        before spending quota.
+      tags: [Lyrics]
+      x-berry-milestone: Post-M4
+      parameters:
+        - $ref: '#/components/parameters/TrackId'
+      responses:
+        "200":
+          description: The refreshed, cached lyrics.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackLyrics'
+              example:
+                trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+                source: lrclib
+                instrumental: false
+                synced: true
+                plain: "Is this the real life?\nIs this just fantasy?"
+                lines:
+                  - timeMs: 50
+                    text: Is this the real life?
+                  - timeMs: 6510
+                    text: Is this just fantasy?
+                fetchedAt: "2026-12-31T10:15:00Z"
         "401":
           $ref: '#/components/responses/Unauthorized'
         "404":
@@ -5206,6 +5310,65 @@ components:
         updatedAt: "2026-10-01T09:15:00Z"
         hasCover: true
         hasExternalCover: false
+    LyricsLine:
+      type: object
+      additionalProperties: false
+      description: One synced lyric line with its start time in the track.
+      required: [timeMs, text]
+      properties:
+        timeMs:
+          type: integer
+          minimum: 0
+          description: Line start offset in milliseconds from the beginning of the track.
+        text:
+          type: string
+          description: Lyric text of the line, without LRC timestamps or word-level tags.
+    TrackLyrics:
+      type: object
+      additionalProperties: false
+      description: >-
+        Cached lyrics for one track from a public keyless provider (LRCLIB primary, lyrics.ovh
+        fallback; ADR-0032). Display only: lyrics never modify tags, audio files or the track row.
+      required: [trackId, source, instrumental, synced, plain, lines, fetchedAt]
+      properties:
+        trackId:
+          type: string
+          format: uuid
+          description: The track these lyrics belong to.
+        source:
+          type: string
+          enum: [lrclib, lyricsovh]
+          description: Provider that supplied the cached lyrics.
+        instrumental:
+          type: boolean
+          description: True when the provider reports the track as instrumental (no lyric text).
+        synced:
+          type: boolean
+          description: True when `lines` carries time-synced lyrics parsed from LRC.
+        plain:
+          type: [string, "null"]
+          description: Plain-text lyrics without timestamps, or null when the provider supplied only synced lyrics.
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LyricsLine'
+          description: Time-synced lines ordered by `timeMs`; empty when only plain lyrics exist or the track is instrumental.
+        fetchedAt:
+          type: string
+          format: date-time
+          description: When the cached row was fetched.
+      example:
+        trackId: 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11
+        source: lrclib
+        instrumental: false
+        synced: true
+        plain: "Is this the real life?\nIs this just fantasy?"
+        lines:
+          - timeMs: 50
+            text: Is this the real life?
+          - timeMs: 6510
+            text: Is this just fantasy?
+        fetchedAt: "2026-12-31T10:15:00Z"
     TrackEnrichment:
       type: object
       additionalProperties: false
@@ -6491,6 +6654,7 @@ components:
         - recommendations
         - totp
         - soulseek
+        - lyrics
       properties:
         uploadResume: {type: boolean, description: Chunked resumable uploads are available.}
         dedupeBySha256: {type: boolean, description: Duplicate detection by content digest.}
@@ -6505,6 +6669,7 @@ components:
         recommendations: {type: boolean, description: Recommendation surface (M4).}
         totp: {type: boolean, description: TOTP second factor (post-v1).}
         soulseek: {type: boolean, description: "Opt-in Soulseek acquisition through an operator-run slskd companion (ADR-0031); true only when `SOULSEEK_ENABLED=true` and the `soulseek` capability is advertised."}
+        lyrics: {type: boolean, description: "Lyrics lookup and cache (ADR-0032): on-demand fetch from public keyless providers (LRCLIB with lyrics.ovh fallback); true only when `ENABLE_LYRICS` is enabled (the default) and the `lyrics` capability is advertised; false when `ENABLE_LYRICS=false`."}
       example:
         uploadResume: true
         dedupeBySha256: true
@@ -6519,6 +6684,7 @@ components:
         recommendations: true
         totp: false
         soulseek: false
+        lyrics: true
     ServerInfo:
       type: object
       description: >-
@@ -6541,7 +6707,9 @@ components:
             `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and
             `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is advertised
             while `ENABLE_ENRICHMENT` is enabled (the default; ADR-0026, automatic backfill per ADR-0027) and omitted with
-            `ENABLE_ENRICHMENT=false`; `features.externalEnrichment` mirrors it. A server
+            `ENABLE_ENRICHMENT=false`; `features.externalEnrichment` mirrors it. `lyrics` is
+            advertised while `ENABLE_LYRICS` is enabled (the default; ADR-0032) and omitted with
+            `ENABLE_LYRICS=false`; `features.lyrics` mirrors it. A server
             implementing batch replay also advertises `playlists.mutations.replay`.
           items: {type: string}
         limits:
@@ -6574,6 +6742,7 @@ components:
           - library.organise
           - enrichment.musicbrainz
           - recommendations
+          - lyrics
         limits:
           maxUploadBytes: 2147483648
           allowedCodecs: [flac, mp3, m4a, aac, ogg, opus, wav, aiff]
@@ -6592,6 +6761,7 @@ components:
           recommendations: true
           totp: false
           soulseek: false
+          lyrics: true
     ServerStats:
       type: object
       description: >-

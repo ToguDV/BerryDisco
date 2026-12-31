@@ -25,6 +25,7 @@ C4Context
   Person(owner, "Owner", "Single user. Runs the server, owns the files.")
   System(berry, "BerryDisco", "Docker-deployed music server: library, streaming, metadata, stats")
   System_Ext(discogs, "MusicBrainz / Deezer / Wikipedia / Wikimedia", "Automatic background metadata, cover and artist photo lookup with fallback, cached locally (ADR-0024/0026/0027/0028/0029)")
+  System_Ext(lyrics, "LRCLIB / lyrics.ovh", "Public keyless lyrics lookup on demand, synced LRC with plain fallback, cached locally (ADR-0032)")
   System_Ext(slskd, "slskd companion (opt-in)", "Operator-run Soulseek client with a REST API, bundled profile or external (ADR-0031)")
   System_Ext(proxy, "Reverse proxy", "Caddy/Traefik — TLS termination")
 
@@ -32,6 +33,7 @@ C4Context
   Rel(proxy, berry, "HTTP :8080", "loopback network")
   Rel(owner, berry, "Uses via the Electron desktop client")
   Rel(berry, discogs, "Looks up artists, albums and tracks; fetches artist summaries and thumbnails", "HTTPS, guarded, 1 req/s")
+  Rel(berry, lyrics, "Fetches lyrics on demand for a track's title, artist and duration while ENABLE_LYRICS is on", "HTTPS, guarded, 1 req/s")
   Rel(berry, slskd, "Searches and requests downloads while SOULSEEK_ENABLED=true", "HTTP, internal network, API key")
 ```
 
@@ -116,6 +118,7 @@ berrydisco/
 │   ├── fs/                  path policy, sanitisation, container detection, hashing
 │   ├── config/              Zod-validated environment, shared presets
 │   ├── enrichment/          guarded metadata clients, mappers, cache helpers (ADR-0024…0029)
+│   ├── lyrics/              LRCLIB/lyrics.ovh provider chain, LRC parser, lyrics cache repository (ADR-0032)
 │   ├── soulseek/            slskd REST client, search normalisation, download repository (ADR-0031)
 │   ├── redact/              log redaction shared by the API serializers and the desktop drift guard
 │   └── test-utils/          test database, fixtures, auth helpers
@@ -140,10 +143,11 @@ stated here and enforced nowhere — `packages/test-utils` imported `apps/api/sr
 four milestones.
 
 ```
-apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens, packages/redact, packages/enrichment, packages/soulseek
+apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens, packages/redact, packages/enrichment, packages/lyrics, packages/soulseek
 packages/auth → packages/db, packages/config   (password policy and the bootstrap row)
 packages/db → packages/contracts      (shared enums, error codes)
 packages/enrichment → packages/contracts, packages/db
+packages/lyrics → packages/contracts, packages/db, packages/enrichment   (reuses the guarded outbound client and name matching)
 packages/soulseek → packages/contracts, packages/db
 packages/redact → (no workspace dependency: pure string helpers)
 packages/*  →  packages/config, packages/test-utils
@@ -279,6 +283,7 @@ in parallel, the others deliberately do not:
 | `features.analyze` | 1 | 1 | CPU-bound WASM/decode work: one track at a time whatever the import concurrency is; jobs travel below priority 0 (priority -1) |
 | `enrichment.fetch` | 1 | 1 | background metadata lookup with MusicBrainz → Deezer/Wikipedia fallback (ADR-0027, ADR-0029): one entity at a time behind the guarded 1 req/s client; sent at priority -1; created and worked only while `ENABLE_ENRICHMENT` is on |
 | `soulseek.download` | 1 | 1 | one download-record kick: enqueue at slskd, poll transfer state, validate the completed bytes and stage the synthetic import; the two-second worker sweep advances every active record and recovers lost kicks; created and worked only while `SOULSEEK_ENABLED` is on (ADR-0031) |
+| `lyrics.fetch` | 1 | 1 | on-demand lyrics lookup for one track (LRCLIB → lyrics.ovh) behind the guarded 1 req/s client; enqueued once per track by the API on a cache miss (`singletonKey: lyrics:<trackId>`); created and worked only while `ENABLE_LYRICS` is on (ADR-0032) |
 
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
@@ -411,6 +416,42 @@ and the 48 h confirmation expiry. The desktop adds a capability-gated Downloads 
 (`soulseek` + `features.soulseek`) for search, download, progress, confirmation, cancel and
 retry.
 
+### 5.7 Lyrics (on demand, ADR-0032)
+
+`ENABLE_LYRICS=true` (the default, independent of `ENABLE_ENRICHMENT`) advertises the `lyrics`
+capability and `features.lyrics` and turns on on-demand lyrics lookup from public keyless
+providers: LRCLIB primary (`/api/get` exact lookup with a ±2 s duration tolerance, then a strict
+normalised-name `/api/search` fallback; synced LRC + plain text) and lyrics.ovh fallback (plain
+text). There is **no library-wide backfill sweep**: `GET /tracks/{trackId}/lyrics` reads the
+`track_lyrics` row only and never performs an outbound request. A cache miss for a live track
+enqueues one deduplicated `lyrics.fetch` job (`singletonKey: lyrics:<trackId>`) and answers 404
+`not_found` with `details.reason: lyrics_pending`; a fresh `not_found` attempt (30 days) answers
+`lyrics_not_found`, a fresh `unavailable` attempt (15 minutes) answers `lyrics_unavailable`,
+neither enqueuing. `POST /tracks/{trackId}/lyrics/refresh` is the manual refresh: it looks up
+synchronously, stores the row, clears or records the attempt and answers 200 / 404
+`lyrics_not_found` / 503 `service_unavailable`, with its own 10/min per-account bucket. With
+`ENABLE_LYRICS=false` the capability is absent, `features.lyrics` is false, both routes answer
+404 `not_found` with `details.reason: lyrics_disabled` before spending quota, and the worker
+neither creates nor works `lyrics.fetch`.
+
+The shared package `packages/lyrics` holds the guarded provider chain (`createLyricsFetcher`,
+SECURITY §6.6: the enrichment guard with `lrclib.net` and `api.lyrics.ovh` in the exact host
+allow-list, a dedicated process-wide 1 req/s limiter, 5 s timeout, 10 MiB response cap, up to 4
+attempts for transient 429/5xx with `Retry-After`, and the `BerryDisco/<version> (<contact>)`
+User-Agent from `ENRICHMENT_CONTACT`), the LRC parser (`parseLrc`), text sanitisation/caps, the
+`track_lyrics`/`track_lyrics_attempts` repository and `presentTrackLyrics`. Only the track's
+stored title, credited artist (album-artist fallback) and duration leave the server; a record is
+accepted only when its normalised title and artist equal the stored ones and its duration is
+within ±2 s. The worker job at `batchSize: 1` skips a cached row, writes no orphan row when the
+track disappears (row lock `FOR KEY SHARE`), records `not_found` without retrying, and records
+`unavailable` then throws so pg-boss retries with its backoff. The API returns `TrackLyrics`
+(`trackId`, `source`, `instrumental`, `synced`, `plain`, `lines`, `fetchedAt`), parsing the stored
+LRC into `lines` on read. The desktop Now Playing overlay has a full lyric mode toggled from a
+`Lyrics` control (active synced line highlighted and auto-centred, neighbours dimmed, transport
+pinned), a one-line live subtitle under the track meta that opens it, and the
+loading/no-lyrics/instrumental/error states; the surface is gated on `lyrics` +
+`features.lyrics`.
+
 ---
 
 ## 6. Data model
@@ -454,6 +495,8 @@ erDiagram
   playlists ||--o{ playlist_items : contains
   uploads ||--o| tracks : "produces"
   tracks ||--o{ soulseek_downloads : "indexed from"
+  tracks ||--o| track_lyrics : "has cached lyrics"
+  tracks ||--o| track_lyrics_attempts : "has a lyrics attempt"
 
   users { uuid id PK
           text email UK
@@ -563,6 +606,16 @@ erDiagram
                        timestamptz created_at
                        timestamptz updated_at
                        timestamptz finished_at }
+  track_lyrics { uuid track_id PK
+                 text source
+                 int provider_id
+                 bool instrumental
+                 text plain_lyrics
+                 text synced_lyrics
+                 timestamptz fetched_at }
+  track_lyrics_attempts { uuid track_id PK
+                          text outcome
+                          timestamptz attempted_at }
   uploads { uuid id PK
             text status
             text original_filename
@@ -746,7 +799,16 @@ Non-obvious choices:
   table: deleting a track nulls `track_id` (`ON DELETE SET NULL`), and no table in the library
   depends on it. `slskd`'s SQLite state is a disposable cache (ADR-0003 amendment, ADR-0031).
 
-Deferred but designed for: `lyrics`. Adding it is an additive migration.
+- **`track_lyrics` is an external lyrics cache, not library metadata.** One row per track
+  (`track_id` primary key referencing `tracks(id)` with `ON DELETE CASCADE`): `source` (`lrclib`
+  or `lyricsovh`), nullable `provider_id`, `instrumental`, sanitised `plain_lyrics`, raw
+  `synced_lyrics` LRC parsed on read, `fetched_at`; a check requires text or the instrumental
+  flag (migration `0014_track_lyrics.sql`, ADR-0032). `track_lyrics_attempts` (`track_id`
+  primary key, `outcome` in `not_found`/`unavailable`, `attempted_at`) holds the retry policy:
+  a success deletes the row, `not_found` suppresses a new fetch for 30 days and `unavailable`
+  for 15 minutes. Both cascade with the track, so track deletion and rescan removals leave no
+  orphans and no GC sweep was added; writes lock the track row `FOR KEY SHARE`. Display only:
+  lyrics never modify tags or audio files.
 
 ---
 
@@ -760,6 +822,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
 | Server | `GET /health`, `GET /health/ready`, `GET /server/info`, `GET /server/stats`, `GET /server/stats/tracks`, `GET /server/stats/albums`, `GET /server/stats/artists`, `GET /server/stats/year-in-review` |
 | Library | `GET /tracks`, `GET /tracks/{id}`, `POST /tracks/{id}/enrich`, `PATCH /tracks/{id}`, `DELETE /tracks/{id}`, `POST /tracks/delete` |
+| Lyrics | `GET /tracks/{id}/lyrics` (cache read; a miss enqueues one `lyrics.fetch` job and answers 404 `lyrics_pending`), `POST /tracks/{id}/lyrics/refresh` (manual refresh) — capability `lyrics` + `features.lyrics`, absent while `ENABLE_LYRICS=false` (ADR-0032) |
 | Media | `GET /tracks/{id}/stream`, `HEAD /tracks/{id}/stream`, `GET /tracks/{id}/download`, `GET /tracks/{id}/cover`, `GET /artists/{id}/image`, `GET /albums/{id}/cover` |
 | Browse | `GET /albums`, `GET /albums/{id}`, `POST /albums/{id}/enrich`, `GET /artists`, `GET /artists/{id}`, `POST /artists/{id}/enrich`, `GET /genres`, `PATCH /genres/{id}` |
 | Upload | `POST /uploads`, `GET /uploads/{id}`, `PUT /uploads/{id}/chunks/{n}`, `POST /uploads/{id}/complete`, `GET /imports/{id}`, `GET /imports?ids=` |
@@ -814,6 +877,20 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
+
+**Lyrics in Now Playing (ADR-0032).** The Now Playing overlay (`components/NowPlaying.tsx`) has a
+full lyric mode toggled from a `Lyrics` control in the secondary row: it replaces the title block
+and the queue with a large scrolling lyric view while the waveform, transport and secondary row
+stay pinned. The active synced line is bright with a berry accent rule and auto-centred
+(`scrollTo`, `smooth` unless reduced motion); a `requestAnimationFrame` loop reads the `<audio>`
+element while playing and re-renders only when the line changes. A one-line live subtitle
+(`components/NowPlayingLyrics.tsx`) under the artist/album meta shows the current synced line and
+opens the view on click. The TanStack Query hook (`hooks/useLyrics.ts`) prefetches on play, polls
+`GET /tracks/{id}/lyrics` every 1.5 s for at most 30 s while it answers `lyrics_pending`, and
+exposes a `Refresh lyrics` control over `POST /tracks/{id}/lyrics/refresh`. Plain-only lyrics
+render statically; loading, `No lyrics`, `Instrumental` and `Could not load lyrics` + `Retry` are
+covered; no control renders and no lyrics request is made without the `lyrics` capability and
+`features.lyrics` (`lib/capabilities.ts` `canViewLyrics`).
 
 **Search, stats, organise, enrichment and Soulseek (M3/post-M4, desktop).** Capability-gated surfaces ship in
 the renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
@@ -914,10 +991,10 @@ and `playback.resume` capabilities/features in `/server/info`.
 
 | Concern | Approach |
 | --- | --- |
-| **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. Soulseek acquisition is off by default (`SOULSEEK_ENABLED=false`); enabled, it requires `SOULSEEK_BASE_URL` and a non-placeholder `SOULSEEK_API_KEY` (ADR-0031). |
+| **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. Soulseek acquisition is off by default (`SOULSEEK_ENABLED=false`); enabled, it requires `SOULSEEK_BASE_URL` and a non-placeholder `SOULSEEK_API_KEY` (ADR-0031). Song lyrics are on by default (`ENABLE_LYRICS=true`, independent of `ENABLE_ENRICHMENT`); `ENABLE_LYRICS=false` removes the `lyrics` capability, `features.lyrics`, both routes and the `lyrics.fetch` queue (ADR-0032). |
 | **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot), and `data/soulseek` (companion config, completed/incomplete transfers and staging) is disposable acquisition state excluded from backups (ADR-0031). |
 | **Migrations** | Hand-written SQL in `packages/db/migrations/NNNN_lower_snake_case.sql`, the only schema source; the API applies pending files at boot behind `pg_advisory_xact_lock`, and `pnpm schema:snapshot` keeps `packages/db/src/schema-snapshot.json` current. The worker refuses to start if the schema is behind its binary or ahead of it (`assertSchemaCurrent`). Three migrations share the `0006_` prefix (`0006_playback_position.sql`, `0006_search_tuning.sql`, `0006_track_features.sql`) because `schema_migrations` keys rows by filename: renumbering them would re-run an already-applied migration under a new name. |
-| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, `features.analyze`, `media.derivative` when the transcode cache is enabled, and `enrichment.fetch` when metadata enrichment is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). `enrichment.fetch` runs the automatic background MusicBrainz backfill ([ADR-0027](adr/0027-automatic-enrichment.md)). |
+| **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, `features.analyze`, `lyrics.fetch` when lyrics are enabled, `media.derivative` when the transcode cache is enabled, and `enrichment.fetch` when metadata enrichment is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). `enrichment.fetch` runs the automatic background MusicBrainz backfill ([ADR-0027](adr/0027-automatic-enrichment.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
 | **Backups** | Documented `pg_dump` + `restic` recipe; a `library` restore is valid even with an empty DB (rescan). [Deployment](ops/DEPLOYMENT.md) §6. |
 | **Security** | Argon2id, rotating refresh tokens, per-route rate limits, upload size/type allow-list, path-traversal-proof file resolution, `no-new-privileges` container. [SECURITY](SECURITY.md). |
@@ -984,5 +1061,6 @@ and `playback.resume` capabilities/features in `/server/info`.
 | [0029](adr/0029-fallback-enrichment-providers.md) | Fallback enrichment providers: Deezer and Wikipedia | Accepted |
 | [0030](adr/0030-afterglow-visual-language.md) | Afterglow visual language: deep ink, ambient colour, token glass/gradient/glow and purposeful motion | Accepted |
 | [0031](adr/0031-soulseek-acquisition.md) | Soulseek acquisition through an opt-in slskd companion (shared validation, advisory suspected-lossy confirmation) | Accepted |
+| [0032](adr/0032-lyrics.md) | Lyrics from public keyless providers: LRCLIB → lyrics.ovh, cached on demand, synced view in Now Playing | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

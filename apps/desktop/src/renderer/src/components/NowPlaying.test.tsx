@@ -3,16 +3,18 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ServerInfo, SessionState, Track } from '@berrydisco/contracts';
+import type { ServerInfo, SessionState, Track, TrackLyrics } from '@berrydisco/contracts';
+import { QueryError } from '../lib/errors';
 import { NowPlaying } from './NowPlaying';
 import { currentTrack, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 
-const api = vi.hoisted(() => ({ get: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), request: vi.fn() }));
 const sessionHolder = vi.hoisted(() => ({ current: undefined as SessionState | undefined }));
 
 vi.mock('../lib/api', () => ({
   get: api.get,
+  request: api.request,
 }));
 
 vi.mock('../lib/session', () => ({
@@ -76,6 +78,39 @@ function radioSession(): SessionState {
   };
 }
 
+function lyricsSession(): SessionState {
+  const info = {
+    name: 'BerryDisco',
+    version: '1.0.0',
+    apiVersion: 'v1',
+    capabilities: ['lyrics'],
+    limits: { maxUploadBytes: 1, allowedCodecs: [], maxTrackDurationSec: 1 },
+    features: { lyrics: true },
+  } as unknown as ServerInfo;
+  return {
+    signedIn: true,
+    serverUrl: 'http://localhost:4310',
+    user: null,
+    serverInfo: info,
+    deviceId: 'device-1',
+    encryptionAvailable: true,
+    mediaBaseUrl: null,
+  };
+}
+
+const SYNCED_LYRICS: TrackLyrics = {
+  trackId: 'a',
+  source: 'lrclib',
+  instrumental: false,
+  synced: true,
+  plain: 'Is this the real life?\nIs this just fantasy?',
+  lines: [
+    { timeMs: 50, text: 'Is this the real life?' },
+    { timeMs: 6_510, text: 'Is this just fantasy?' },
+  ],
+  fetchedAt: '2026-12-31T10:00:00.000Z',
+};
+
 function renderNowPlaying(): ReturnType<typeof render> {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -96,6 +131,7 @@ function renderNowPlaying(): ReturnType<typeof render> {
 
 beforeEach(() => {
   api.get.mockReset();
+  api.request.mockReset();
   sessionHolder.current = undefined;
   usePlayer.getState().clearQueue();
   usePlayer.getState().setShuffle(false);
@@ -505,5 +541,106 @@ describe('NowPlaying modal focus', () => {
     expect(useUi.getState().panel).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(trigger.closest('[inert]')).toBeNull();
+  });
+});
+
+describe('NowPlaying lyrics', () => {
+  it('shows the live subtitle and toggles the full lyric view over the queue', async () => {
+    sessionHolder.current = lyricsSession();
+    api.get.mockImplementation((path: string) => {
+      if (path === '/tracks/a/lyrics') return Promise.resolve(SYNCED_LYRICS);
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    usePlayer.getState().setProgress(100, 180_000);
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+
+    const subtitle = await screen.findByRole('button', { name: 'Lyrics: Is this the real life?' });
+    expect(screen.getByRole('region', { name: 'Queue' })).toBeTruthy();
+
+    fireEvent.click(subtitle);
+    const region = await screen.findByRole('region', { name: 'Lyrics' });
+    expect(region.textContent).toContain('Is this the real life?');
+    expect(region.textContent).toContain('Is this just fantasy?');
+    expect(screen.queryByRole('region', { name: 'Queue' })).toBeNull();
+    expect(screen.getByText('LRCLIB')).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: 'Lyrics' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Refresh lyrics' })).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('region', { name: 'Lyrics' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Queue' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Lyrics: Is this the real life?' })).toBeTruthy();
+  });
+
+  it('hides every lyrics control and never fetches lyrics when the server does not advertise them', () => {
+    sessionHolder.current = radioSession();
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    usePlayer.getState().setProgress(100, 180_000);
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+
+    expect(screen.queryByRole('button', { name: 'Lyrics' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh lyrics' })).toBeNull();
+    expect(api.get.mock.calls.some(([path]) => String(path).includes('/lyrics'))).toBe(false);
+  });
+
+  it('shows the loading state while pending, refreshes on demand and then renders the lyrics', async () => {
+    sessionHolder.current = lyricsSession();
+    api.get.mockImplementation((path: string) => {
+      if (path === '/tracks/a/lyrics') {
+        return Promise.reject(new QueryError('lyrics_pending', 404, null));
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    api.request.mockResolvedValue(SYNCED_LYRICS);
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lyrics' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Loading lyrics');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh lyrics' }));
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Lyrics' }).textContent).toContain(
+        'Is this the real life?',
+      );
+    });
+    expect(api.request).toHaveBeenCalledWith('POST', '/tracks/a/lyrics/refresh');
+  });
+
+  it('shows the no-lyrics state when the provider has no match', async () => {
+    sessionHolder.current = lyricsSession();
+    api.get.mockImplementation((path: string) => {
+      if (path === '/tracks/a/lyrics') {
+        return Promise.reject(new QueryError('lyrics_not_found', 404, null));
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lyrics' }));
+    expect(await screen.findByText('No lyrics')).toBeTruthy();
+  });
+
+  it('reports an unavailable provider with a retry action', async () => {
+    sessionHolder.current = lyricsSession();
+    api.get.mockImplementation((path: string) => {
+      if (path === '/tracks/a/lyrics') {
+        return Promise.reject(new QueryError('lyrics_unavailable', 404, null));
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lyrics' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not load lyrics');
   });
 });

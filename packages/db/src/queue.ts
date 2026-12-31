@@ -15,6 +15,8 @@ export const QUEUES = {
   enrichmentFetch: 'enrichment.fetch',
   /** Kick for one Soulseek download (ADR-0031): registered only when SOULSEEK_ENABLED is on. */
   soulseekDownload: 'soulseek.download',
+  /** On-demand lyrics fetch (ADR-0032): registered only when ENABLE_LYRICS is on. */
+  lyricsFetch: 'lyrics.fetch',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -30,19 +32,22 @@ export interface BossLogger {
 
 /**
  * Queues a deployment creates. `media.derivative` exists only when the transcode cache is enabled
- * (ADR-0021) and `enrichment.fetch` only when metadata enrichment is enabled (ADR-0027): creating
- * an always-empty queue is the drift the runtime test in `apps/worker/src/runtime.test.ts` exists
- * to prevent.
+ * (ADR-0021), `enrichment.fetch` only when metadata enrichment is enabled (ADR-0027),
+ * `soulseek.download` only when Soulseek acquisition is enabled (ADR-0031) and `lyrics.fetch`
+ * only when lyrics are enabled (ADR-0032): creating an always-empty queue is the drift the
+ * runtime test in `apps/worker/src/runtime.test.ts` exists to prevent.
  */
 export function enabledQueues(
   transcodeEnabled: boolean,
   enrichmentEnabled: boolean,
   soulseekEnabled = false,
+  lyricsEnabled = false,
 ): QueueName[] {
   return (Object.values(QUEUES) as QueueName[]).filter((queue) => {
     if (queue === QUEUES.mediaDerivative && !transcodeEnabled) return false;
     if (queue === QUEUES.enrichmentFetch && !enrichmentEnabled) return false;
     if (queue === QUEUES.soulseekDownload && !soulseekEnabled) return false;
+    if (queue === QUEUES.lyricsFetch && !lyricsEnabled) return false;
     return true;
   });
 }
@@ -87,7 +92,7 @@ export interface JobEnvelope {
   uploadId?: string;
   scanRoot?: string;
   reason?: string;
-  /** `tags.write`: the track whose file tags must be rewritten. */
+  /** `tags.write`: the track whose file tags must be rewritten. `lyrics.fetch`: the track to look up. */
   trackId?: string;
   /** `tags.write`: value of `tracks.tag_write_revision` at PATCH time. */
   revision?: number;

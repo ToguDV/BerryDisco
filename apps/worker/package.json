@@ -12,6 +12,7 @@
     "@berrydisco/contracts": "workspace:*",
     "@berrydisco/db": "workspace:*",
     "@berrydisco/enrichment": "workspace:*",
+    "@berrydisco/lyrics": "workspace:*",
     "@berrydisco/soulseek": "workspace:*",
     "@berrydisco/fs": "workspace:*",
     "dotenv": "^17.2.2",

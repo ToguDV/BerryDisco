@@ -192,9 +192,13 @@
     line-height: 1.12;
     font-size: var(--typography-display-md-font-size);
   }
-  .np-queue {
+  .np-queue,
+  .np-lyrics {
     flex: none;
     overflow: visible;
+  }
+  .np-lyrics-scroll {
+    max-height: calc(var(--size-control-xl) * 6.5);
   }
   .np-queue-list {
     max-height: calc(var(--size-control-xl) * 5.5);

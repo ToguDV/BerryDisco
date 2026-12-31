@@ -5,8 +5,10 @@ import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import type { EnqueueFn } from '../src/context.js';
 import type { Enricher } from '@berrydisco/enrichment';
+import type { LyricsFetcher } from '@berrydisco/lyrics';
 import type { SoulseekClient } from '@berrydisco/soulseek';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
+import { processLyricsJob } from '../../worker/src/lyrics.js';
 import { organiseLibrary } from '../../worker/src/organise.js';
 import { writeTrackTags } from '../../worker/src/tag-write.js';
 import {
@@ -62,6 +64,8 @@ export interface HarnessOptions {
   overrides?: Partial<AppConfig>;
   /** Fake enricher for enrichment integration tests; never touches the network. */
   enricher?: Enricher;
+  /** Fake lyrics provider chain for lyrics integration tests; never touches the network. */
+  lyricsFetcher?: LyricsFetcher;
   /** Fake slskd client for Soulseek integration tests; never touches the network. */
   soulseek?: SoulseekClient;
   /**
@@ -162,6 +166,22 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
       pendingTagWrites.add(job);
       void job.finally(() => pendingTagWrites.delete(job));
     }
+    if (queue === 'lyrics.fetch' && data.trackId && options.lyricsFetcher) {
+      // The real worker handler awaited like `tags.write`: the test controls the fake providers
+      // and the row (or attempt) is written before the assertion runs.
+      const job = new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      })
+        .then(() =>
+          processLyricsJob(
+            workerCtx,
+            { trackId: data.trackId! },
+            { fetcher: options.lyricsFetcher! },
+          ).then(() => undefined),
+        )
+        .catch(() => undefined);
+      track(job);
+    }
     if (queue === 'media.derivative' && data.trackId) {
       // The real consumer, awaited: an import that enqueues a derivative must have it on disk
       // before the test asserts on `/stream` (ADR-0021).
@@ -192,6 +212,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     logger: options.logStream ? true : false,
     ...(options.logStream ? { loggerStream: options.logStream } : {}),
     ...(options.enricher ? { enricher: options.enricher } : {}),
+    ...(options.lyricsFetcher ? { lyricsFetcher: options.lyricsFetcher } : {}),
     ...(options.soulseek ? { soulseek: options.soulseek } : {}),
   });
   await app.listen({ port: 0, host: '127.0.0.1' });

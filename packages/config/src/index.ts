@@ -103,6 +103,12 @@ const envSchema = z.object({
   // line of printable ASCII (no CR/LF or control characters) so every outbound header is
   // valid.
   ENABLE_ENRICHMENT: bool.prefault('true'),
+  // Song lyrics (ADR-0032), enabled by default: the server advertises the `lyrics` capability
+  // and serves GET /tracks/{id}/lyrics plus POST /tracks/{id}/lyrics/refresh, fetching on demand
+  // from LRCLIB (primary) and lyrics.ovh (fallback) through the guarded outbound client
+  // (SECURITY §6.6). ENABLE_LYRICS=false omits the capability and both routes answer 404
+  // not_found without spending quota. Independent of ENABLE_ENRICHMENT.
+  ENABLE_LYRICS: bool.prefault('true'),
   ENRICHMENT_CONTACT: z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z
@@ -156,6 +162,8 @@ export interface AppConfig
   isProduction: boolean;
   /** Whether MusicBrainz enrichment is advertised and its routes answer (ADR-0024, enabled by default per ADR-0026). */
   enableEnrichment: boolean;
+  /** Whether song lyrics are advertised and fetched (ADR-0032, enabled by default). */
+  enableLyrics: boolean;
   /** Contact string embedded in the MusicBrainz User-Agent; defaults to `DEFAULT_ENRICHMENT_CONTACT`. */
   enrichmentContact: string;
   /** Whether the opt-in Soulseek acquisition surface (ADR-0031) is enabled. */
@@ -286,6 +294,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     isProduction: raw.NODE_ENV === 'production',
     enableEnrichment: raw.ENABLE_ENRICHMENT,
     enrichmentContact: raw.ENRICHMENT_CONTACT,
+    enableLyrics: raw.ENABLE_LYRICS,
     soulseekEnabled: raw.SOULSEEK_ENABLED,
     ...(soulseekBaseUrl ? { soulseekBaseUrl } : {}),
     ...(raw.SOULSEEK_API_KEY ? { soulseekApiKey: raw.SOULSEEK_API_KEY } : {}),

@@ -6,6 +6,7 @@ import { JOB_RETRY_LIMIT, QUEUES } from '@berrydisco/db';
 import type { PgBoss } from 'pg-boss';
 import { createBatchHandler, importConcurrency, type BatchHandler } from './batch.js';
 import { enqueueMissingEnrichments, processEnrichmentJob, type EnrichmentJobData } from './enrichment.js';
+import { processLyricsJob, type LyricsJobData } from './lyrics.js';
 import { analyzeTrack, enqueueMissingFeatures } from './features/analyze.js';
 import { runGc } from './gc.js';
 import { analyzeImportedTables, importUpload, scanLibrary, type WorkerContext } from './import.js';
@@ -163,6 +164,26 @@ export async function registerQueues(
         }
       },
     );
+  }
+
+  // On-demand lyrics fetch (ADR-0032): registered only while ENABLE_LYRICS is on (default). One
+  // job at a time because the guarded provider client is rate-limited to 1 req/s; the handler is
+  // idempotent and the API enqueues at most one job per track (singleton key).
+  if (ctx.config.enableLyrics) {
+    await boss.work<LyricsJobData>(QUEUES.lyricsFetch, { batchSize: 1 }, async (jobs) => {
+      for (const job of jobs) {
+        const outcome = await processLyricsJob(ctx, job.data);
+        logger.info(
+          {
+            jobId: job.id,
+            trackId: job.data.trackId,
+            retryCount: job.retryCount,
+            outcome,
+          },
+          'lyrics.fetch',
+        );
+      }
+    });
   }
 
   // Soulseek acquisition is opt-in (ADR-0031). The job is a kick; the two-second sweep in

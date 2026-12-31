@@ -332,6 +332,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tracks/{trackId}/lyrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the cached lyrics for a track
+         * @description Returns the cached lyrics for one track, fetched on demand from public keyless providers (LRCLIB primary with synced LRC and plain text, lyrics.ovh fallback with plain text; ADR-0032) and stored in `track_lyrics`. The route never performs an outbound request on the request path: on a cache miss it enqueues one deduplicated `lyrics.fetch` worker job and answers 404 `not_found` with `details.reason: lyrics_pending`, so the client polls until the row exists or a fresh failure window applies. A track with no provider match answers 404 with `details.reason: lyrics_not_found` (suppressed 30 days); a recent provider failure answers 404 with `details.reason: lyrics_unavailable` (suppressed 15 minutes). With `ENABLE_LYRICS=false` every call answers 404 `not_found` with `details.reason: lyrics_disabled` before spending quota.
+         */
+        get: operations["getTrackLyrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks/{trackId}/lyrics/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh and cache lyrics for a track
+         * @description Manual refresh that looks up the track's stored title, credited artist and duration on the public lyrics providers now, stores the result in `track_lyrics` and returns it. Shares a 10-request / 60-second per-account bucket with the other refresh calls on this route; a provider with no match answers 404 `not_found` (`details.reason: lyrics_not_found`), an upstream failure answers 503 `service_unavailable`, and a disabled server (`ENABLE_LYRICS=false`) answers 404 `not_found` (`details.reason: lyrics_disabled`) before spending quota.
+         */
+        post: operations["refreshTrackLyrics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tracks/delete": {
         parameters: {
             query?: never;
@@ -1571,6 +1611,59 @@ export interface components {
             /** @description Cached external enrichment (MusicBrainz primary, Deezer fallback; ADR-0024, ADR-0029), present on detail reads once fetched (by the automatic background backfill or an explicit refresh) and `null` when not cached yet. List responses omit it. */
             enrichment?: components["schemas"]["TrackEnrichment"] | null;
         };
+        /** @description One synced lyric line with its start time in the track. */
+        LyricsLine: {
+            /** @description Line start offset in milliseconds from the beginning of the track. */
+            timeMs: number;
+            /** @description Lyric text of the line, without LRC timestamps or word-level tags. */
+            text: string;
+        };
+        /**
+         * @description Cached lyrics for one track from a public keyless provider (LRCLIB primary, lyrics.ovh fallback; ADR-0032). Display only: lyrics never modify tags, audio files or the track row.
+         * @example {
+         *       "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+         *       "source": "lrclib",
+         *       "instrumental": false,
+         *       "synced": true,
+         *       "plain": "Is this the real life?\nIs this just fantasy?",
+         *       "lines": [
+         *         {
+         *           "timeMs": 50,
+         *           "text": "Is this the real life?"
+         *         },
+         *         {
+         *           "timeMs": 6510,
+         *           "text": "Is this just fantasy?"
+         *         }
+         *       ],
+         *       "fetchedAt": "2026-12-31T10:15:00Z"
+         *     }
+         */
+        TrackLyrics: {
+            /**
+             * Format: uuid
+             * @description The track these lyrics belong to.
+             */
+            trackId: string;
+            /**
+             * @description Provider that supplied the cached lyrics.
+             * @enum {string}
+             */
+            source: "lrclib" | "lyricsovh";
+            /** @description True when the provider reports the track as instrumental (no lyric text). */
+            instrumental: boolean;
+            /** @description True when `lines` carries time-synced lyrics parsed from LRC. */
+            synced: boolean;
+            /** @description Plain-text lyrics without timestamps, or null when the provider supplied only synced lyrics. */
+            plain: string | null;
+            /** @description Time-synced lines ordered by `timeMs`; empty when only plain lyrics exist or the track is instrumental. */
+            lines: components["schemas"]["LyricsLine"][];
+            /**
+             * Format: date-time
+             * @description When the cached row was fetched.
+             */
+            fetchedAt: string;
+        };
         /**
          * @description Cached external facts for a track from MusicBrainz or the Deezer fallback (automatic background backfill or explicit refresh; ADR-0024, ADR-0027, ADR-0029). Display only: it never replaces the track row's stored title or artist.
          * @example {
@@ -2752,7 +2845,8 @@ export interface components {
          *       "externalEnrichment": true,
          *       "recommendations": true,
          *       "totp": false,
-         *       "soulseek": false
+         *       "soulseek": false,
+         *       "lyrics": true
          *     }
          */
         ServerFeatures: {
@@ -2782,6 +2876,8 @@ export interface components {
             totp: boolean;
             /** @description Opt-in Soulseek acquisition through an operator-run slskd companion (ADR-0031); true only when `SOULSEEK_ENABLED=true` and the `soulseek` capability is advertised. */
             soulseek: boolean;
+            /** @description Lyrics lookup and cache (ADR-0032): on-demand fetch from public keyless providers (LRCLIB with lyrics.ovh fallback); true only when `ENABLE_LYRICS` is enabled (the default) and the `lyrics` capability is advertised; false when `ENABLE_LYRICS=false`. */
+            lyrics: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -2812,7 +2908,8 @@ export interface components {
          *         "playback.resume",
          *         "library.organise",
          *         "enrichment.musicbrainz",
-         *         "recommendations"
+         *         "recommendations",
+         *         "lyrics"
          *       ],
          *       "limits": {
          *         "maxUploadBytes": 2147483648,
@@ -2841,7 +2938,8 @@ export interface components {
          *         "externalEnrichment": true,
          *         "recommendations": true,
          *         "totp": false,
-         *         "soulseek": false
+         *         "soulseek": false,
+         *         "lyrics": true
          *       }
          *     }
          */
@@ -2855,7 +2953,7 @@ export interface components {
              * @enum {string}
              */
             apiVersion: "v1";
-            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is advertised while `ENABLE_ENRICHMENT` is enabled (the default; ADR-0026, automatic backfill per ADR-0027) and omitted with `ENABLE_ENRICHMENT=false`; `features.externalEnrichment` mirrors it. A server implementing batch replay also advertises `playlists.mutations.replay`. */
+            /** @description Stable capability strings. Clients feature-gate on these and must ignore strings they do not know. MVP v1 servers advertise a subset of `auth.refresh-rotation`, `upload.chunked`, `upload.resume`, `upload.dedupe`, `stream.range`, `stream.etag`, `media.cover`, `library.patch`, `library.patch.tag-writeback`, `library.delete`, `playlists.reorder`, `collections.smart`, `tracks.filter.metadataConfidence`, `playback.events`, `search`, `stats.detail`, `playback.resume` and `library.organise`. `transcode.cache` and `recommendations` are M4; the first is opt-in. `enrichment.musicbrainz` is advertised while `ENABLE_ENRICHMENT` is enabled (the default; ADR-0026, automatic backfill per ADR-0027) and omitted with `ENABLE_ENRICHMENT=false`; `features.externalEnrichment` mirrors it. `lyrics` is advertised while `ENABLE_LYRICS` is enabled (the default; ADR-0032) and omitted with `ENABLE_LYRICS=false`; `features.lyrics` mirrors it. A server implementing batch replay also advertises `playlists.mutations.replay`. */
             capabilities: string[];
             limits: components["schemas"]["ServerLimits"];
             features: components["schemas"]["ServerFeatures"];
@@ -5626,6 +5724,103 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["TrackEnrichment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getTrackLyrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Track UUIDv7. */
+                trackId: components["parameters"]["TrackId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cached lyrics for the track. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *       "source": "lrclib",
+                     *       "instrumental": false,
+                     *       "synced": true,
+                     *       "plain": "Is this the real life?\nIs this just fantasy?",
+                     *       "lines": [
+                     *         {
+                     *           "timeMs": 50,
+                     *           "text": "Is this the real life?"
+                     *         },
+                     *         {
+                     *           "timeMs": 6510,
+                     *           "text": "Is this just fantasy?"
+                     *         }
+                     *       ],
+                     *       "fetchedAt": "2026-12-31T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TrackLyrics"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    refreshTrackLyrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Track UUIDv7. */
+                trackId: components["parameters"]["TrackId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The refreshed, cached lyrics. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "trackId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a11",
+                     *       "source": "lrclib",
+                     *       "instrumental": false,
+                     *       "synced": true,
+                     *       "plain": "Is this the real life?\nIs this just fantasy?",
+                     *       "lines": [
+                     *         {
+                     *           "timeMs": 50,
+                     *           "text": "Is this the real life?"
+                     *         },
+                     *         {
+                     *           "timeMs": 6510,
+                     *           "text": "Is this just fantasy?"
+                     *         }
+                     *       ],
+                     *       "fetchedAt": "2026-12-31T10:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TrackLyrics"];
                 };
             };
             401: components["responses"]["Unauthorized"];

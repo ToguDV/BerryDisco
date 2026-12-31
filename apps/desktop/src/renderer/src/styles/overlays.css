@@ -345,8 +345,9 @@
   max-height: 100%;
   overflow: hidden;
 }
-/* Only the queue flexes; titles, metadata and transport keep their intrinsic height. */
-.np-panel > :not(.np-queue) {
+/* Only the queue and the full lyric view flex; titles, metadata and transport keep their
+   intrinsic height. */
+.np-panel > :not(.np-queue):not(.np-lyrics) {
   flex: 0 0 auto;
 }
 .np-eyebrow {
@@ -1023,4 +1024,146 @@
 .drop-card .ic,
 .drop-card .icon {
   color: var(--color-accent-berry-300);
+}
+
+/* ---- Now Playing: full lyric view (ADR-0032) ---- */
+.np-lyrics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.np-lyrics-head .np-eyebrow {
+  margin-bottom: 0;
+}
+.np-lyrics-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.np-lyrics-source {
+  font-size: var(--typography-numeric-xs-font-size);
+  font-weight: 700;
+  letter-spacing: var(--typography-label-xs-letter-spacing);
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+.np-lyrics {
+  margin-top: var(--space-4);
+  border-top: var(--border-width-hairline) solid var(--color-glass-stroke);
+  padding-top: calc(var(--space-3) + var(--space-px));
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.np-lyrics-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-4) 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-glass-stroke-strong) transparent;
+}
+.np-lyrics-scroll:focus-visible {
+  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
+  outline-offset: var(--component-focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+.np-lyric-line {
+  margin: 0;
+  padding-left: var(--space-3);
+  position: relative;
+  font-size: var(--typography-body-md-font-size);
+  line-height: var(--typography-body-md-line-height);
+  font-weight: var(--typography-body-md-font-weight);
+  letter-spacing: var(--typography-body-md-letter-spacing);
+  color: var(--color-text-tertiary);
+  transition: color var(--motion-duration-base) var(--motion-easing-standard);
+}
+.np-lyric-line::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(var(--space-1) + var(--space-px));
+  bottom: calc(var(--space-1) + var(--space-px));
+  width: var(--border-width-focus);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-berry-400);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-easing-standard),
+    transform var(--motion-duration-base) var(--motion-easing-out);
+}
+.np-lyric-line.is-near {
+  color: var(--color-text-secondary);
+}
+.np-lyric-line.is-active {
+  color: var(--color-text-primary);
+  font-family: var(--typography-title-md-font-family);
+  font-size: var(--typography-title-md-font-size);
+  line-height: var(--typography-title-md-line-height);
+  font-weight: var(--typography-title-md-font-weight);
+  letter-spacing: var(--typography-title-md-letter-spacing);
+}
+.np-lyric-line.is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.np-lyrics-plain {
+  gap: var(--space-2);
+}
+.np-lyric-plain-line {
+  margin: 0;
+  font-size: var(--typography-body-md-font-size);
+  line-height: var(--typography-body-md-line-height);
+  color: var(--color-text-secondary);
+}
+.np-lyrics-state {
+  flex: 1;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+}
+.np-lyrics-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--color-text-tertiary);
+  padding: var(--space-6) 0;
+}
+.np-lyrics-empty .ic-lg {
+  color: var(--color-text-tertiary);
+}
+.np-lyric-sub {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: var(--typography-body-sm-font-size);
+  line-height: var(--typography-body-sm-line-height);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-easing-standard),
+    color var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.np-lyric-sub:hover {
+  background: var(--color-glass-bg);
+  color: var(--color-text-primary);
 }

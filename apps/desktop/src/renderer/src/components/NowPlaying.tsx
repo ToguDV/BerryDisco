@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Radio,
+  RefreshCw,
   Repeat,
   Repeat1,
   Shuffle,
@@ -26,12 +27,16 @@ import { accentForSeed, accentToken } from '../lib/afterglow';
 import { artworkIndex, trackCoverUrl } from '../lib/media';
 import { buildWave } from '../lib/waveform';
 import { hasRecommendations, reasonLabel } from '../lib/recommendations';
+import { canViewLyrics } from '../lib/capabilities';
+import { lyricsStatus } from '../lib/lyrics';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
 import { currentTrack, queueDisplayOrder, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { useRadio } from '../hooks/useRadio';
+import { useLyrics, useRefreshLyrics } from '../hooks/useLyrics';
 import { useOverlayFocus } from '../lib/overlay-focus';
 import { TrackArtwork } from './Artwork';
+import { LyricsSubtitle, NowPlayingLyrics } from './NowPlayingLyrics';
 import { Vinyl } from './Vinyl';
 import { ErrorBanner, IconButton, ToastHost } from './ui';
 
@@ -73,8 +78,23 @@ export function NowPlaying(): ReactNode {
   const session = useSessionState();
   const [radioEmpty, setRadioEmpty] = useState(false);
   const [radioError, setRadioError] = useState<string | null>(null);
+  const [lyricsMode, setLyricsMode] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const radioEnabled = hasRecommendations(session?.serverInfo ?? undefined);
+  const lyricsEnabled = canViewLyrics(session?.serverInfo ?? undefined);
+  // Prefetches on play (the component is mounted with the shell), so the overlay opens to a row
+  // that is already cached or already being fetched by the worker (ADR-0032).
+  const { query: lyricsQuery } = useLyrics(track?.id ?? null);
+  const lyrics = lyricsQuery.data ?? null;
+  const lyricsState = lyricsStatus({
+    enabled: lyricsEnabled,
+    trackId: track?.id ?? null,
+    data: lyricsQuery.data,
+    error: lyricsQuery.error,
+    isPending: lyricsQuery.isPending,
+  });
+  const refreshLyrics = useRefreshLyrics(track?.id ?? null);
+  const showLyrics = lyricsEnabled && lyricsMode;
   const radio = useRadio(
     { type: 'track', id: track?.id ?? '' },
     track ? `${track.albumTitle} radio` : 'Radio',
@@ -98,6 +118,10 @@ export function NowPlaying(): ReactNode {
     setRadioEmpty(false);
     setRadioError(null);
   }, [track?.id]);
+
+  useEffect(() => {
+    if (panel !== 'queue') setLyricsMode(false);
+  }, [panel]);
 
   useOverlayFocus({
     active: panel === 'queue',
@@ -274,28 +298,67 @@ export function NowPlaying(): ReactNode {
           </div>
 
           <div className="np-panel">
-            <div className="np-eyebrow">
-              <AudioLines className="ic-xs" aria-hidden /> Now playing
-            </div>
-            <h2>{track.title}</h2>
-            <div className="np-sub">
-              <button type="button" className="np-link" onClick={goToArtist}>
-                <MicVocal className="ic-xs" aria-hidden /> <b>{artistText}</b>
-              </button>
-              <span className="dot" aria-hidden />
-              <button type="button" className="np-link" onClick={goToAlbum}>
-                {track.albumTitle}
-              </button>
-              {track.year ? (
-                <>
+            {showLyrics ? (
+              <div className="np-lyrics-head">
+                <span className="np-eyebrow">
+                  <MicVocal className="ic-xs" aria-hidden /> Lyrics
+                </span>
+                <span className="np-lyrics-tools">
+                  {lyrics?.source ? (
+                    <span className="np-lyrics-source">
+                      {lyrics.source === 'lrclib' ? 'LRCLIB' : 'lyrics.ovh'}
+                    </span>
+                  ) : null}
+                  <IconButton
+                    label="Refresh lyrics"
+                    size="sm"
+                    disabled={refreshLyrics.isPending}
+                    onClick={() => refreshLyrics.mutate()}
+                  >
+                    <RefreshCw className="icon-sm" aria-hidden />
+                  </IconButton>
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="np-eyebrow">
+                  <AudioLines className="ic-xs" aria-hidden /> Now playing
+                </div>
+                <h2>{track.title}</h2>
+                <div className="np-sub">
+                  <button type="button" className="np-link" onClick={goToArtist}>
+                    <MicVocal className="ic-xs" aria-hidden /> <b>{artistText}</b>
+                  </button>
                   <span className="dot" aria-hidden />
-                  <span>{track.year}</span>
-                </>
-              ) : null}
-            </div>
+                  <button type="button" className="np-link" onClick={goToAlbum}>
+                    {track.albumTitle}
+                  </button>
+                  {track.year ? (
+                    <>
+                      <span className="dot" aria-hidden />
+                      <span>{track.year}</span>
+                    </>
+                  ) : null}
+                </div>
+                {lyricsEnabled ? (
+                  <LyricsSubtitle
+                    lines={lyrics && lyrics.synced ? lyrics.lines : null}
+                    onOpen={() => setLyricsMode(true)}
+                  />
+                ) : null}
+              </>
+            )}
 
             {error ? (
               <ErrorBanner message="Could not play this file" onRetry={retryPlayback} />
+            ) : null}
+
+            {showLyrics ? (
+              <NowPlayingLyrics
+                lyrics={lyrics}
+                status={lyricsState}
+                onRefresh={() => refreshLyrics.mutate()}
+              />
             ) : null}
 
             <div
@@ -389,6 +452,16 @@ export function NowPlaying(): ReactNode {
                   {radio.isPending ? 'Starting…' : 'Start radio'}
                 </button>
               ) : null}
+              {lyricsEnabled ? (
+                <button
+                  type="button"
+                  className="np-radio"
+                  aria-pressed={showLyrics}
+                  onClick={() => setLyricsMode((value) => !value)}
+                >
+                  <MicVocal className="ic-xs" aria-hidden /> Lyrics
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="np-radio"
@@ -417,6 +490,7 @@ export function NowPlaying(): ReactNode {
               </p>
             ) : null}
 
+            {showLyrics ? null : (
             <section className="np-queue" aria-label="Queue">
               <div className="np-queue-head">
                 <IconButton
@@ -557,6 +631,7 @@ export function NowPlaying(): ReactNode {
                 })}
               </div>
             </section>
+            )}
           </div>
         </div>
       </div>

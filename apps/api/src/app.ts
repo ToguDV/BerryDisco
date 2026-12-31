@@ -15,11 +15,13 @@ import { ApiError, errors, zodToDetails } from './lib/errors.js';
 import { redactError, redactRequest } from '@berrydisco/redact';
 import { RateLimiter } from './lib/rate-limit.js';
 import { createFallbackEnricher, type Enricher } from '@berrydisco/enrichment';
+import { createLyricsFetcher, type LyricsFetcher } from '@berrydisco/lyrics';
 import { createSlskdClient, type SoulseekClient } from '@berrydisco/soulseek';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
 import { registerCollectionRoutes } from './routes/collections.js';
 import { registerEnrichmentRoutes } from './routes/enrichment.js';
+import { registerLyricsRoutes } from './routes/lyrics.js';
 import { registerPlaybackRoutes } from './routes/playback.js';
 import { registerMetricsRoute } from './routes/metrics.js';
 import { registerOrganiseRoutes } from './routes/organise.js';
@@ -38,6 +40,8 @@ export interface BuildAppOptions {
   enqueue?: EnqueueFn;
   /** Optional injected enricher; tests use a fake, production builds the MusicBrainz client. */
   enricher?: Enricher;
+  /** Optional injected lyrics provider chain; tests use a fake, production builds LRCLIB → lyrics.ovh. */
+  lyricsFetcher?: LyricsFetcher;
   /** Optional injected slskd client; tests use a fake, production builds the HTTP client. */
   soulseek?: SoulseekClient;
   logger?: boolean;
@@ -94,11 +98,19 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     stage: string;
     reason: string;
   }) => void = () => undefined;
+  let logLyricsWarning: (warning: { stage: string; reason: string }) => void = () => undefined;
   const enricher = config.enableEnrichment
     ? (options.enricher ??
       createFallbackEnricher({
         contact: config.enrichmentContact,
         onWarning: (warning) => logEnrichmentWarning(warning),
+      }))
+    : undefined;
+  const lyricsFetcher = config.enableLyrics
+    ? (options.lyricsFetcher ??
+      createLyricsFetcher({
+        contact: config.enrichmentContact,
+        onWarning: (warning) => logLyricsWarning(warning),
       }))
     : undefined;
   const soulseek = config.soulseekEnabled
@@ -108,7 +120,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         ...(config.soulseekApiKey ? { apiKey: config.soulseekApiKey } : {}),
       }))
     : undefined;
-  const ctx: AppContext = createContext(sql, config, auth, limiter, enqueue, enricher, soulseek);
+  const ctx: AppContext = createContext(
+    sql,
+    config,
+    auth,
+    limiter,
+    enqueue,
+    enricher,
+    soulseek,
+    lyricsFetcher,
+  );
 
   await mkdir(ctx.libraryRoot, { recursive: true });
   await mkdir(ctx.inboxRoot, { recursive: true });
@@ -158,6 +179,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // callback gives it the app logger without ever logging a URL, article title or upstream body.
   logEnrichmentWarning = (warning) =>
     app.log.warn({ ...warning }, 'enrichment provider unavailable');
+  logLyricsWarning = (warning) => app.log.warn({ ...warning }, 'lyrics provider unavailable');
   // `headersTimeout` is a Node http.Server property (Fastify does not accept it in
   // its options). 10 s bounds Slowloris header dribbling (SECURITY §7.5); Node
   // requires it to be <= requestTimeout when both are non-zero.
@@ -448,6 +470,7 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
       registerAuthRoutes(api, ctx);
       registerServerRoutes(api, ctx);
       registerEnrichmentRoutes(api, ctx);
+      registerLyricsRoutes(api, ctx);
       registerTrackRoutes(api, ctx);
       registerStreamRoutes(api, ctx);
       registerBrowseRoutes(api, ctx);

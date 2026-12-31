@@ -879,6 +879,20 @@ queue and telemetry APIs. Empty queue shows `Nothing queued`; errors use `Could 
 + Retry and keep the overlay open. Ambient loops stop when playback pauses or the window hides;
 none runs under `prefers-reduced-motion`.
 
+**Lyrics mode (ADR-0032).** The secondary row carries a `Lyrics` toggle (`aria-pressed`); in
+lyrics mode the title block and queue are replaced by a `.np-lyrics` view: a head row (eyebrow
+`Lyrics` with `MicVocal`, the provider name in `numeric-xs` capitals, a `Refresh lyrics` icon
+button), a scrollable stack of `.np-lyric-line` rows (`body-md` `text.tertiary`; `.is-near`
+`text.secondary`; `.is-active` `title-md` `text.primary` with a 2 px berry accent rule that scales
+in over `motion-duration-base`), and the waveform, transport and secondary row pinned below. The
+active line is centred in the scroll area (`smooth`, `auto` under reduced motion); under reduced
+motion the rAF tracking loop is skipped and the store's `currentMs` drives the highlight. In track
+view the live subtitle is a `.np-lyric-sub` button (`body-sm` `text.secondary`, ellipsis, hover
+`color.glass.bg`) under the artist/album meta with `aria-label="Lyrics: <line>"`. Loading shows a
+`role="status"` line; empty shows `MicVocal` + `No lyrics`; failures reuse `ErrorBanner` (`Could
+not load lyrics` + `Retry`). No token was added: every value is an existing typography, colour,
+spacing, radius or motion token.
+
 ### 7.20 Command palette
 
 Overlay, not a route: `Ctrl/Cmd+K` opens/toggles it on any route (also the topbar search control),

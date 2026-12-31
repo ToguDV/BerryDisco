@@ -222,6 +222,7 @@ const BUCKET_ROWS: Record<string, { surface: string; basis: string }> = {
       '`POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich`',
     basis: 'account',
   },
+  lyrics: { surface: '`POST /tracks/{trackId}/lyrics/refresh`', basis: 'account' },
   playback: { surface: '`POST /playback/events`', basis: 'device' },
   search: { surface: '`GET /search`', basis: 'account' },
   'soulseek-search': { surface: '`POST /soulseek/searches`', basis: 'account' },

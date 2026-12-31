@@ -23,16 +23,17 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
 ```text
   e2e        19 tests         desktop 11 spec files / 19 tests
   contract    2 checks        contract:check + the route-table test (§5)
-  integration 32 files / 254 cases   api routes, tag write-back, uploads/throughput/batch status, worker batching/shutdown, import integrity, enrichment routes/cache/cover and background enrichment, Soulseek acquisition with a fake companion, real Postgres 16
+  integration 34 files / 276 cases   api routes, tag write-back, uploads/throughput/batch status, worker batching/shutdown, import integrity, enrichment routes/cache/cover and background enrichment, Soulseek acquisition with a fake companion, lyrics routes/handler with a fake provider chain, real Postgres 16
   security    17 files / 151 cases   every ID in §4 plus the enrichment outbound guard and the Soulseek rate-limit/deploy guards, from token forgery to the cover decompression bomb
-  unit        115 files / 963 cases  contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, slskd client/normaliser and lossy detector, queue wiring, docs-truth guards, desktop main + renderer
+  unit        120 files / 1038 cases contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, lyrics LRC parser/provider chain, slskd client/normaliser and lossy detector, queue wiring, docs-truth guards, desktop main + renderer
 ```
 
-Counts are from `npx vitest list` at 2026-12-31 after the Soulseek slice and the artwork presence
-flag: **164 files, 1368 cases** (115 unit + 17 security + 32 integration; 963 + 151 + 254);
-`pnpm test` is green on that total on 2026-12-31 (`164 passed / 1368 passed`, 211 s), and
-`pnpm coverage` runs the same suite instrumented. The previous recorded totals were 164 files /
-1363 cases after the Soulseek slice alone and 157 files / 1300 cases on 2026-12-23. `pnpm test:e2e:desktop` was
+Counts are from `npx vitest list` at 2026-12-31 after the lyrics slice (ADR-0032): **171 files,
+1465 cases** (120 unit + 17 security + 34 integration; 1038 + 151 + 276); `pnpm test` is green on
+that total on 2026-12-31 (`171 passed / 1465 passed`, 238 s), and `pnpm coverage` runs the same
+suite instrumented. The previous recorded totals were 164 files / 1368 cases after the Soulseek
+slice and the artwork presence flag, 164 files / 1363 cases after the Soulseek slice alone and
+157 files / 1300 cases on 2026-12-23. `pnpm test:e2e:desktop` was
 green **19/19** on the 2026-12-21 tree (4.9 min, hidden window), and green **19/19** again on the
 final 2026-12-23 tree with all four axe tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`). The files the
 merged branches add beyond the shared base are the desktop `hooks/useRadio.test.tsx`,
@@ -100,6 +101,19 @@ The Soulseek slice (2026-12-31, ADR-0031) adds `packages/soulseek/src/client.tes
 `packages/config` (+4), `apps/worker/src/runtime.test.ts` (queue registration for
 `soulseek.download`), `apps/api/test/security/rate-limits.test.ts` (+2) and
 `deploy-artifacts.test.ts` (+1); its live-network check is owner-only (§11.1 A29).
+The lyrics slice (2026-12-31, ADR-0032) adds `packages/lyrics/src/lrc.test.ts` (13),
+`packages/lyrics/src/providers.test.ts` (22), `packages/lyrics/src/present.test.ts` (7),
+`apps/api/test/integration/lyrics.test.ts` (13), `apps/worker/test/integration/lyrics.test.ts` (9),
+`apps/desktop/src/renderer/src/lib/lyrics.test.ts` (12) and
+`apps/desktop/src/renderer/src/components/NowPlayingLyrics.test.tsx` (12), and extends
+`apps/desktop/src/renderer/src/components/NowPlaying.test.tsx` (17→22),
+`apps/desktop/src/renderer/src/lib/capabilities.test.ts` (6→7),
+`packages/config/src/config.test.ts` (17→20), `apps/worker/src/runtime.test.ts` (queue
+registration for `lyrics.fetch`), `apps/api/test/security/enrichment-ssrf.test.ts` (the two lyrics
+hosts and their look-alikes), `apps/api/test/security/protected-routes.test.ts` (both lyrics
+routes) and `scripts/docs-truth-audit-limits.test.ts` (the `lyrics` refresh bucket). The desktop
+unit suite is 75 files / 563 cases (63 renderer files / 426 cases plus 12 main/preload/shared
+files / 137).
 
 They are a timestamp, not a constant: the suites have
 grown past the pyramid sketch above (routes, tag write-back, upload edges, worker batching, the
