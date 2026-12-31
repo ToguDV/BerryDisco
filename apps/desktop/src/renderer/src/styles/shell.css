@@ -621,51 +621,83 @@
   min-width: calc(var(--size-icon-xl) - var(--space-px));
   text-align: center;
 }
-.dock-progress .track {
+/* Dock seek: the Now Playing waveform shrunk to the dock. The real range input is an
+ * invisible layer over the drawn bars, so pointer drag, keyboard arrows and the accessible
+ * value stay native while the fill and playhead are token-styled. */
+.dock-seek {
+  position: relative;
   flex: 1;
-  height: calc(var(--size-icon-sm) - var(--space-px));
+  min-width: 0;
+  height: var(--space-6);
   display: flex;
   align-items: center;
   cursor: pointer;
-  position: relative;
-  border: 0;
-  background: none;
-  padding: 0;
 }
-.dock-progress .railbar {
+.dock-seek:has(.seek:focus-visible) {
+  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
+  outline-offset: var(--component-focus-ring-offset);
+  border-radius: var(--radius-pill);
+}
+.dock-wave {
   width: 100%;
-  height: var(--component-progress-track-height);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-px);
+  pointer-events: none;
+}
+.dock-wave i {
+  flex: 1 1 0;
+  min-width: var(--space-px);
+  max-width: calc(var(--space-half) + var(--space-px));
   border-radius: var(--radius-pill);
   background: var(--color-glass-bg-active);
-  position: relative;
-  overflow: visible;
 }
-.dock-progress .railbar .fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  border-radius: var(--radius-pill);
-  background: var(--gradient-vivid);
-  box-shadow: var(--shadow-glow-berry);
-  transition: width var(--motion-duration-fast) linear;
+.dock-wave i.on {
+  background: var(--gradient-warm);
 }
-.dock-progress .railbar .fill::after {
-  content: '';
+.dock-thumb {
   position: absolute;
-  right: calc(-1 * var(--space-1) - var(--space-px));
   top: 50%;
-  width: calc(var(--space-3) - var(--space-px));
-  height: calc(var(--space-3) - var(--space-px));
+  left: calc(var(--space-1) + (100% - var(--space-2)) * var(--seek-ratio, 0));
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: var(--radius-pill);
-  background: var(--color-text-on-brand);
-  transform: translateY(-50%) scale(0);
+  background: var(--color-text-primary);
+  box-shadow: var(--shadow-glow-berry), var(--shadow-1);
+  transform: translate(-50%, -50%) scale(0.75);
   transition: transform var(--motion-duration-fast) var(--motion-easing-out);
-  box-shadow: var(--shadow-1);
+  pointer-events: none;
 }
-.dock-progress .track:hover .fill::after,
-.dock-progress .track:focus-visible .fill::after {
-  transform: translateY(-50%) scale(1);
+.dock-seek:hover .dock-thumb,
+.dock-seek[data-scrubbing='true'] .dock-thumb {
+  transform: translate(-50%, -50%) scale(1);
+}
+.dock-seek[data-scrubbing='true'] {
+  cursor: grabbing;
+}
+.dock-seek .seek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: inherit;
+  min-width: 0;
+}
+.dock-seek .seek:focus-visible {
+  outline: none;
+}
+.dock-seek:has(.seek:disabled) {
+  opacity: var(--opacity-disabled);
+  cursor: default;
 }
 .dock-right {
   display: flex;

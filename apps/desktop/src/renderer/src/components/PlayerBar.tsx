@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import {
   ListMusic,
   Pause,
@@ -17,6 +25,7 @@ import type { TelemetryEventInput } from '@berrydisco/contracts';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
 import { coverUrl, streamUrl } from '../lib/media';
 import { formatDuration } from '../lib/format';
+import { buildWave } from '../lib/waveform';
 import { currentTrack, registerPlayerAudio, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { Artwork } from './Artwork';
@@ -68,9 +77,16 @@ export function PlayerBar(): ReactNode {
   const mediaBaseUrl = useMediaBaseUrl();
   const session = useSessionState();
   const signedIn = session?.signedIn === true;
+  const [scrubbing, setScrubbing] = useState(false);
+  const scrubbingRef = useRef(false);
+  const scrubValueRef = useRef(0);
+  const scrubChangedRef = useRef(false);
 
   const src = track ? streamUrl(mediaBaseUrl, track.id) : null;
   const effectiveDuration = durationMs > 0 ? durationMs : (track?.durationMs ?? 0);
+  const bars = useMemo(() => buildWave(track?.id ?? 'empty', 56), [track?.id]);
+  const ratio =
+    effectiveDuration > 0 ? Math.max(0, Math.min(1, currentMs / effectiveDuration)) : 0;
 
   const enqueue = useCallback(
     (segmentValue: PlaySegment, completed: boolean, msPlayed: number) => {
@@ -157,6 +173,16 @@ export function PlayerBar(): ReactNode {
     const audio = audioRef.current;
     if (audio) audio.volume = volume;
   }, [volume]);
+
+  // A track change mid-scrub ends the gesture and restores the output.
+  useEffect(() => {
+    if (!scrubbingRef.current) return;
+    scrubbingRef.current = false;
+    scrubChangedRef.current = false;
+    setScrubbing(false);
+    const audio = audioRef.current;
+    if (audio) audio.muted = false;
+  }, [track?.id]);
 
   useEffect(() => {
     registerPlayerAudio(audioRef.current);
@@ -246,9 +272,52 @@ export function PlayerBar(): ReactNode {
     };
   }, [flushSegment]);
 
-  const onSeek = (value: number): void => {
+  // Dragging the seek control silences the stream until the pointer is released, so the
+  // preview never leaks half-seeked audio; the final position is committed on release.
+  const beginScrub = (event: PointerEvent<HTMLInputElement>): void => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    scrubbingRef.current = true;
+    scrubChangedRef.current = false;
+    scrubValueRef.current = usePlayer.getState().currentMs;
+    setScrubbing(true);
     const audio = audioRef.current;
+    if (audio) audio.muted = true;
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Pointer capture is optional; window-level pointerup still ends the gesture.
+    }
+  };
+
+  const endScrub = useCallback((): void => {
+    if (!scrubbingRef.current) return;
+    scrubbingRef.current = false;
+    setScrubbing(false);
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.muted = false;
+    if (scrubChangedRef.current) {
+      audio.currentTime = Math.max(0, scrubValueRef.current / 1000);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!scrubbing) return;
+    const finish = (): void => endScrub();
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    return () => {
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+  }, [scrubbing, endScrub]);
+
+  const onSeekChange = (value: number): void => {
+    scrubValueRef.current = value;
+    if (scrubbingRef.current) scrubChangedRef.current = true;
     seek(value);
+    if (scrubbingRef.current) return;
+    const audio = audioRef.current;
     if (audio) audio.currentTime = Math.max(0, value / 1000);
   };
 
@@ -284,7 +353,7 @@ export function PlayerBar(): ReactNode {
         }}
         onTimeUpdate={() => {
           const audio = audioRef.current;
-          if (!audio) return;
+          if (!audio || scrubbingRef.current) return;
           const seconds = Number.isFinite(audio.duration) ? audio.duration : 0;
           setProgress(audio.currentTime * 1000, seconds > 0 ? seconds * 1000 : effectiveDuration);
         }}
@@ -433,18 +502,38 @@ export function PlayerBar(): ReactNode {
         ) : (
           <div className="dock-progress">
             <span className="dock-time t-numeric-md time">{formatDuration(currentMs)}</span>
-            <input
-              type="range"
-              className="seek"
-              min={0}
-              max={Math.max(effectiveDuration, 1)}
-              step={250}
-              value={Math.min(currentMs, Math.max(effectiveDuration, 1))}
-              aria-label="Seek"
-              aria-valuetext={`${formatDuration(currentMs)} of ${formatDuration(effectiveDuration)}`}
-              disabled={!track}
-              onChange={(event) => onSeek(Number(event.target.value))}
-            />
+            <div
+              className="dock-seek"
+              data-scrubbing={scrubbing ? 'true' : 'false'}
+              style={{ ['--seek-ratio' as string]: ratio }}
+            >
+              <span className="dock-wave" aria-hidden>
+                {bars.map((height, index) => (
+                  <i
+                    key={index}
+                    className={index < Math.round(ratio * bars.length) ? 'on' : undefined}
+                    style={{ height: `${height}%` }}
+                  />
+                ))}
+              </span>
+              <span className="dock-thumb" aria-hidden />
+              <input
+                type="range"
+                className="seek"
+                min={0}
+                max={Math.max(effectiveDuration, 1)}
+                step={250}
+                value={Math.min(currentMs, Math.max(effectiveDuration, 1))}
+                aria-label="Seek"
+                aria-valuetext={`${formatDuration(currentMs)} of ${formatDuration(effectiveDuration)}`}
+                disabled={!track}
+                onChange={(event) => onSeekChange(Number(event.target.value))}
+                onPointerDown={beginScrub}
+                onPointerUp={endScrub}
+                onPointerCancel={endScrub}
+                onLostPointerCapture={endScrub}
+              />
+            </div>
             <span className="dock-time t-numeric-md time">{formatDuration(effectiveDuration)}</span>
           </div>
         )}

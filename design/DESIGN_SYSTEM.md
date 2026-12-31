@@ -510,7 +510,9 @@ helper line under the label — a button is its label and nothing else (R1).
 Anatomy: optional 20 px leading icon · `<input>` · optional clear button (16 px, appears with a
 value) · optional trailing affordance that is **data**, never prose (e.g. a unit, `kbps`). Height
 36, radius `sm` (10), bg `color.glass.bg-soft`, border `color.glass.stroke`; focus: bg
-`surface.overlay`, border `berry.400`, plus the focus ring. Placeholder `text.tertiary`, `body-md`.
+`component.input.bg-focus` (`surface.overlay`), border `component.input.border-focus`
+(`berry.400`). Input-like controls use that 1 px border/fill change only — no outer outline and no
+box-shadow halo (`berry.400` on overlay 7.34:1). Placeholder `text.tertiary`, `body-md`.
 Inline inputs are not floating layers: no `backdrop-filter` and no shadow; glass recipe is only
 for the floating surfaces in §2.5.
 
@@ -528,7 +530,11 @@ data. Search has no explanatory placeholder sentence — the icon plus `Search` 
 `aria-label`) is the whole control.
 Do: always render a visible `<label>` (or `aria-label` for the search field in a topbar where the
 placeholder plus icon is unambiguous). Don't: use placeholder as the label; use a 1 px focus
-outline only (needs the 2 px ring); submit on every keystroke; add helper text.
+outline ring — text/search inputs, `.fake-input`, `.search-inline`, `.filter-field`, `.search-big`,
+`.field input/select/textarea`, `.input`, `.select`, `.inline-control select`, `.detail-playlist
+select` and `.rule-editor select/input` use the border/background focus state, while the 2 px
+`focus-visible` ring stays for buttons, links, rows, cards, toggles and sliders; submit on every
+keystroke; add helper text.
 
 ### 7.3 IconButton
 
@@ -633,15 +639,20 @@ Indeterminate: a 35 % violet fill travelling with `duration.base` `linear` **onl
 request is in flight**, `aria-valuetext="Processing"`; it stops with the operation and is never a
 loop on an idle screen. A static spec render draws it as a fixed 35 % fill.
 
-Waveform seek (the dock / Now Playing; real peaks arrive in M4): bar width `flex: 1` between
-`component.player.waveform-bar-min-width` (2) and `max-width` (6), min height 2, max height 28,
-played `component.player.waveform-played` berry.500, unplayed `component.player.waveform-fill`
-teal.400 at `opacity.inactive` (40 %). The waveform is `aria-hidden` decoration drawn *inside* a
-44 px-high range input; keyboard and screen-reader behaviour come from the range, and the drawn
-bars never imply peak accuracy until audio analysis lands.
-Do: keep the hit area 44 px high even when the visual is 4 px. Don't: animate the fill with an
-easing curve; use red for buffering (use `border.strong`); make the waveform the only seek target;
-give the waveform a gradient.
+Waveform seek (the dock / Now Playing; real peaks arrive in M4): deterministic bars seeded by the
+track id (56 in the dock, 72 in Now Playing), bar width `flex: 1` between
+`component.player.waveform-bar-min-width` (2) and `max-width` (6), heights 16–100 % of the
+container, played `gradient.warm`, unplayed `color.glass.bg-active`. The dock waveform is the
+compact variant (`space.6` 24 px high) with an 8 px playhead thumb (`text.primary`,
+`shadow.glow-berry`) that stays visible at rest and grows on hover/drag; the drawn bars are
+`aria-hidden` decoration *inside* the range control, and they never imply peak accuracy until
+audio analysis lands. While the dock seek is dragged the stream is muted and the drawn position
+previews the target; releasing commits `currentTime` once and unmutes, so no half-seeked audio
+leaks during the gesture.
+Do: keep the Now Playing hit area 44 px high even when the visual is 4 px, and keep the dock
+seek's 24 px control height so the two-row transport fits the 78 px dock. Don't: animate the fill
+with an easing curve; use red for buffering (use `border.strong`); make the waveform the only
+seek target.
 
 ### 7.9 Upload row
 
@@ -760,11 +771,21 @@ chevron (`Select` in `components/ui.tsx`). Anatomy: the field skin of §7.2 (`co
 `component.input.border`, `component.input.radius`, `component.input.bg`, text `text.primary`,
 padding-left `space.3`, padding-right `calc(space.8 + space.1)`) · a 16 px `ChevronDown`
 (`select-chevron`) at `space.3` from the right edge, vertically centred, `text.tertiary`,
-`pointer-events: none`, `aria-hidden`; the platform arrow is hidden with `appearance: none` so the
-dark palette never shows a white native control. Options paint `surface.overlay` with
-`text.primary`. States: rest, hover (`border.strong`), focus (`component.input.bg-focus`,
-`component.input.border-focus`), focus-visible (the standard focus ring), open (native list).
-Transition: background and border with `motion.duration.instant` / `motion.easing.standard`.
+`pointer-events: none`, `aria-hidden`. Every `<select>` (`.select`, `.field select`,
+`.inline-control select`, `.detail-playlist select`, `.rule-editor select`) uses Chromium's
+customizable select inside `@supports (appearance: base-select)`: `select, ::picker(select)` get
+`appearance: base-select`; `.select` shows the custom chevron and hides `::picker-icon`, and the
+other skins draw `::picker-icon` as a token chevron (`text.tertiary`, rotating on `:open`).
+`::picker(select)` paints `surface.overlay` with 1 px `glass.stroke-strong`, `radius.md`, `space.1`
+padding/margin, `shadow.pop`, `body-sm` and max-height `min(space.20 × 4, 50vh)`; options are
+`surface.overlay`/`text.primary` with `space.1 space.3` padding, `radius.xs`, `min-height`
+`size.control.sm`, hover/keyboard focus and `:checked` on `surface.selected`, `::checkmark` in
+`berry.400`, disabled `text.disabled`. Fallback engines
+(`@supports not (appearance: base-select)`) keep the native arrow and paint options
+`surface.overlay`/`text.primary`, so the dark palette never shows a white native control or the
+browser's blue menu. States: rest, hover (`border.strong`), focus (`component.input.bg-focus`,
+`component.input.border-focus`, no outer ring and no radius change), open (`:open`). Transition:
+background and border with `motion.duration.instant` / `motion.easing.standard`.
 Do: keep the native `<select>` semantics and an `aria-label` (`Genre`, `Format`). Don't: build a
 custom dropdown; restyle the options' type or add a second chevron.
 
@@ -842,9 +863,14 @@ never shift geometry when shuffle/repeat activate.
 **Now Playing overlay** (not a route; `z.now-playing` 44): opens from the dock artwork/button,
 closes with `Esc`/close and restores focus to the dock trigger. Full-bleed `surface.canvas` with
 artwork-derived ambient backdrops (runtime colour behind content/scrim only; never tinting the
-artwork or chrome), a large artwork/vinyl (rotation only while playback is active; pauses with
-playback/hidden window; static under reduced motion), progress ring, `display-hero`/`display-md`
-title and `body-md` metadata, the 44 px-high waveform range, transport controls (the primary
+artwork or chrome), a drawn record/vinyl (groove bands, lacquer sheen, printed label and spindle;
+rotation only while playback is active; pauses with playback/hidden window; static under reduced
+motion) that is also a vertical `role="slider"` scratch control (`Scratch record`, `aria-valuetext`
+`Normal speed` / `N% faster` / `N% slower`): dragging up/down — or holding `↑`/`↓` when focused —
+bends `playbackRate` across 0.5–1.75× with `preservesPitch=false` and turns the disc with the
+gesture; releasing restores 1× and the spin resumes from the same angle, and a track change or
+unmount restores the transport), progress ring, `display-hero`/`display-md` title and `body-md`
+metadata, the 44 px-high waveform range, transport controls (the primary
 play/pause is `size.control.xl` 56 with `gradient.brand`, `text.on-brand`, optional
 `shadow.glow-berry`), context label (the queue source), and the queue list with the same reorder
 keyboard path (`Alt+↑/↓`). Enter/exit use transform + opacity with `decelerate`/`accelerate`

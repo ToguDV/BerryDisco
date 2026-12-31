@@ -24,6 +24,7 @@ import {
 import { formatBitrate, formatDuration, formatSampleRate } from '../lib/format';
 import { accentForSeed, accentToken } from '../lib/afterglow';
 import { coverUrl, artworkIndex } from '../lib/media';
+import { buildWave } from '../lib/waveform';
 import { hasRecommendations, reasonLabel } from '../lib/recommendations';
 import { useMediaBaseUrl, useSessionState } from '../lib/session';
 import { currentTrack, queueDisplayOrder, usePlayer } from '../store/player';
@@ -31,23 +32,8 @@ import { useUi } from '../store/ui';
 import { useRadio } from '../hooks/useRadio';
 import { useOverlayFocus } from '../lib/overlay-focus';
 import { Artwork } from './Artwork';
+import { Vinyl } from './Vinyl';
 import { ErrorBanner, IconButton, ToastHost } from './ui';
-
-function buildWave(seed: string): number[] {
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const bars: number[] = [];
-  for (let i = 0; i < 72; i += 1) {
-    hash = Math.imul(hash ^ (hash >>> 15), 2246822507) >>> 0;
-    const base = 22 + ((hash % 62) | 0);
-    const envelope = Math.sin((Math.PI * (i + 1)) / 73) ** 0.5;
-    bars.push(Math.round(Math.max(16, Math.min(100, base * (0.45 + envelope * 0.55)))));
-  }
-  return bars;
-}
 
 export function NowPlaying(): ReactNode {
   const panel = useUi((state) => state.panel);
@@ -273,36 +259,11 @@ export function NowPlaying(): ReactNode {
 
         <div className="np-body">
           <div className="np-visual">
-            <div className="vinyl-wrap">
-              <div
-                className="vinyl-glow"
-                style={{ ['--np-1' as string]: accentToken(accentForSeed(track.albumId), '500') }}
-                aria-hidden
-              />
-              <svg className="vinyl-ring" viewBox="0 0 400 400" aria-hidden>
-                <circle className="vr-bg" cx="200" cy="200" r="196" />
-                <circle
-                  className="vr-fg"
-                  cx="200"
-                  cy="200"
-                  r="196"
-                  pathLength={100}
-                  strokeDasharray="100"
-                  strokeDashoffset={100 - ratio * 100}
-                />
-              </svg>
-              <div className="vinyl">
-                <Artwork
-                  title={track.title}
-                  seed={track.albumId}
-                  trackId={track.id}
-                  hasCover={track.hasCover}
-                  size="fill"
-                  className="vinyl-art"
-                />
-                <div className="vinyl-spindle" aria-hidden />
-              </div>
-            </div>
+            <Vinyl
+              track={track}
+              ratio={ratio}
+              accent={accentToken(accentForSeed(track.albumId), '500')}
+            />
             <div className="np-track-chip">
               <AudioLines className="ic-xs" aria-hidden />
               <span>

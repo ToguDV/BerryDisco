@@ -366,6 +366,71 @@ describe('NowPlaying radio feedback', () => {
   });
 });
 
+describe('NowPlaying vinyl scratch', () => {
+  it('bends the playback rate while dragging the record and restores it on release', () => {
+    const audio = document.createElement('audio');
+    document.body.append(audio);
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    const { container } = renderNowPlaying();
+    const vinyl = container.querySelector<HTMLElement>('.vinyl');
+    if (!vinyl) throw new Error('vinyl missing');
+    expect(vinyl.getAttribute('role')).toBe('slider');
+    expect(vinyl.getAttribute('aria-label')).toBe('Scratch record');
+
+    fireEvent.pointerDown(vinyl, { pointerId: 1, pointerType: 'mouse', button: 0, clientY: 200 });
+    fireEvent.pointerMove(vinyl, { pointerId: 1, pointerType: 'mouse', clientY: 90 });
+    expect(audio.playbackRate).toBeGreaterThan(1);
+    expect(audio.preservesPitch).toBe(false);
+    expect(vinyl.dataset.scratching).toBe('true');
+
+    fireEvent.pointerMove(vinyl, { pointerId: 1, pointerType: 'mouse', clientY: 320 });
+    expect(audio.playbackRate).toBeLessThan(1);
+
+    fireEvent.pointerUp(vinyl, { pointerId: 1, pointerType: 'mouse', clientY: 320 });
+    expect(audio.playbackRate).toBe(1);
+    expect(audio.preservesPitch).toBe(true);
+    expect(vinyl.dataset.scratching).toBe('false');
+    audio.remove();
+  });
+
+  it('bends the rate with the keyboard arrows and resets on keyup', () => {
+    const audio = document.createElement('audio');
+    document.body.append(audio);
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    const { container } = renderNowPlaying();
+    const vinyl = container.querySelector<HTMLElement>('.vinyl');
+    if (!vinyl) throw new Error('vinyl missing');
+
+    fireEvent.keyDown(vinyl, { key: 'ArrowUp' });
+    expect(audio.playbackRate).toBeCloseTo(1.05, 2);
+    fireEvent.keyDown(vinyl, { key: 'ArrowUp', shiftKey: true });
+    expect(audio.playbackRate).toBeCloseTo(1.25, 2);
+    fireEvent.keyUp(vinyl, { key: 'ArrowUp' });
+    expect(audio.playbackRate).toBe(1);
+    expect(audio.preservesPitch).toBe(true);
+    audio.remove();
+  });
+
+  it('restores the transport when the overlay unmounts mid-scratch', () => {
+    const audio = document.createElement('audio');
+    document.body.append(audio);
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    const { container, unmount } = renderNowPlaying();
+    const vinyl = container.querySelector<HTMLElement>('.vinyl');
+    if (!vinyl) throw new Error('vinyl missing');
+
+    fireEvent.keyDown(vinyl, { key: 'ArrowUp' });
+    expect(audio.playbackRate).toBeGreaterThan(1);
+    unmount();
+    expect(audio.playbackRate).toBe(1);
+    expect(audio.preservesPitch).toBe(true);
+    audio.remove();
+  });
+});
+
 describe('NowPlaying modal focus', () => {
 
   it('is a focus-trapped modal: focuses inside, inerts the background, closes on Escape from the volume range and restores the dock trigger', () => {

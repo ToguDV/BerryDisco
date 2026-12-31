@@ -475,10 +475,11 @@
     background-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .search-big:focus-within {
-  border-color: var(--color-accent-berry-500);
+  border-color: var(--color-accent-berry-400);
   background: var(--color-glass-bg-strong);
-  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
-  outline-offset: var(--component-focus-ring-offset);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-lg);
 }
 .search-big > .ic {
   width: var(--size-icon-md);
@@ -492,6 +493,7 @@
   height: 100%;
   min-height: var(--space-6);
   border: 0;
+  border-radius: inherit;
   outline: 0;
   background: transparent;
   font-family: var(--font-display);

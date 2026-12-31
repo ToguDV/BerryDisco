@@ -502,8 +502,7 @@ h1[tabindex='-1']:focus {
   font-size: var(--typography-body-sm-font-size);
   transition:
     border-color var(--motion-duration-fast) var(--motion-easing-standard),
-    background-color var(--motion-duration-fast) var(--motion-easing-standard),
-    box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
+    background-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .field textarea {
   height: auto;
@@ -516,7 +515,9 @@ h1[tabindex='-1']:focus {
 .input:focus {
   border-color: var(--component-input-border-focus);
   background: var(--component-input-bg-focus);
-  box-shadow: 0 0 0 var(--border-width-focus) var(--color-glass-bg);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-sm);
 }
 .field input::placeholder,
 .field textarea::placeholder,
@@ -531,9 +532,11 @@ h1[tabindex='-1']:focus {
   color-scheme: dark;
   padding-right: var(--space-8);
 }
-.field select option {
-  background: var(--color-surface-overlay);
-  color: var(--color-text-primary);
+@supports not (appearance: base-select) {
+  .field select option {
+    background: var(--color-surface-overlay);
+    color: var(--color-text-primary);
+  }
 }
 .field-error {
   display: inline-flex;
@@ -555,18 +558,20 @@ h1[tabindex='-1']:focus {
   color: var(--color-text-secondary);
   transition:
     border-color var(--motion-duration-fast) var(--motion-easing-standard),
-    box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
+    background-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .fake-input:focus-within {
   border-color: var(--color-accent-berry-400);
-  box-shadow: 0 0 0 var(--border-width-focus) var(--color-glass-bg);
-  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
-  outline-offset: var(--component-focus-ring-offset);
+  background: var(--color-surface-overlay);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-sm);
 }
 .fake-input input {
   flex: 1;
   min-width: 0;
   border: 0;
+  border-radius: inherit;
   outline: 0;
   background: transparent;
   color: var(--color-text-primary);
@@ -601,21 +606,114 @@ h1[tabindex='-1']:focus {
   color: var(--color-text-secondary);
   cursor: pointer;
   color-scheme: dark;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing-standard),
+    background-color var(--motion-duration-fast) var(--motion-easing-standard),
+    color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .select:hover {
   border-color: var(--color-glass-stroke-strong);
   color: var(--color-text-primary);
 }
-.select option {
+.select:focus,
+.select:focus-visible {
+  border-color: var(--color-accent-berry-400);
   background: var(--color-surface-overlay);
   color: var(--color-text-primary);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-pill);
+}
+@supports not (appearance: base-select) {
+  .select option {
+    background: var(--color-surface-overlay);
+    color: var(--color-text-primary);
+  }
 }
 .select-chevron {
   position: absolute;
   right: var(--space-2);
   pointer-events: none;
   color: var(--color-text-tertiary);
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
   display: none;
+}
+
+/* Customizable select (Chromium base-select): token-styled chevron and picker popup.
+ * Fallback engines keep the native arrow and the option rules above. */
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    position: relative;
+  }
+  select::picker-icon {
+    content: '';
+    position: absolute;
+    right: var(--space-3);
+    top: 50%;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-style: solid;
+    border-color: var(--color-text-tertiary);
+    border-width: 0 var(--border-width-hairline) var(--border-width-hairline) 0;
+    transform: translateY(-60%) rotate(45deg);
+    pointer-events: none;
+  }
+  select:open::picker-icon {
+    transform: translateY(-30%) rotate(225deg);
+  }
+  .select::picker-icon {
+    display: none;
+  }
+  .select-wrap .select-chevron {
+    display: block;
+  }
+  select::picker(select) {
+    margin: var(--space-1) 0;
+    padding: var(--space-1);
+    border: var(--border-width-hairline) solid var(--color-glass-stroke-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-overlay);
+    color: var(--color-text-primary);
+    box-shadow: var(--shadow-pop);
+    max-height: min(calc(var(--space-20) * 4), 50vh);
+    overflow-y: auto;
+    font-family: var(--font-ui);
+    font-size: var(--typography-body-sm-font-size);
+    line-height: var(--typography-body-sm-line-height);
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--size-control-sm);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-xs);
+    background: var(--color-surface-overlay);
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+  select option:hover,
+  select option:focus-visible {
+    background: var(--color-surface-selected);
+    color: var(--color-text-primary);
+    outline: none;
+  }
+  select option:checked {
+    background: var(--color-surface-selected);
+    color: var(--color-text-primary);
+  }
+  select option::checkmark {
+    color: var(--color-accent-berry-400);
+  }
+  select option:disabled {
+    color: var(--color-text-disabled);
+    cursor: default;
+  }
 }
 
 .search-inline {
@@ -631,11 +729,16 @@ h1[tabindex='-1']:focus {
   font-size: var(--typography-body-sm-font-size);
   min-width: calc(var(--size-icon-xl) * 6.5);
   flex: 0 1 calc(var(--size-icon-xl) * 8);
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing-standard),
+    background-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .search-inline:focus-within {
-  border-color: var(--color-accent-berry-500);
-  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
-  outline-offset: var(--component-focus-ring-offset);
+  border-color: var(--color-accent-berry-400);
+  background: var(--color-surface-overlay);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-pill);
 }
 .search-inline .ic,
 .search-inline .icon {
@@ -648,6 +751,7 @@ h1[tabindex='-1']:focus {
   height: 100%;
   min-height: var(--space-6);
   border: 0;
+  border-radius: inherit;
   outline: 0;
   background: none;
   color: var(--color-text-primary);
@@ -1201,11 +1305,22 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .inline-control select {
   height: var(--size-control-md);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-6) 0 var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--color-glass-bg-soft);
   border: var(--border-width-hairline) solid var(--color-border-control);
   color: var(--color-text-primary);
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing-standard),
+    background-color var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.inline-control select:focus,
+.inline-control select:focus-visible {
+  border-color: var(--component-input-border-focus);
+  background: var(--component-input-bg-focus);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-sm);
 }
 .filter-field {
   display: flex;
@@ -1217,17 +1332,23 @@ input[type='search']::-webkit-search-cancel-button {
   border-radius: var(--radius-pill);
   background: var(--color-glass-bg);
   border: var(--border-width-hairline) solid var(--color-glass-stroke);
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing-standard),
+    background-color var(--motion-duration-fast) var(--motion-easing-standard);
 }
 .filter-field:focus-within {
   border-color: var(--color-accent-berry-400);
-  outline: var(--component-focus-ring-width) solid var(--component-focus-ring-color);
-  outline-offset: var(--component-focus-ring-offset);
+  background: var(--color-surface-overlay);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-pill);
 }
 .filter-field input {
   flex: 1;
   height: 100%;
   min-height: var(--space-6);
   border: 0;
+  border-radius: inherit;
   background: transparent;
   outline: 0;
   color: var(--color-text-primary);
@@ -1298,6 +1419,20 @@ input[type='search']::-webkit-search-cancel-button {
   border: var(--border-width-hairline) solid var(--color-border-control);
   color: var(--color-text-primary);
   font-size: var(--typography-numeric-sm-font-size);
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-easing-standard),
+    background-color var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.rule-editor select {
+  padding-right: var(--space-6);
+}
+.rule-editor select:focus,
+.rule-editor input:focus {
+  border-color: var(--component-input-border-focus);
+  background: var(--component-input-bg-focus);
+  outline: none;
+  box-shadow: none;
+  border-radius: var(--radius-xs);
 }
 
 /* ---------- Toast ---------- */

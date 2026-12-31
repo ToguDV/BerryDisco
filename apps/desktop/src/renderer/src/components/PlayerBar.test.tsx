@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '@berrydisco/contracts';
 import { PlayerBar } from './PlayerBar';
@@ -263,6 +263,38 @@ describe('PlayerBar end-of-queue and interrupted play', () => {
     act(() => usePlayer.getState().restoreQueue(snapshot));
     expect(audio.getAttribute('src')).toBeTruthy();
     expect(audio.dataset.trackId).toBe('a');
+  });
+
+  it('draws the dock seek as a waveform and mutes the stream while scrubbing until release', () => {
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    usePlayer.getState().playQueue(queue, 0, 'ctx');
+    const { container } = render(<PlayerBar />);
+    const audio = container.querySelector('audio');
+    if (!audio) throw new Error('audio element missing');
+    expect(container.querySelectorAll('.dock-wave i').length).toBeGreaterThan(0);
+
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    fireEvent.pointerDown(seek, { pointerId: 1, pointerType: 'mouse', button: 0, clientY: 10 });
+    fireEvent.change(seek, { target: { value: '60000' } });
+    expect(audio.muted).toBe(true);
+    expect(audio.currentTime).toBe(0);
+    expect(usePlayer.getState().currentMs).toBe(60_000);
+
+    fireEvent.pointerUp(seek, { pointerId: 1, pointerType: 'mouse', clientY: 10 });
+    expect(audio.muted).toBe(false);
+    expect(audio.currentTime).toBe(60);
+  });
+
+  it('applies keyboard seeks immediately without muting', () => {
+    media.baseUrl = 'http://127.0.0.1:4321/secret';
+    usePlayer.getState().playQueue(queue, 0, 'ctx');
+    const { container } = render(<PlayerBar />);
+    const audio = container.querySelector('audio');
+    if (!audio) throw new Error('audio element missing');
+    const seek = screen.getByRole('slider', { name: 'Seek' });
+    fireEvent.change(seek, { target: { value: '30000' } });
+    expect(audio.muted).toBe(false);
+    expect(audio.currentTime).toBe(30);
   });
 
   it('still surfaces a real play failure as playback_failed', async () => {
