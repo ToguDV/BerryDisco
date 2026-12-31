@@ -8,6 +8,48 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+### Added
+
+- **Opt-in Soulseek acquisition through a slskd companion (ADR-0031, amending ADR-0003 and
+  ADR-0025).** `SOULSEEK_ENABLED=true` (default false, requiring `SOULSEEK_BASE_URL` and a
+  16–255 character `SOULSEEK_API_KEY`) advertises the `soulseek` capability and
+  `features.soulseek`, registers the `soulseek.download` queue and starts a two-second worker
+  sweep; with the flag off every `/soulseek/*` route answers 404 `not_found` with
+  `details.reason: soulseek_disabled` before spending quota. New additive contract operations
+  `POST /soulseek/searches`, `GET /soulseek/searches/{searchId}`, `GET/POST /soulseek/downloads`,
+  `GET /soulseek/downloads/{downloadId}` and
+  `POST /soulseek/downloads/{downloadId}/confirm|cancel|retry` (tag `Soulseek`), Zod request
+  schemas in `packages/contracts`, and migration `0013_soulseek_downloads.sql` (`soulseek_downloads`
+  durable record; schema snapshot regenerated). New workspace package `@berrydisco/soulseek` holds
+  the slskd REST client (API key header, no redirects, 15 s timeout, 8 MiB cap, safe error
+  messages), defensive search normalisation (extension allow-list, `MAX_UPLOAD_MB` cap, sanitised
+  display names, deterministic id/order, 200-result cap) and the shared download repository.
+  Completed downloads are staged under `data/soulseek/staged/<downloadId>` and validated with the
+  existing worker pipeline (`detectAudio`, `preflightTrackLimits`, `ensureImportableAudio` with
+  FLAC repair, size check, sha256 dedupe); valid files become a synthetic upload + `import.upload`
+  job, so indexing, cover extraction, enrichment and analysis are unchanged. A lossless file whose
+  spectrum suggests a lossy source (`apps/worker/src/lossy-detector.ts`, advisory heuristic) is
+  held in `awaiting_confirmation` with a warning; `confirm` imports it, `cancel` discards it, and
+  unanswered records expire after 48 h. Failures leave no track and surface stable error codes on
+  the record; an existing digest succeeds with `alreadyInLibrary: true` and the existing track.
+  Rate limits: 30/min search and 60/min download create per account, ten active downloads per
+  account, existing free-space check. Deployment: opt-in `slskd` compose profile (pinned
+  `slskd/slskd:0.26.2`, no published ports, no shares, non-root/read-only/no-new-privileges,
+  internal network, disposable `data/soulseek` tree excluded from backups, `SLSKD_SLSK_USERNAME`
+  and `SLSKD_SLSK_PASSWORD` for the account, shared `SOULSEEK_API_KEY`) and documented external
+  slskd support. Desktop: capability-gated Downloads page (`/downloads`, nav under Acquire) with
+  async search polling, result table, durable queue with progress, suspected-lossy confirmation,
+  cancel and retry, plus a desktop test suite. Covered by `packages/soulseek/src/{client,normalize}.test.ts`,
+  `packages/config/src/config.test.ts`, `apps/worker/src/lossy-detector.test.ts`,
+  `apps/api/test/integration/soulseek.test.ts`, `apps/worker/test/integration/soulseek.test.ts`,
+  `apps/api/test/security/{rate-limits,deploy-artifacts}.test.ts`,
+  `apps/desktop/src/renderer/src/{pages/DownloadsPage,lib/soulseek,lib/capabilities}.test.tsx?`.
+  Two defects a live slskd run exposed are fixed in the same change: the client sends
+  `searchTimeout` in milliseconds (slskd 0.26.2 forwards it to Soulseek.NET as-is, so the 15
+  expired every search in ~17 ms) and an enqueue `409 duplicate` is accepted instead of failing
+  the record before the companion's transfer rows are visible. Live Soulseek network
+  verification beyond that dev-host run remains an owner-only step.
+
 ### Changed
 
 - **Afterglow visual language v2.0.0 (ADR-0030).** Accepted

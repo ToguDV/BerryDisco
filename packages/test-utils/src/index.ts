@@ -70,6 +70,8 @@ export async function makeTestConfig(overrides: Partial<AppConfig> = {}): Promis
     isProduction: false,
     enableEnrichment: true,
     enrichmentContact: DEFAULT_ENRICHMENT_CONTACT,
+    soulseekEnabled: false,
+    soulseekDownloadsDir: join(dataDir, 'soulseek', 'downloads'),
     ...overrides,
   };
   // Mirror `effectiveAllowedCodecs()` in packages/config: a test that turns the cache on also
@@ -94,6 +96,7 @@ export async function openTestDatabase(url = TEST_DATABASE_URL): Promise<Sql> {
 }
 
 const MUTABLE_TABLES = [
+  'soulseek_downloads',
   'metadata_enrichment_attempts',
   'metadata_enrichments',
   'playlist_items',

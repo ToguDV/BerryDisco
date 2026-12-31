@@ -4,6 +4,7 @@ import { copyFile, mkdir, open, readdir, rename, rm, stat, unlink } from 'node:f
 import { dirname, join, relative, sep } from 'node:path';
 import type { AppConfig } from '@berrydisco/config';
 import type { JobEnvelope, QueueName, Sql, Tx } from '@berrydisco/db';
+import type { SoulseekClient } from '@berrydisco/soulseek';
 import { findTrackIdByContentHash, uuidv7 } from '@berrydisco/db';
 import type { ImportWarning, LogEvent } from '@berrydisco/contracts';
 import {
@@ -37,6 +38,8 @@ export interface WorkerContext {
   derivedRoot: string;
   inboxRoot: string;
   logger: WorkerLogger;
+  /** slskd client when SOULSEEK_ENABLED is true, unless a test injected a fake (ADR-0031). */
+  soulseek?: SoulseekClient;
   /**
    * Enqueue a follow-up job (`media.derivative` after an import or scan). Optional so a unit test
    * or a CLI path can construct a context without a pg-boss instance; the worker wires it to

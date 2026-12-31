@@ -5,6 +5,10 @@
 - **Area:** Media
 - **Affects:** `docs/api/openapi.yaml`, `docs/api/API.md`, `packages/contracts`, `apps/worker`,
   `apps/api`, `apps/desktop`
+- **Amended by:** [0031](0031-soulseek-acquisition.md) (2026-12-31) — Soulseek downloads reuse
+  this validation and FLAC repair before a file enters `import.upload`, with one advisory
+  suspected-lossy spectral check that holds a download for user confirmation; upload validation
+  is unchanged.
 
 ## Context
 

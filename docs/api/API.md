@@ -502,6 +502,9 @@ Call `GET /server/info` after login and cache it for the session. Gate behaviour
 `collections.smart`; `search`, `library.organise`, `stats.detail`, `playback.resume` and
 `recommendations` are served by current servers, and a server implementing the batch replay also
 advertises `playlists.mutations.replay` (§8.4); `transcode.cache` is M4 and opt-in.
+`soulseek` is advertised only while `SOULSEEK_ENABLED=true` (opt-in, off by default, ADR-0031)
+and `features.soulseek` mirrors it; with the flag off every `/soulseek/*` route answers 404
+`not_found` with `details.reason: soulseek_disabled` before spending quota.
 `enrichment.musicbrainz` is advertised while the server runs with `ENABLE_ENRICHMENT` enabled (the
 ADR-0026 default; the worker backfills automatically per ADR-0027); `ENRICHMENT_CONTACT` defaults
 to the project URL when empty and an explicit contact must be a non-placeholder, single-line
@@ -539,12 +542,14 @@ the others are off.
 | `transcode.cache` | ALAC/APE/WMA/DSD are accepted and streamed through the derivative cache; `features.transcodeCache` is true and `limits.allowedCodecs` lists `wma`, `ape`, `dsf` (ADR-0021). Absent on a server with the cache off. |
 | `enrichment.musicbrainz` | External metadata enrichment from MusicBrainz with the Deezer + Wikipedia/Wikidata fallback (ADR-0024, ADR-0028, ADR-0029; enabled by default per ADR-0026, automatic background backfill per ADR-0027): `ENABLE_ENRICHMENT` on by default, `ENABLE_ENRICHMENT=false` disables every provider; the worker fills `metadata_enrichments` automatically and the three POST routes are manual refresh; result returned on detail reads; endpoints answer 404 `not_found` when disabled. |
 | `recommendations` | `GET /recommendations/radio`, `/forgotten` and `/discovery`; every row carries a `reason` (see §15). |
+| `soulseek` | Opt-in Soulseek acquisition through an operator-run slskd companion (ADR-0031): async search, durable downloads, validation through the import pipeline, advisory suspected-lossy confirmation. Advertised only when `SOULSEEK_ENABLED=true`; absent otherwise (see §16). |
 `features` duplicates the coarse decisions as booleans (`uploadResume`, `dedupeBySha256`,
 `rangeStreaming`, `transcodeCache`, `smartCollections`, `playbackEvents`, `search`, `statsDetail`,
-`multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`) so a UI can hide a screen
+`multiDeviceResume`, `externalEnrichment`, `recommendations`, `totp`, `soulseek`) so a UI can hide a screen
 without parsing strings. `features.externalEnrichment` is true only when `ENABLE_ENRICHMENT` is
 on (the default) and the `enrichment.musicbrainz` capability is advertised; it is `false` with
-`ENABLE_ENRICHMENT=false`. Ignore unknown capabilities and feature keys.
+`ENABLE_ENRICHMENT=false`. `features.soulseek` is true only when `SOULSEEK_ENABLED=true` and the
+`soulseek` capability is advertised. Ignore unknown capabilities and feature keys.
 
 The `stats.detail` rankings aggregate `play_events` at read time over an optional `[from, to)`
 window on event starts, ranked by `playCount` (default), `lastPlayedAt` or `totalMsPlayed`
@@ -625,6 +630,14 @@ on `version`. `GET /search` carries `x-berry-milestone: M3` and is served by thi
 | Recommendations | [`getForgottenFavourites`](./openapi.yaml) | `GET /recommendations/forgotten` | Bearer | Played at least once, untouched for 30 days, most-played first. |
 | Recommendations | [`getDiscoveryMix`](./openapi.yaml) | `GET /recommendations/discovery` | Bearer | Never-played tracks near the genres and album artists you play most. |
 | Search | [`searchLibrary`](./openapi.yaml) | `GET /search` | Bearer | Ranked full-text search over tracks, albums and artists; one cursor per group. |
+| Soulseek | [`startSoulseekSearch`](./openapi.yaml) | `POST /soulseek/searches` | Bearer | Start an asynchronous Soulseek search through the slskd companion; 202 (§16). |
+| Soulseek | [`getSoulseekSearch`](./openapi.yaml) | `GET /soulseek/searches/{searchId}` | Bearer | Poll search state and normalised results (§16). |
+| Soulseek | [`listSoulseekDownloads`](./openapi.yaml) | `GET /soulseek/downloads` | Bearer | Recent download records, newest first (§16). |
+| Soulseek | [`createSoulseekDownload`](./openapi.yaml) | `POST /soulseek/downloads` | Bearer | Queue one search result for download and validated import; 202 (§16). |
+| Soulseek | [`getSoulseekDownload`](./openapi.yaml) | `GET /soulseek/downloads/{downloadId}` | Bearer | One download record by id. |
+| Soulseek | [`confirmSoulseekDownload`](./openapi.yaml) | `POST /soulseek/downloads/{downloadId}/confirm` | Bearer | Add a suspected-lossy download to the library anyway; 202. |
+| Soulseek | [`cancelSoulseekDownload`](./openapi.yaml) | `POST /soulseek/downloads/{downloadId}/cancel` | Bearer | Cancel an active download or discard an awaiting-confirmation one. |
+| Soulseek | [`retrySoulseekDownload`](./openapi.yaml) | `POST /soulseek/downloads/{downloadId}/retry` | Bearer | Retry a failed or cancelled download; 202. |
 ## 11. Rate limits
 
 Limits apply per account, IP or session as noted. 429 responses carry `Retry-After` in seconds;
@@ -651,6 +664,8 @@ Limits apply per account, IP or session as noted. 429 responses carry `Retry-Aft
 | `GET /library/organise/plan` | 30 | 1 min | account |
 | `POST /library/organise/apply` | 6 | 1 min | account |
 | `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich`, `POST /tracks/{trackId}/enrich` | 10 | 1 min | account |
+| `POST /soulseek/searches` | 30 | 1 min | account |
+| `POST /soulseek/downloads` | 60 | 1 min | account |
 
 The two `POST /auth/login` rows are separate mechanisms: a burst bucket before the password is
 verified, and the failed-attempt lockout in Postgres ([SECURITY §5.3](../SECURITY.md)). `GET /metrics`
@@ -768,3 +783,65 @@ library Forgotten favourites and Discovery answer `200` with `{items: []}`; radi
 instead, because its seed id is required input and a library with no tracks contains none. A seed
 id the library does not contain answers `404 not_found`; an unknown `seedType` or missing `seedId`
 answers `400 invalid_request`.
+
+## 16. Soulseek acquisition (opt-in, ADR-0031)
+
+This surface is off by default (`SOULSEEK_ENABLED=false`): `/server/info` omits the `soulseek`
+capability and `features.soulseek` is false, every `/soulseek/*` operation answers 404
+`not_found` with `details.reason: soulseek_disabled` before spending its rate-limit bucket, and
+the worker runs no Soulseek queue or sweep. When enabled, the server talks to an operator-run
+slskd companion (`SOULSEEK_BASE_URL`, `SOULSEEK_API_KEY`); an unreachable companion answers 503
+`service_unavailable` with `details.reason: soulseek_unavailable`. The desktop never calls slskd
+directly and gates the Downloads page on both the capability and the feature flag.
+
+**Search is asynchronous.** `POST /soulseek/searches` with `{query}` (1–200 characters, trimmed)
+returns 202 with `{searchId, query, state: "running", results: [], truncated}` and `Retry-After: 1`.
+Poll `GET /soulseek/searches/{searchId}`; `state` becomes `"complete"` when the network search
+times out (about 15 seconds of quiet) and `results` grows while running. Each result is one
+downloadable audio file filtered to `limits.allowedCodecs` and `limits.maxUploadBytes`,
+de-duplicated on `(username, remote filename, size)` and deterministically ordered (free upload
+slot first, lossless before lossy, higher bitrate, shorter queue, larger file, then username and
+file name), capped at 200; `truncated` says whether matches were filtered out or cut by the cap.
+`id` is a deterministic 32-hex hash of `(username, remote filename, size)`; `filename` is the
+sanitised base name and `folder` the sanitised remote directory. Remote paths are never returned
+for use as a path and never trusted by the server. A search id the companion does not know
+answers 404 `not_found`.
+
+**Download is a durable server record.** `POST /soulseek/downloads` with `{searchId, resultId}`
+re-resolves `resultId` against the companion's stored search (a client cannot supply a remote
+path or size), checks free space (409 `conflict` with `details.reason: insufficient_storage`) and
+the ten-active-download cap (429 `rate_limited` with `details.reason: too_many_active_downloads`
+and `Retry-After: 30`), and creates a record. If an active record already exists for that result,
+the same record is returned with 202. Download records are read from `GET /soulseek/downloads`
+(newest first, `limit` 1–200, default 50) and `GET /soulseek/downloads/{downloadId}`; poll while
+any record is in an active state (`queued`, `downloading`, `validating`,
+`awaiting_confirmation`, `importing`).
+
+A record moves through those states to `succeeded`, `failed` or `cancelled`:
+
+- `queued` → `downloading`: the worker asks slskd to download the file; `bytesTransferred` and
+  `progress` update while the peer queues or transfers it.
+- `validating`: the completed file is moved into server staging and checked for the peer-reported
+  size, allowed container/codec by magic bytes, duration/sample-rate/channel limits, full ffmpeg
+  decode (with the same silent FLAC repair as an upload) and sha256 duplicate detection. A
+  failure ends `failed` with a stable `error.code` (`download_failed`, `size_mismatch`,
+  `unsupported_codec`, `file_damaged`, `track_too_long`, `sample_rate_too_high`,
+  `channels_unsupported`, `import_failed`, `confirmation_expired`, `internal_error`), a message,
+  and no track or library file.
+- `awaiting_confirmation`: a lossless file that passed validation but whose spectrum suggests a
+  lossy source. `warnings` carries `{code: "suspected_lossy_source", message, detectedCutoffHz}`;
+  nothing is indexed yet. `POST /soulseek/downloads/{downloadId}/confirm` (202) continues to
+  `importing`; `cancel` discards it; an unanswered record expires after 48 hours with
+  `confirmation_expired`.
+- `importing`: the file became a synthetic upload and `import.upload` job (the existing pipeline,
+  including dedupe, indexing, metadata and enrichment); `progress` mirrors the import job. On
+  success the record is `succeeded` with `trackId` and `alreadyInLibrary` true when the digest
+  already existed (the existing track is returned and no second file is written).
+- `POST /soulseek/downloads/{downloadId}/cancel` (200) cancels a queued/downloading/validating/
+  awaiting-confirmation record, asks slskd to cancel its transfer and removes staged bytes; an
+  already cancelled record is returned unchanged; `importing`, `succeeded` and `failed` answer 409
+  `conflict`. `POST /soulseek/downloads/{downloadId}/retry` (202) resets a `failed` or `cancelled`
+  record to `queued`; any other state answers 409.
+
+Rate limits: `POST /soulseek/searches` 30/min per account and `POST /soulseek/downloads` 60/min
+per account; the remaining Soulseek reads and actions share the authenticated 600/min read window.

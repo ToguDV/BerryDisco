@@ -25,12 +25,14 @@ C4Context
   Person(owner, "Owner", "Single user. Runs the server, owns the files.")
   System(berry, "BerryDisco", "Docker-deployed music server: library, streaming, metadata, stats")
   System_Ext(discogs, "MusicBrainz / Deezer / Wikipedia / Wikimedia", "Automatic background metadata, cover and artist photo lookup with fallback, cached locally (ADR-0024/0026/0027/0028/0029)")
+  System_Ext(slskd, "slskd companion (opt-in)", "Operator-run Soulseek client with a REST API, bundled profile or external (ADR-0031)")
   System_Ext(proxy, "Reverse proxy", "Caddy/Traefik — TLS termination")
 
   Rel(owner, proxy, "HTTPS")
   Rel(proxy, berry, "HTTP :8080", "loopback network")
   Rel(owner, berry, "Uses via the Electron desktop client")
   Rel(berry, discogs, "Looks up artists, albums and tracks; fetches artist summaries and thumbnails", "HTTPS, guarded, 1 req/s")
+  Rel(berry, slskd, "Searches and requests downloads while SOULSEEK_ENABLED=true", "HTTP, internal network, API key")
 ```
 
 Scope note: the client is *also* BerryDisco, but it is a stateless consumer of the HTTP
@@ -68,7 +70,8 @@ C4Container
     Container(api, "api", "Node 22 · Fastify 5", "HTTP: auth, library, upload, stream")
     Container(worker, "worker", "Node 22 · pg-boss", "Metadata parse, artwork, transcode, scans")
     ContainerDb(db, "postgres", "PostgreSQL 16", "Index, jobs, sessions, play events")
-    ContainerDb(files, "data volume", "ext4/btrfs bind mount", "library/ originals, derived/ cache, inbox/ staging")
+    ContainerDb(files, "data volume", "ext4/btrfs bind mount", "library/ originals, derived/ cache, inbox/ staging, soulseek/ companion staging")
+    Container(slskd, "slskd (opt-in)", "Soulseek daemon", "Soulseek network search and downloads; no shares (ADR-0031)")
   }
 
   Container(desktop, "desktop", "Electron 3x · React 19", "Library browser, uploader, player")
@@ -80,7 +83,9 @@ C4Container
   Rel(api, db, "SQL (postgres.js)")
   Rel(api, files, "read original · write inbox")
   Rel(worker, db, "SQL + pg-boss")
-  Rel(worker, files, "move inbox→library · write derived")
+  Rel(worker, files, "move inbox→library · write derived · stage soulseek downloads")
+  Rel(api, slskd, "search · enqueue download · cancel", "HTTP REST, opt-in")
+  Rel(worker, slskd, "enqueue · poll transfers · cancel", "HTTP REST, opt-in")
 ```
 
 Two Node processes from **one codebase** (`apps/api`, `apps/worker` sharing `packages/*`):
@@ -110,6 +115,8 @@ berrydisco/
 │   ├── auth/                Argon2id hashing, password policy, single-user bootstrap
 │   ├── fs/                  path policy, sanitisation, container detection, hashing
 │   ├── config/              Zod-validated environment, shared presets
+│   ├── enrichment/          guarded metadata clients, mappers, cache helpers (ADR-0024…0029)
+│   ├── soulseek/            slskd REST client, search normalisation, download repository (ADR-0031)
 │   ├── redact/              log redaction shared by the API serializers and the desktop drift guard
 │   └── test-utils/          test database, fixtures, auth helpers
 ├── design/                  DESIGN.md, DESIGN_SYSTEM.md, tokens.json, mockup.html, redesign-v2.html
@@ -133,9 +140,11 @@ stated here and enforced nowhere — `packages/test-utils` imported `apps/api/sr
 four milestones.
 
 ```
-apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens, packages/redact
+apps/*  →  packages/auth, packages/contracts, packages/db, packages/fs, packages/config, packages/design-tokens, packages/redact, packages/enrichment, packages/soulseek
 packages/auth → packages/db, packages/config   (password policy and the bootstrap row)
 packages/db → packages/contracts      (shared enums, error codes)
+packages/enrichment → packages/contracts, packages/db
+packages/soulseek → packages/contracts, packages/db
 packages/redact → (no workspace dependency: pure string helpers)
 packages/*  →  packages/config, packages/test-utils
 ```
@@ -151,7 +160,7 @@ packages/*  →  packages/config, packages/test-utils
 apps/api/src
 ├── routes/          auth · server · tracks · albums · artists · genres · playlists
 │                    collections · uploads · imports · stream · stats · search
-│                    metrics · playback · recommendations · organise
+│                    metrics · playback · recommendations · organise · soulseek
 ├── domain/          pure logic: metadata normalisation, classification rules, path policy
 ├── repositories/    SQL queries (postgres.js), one file per aggregate
 └── lib/             config (zod-validated env), logging (pino), ranges, etags, auth, rate limit
@@ -269,6 +278,7 @@ in parallel, the others deliberately do not:
 | `media.derivative` | 1 | 1 | one derivative encode at a time beside up to four import validations/repairs; each ffmpeg process is capped by `MEDIA_THREADS`. Created and worked only when `TRANSCODE_ENABLED` is on |
 | `features.analyze` | 1 | 1 | CPU-bound WASM/decode work: one track at a time whatever the import concurrency is; jobs travel below priority 0 (priority -1) |
 | `enrichment.fetch` | 1 | 1 | background metadata lookup with MusicBrainz → Deezer/Wikipedia fallback (ADR-0027, ADR-0029): one entity at a time behind the guarded 1 req/s client; sent at priority -1; created and worked only while `ENABLE_ENRICHMENT` is on |
+| `soulseek.download` | 1 | 1 | one download-record kick: enqueue at slskd, poll transfer state, validate the completed bytes and stage the synthetic import; the two-second worker sweep advances every active record and recovers lost kicks; created and worked only while `SOULSEEK_ENABLED` is on (ADR-0031) |
 
 `import.upload` is registered with pg-boss `perJobResults: true`, so the handler resolves one
 `JobResult` per job and each job's completion, retry and failure is settled on its own. A job that
@@ -370,6 +380,37 @@ overlap a worker lookup (≤2 req/s combined in the worst case). This is an acce
 of the supported single-API/single-worker compose topology; a multi-process deployment needs a
 coordinated limiter first (ADR-0027 revisit condition).
 
+### 5.6 Soulseek acquisition (opt-in)
+
+`SOULSEEK_ENABLED=true` plus `SOULSEEK_BASE_URL` and `SOULSEEK_API_KEY` turns on acquisition
+through an operator-run slskd companion (ADR-0031), bundled as the `soulseek` compose profile or
+external. `slskd` shares nothing, publishes no ports, and its config/transfer SQLite file under
+`data/soulseek/slskd` is a disposable cache; all product state is `soulseek_downloads` in
+Postgres. While the flag is off the capability is absent, every `/soulseek/*` route answers 404
+`not_found` (`details.reason: soulseek_disabled`) before spending quota, and the queue/sweep is
+not created.
+
+The API proxies search to slskd asynchronously: `POST /soulseek/searches` starts a search with a
+server-chosen UUID, `GET /soulseek/searches/{id}` polls it and normalises results (allow-listed
+extensions, `MAX_UPLOAD_MB` cap, sanitised display names, deterministic id and order, 200-result
+cap). `POST /soulseek/downloads` takes `(searchId, resultId)`, resolves the remote path again
+from slskd's stored search, enforces the free-space and ten-active-download bounds, and writes a
+durable record. The worker's `soulseek.download` handler and two-second sweep move it through
+`queued → downloading → validating → [awaiting_confirmation] → importing → succeeded` (or
+`failed`/`cancelled`). Completed bytes are moved out of slskd's downloads directory into
+`data/soulseek/staged/<downloadId>`, checked for size, `detectAudio` magic/extension,
+`preflightTrackLimits`, `ensureImportableAudio` (full decode and FLAC repair, ADR-0025), and an
+advisory suspected-lossy spectral check for lossless containers. A suspected file is held in
+`awaiting_confirmation` with a warning and confirmed (`importing`) or discarded by the owner; the
+check never rejects on its own. A validated, non-flagged file becomes a synthetic `uploads` row
+with one `0.part` chunk plus an `import.upload` job, so dedupe, indexing, cover extraction,
+enrichment and analysis are the existing pipeline; an existing digest succeeds with
+`alreadyInLibrary: true`. Validation failures leave no track and surface the stable code and
+message on the download record; staged bytes and failed records are cleaned on failure, cancel
+and the 48 h confirmation expiry. The desktop adds a capability-gated Downloads page
+(`soulseek` + `features.soulseek`) for search, download, progress, confirmation, cancel and
+retry.
+
 ---
 
 ## 6. Data model
@@ -412,6 +453,7 @@ erDiagram
   tracks ||--o{ playlist_items : listed_in
   playlists ||--o{ playlist_items : contains
   uploads ||--o| tracks : "produces"
+  tracks ||--o{ soulseek_downloads : "indexed from"
 
   users { uuid id PK
           text email UK
@@ -490,6 +532,37 @@ erDiagram
                    double[] embedding "512 dims"
                    text source
                    int attempts }
+  soulseek_downloads { uuid id PK
+                       text status
+                       int progress
+                       uuid search_id
+                       text result_id
+                       text username
+                       text remote_filename
+                       text display_filename
+                       text folder
+                       text extension
+                       bigint size_bytes
+                       bigint bytes_transferred
+                       int bitrate_kbps
+                       int duration_ms
+                       int sample_rate_hz
+                       int bit_depth
+                       bool lossless
+                       uuid batch_id
+                       uuid transfer_id
+                       uuid upload_id
+                       uuid import_id
+                       uuid track_id FK
+                       int attempts
+                       bool already_in_library
+                       jsonb warnings
+                       text error_code
+                       text error_message
+                       timestamptz confirmed_at
+                       timestamptz created_at
+                       timestamptz updated_at
+                       timestamptz finished_at }
   uploads { uuid id PK
             text status
             text original_filename
@@ -665,6 +738,14 @@ Non-obvious choices:
   besides the worker that writes it is track-seeded radio (§6, ADR-0012 signal 1), which orders
   `similar_to` by cosine similarity over it within the metadata candidate set.
 
+- **`soulseek_downloads` is durable acquisition state, separate from `uploads`.** One row per
+  requested search result: the resolved remote identity and metadata, the slskd batch/transfer
+  ids, bytes/progress, advisory `warnings` JSONB, the synthetic `upload_id`/`import_id` once
+  handed to the import pipeline, `track_id` once indexed, `already_in_library`, terminal
+  `error_code`/`error_message`, and timestamps including `finished_at`. It is not a library
+  table: deleting a track nulls `track_id` (`ON DELETE SET NULL`), and no table in the library
+  depends on it. `slskd`'s SQLite state is a disposable cache (ADR-0003 amendment, ADR-0031).
+
 Deferred but designed for: `lyrics`. Adding it is an additive migration.
 
 ---
@@ -688,6 +769,7 @@ errors, pagination and versioning: [`docs/api/API.md`](api/API.md).
 | Playback | `POST /playback/events`, `GET /server/playback` |
 | Recommendations | `GET /recommendations/radio`, `GET /recommendations/forgotten`, `GET /recommendations/discovery` — deterministic rows derived from the index and play history, each with a `reason` (M4) |
 | Search | `GET /search` — ranked `tsvector` + `pg_trgm`, grouped, one cursor per group |
+| Soulseek (opt-in) | `POST /soulseek/searches`, `GET /soulseek/searches/{searchId}`, `GET/POST /soulseek/downloads`, `GET /soulseek/downloads/{downloadId}`, `POST /soulseek/downloads/{downloadId}/confirm|cancel|retry` — capability `soulseek`, absent while `SOULSEEK_ENABLED=false` (ADR-0031) |
 
 The three enrich endpoints are the manual refresh on the automatic background enrichment system
 (ADR-0024, ADR-0026, ADR-0027): they answer 404 `not_found` (`details.reason: enrichment_disabled`)
@@ -733,7 +815,7 @@ Classes the renderer may never see use `contextIsolation: true`, `sandbox: true`
 Rationale for putting uploads in main: a 2 GB upload must survive a renderer reload, and the
 renderer should not own a filesystem handle. ([ADR-0007](adr/0007-client-state-and-offline.md))
 
-**Search, stats, organise and enrichment (M3, desktop).** Three capability-gated surfaces ship in
+**Search, stats, organise, enrichment and Soulseek (M3/post-M4, desktop).** Capability-gated surfaces ship in
 the renderer: Search (`GET /search`, capability `search`), Stats (`GET /server/stats/tracks|albums|artists`,
 capability `stats.detail` and `features.statsDetail`) and Organise library (`GET /library/organise/plan` always first,
 `POST /library/organise/apply` only behind a typed `ORGANISE` confirmation, capability
@@ -832,8 +914,8 @@ and `playback.resume` capabilities/features in `/server/info`.
 
 | Concern | Approach |
 | --- | --- |
-| **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. |
-| **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot). |
+| **Config** | Env vars validated by Zod at boot; process exits with a readable diff on invalid config. `POSTGRES_PASSWORD` and `JWT_SECRET` are mandatory — no insecure defaults, ever. Soulseek acquisition is off by default (`SOULSEEK_ENABLED=false`); enabled, it requires `SOULSEEK_BASE_URL` and a non-placeholder `SOULSEEK_API_KEY` (ADR-0031). |
+| **Persistence** | Postgres is the index; the filesystem is the payload. `data/library` is authoritative for audio, `data/derived` is disposable cache, `data/inbox` is transient (evaluated for GC at boot), and `data/soulseek` (companion config, completed/incomplete transfers and staging) is disposable acquisition state excluded from backups (ADR-0031). |
 | **Migrations** | Hand-written SQL in `packages/db/migrations/NNNN_lower_snake_case.sql`, the only schema source; the API applies pending files at boot behind `pg_advisory_xact_lock`, and `pnpm schema:snapshot` keeps `packages/db/src/schema-snapshot.json` current. The worker refuses to start if the schema is behind its binary or ahead of it (`assertSchemaCurrent`). Three migrations share the `0006_` prefix (`0006_playback_position.sql`, `0006_search_tuning.sql`, `0006_track_features.sql`) because `schema_migrations` keys rows by filename: renumbering them would re-run an already-applied migration under a new name. |
 | **Jobs** | pg-boss on the same Postgres. Queues: `import.upload`, `import.scan`, `tags.write`, `library.gc`, `library.organise`, `features.analyze`, `media.derivative` when the transcode cache is enabled, and `enrichment.fetch` when metadata enrichment is enabled. Retries: 3 with exponential backoff, failed jobs retained for inspection. `import.upload` claims a batch of `WORKER_CONCURRENCY` jobs and runs them concurrently, settled per job, so one bad file never retries its siblings; the other queues stay at one job in flight (§5.4). `tags.write` is a job, not a request path, so a tag edit never waits for disk I/O ([ADR-0015](adr/0015-tag-writeback.md)). `media.derivative` is a job for the same reason: a play never waits for ffmpeg ([ADR-0021](adr/0021-transcode-cache.md)). `enrichment.fetch` runs the automatic background MusicBrainz backfill ([ADR-0027](adr/0027-automatic-enrichment.md)). |
 | **Observability** | pino JSON logs with `requestId`/`jobId`, `/health` (liveness) and `/health/ready` (DB + jobs + writable data dir). Optional Prometheus `/metrics` behind `METRICS_ENABLED` and a mandatory `METRICS_TOKEN`; the route is not registered while the flag is off. Crash reporting is opt-in and off by default. ([ADR-0011](adr/0011-observability-and-backups.md)) |
@@ -873,7 +955,7 @@ and `playback.resume` capabilities/features in `/server/info`.
 | --- | --- | --- |
 | [0001](adr/0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain (one pnpm install and one lockfile; no task runner) | Accepted (amended by 0018 and 0023) |
 | [0002](adr/0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify over Go/Nest | Accepted |
-| [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted |
+| [0003](adr/0003-postgres-only-state.md) | Postgres as the only stateful service; pg-boss instead of Redis | Accepted (amended by 0031) |
 | [0004](adr/0004-single-user-auth.md) | Single-user auth: Argon2id + access JWT + rotating refresh tokens | Accepted |
 | [0005](adr/0005-audio-storage-and-streaming.md) | Storage layout and Range-based streaming; transcode as cache | Accepted (amended by 0021) |
 | [0006](adr/0006-metadata-and-classification.md) | Metadata extraction and three-tier classification | Accepted (amended by 0024, 0026, 0027 and 0028) |
@@ -895,11 +977,12 @@ and `playback.resume` capabilities/features in `/server/info`.
 | [0022](adr/0022-desktop-auto-update.md) | Desktop auto-update through electron-updater: launch + 6 h checks, `-rc.` prerelease gate, unsigned-build dialog before install | Accepted |
 | [0023](adr/0023-desktop-only-client.md) | Desktop-only client: the Android client, its jobs and its release asset are removed | Accepted |
 | [0024](adr/0024-metadata-enrichment.md) | External metadata enrichment with MusicBrainz: cached in `metadata_enrichments` | Accepted (amended by 0026, 0027, 0028 and 0029) |
-| [0025](adr/0025-import-integrity-repair.md) | Import integrity checks with hardened ffmpeg validation and silent FLAC repair | Accepted |
+| [0025](adr/0025-import-integrity-repair.md) | Import integrity checks with hardened ffmpeg validation and silent FLAC repair | Accepted (amended by 0031) |
 | [0026](adr/0026-enrichment-default-on.md) | Metadata enrichment enabled by default with the project contact fallback | Accepted (amended by 0027) |
 | [0027](adr/0027-automatic-enrichment.md) | Automatic background metadata enrichment | Accepted (amended by 0028 and 0029) |
 | [0028](adr/0028-artist-metadata-and-photos.md) | Artist biographies, photos and open artist metadata | Accepted (amended by 0029) |
 | [0029](adr/0029-fallback-enrichment-providers.md) | Fallback enrichment providers: Deezer and Wikipedia | Accepted |
 | [0030](adr/0030-afterglow-visual-language.md) | Afterglow visual language: deep ink, ambient colour, token glass/gradient/glow and purposeful motion | Accepted |
+| [0031](adr/0031-soulseek-acquisition.md) | Soulseek acquisition through an opt-in slskd companion (shared validation, advisory suspected-lossy confirmation) | Accepted |
 
 Template and conventions: [`docs/adr/README.md`](adr/README.md).

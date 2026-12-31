@@ -4,6 +4,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import {
   ChartNoAxesColumn,
   Disc2,
+  Download,
   FolderOpen,
   House,
   ListChecks,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { Collection, ServerStats } from '@berrydisco/contracts';
 import { get, queryString, type Page } from '../lib/api';
-import { canOrganiseLibrary, canSearch, canViewStats } from '../lib/capabilities';
+import { canOrganiseLibrary, canSearch, canUseSoulseek, canViewStats } from '../lib/capabilities';
 import { formatCount } from '../lib/format';
 import { hasRecommendations } from '../lib/recommendations';
 import { useSessionState } from '../lib/session';
@@ -122,6 +123,7 @@ export function Sidebar(): ReactNode {
   const needsReview = collections.data?.items.find((collection) => collection.slug === 'needs-review');
   const info = session?.serverInfo;
   const recommendations = hasRecommendations(info);
+  const soulseek = canUseSoulseek(info);
 
   return (
     <div className="sidebar-layer" ref={layerRef}>
@@ -198,6 +200,18 @@ export function Sidebar(): ReactNode {
               count={stats.data?.trackCount}
               onClick={closeSidebar}
             />
+
+            {soulseek ? (
+              <>
+                <span className="nav-heading">Acquire</span>
+                <NavItem
+                  to="/downloads"
+                  icon={<Download className="ic" />}
+                  label="Downloads"
+                  onClick={closeSidebar}
+                />
+              </>
+            ) : null}
 
             <span className="nav-heading">Your library</span>
             {recommendations ? (

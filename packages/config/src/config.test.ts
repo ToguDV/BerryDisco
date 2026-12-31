@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolve } from 'node:path';
 import { DEFAULT_ENRICHMENT_CONTACT, loadConfig } from './index.js';
 
 /**
@@ -127,6 +128,81 @@ describe('metrics configuration', () => {
     ).toThrow(/METRICS_TOKEN/);
     expect(() =>
       loadConfig({ ...baseEnv, METRICS_ENABLED: '1', METRICS_TOKEN: `change-me-${'m'.repeat(32)}` }),
+    ).toThrow(/placeholder/);
+  });
+});
+
+describe('soulseek configuration (ADR-0031)', () => {
+  it('is off by default and needs no companion settings', () => {
+    const config = loadConfig(baseEnv);
+    expect(config.soulseekEnabled).toBe(false);
+    expect(config.soulseekBaseUrl).toBeUndefined();
+    expect(config.soulseekApiKey).toBeUndefined();
+    expect(config.soulseekDownloadsDir).toBe(resolve(config.dataDir, 'soulseek/downloads'));
+  });
+
+  it('accepts an empty template value for the optional settings while disabled', () => {
+    const config = loadConfig({
+      ...baseEnv,
+      SOULSEEK_BASE_URL: '',
+      SOULSEEK_API_KEY: '',
+      SOULSEEK_DOWNLOADS_DIR: '',
+    });
+    expect(config.soulseekEnabled).toBe(false);
+  });
+
+  it('requires an http(s) base URL when enabled and trims trailing slashes', () => {
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        SOULSEEK_ENABLED: 'true',
+        SOULSEEK_API_KEY: 'k'.repeat(24),
+      }),
+    ).toThrow(/SOULSEEK_BASE_URL/);
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        SOULSEEK_ENABLED: 'true',
+        SOULSEEK_BASE_URL: 'http://slskd:5030',
+      }),
+    ).toThrow(/SOULSEEK_API_KEY/);
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        SOULSEEK_ENABLED: 'true',
+        SOULSEEK_BASE_URL: 'ftp://slskd:5030',
+        SOULSEEK_API_KEY: 'k'.repeat(24),
+      }),
+    ).toThrow(/SOULSEEK_BASE_URL/);
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        SOULSEEK_ENABLED: 'true',
+        SOULSEEK_BASE_URL: 'http://user:pass@slskd:5030',
+        SOULSEEK_API_KEY: 'k'.repeat(24),
+      }),
+    ).toThrow(/credentials/);
+    const config = loadConfig({
+      ...baseEnv,
+      SOULSEEK_ENABLED: 'true',
+      SOULSEEK_BASE_URL: 'http://slskd:5030/',
+      SOULSEEK_API_KEY: 'k'.repeat(24),
+      SOULSEEK_DOWNLOADS_DIR: '/mnt/slskd/downloads',
+    });
+    expect(config.soulseekEnabled).toBe(true);
+    expect(config.soulseekBaseUrl).toBe('http://slskd:5030');
+    expect(config.soulseekApiKey).toBe('k'.repeat(24));
+    expect(config.soulseekDownloadsDir).toBe('/mnt/slskd/downloads');
+  });
+
+  it('refuses a placeholder API key when enabled', () => {
+    expect(() =>
+      loadConfig({
+        ...baseEnv,
+        SOULSEEK_ENABLED: 'true',
+        SOULSEEK_BASE_URL: 'http://slskd:5030',
+        SOULSEEK_API_KEY: 'change-me-0123456789abcdef',
+      }),
     ).toThrow(/placeholder/);
   });
 });

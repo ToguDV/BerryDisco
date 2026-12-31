@@ -1532,6 +1532,353 @@
     },
     {
       "schema": "public",
+      "name": "soulseek_downloads",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "status",
+          "position": 2,
+          "type": "text",
+          "nullable": false,
+          "default": "'queued'::text",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "progress",
+          "position": 3,
+          "type": "integer",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "search_id",
+          "position": 4,
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "result_id",
+          "position": 5,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "username",
+          "position": 6,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "remote_filename",
+          "position": 7,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "display_filename",
+          "position": 8,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "folder",
+          "position": 9,
+          "type": "text",
+          "nullable": false,
+          "default": "''::text",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "extension",
+          "position": 10,
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "size_bytes",
+          "position": 11,
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "bytes_transferred",
+          "position": 12,
+          "type": "bigint",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "bitrate_kbps",
+          "position": 13,
+          "type": "integer",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "duration_ms",
+          "position": 14,
+          "type": "integer",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "sample_rate_hz",
+          "position": 15,
+          "type": "integer",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "bit_depth",
+          "position": 16,
+          "type": "integer",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "lossless",
+          "position": 17,
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "batch_id",
+          "position": 18,
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "transfer_id",
+          "position": 19,
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "upload_id",
+          "position": 20,
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "import_id",
+          "position": 21,
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "track_id",
+          "position": 22,
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "attempts",
+          "position": 23,
+          "type": "integer",
+          "nullable": false,
+          "default": "0",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "already_in_library",
+          "position": 24,
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "warnings",
+          "position": 25,
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "error_code",
+          "position": 26,
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "error_message",
+          "position": 27,
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "confirmed_at",
+          "position": 28,
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "created_at",
+          "position": 29,
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "updated_at",
+          "position": 30,
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()",
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        },
+        {
+          "name": "finished_at",
+          "position": 31,
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null,
+          "identity": null,
+          "generationExpression": null,
+          "collation": null
+        }
+      ],
+      "indexes": [
+        {
+          "name": "soulseek_downloads_active_idx",
+          "unique": false,
+          "definition": "CREATE INDEX soulseek_downloads_active_idx ON public.soulseek_downloads USING btree (status, updated_at) WHERE (status = ANY (ARRAY['queued'::text, 'downloading'::text, 'validating'::text, 'awaiting_confirmation'::text, 'importing'::text]))"
+        },
+        {
+          "name": "soulseek_downloads_created_idx",
+          "unique": false,
+          "definition": "CREATE INDEX soulseek_downloads_created_idx ON public.soulseek_downloads USING btree (created_at DESC, id DESC)"
+        },
+        {
+          "name": "soulseek_downloads_pkey",
+          "unique": true,
+          "definition": "CREATE UNIQUE INDEX soulseek_downloads_pkey ON public.soulseek_downloads USING btree (id)"
+        },
+        {
+          "name": "soulseek_downloads_result_idx",
+          "unique": false,
+          "definition": "CREATE INDEX soulseek_downloads_result_idx ON public.soulseek_downloads USING btree (result_id, created_at DESC)"
+        }
+      ],
+      "constraints": [
+        {
+          "name": "soulseek_downloads_pkey",
+          "type": "PRIMARY KEY",
+          "columns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "public",
       "name": "track_artists",
       "columns": [
         {

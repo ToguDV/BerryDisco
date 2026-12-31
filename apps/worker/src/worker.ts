@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import pino from 'pino';
 import { loadConfig, derivedDir, inboxDir, libraryDir, type AppConfig } from '@berrydisco/config';
 import { assertSchemaCurrent, createSql, enabledQueues, QUEUES, startBoss } from '@berrydisco/db';
+import { createSlskdClient } from '@berrydisco/soulseek';
 import { MAX_PARALLEL_IMPORTS } from './batch.js';
 import { logConfigInvalid } from './lib/log-event.js';
 import {
@@ -14,6 +15,7 @@ import {
   type TagWriteReaper,
 } from './runtime.js';
 import type { WorkerContext } from './import.js';
+import { startSoulseekSweep, type SoulseekSweepTimer } from './soulseek.js';
 
 function loadConfigOrExit(): AppConfig {
   try {
@@ -48,6 +50,13 @@ const sql = createSql(config.DATABASE_URL, {
   applicationName: 'berrydisco-worker',
 });
 
+const soulseek = config.soulseekEnabled
+  ? createSlskdClient({
+      baseUrl: config.soulseekBaseUrl ?? '',
+      ...(config.soulseekApiKey ? { apiKey: config.soulseekApiKey } : {}),
+    })
+  : undefined;
+
 const ctx: WorkerContext = {
   sql,
   config,
@@ -55,6 +64,7 @@ const ctx: WorkerContext = {
   derivedRoot: derivedDir(config),
   inboxRoot: inboxDir(config),
   logger,
+  ...(soulseek ? { soulseek } : {}),
 };
 
 // A rejected promise nobody awaited must not take the worker down mid-import: log it and keep
@@ -94,7 +104,7 @@ await mkdir(`${ctx.derivedRoot}/cover`, { recursive: true });
 try {
   await assertSchemaCurrent(sql);
   const boss = await startBoss(config.DATABASE_URL, logger, {
-    queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment),
+    queues: enabledQueues(config.TRANSCODE_ENABLED, config.enableEnrichment, config.soulseekEnabled),
   });
   // Late-bound so a context can exist before pg-boss does: `importUpload` enqueues the derivative
   // after its row commits (ADR-0021). `boss.send` only inserts a row, so awaiting it costs nothing
@@ -118,6 +128,9 @@ try {
   const enrichmentSweep: EnrichmentSweepTimer | null = config.enableEnrichment
     ? startEnrichmentSweep(boss, ctx)
     : null;
+  const soulseekSweep: SoulseekSweepTimer | null = config.soulseekEnabled
+    ? startSoulseekSweep(ctx)
+    : null;
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -129,6 +142,7 @@ try {
     clearInterval(gcTimer);
     reaper.stop();
     enrichmentSweep?.stop();
+    soulseekSweep?.stop();
     // Stop fetching first: `offWork` lets the batch already claimed run to completion while no new
     // job is taken, then `stop()` closes the pool. The whole sequence shares one budget so a stuck
     // handler cannot hold the container open past its stop grace period.
@@ -165,6 +179,7 @@ try {
       maxParallelImports: MAX_PARALLEL_IMPORTS,
       queues: Object.values(QUEUES),
       transcodeEnabled: config.TRANSCODE_ENABLED,
+      soulseekEnabled: config.soulseekEnabled,
     },
     queues.importConcurrency < queues.requestedConcurrency
       ? `${READY_LOG} (import concurrency clamped to the memory ceiling)`

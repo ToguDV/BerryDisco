@@ -92,6 +92,7 @@ function serverInfo(tagWrite = false): ServerInfo {
       externalEnrichment: false,
       recommendations: false,
       totp: false,
+      soulseek: false,
     },
   } as ServerInfo;
 }

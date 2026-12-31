@@ -125,6 +125,7 @@ function serverInfo(recommendations: boolean, enrichment: EnrichmentGate = 'off'
       externalEnrichment: enrichment === 'on' || enrichment === 'feature-only',
       recommendations: false,
       totp: false,
+      soulseek: false,
     },
   } as ServerInfo;
 }

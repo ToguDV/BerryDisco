@@ -111,6 +111,7 @@ function serverInfo(capable: boolean): ServerInfo {
       externalEnrichment: false,
       recommendations: false,
       totp: false,
+      soulseek: false,
     },
   } as ServerInfo;
 }

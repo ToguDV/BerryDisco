@@ -15,6 +15,7 @@ import { ApiError, errors, zodToDetails } from './lib/errors.js';
 import { redactError, redactRequest } from '@berrydisco/redact';
 import { RateLimiter } from './lib/rate-limit.js';
 import { createFallbackEnricher, type Enricher } from '@berrydisco/enrichment';
+import { createSlskdClient, type SoulseekClient } from '@berrydisco/soulseek';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBrowseRoutes } from './routes/browse.js';
 import { registerCollectionRoutes } from './routes/collections.js';
@@ -25,6 +26,7 @@ import { registerOrganiseRoutes } from './routes/organise.js';
 import { registerPlaylistRoutes } from './routes/playlists.js';
 import { registerRecommendationRoutes } from './routes/recommendations.js';
 import { registerSearchRoutes } from './routes/search.js';
+import { registerSoulseekRoutes } from './routes/soulseek.js';
 import { registerServerRoutes } from './routes/server.js';
 import { registerStreamRoutes } from './routes/stream.js';
 import { registerTrackRoutes } from './routes/tracks.js';
@@ -36,6 +38,8 @@ export interface BuildAppOptions {
   enqueue?: EnqueueFn;
   /** Optional injected enricher; tests use a fake, production builds the MusicBrainz client. */
   enricher?: Enricher;
+  /** Optional injected slskd client; tests use a fake, production builds the HTTP client. */
+  soulseek?: SoulseekClient;
   logger?: boolean;
   /**
    * Destination for pino output. The security suite injects a capturing stream so
@@ -97,7 +101,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         onWarning: (warning) => logEnrichmentWarning(warning),
       }))
     : undefined;
-  const ctx: AppContext = createContext(sql, config, auth, limiter, enqueue, enricher);
+  const soulseek = config.soulseekEnabled
+    ? (options.soulseek ??
+      createSlskdClient({
+        baseUrl: config.soulseekBaseUrl ?? '',
+        ...(config.soulseekApiKey ? { apiKey: config.soulseekApiKey } : {}),
+      }))
+    : undefined;
+  const ctx: AppContext = createContext(sql, config, auth, limiter, enqueue, enricher, soulseek);
 
   await mkdir(ctx.libraryRoot, { recursive: true });
   await mkdir(ctx.inboxRoot, { recursive: true });
@@ -447,6 +458,7 @@ function registerAuthGate(app: FastifyInstance, ctx: AppContext, auth: AuthServi
       registerPlaybackRoutes(api, ctx);
       registerRecommendationRoutes(api, ctx);
       registerSearchRoutes(api, ctx);
+      registerSoulseekRoutes(api, ctx);
     },
     { prefix: '/api/v1' },
   );

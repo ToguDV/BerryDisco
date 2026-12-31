@@ -617,6 +617,150 @@ export interface paths {
         patch: operations["patchGenre"];
         trace?: never;
     };
+    "/soulseek/searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a Soulseek search
+         * @description Starts an asynchronous search on the Soulseek network through the configured slskd companion and answers 202 immediately. Poll `GET /soulseek/searches/{searchId}` to watch results arrive; the network search completes after about 15 seconds of quiet. Results are filtered to the server's allowed extensions and `limit` and de-duplicated per `(username, filename, size)`. A server with `SOULSEEK_ENABLED=false` answers 404 `not_found` with `details.reason: soulseek_disabled` before spending its rate-limit bucket; an unreachable slskd answers 503 `service_unavailable` with `details.reason: soulseek_unavailable`.
+         */
+        post: operations["startSoulseekSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/soulseek/searches/{searchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Poll a Soulseek search
+         * @description Returns the current state and normalised results of a search started by `POST /soulseek/searches`. `state` is `running` until the network search completes and `complete` afterwards; `results` grows while running. The response is capped at the server's result limit and `truncated` says whether further matches were dropped. A search id the companion does not know answers 404 `not_found`.
+         */
+        get: operations["getSoulseekSearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/soulseek/downloads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent Soulseek downloads
+         * @description Returns the most recent download records, newest first. Each record carries its durable state, progress, validation warning (if any), terminal error and linked track. Poll while any item is in a non-terminal state (`queued`, `downloading`, `validating`, `awaiting_confirmation`, `importing`).
+         */
+        get: operations["listSoulseekDownloads"];
+        put?: never;
+        /**
+         * Download a Soulseek search result
+         * @description Resolves `resultId` against the companion's stored search `searchId` — the client never sends a remote path — and queues one durable download. The worker asks slskd for the file, validates the completed bytes with the same metadata, decode and integrity checks as an upload, and then indexes them through `import.upload`. A lossless file that looks like it came from a lossy source is held in `awaiting_confirmation` instead of being indexed; confirm it or discard it. If validation rejects the file the download fails with a stable error code and nothing enters the library. A file whose digest is already indexed succeeds with `alreadyInLibrary: true` and the existing `trackId`.
+         */
+        post: operations["createSoulseekDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/soulseek/downloads/{downloadId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one Soulseek download
+         * @description Returns one download record by id, including its progress, warning, error and linked track.
+         */
+        get: operations["getSoulseekDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/soulseek/downloads/{downloadId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a flagged download to the library anyway
+         * @description Resumes a download held in `awaiting_confirmation` after the suspected-lossy-source heuristic flagged it. Enqueues the import pipeline; the response is the updated record in `importing`. Any other state answers 409 `conflict`.
+         */
+        post: operations["confirmSoulseekDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/soulseek/downloads/{downloadId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel or discard a Soulseek download
+         * @description Cancels a queued, downloading, validating or awaiting-confirmation download, asks slskd to cancel any active transfer and removes staged bytes. Cancelling an already cancelled record is a no-op and returns it; an `importing`, `succeeded` or `failed` record answers 409 `conflict` — an in-progress import is not cancelled through this route.
+         */
+        post: operations["cancelSoulseekDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/soulseek/downloads/{downloadId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a failed or cancelled Soulseek download
+         * @description Resets a failed or cancelled download to `queued` with a fresh batch id and enqueues it again, keeping the same record id. Only `failed` and `cancelled` records are retryable; every other state answers 409 `conflict`.
+         */
+        post: operations["retrySoulseekDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/uploads": {
         parameters: {
             query?: never;
@@ -2607,7 +2751,8 @@ export interface components {
          *       "multiDeviceResume": true,
          *       "externalEnrichment": true,
          *       "recommendations": true,
-         *       "totp": false
+         *       "totp": false,
+         *       "soulseek": false
          *     }
          */
         ServerFeatures: {
@@ -2635,6 +2780,8 @@ export interface components {
             recommendations: boolean;
             /** @description TOTP second factor (post-v1). */
             totp: boolean;
+            /** @description Opt-in Soulseek acquisition through an operator-run slskd companion (ADR-0031); true only when `SOULSEEK_ENABLED=true` and the `soulseek` capability is advertised. */
+            soulseek: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -2693,7 +2840,8 @@ export interface components {
          *         "multiDeviceResume": true,
          *         "externalEnrichment": true,
          *         "recommendations": true,
-         *         "totp": false
+         *         "totp": false,
+         *         "soulseek": false
          *       }
          *     }
          */
@@ -3303,6 +3451,193 @@ export interface components {
             albums?: string | null;
             /** @description Cursor for the next page of artists. */
             artists?: string | null;
+        };
+        /**
+         * @example {
+         *       "query": "Aphex Twin - Xtal"
+         *     }
+         */
+        SoulseekSearchRequest: {
+            /** @description Search text sent to the Soulseek network; trimmed and bounded. */
+            query: string;
+        };
+        /** @description One downloadable audio file from a Soulseek peer, normalised by the server. `filename` is the sanitised base name and `folder` the sanitised remote directory; `format` is the lower-case extension the server's allow-list accepted. `id` is a deterministic hash of the peer, remote path and size and is what `POST /soulseek/downloads` accepts. */
+        SoulseekSearchResult: {
+            /** @description Deterministic result identifier. */
+            id: string;
+            /** @description Soulseek peer username. */
+            username: string;
+            /** @description Sanitised remote base name. */
+            filename: string;
+            /** @description Remote directory as reported by the peer. */
+            folder: string;
+            /** @description Lower-case extension (flac, mp3, m4a, ogg, opus, wav, aiff, aac). */
+            format: string;
+            /** @description File size reported by the peer. */
+            sizeBytes: number;
+            /** @description Reported bitrate, or null when unknown. */
+            bitrateKbps: number | null;
+            /** @description Reported duration, or null when unknown. */
+            durationMs: number | null;
+            /** @description Reported sample rate, or null when unknown. */
+            sampleRateHz: number | null;
+            /** @description Reported bit depth, or null when unknown. */
+            bitDepth: number | null;
+            /** @description True for the lossless container extensions flac, wav, aiff, ape and dsf. */
+            lossless: boolean;
+            /** @description Whether the peer reported a free upload slot. */
+            freeUploadSlot: boolean;
+            /** @description Peer queue length, or null when unavailable. */
+            queueLength: number | null;
+            /** @description Peer-reported upload speed in bytes per second, or null. */
+            uploadSpeedBps: number | null;
+        };
+        /** @description State and normalised results of one Soulseek search. `state` stays `running` until the network search completes (about 15 seconds after the last peer response) and becomes `complete` afterwards. Results are capped by the server; `truncated` reports whether matches were dropped by filtering or the cap. */
+        SoulseekSearch: {
+            /**
+             * Format: uuid
+             * @description Search identifier used for polling and download creation.
+             */
+            searchId: string;
+            /** @description Search text echoed from the companion. */
+            query: string;
+            /**
+             * @description Whether the network search is still collecting responses.
+             * @enum {string}
+             */
+            state: "running" | "complete";
+            results: components["schemas"]["SoulseekSearchResult"][];
+            /** @description True when matches were filtered out or the result cap was reached. */
+            truncated: boolean;
+        };
+        /**
+         * @example {
+         *       "searchId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
+         *       "resultId": "6f1c9a0b2d3e4f5061728394a5b6c7d8"
+         *     }
+         */
+        SoulseekDownloadRequest: {
+            /**
+             * Format: uuid
+             * @description Search id that produced the result.
+             */
+            searchId: string;
+            /** @description Result id from GET /soulseek/searches/{searchId}. */
+            resultId: string;
+        };
+        /** @description Non-fatal quality note on a completed download. */
+        SoulseekDownloadWarning: {
+            /**
+             * @description Stable warning code.
+             * @enum {string}
+             */
+            code: "suspected_lossy_source";
+            /** @description Human-readable one-line explanation. */
+            message: string;
+            /** @description Estimated upper spectral cutoff, or null when not measurable. */
+            detectedCutoffHz: number | null;
+        };
+        /** @description Terminal failure summary for a download record. */
+        SoulseekDownloadError: {
+            /**
+             * @description Stable failure code.
+             * @enum {string}
+             */
+            code: "download_failed" | "size_mismatch" | "unsupported_codec" | "file_damaged" | "track_too_long" | "sample_rate_too_high" | "channels_unsupported" | "import_failed" | "confirmation_expired" | "internal_error";
+            /** @description Human-readable explanation. */
+            message: string;
+        };
+        /**
+         * @description One durable Soulseek download record. `progress` is a percentage (0-100): bytes received while `downloading`, the import job's progress while `importing`, and 100 once the download part is complete. `error` is set only when `status` is `failed`; `warnings` carries the suspected-lossy-source note while `awaiting_confirmation` (and after, for history). `trackId` is set once the track is indexed; `alreadyInLibrary` says the bytes matched an existing track.
+         * @example {
+         *       "downloadId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72",
+         *       "status": "awaiting_confirmation",
+         *       "progress": 100,
+         *       "searchId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
+         *       "resultId": "6f1c9a0b2d3e4f5061728394a5b6c7d8",
+         *       "username": "peer_one",
+         *       "filename": "01 Xtal.flac",
+         *       "folder": "Music\\Aphex Twin\\Selected Ambient Works 85-92",
+         *       "format": "flac",
+         *       "sizeBytes": 30015488,
+         *       "bytesTransferred": 30015488,
+         *       "bitrateKbps": 812,
+         *       "durationMs": 293000,
+         *       "sampleRateHz": 44100,
+         *       "bitDepth": 16,
+         *       "lossless": true,
+         *       "warnings": [
+         *         {
+         *           "code": "suspected_lossy_source",
+         *           "message": "This lossless file looks like it was made from a lossy source.",
+         *           "detectedCutoffHz": 16000
+         *         }
+         *       ],
+         *       "error": null,
+         *       "trackId": null,
+         *       "alreadyInLibrary": false,
+         *       "createdAt": "2026-12-31T10:00:00Z",
+         *       "finishedAt": null
+         *     }
+         */
+        SoulseekDownload: {
+            /**
+             * Format: uuid
+             * @description Download record id.
+             */
+            downloadId: string;
+            /**
+             * @description Durable download state.
+             * @enum {string}
+             */
+            status: "queued" | "downloading" | "validating" | "awaiting_confirmation" | "importing" | "succeeded" | "failed" | "cancelled";
+            /** @description Completion percentage. */
+            progress: number;
+            /**
+             * Format: uuid
+             * @description Originating search id.
+             */
+            searchId: string;
+            /** @description Originating search result id. */
+            resultId: string;
+            username: string;
+            /** @description Sanitised remote base name. */
+            filename: string;
+            /** @description Remote directory, sanitised. */
+            folder: string;
+            format: string;
+            sizeBytes: number;
+            bytesTransferred: number;
+            bitrateKbps: number | null;
+            durationMs: number | null;
+            sampleRateHz: number | null;
+            bitDepth: number | null;
+            lossless: boolean;
+            warnings: components["schemas"]["SoulseekDownloadWarning"][];
+            error: components["schemas"]["SoulseekDownloadError"] | null;
+            /**
+             * Format: uuid
+             * @description Indexed track id once the import succeeds, otherwise null.
+             */
+            trackId: string | null;
+            /** @description True when the downloaded bytes matched an existing track. */
+            alreadyInLibrary: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Terminal instant, or null while active.
+             */
+            finishedAt: string | null;
+        };
+        /**
+         * @description Recent download records, newest first.
+         * @example {
+         *       "items": []
+         *     }
+         */
+        SoulseekDownloadList: {
+            items: components["schemas"]["SoulseekDownload"][];
         };
         /**
          * @description Liveness payload. It says nothing about dependencies; use readiness for that.
@@ -4225,7 +4560,8 @@ export interface operations {
                      *         "multiDeviceResume": true,
                      *         "externalEnrichment": true,
                      *         "recommendations": true,
-                     *         "totp": false
+                     *         "totp": false,
+                     *         "soulseek": false
                      *       }
                      *     }
                      */
@@ -6191,6 +6527,346 @@ export interface operations {
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    startSoulseekSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "query": "Aphex Twin - Xtal"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SoulseekSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Search accepted; poll the search resource for results. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Retry-After": components["headers"]["RetryAfterOptional"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "searchId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
+                     *       "query": "Aphex Twin - Xtal",
+                     *       "state": "running",
+                     *       "results": [],
+                     *       "truncated": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SoulseekSearch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSoulseekSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Search id returned by `POST /soulseek/searches`.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71
+                 */
+                searchId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current search state and normalised results. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "searchId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
+                     *       "query": "Aphex Twin - Xtal",
+                     *       "state": "complete",
+                     *       "results": [
+                     *         {
+                     *           "id": "6f1c9a0b2d3e4f5061728394a5b6c7d8",
+                     *           "username": "peer_one",
+                     *           "filename": "01 Xtal.flac",
+                     *           "folder": "Music\\Aphex Twin\\Selected Ambient Works 85-92",
+                     *           "format": "flac",
+                     *           "sizeBytes": 30015488,
+                     *           "bitrateKbps": 812,
+                     *           "durationMs": 293000,
+                     *           "sampleRateHz": 44100,
+                     *           "bitDepth": 16,
+                     *           "lossless": true,
+                     *           "freeUploadSlot": true,
+                     *           "queueLength": 0,
+                     *           "uploadSpeedBps": 1250000
+                     *         }
+                     *       ],
+                     *       "truncated": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SoulseekSearch"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listSoulseekDownloads: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Maximum number of records to return (newest first).
+                 * @example 50
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recent download records, newest first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SoulseekDownloadList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createSoulseekDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "searchId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
+                 *       "resultId": "6f1c9a0b2d3e4f5061728394a5b6c7d8"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SoulseekDownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description Download queued; poll the download record for progress. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Retry-After": components["headers"]["RetryAfterOptional"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "downloadId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72",
+                     *       "status": "queued",
+                     *       "progress": 0,
+                     *       "searchId": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a71",
+                     *       "resultId": "6f1c9a0b2d3e4f5061728394a5b6c7d8",
+                     *       "username": "peer_one",
+                     *       "filename": "01 Xtal.flac",
+                     *       "folder": "Music\\Aphex Twin\\Selected Ambient Works 85-92",
+                     *       "format": "flac",
+                     *       "sizeBytes": 30015488,
+                     *       "bytesTransferred": 0,
+                     *       "bitrateKbps": 812,
+                     *       "durationMs": 293000,
+                     *       "sampleRateHz": 44100,
+                     *       "bitDepth": 16,
+                     *       "lossless": true,
+                     *       "warnings": [],
+                     *       "error": null,
+                     *       "trackId": null,
+                     *       "alreadyInLibrary": false,
+                     *       "createdAt": "2026-12-31T10:00:00Z",
+                     *       "finishedAt": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SoulseekDownload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSoulseekDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Download record id.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+                 */
+                downloadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The download record. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoulseekDownload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    confirmSoulseekDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Download record id.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+                 */
+                downloadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Confirmation accepted; the import pipeline was enqueued. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Retry-After": components["headers"]["RetryAfterOptional"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoulseekDownload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelSoulseekDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Download record id.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+                 */
+                downloadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled download record. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoulseekDownload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retrySoulseekDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Download record id.
+                 * @example 0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a72
+                 */
+                downloadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retry queued; poll the record for progress. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Retry-After": components["headers"]["RetryAfterOptional"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoulseekDownload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     initUpload: {

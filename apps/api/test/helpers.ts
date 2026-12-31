@@ -5,6 +5,7 @@ import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import type { EnqueueFn } from '../src/context.js';
 import type { Enricher } from '@berrydisco/enrichment';
+import type { SoulseekClient } from '@berrydisco/soulseek';
 import { importUpload, scanLibrary, type WorkerContext } from '../../worker/src/import.js';
 import { organiseLibrary } from '../../worker/src/organise.js';
 import { writeTrackTags } from '../../worker/src/tag-write.js';
@@ -61,6 +62,8 @@ export interface HarnessOptions {
   overrides?: Partial<AppConfig>;
   /** Fake enricher for enrichment integration tests; never touches the network. */
   enricher?: Enricher;
+  /** Fake slskd client for Soulseek integration tests; never touches the network. */
+  soulseek?: SoulseekClient;
   /**
    * Wraps the harness `enqueue` so a test can observe or make a queue send fail
    * (audit 2026-12-20: `import.upload` counts and enqueue failures). Additive:
@@ -189,6 +192,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     logger: options.logStream ? true : false,
     ...(options.logStream ? { loggerStream: options.logStream } : {}),
     ...(options.enricher ? { enricher: options.enricher } : {}),
+    ...(options.soulseek ? { soulseek: options.soulseek } : {}),
   });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const address = app.server.address();

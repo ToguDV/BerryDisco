@@ -22,6 +22,7 @@ COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 COPY packages/enrichment/package.json packages/enrichment/
+COPY packages/soulseek/package.json packages/soulseek/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/fs/package.json packages/fs/
 COPY packages/test-utils/package.json packages/test-utils/
@@ -51,6 +52,7 @@ COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 COPY packages/enrichment/package.json packages/enrichment/
+COPY packages/soulseek/package.json packages/soulseek/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/fs/package.json packages/fs/
 COPY packages/test-utils/package.json packages/test-utils/
@@ -69,7 +71,7 @@ RUN pnpm install --prod --frozen-lockfile \
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/packages/db/migrations ./migrations
 
-RUN mkdir -p /data/library /data/derived /data/inbox \
+RUN mkdir -p /data/library /data/derived /data/inbox /data/soulseek \
   && chown -R 1000:1000 /app /data
 USER 1000:1000
 

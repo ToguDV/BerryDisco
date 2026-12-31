@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerInfo } from '@berrydisco/contracts';
-import { canEnrichMetadata, canOrganiseLibrary, canSearch, canViewStats } from './capabilities';
+import {
+  canEnrichMetadata,
+  canOrganiseLibrary,
+  canSearch,
+  canUseSoulseek,
+  canViewStats,
+} from './capabilities';
 
 function info(overrides: Partial<ServerInfo> = {}): ServerInfo {
   return {
@@ -22,6 +28,7 @@ function info(overrides: Partial<ServerInfo> = {}): ServerInfo {
       externalEnrichment: false,
       recommendations: false,
       totp: false,
+      soulseek: false,
     },
     ...overrides,
   };
@@ -34,6 +41,8 @@ describe('desktop capability gating', () => {
     expect(canViewStats(undefined)).toBe(false);
     expect(canOrganiseLibrary(null)).toBe(false);
     expect(canEnrichMetadata(undefined)).toBe(false);
+    expect(canUseSoulseek(undefined)).toBe(false);
+    expect(canUseSoulseek(null)).toBe(false);
   });
 
   it('shows search only when capability and flag agree', () => {
@@ -73,5 +82,18 @@ describe('desktop capability gating', () => {
       canEnrichMetadata(info({ features: { ...info().features, externalEnrichment: true } })),
     ).toBe(false);
     expect(canEnrichMetadata(info({ capabilities: ['search'] }))).toBe(false);
+  });
+
+  it('shows Soulseek only when the capability and the opt-in flag agree', () => {
+    const on = info({
+      capabilities: ['soulseek'],
+      features: { ...info().features, soulseek: true },
+    });
+    expect(canUseSoulseek(on)).toBe(true);
+    expect(canUseSoulseek(info({ capabilities: ['soulseek'] }))).toBe(false);
+    expect(
+      canUseSoulseek(info({ features: { ...info().features, soulseek: true } })),
+    ).toBe(false);
+    expect(canUseSoulseek(info({ capabilities: ['search'] }))).toBe(false);
   });
 });

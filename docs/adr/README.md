@@ -35,7 +35,7 @@ Copy [`0000-template.md`](0000-template.md).
 | --- | --- | --- | --- |
 | [0001](0001-monorepo-and-toolchain.md) | Monorepo layout and toolchain | Accepted (amended by 0018 and 0023) | Build |
 | [0002](0002-backend-runtime.md) | Backend runtime: TypeScript + Fastify | Accepted | Backend |
-| [0003](0003-postgres-only-state.md) | Postgres as the only stateful service | Accepted | Infra |
+| [0003](0003-postgres-only-state.md) | Postgres as the only stateful service | Accepted (amended by 0031) | Infra |
 | [0004](0004-single-user-auth.md) | Single-user authentication | Accepted | Security |
 | [0005](0005-audio-storage-and-streaming.md) | Audio storage layout and streaming | Accepted (amended by 0021) | Media |
 | [0006](0006-metadata-and-classification.md) | Metadata and classification | Accepted (amended by 0024, 0026, 0027 and 0028) | Domain |
@@ -57,9 +57,10 @@ Copy [`0000-template.md`](0000-template.md).
 | [0022](0022-desktop-auto-update.md) | Desktop auto-update through electron-updater, gated on an unsigned-build dialog | Accepted | Clients |
 | [0023](0023-desktop-only-client.md) | Desktop-only client: remove the Android client | Accepted | Clients |
 | [0024](0024-metadata-enrichment.md) | External metadata enrichment with MusicBrainz | Accepted (amended by 0026, 0027, 0028 and 0029) | Domain |
-| [0025](0025-import-integrity-repair.md) | Import integrity checks and silent FLAC repair | Accepted | Media |
+| [0025](0025-import-integrity-repair.md) | Import integrity checks and silent FLAC repair | Accepted (amended by 0031) | Media |
 | [0026](0026-enrichment-default-on.md) | Metadata enrichment enabled by default with the project contact | Accepted (amended by 0027) | Domain/API |
 | [0027](0027-automatic-enrichment.md) | Automatic background metadata enrichment | Accepted (amended by 0028 and 0029) | Domain/API |
 | [0028](0028-artist-metadata-and-photos.md) | Artist biographies, photos and open artist metadata | Accepted (amended by 0029) | Domain/API |
 | [0029](0029-fallback-enrichment-providers.md) | Fallback enrichment providers: Deezer and Wikipedia | Accepted | Domain/API |
 | [0030](0030-afterglow-visual-language.md) | Afterglow visual language: deep ink, ambient colour, token glass/gradient/glow and purposeful motion | Accepted | Design |
+| [0031](0031-soulseek-acquisition.md) | Soulseek acquisition through an opt-in slskd companion | Accepted | Media |

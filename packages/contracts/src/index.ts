@@ -37,6 +37,12 @@ export type PlaybackResume = Schema['PlaybackResume'];
 export type PlaybackResumeList = Schema['PlaybackResumeList'];
 export type PlaybackEvent = Schema['PlaybackEvent'];
 export type SearchResults = Schema['SearchResults'];
+export type SoulseekSearch = Schema['SoulseekSearch'];
+export type SoulseekSearchResult = Schema['SoulseekSearchResult'];
+export type SoulseekDownload = Schema['SoulseekDownload'];
+export type SoulseekDownloadList = Schema['SoulseekDownloadList'];
+export type SoulseekDownloadStatus = SoulseekDownload['status'];
+export type SoulseekDownloadWarning = Schema['SoulseekDownloadWarning'];
 export type RecommendationItem = Schema['RecommendationItem'];
 export type RecommendationReason = RecommendationItem['reason'];
 export type RecommendationList = Schema['RecommendationList'];
@@ -55,6 +61,19 @@ export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_SEARCH_PAGE_SIZE = 50;
 export const DEFAULT_SEARCH_PAGE_SIZE = 10;
 export const SEARCH_TYPES = ['tracks', 'albums', 'artists'] as const;
+/** Soulseek acquisition bounds (ADR-0031). */
+export const SOULSEEK_MAX_QUERY_LENGTH = 200;
+export const SOULSEEK_MAX_RESULTS = 200;
+export const SOULSEEK_MAX_ACTIVE_DOWNLOADS = 10;
+export const SOULSEEK_DOWNLOAD_LIMIT_DEFAULT = 50;
+export const SOULSEEK_DOWNLOAD_LIMIT_MAX = 200;
+export const SOULSEEK_ACTIVE_STATUSES = [
+  'queued',
+  'downloading',
+  'validating',
+  'awaiting_confirmation',
+  'importing',
+] as const;
 /** `GET /imports?ids=` ceiling: one poll covers at most this many import jobs. */
 export const MAX_IMPORT_BATCH = 100;
 /**
@@ -659,6 +678,28 @@ export const searchQuerySchema = z
     path: ['cursor'],
   });
 
+export const soulseekSearchRequestSchema = z
+  .object({
+    query: z.string().trim().min(1).max(SOULSEEK_MAX_QUERY_LENGTH),
+  })
+  .strict();
+
+export const soulseekDownloadRequestSchema = z
+  .object({
+    searchId: uuid,
+    resultId: z.string().regex(/^[a-f0-9]{32}$/),
+  })
+  .strict();
+
+export const soulseekDownloadListQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(SOULSEEK_DOWNLOAD_LIMIT_MAX)
+    .default(SOULSEEK_DOWNLOAD_LIMIT_DEFAULT),
+});
+
 export type PlaylistCreateInput = z.infer<typeof playlistCreateSchema>;
 export type PlaylistPatch = z.infer<typeof playlistPatchSchema>;
 export type PlaylistItemsAdd = z.infer<typeof playlistItemsAddSchema>;
@@ -754,6 +795,9 @@ export type PlaybackResumeQuery = z.infer<typeof playbackResumeQuerySchema>;
 export type CollectionTrackQuery = z.infer<typeof collectionTrackQuerySchema>;
 export type ImportIdsQuery = z.infer<typeof importIdsQuerySchema>;
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
+export type SoulseekSearchRequest = z.infer<typeof soulseekSearchRequestSchema>;
+export type SoulseekDownloadRequest = z.infer<typeof soulseekDownloadRequestSchema>;
+export type SoulseekDownloadListQuery = z.infer<typeof soulseekDownloadListQuerySchema>;
 export type RecommendationRadioQuery = z.infer<typeof recommendationRadioQuerySchema>;
 export type RecommendationQuery = z.infer<typeof recommendationQuerySchema>;
 

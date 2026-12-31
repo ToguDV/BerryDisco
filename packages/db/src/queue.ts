@@ -13,6 +13,8 @@ export const QUEUES = {
   featuresAnalyze: 'features.analyze',
   /** Background MusicBrainz enrichment (ADR-0027): registered only when ENABLE_ENRICHMENT is on. */
   enrichmentFetch: 'enrichment.fetch',
+  /** Kick for one Soulseek download (ADR-0031): registered only when SOULSEEK_ENABLED is on. */
+  soulseekDownload: 'soulseek.download',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -32,10 +34,15 @@ export interface BossLogger {
  * an always-empty queue is the drift the runtime test in `apps/worker/src/runtime.test.ts` exists
  * to prevent.
  */
-export function enabledQueues(transcodeEnabled: boolean, enrichmentEnabled: boolean): QueueName[] {
+export function enabledQueues(
+  transcodeEnabled: boolean,
+  enrichmentEnabled: boolean,
+  soulseekEnabled = false,
+): QueueName[] {
   return (Object.values(QUEUES) as QueueName[]).filter((queue) => {
     if (queue === QUEUES.mediaDerivative && !transcodeEnabled) return false;
     if (queue === QUEUES.enrichmentFetch && !enrichmentEnabled) return false;
+    if (queue === QUEUES.soulseekDownload && !soulseekEnabled) return false;
     return true;
   });
 }
@@ -89,4 +96,6 @@ export interface JobEnvelope {
   /** `enrichment.fetch`: entity whose stored names are looked up on MusicBrainz (ADR-0027). */
   entityType?: 'artist' | 'album' | 'track';
   entityId?: string;
+  /** `soulseek.download`: the download record whose state the worker should advance (ADR-0031). */
+  soulseekDownloadId?: string;
 }
