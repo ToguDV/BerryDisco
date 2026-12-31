@@ -116,7 +116,8 @@ export function AlbumArtwork({
   size,
   className,
 }: {
-  album: Album;
+  /** Minimal album shape so stats/list rows can reuse the component without a full `Album`. */
+  album: Pick<Album, 'id' | 'title' | 'hasCover'> & { enrichment?: Album['enrichment'] };
   size: ArtworkSize;
   className?: string;
 }): ReactNode {

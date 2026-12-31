@@ -298,6 +298,21 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **Rankings and artist lists showed monograms instead of artwork.** `Artist` (list and detail
+  reads), `TrackStat`, `AlbumStat` and `ArtistStat` gain a required boolean presence flag —
+  `hasImage` on `Artist`/`ArtistStat`, `hasCover` on `TrackStat`/`AlbumStat` — derived from the same
+  rows that `GET /artists/{artistId}/image`, `GET /tracks/{trackId}/cover` and the album cover flag
+  read, so a client requests the media route only when it can answer 200. The desktop Stats
+  rankings (top tracks, albums, artists), the artists grid, search artists, the Home artist rows
+  and the Artist page's related-artist cards now pass the flag and load the real cover or photo
+  through the media proxy, keeping the monogram fallback only when the flag is false or the image
+  fails. The fallback itself was misaligned: `.av` never centred its glyph (only `.art` did) and
+  used `2.25em` of whatever font size the row inherited, so the letter sat at the top of the
+  circle, clipped; `.art, .art-cover, .av` now share `display: grid; place-items: center` and
+  thumb/row tiles pin the monogram to `typography.title.sm`/`typography.title.md`. Tests:
+  `apps/desktop/src/renderer/src/pages/StatsPage.artwork.test.tsx`,
+  `apps/api/test/integration/stats-resume.test.ts`,
+  `apps/api/test/integration/library.test.ts`.
 - **Dock seek showed no playback position.** The old `.seek` range painted its fill from a
   `--seek-fill` custom property nothing ever set, so the berry fill stayed at 0 % and only a
   hover-only thumb hinted at the playhead. The dock seek is now the compact waveform above with

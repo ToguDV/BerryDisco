@@ -24,7 +24,7 @@ import { yearFacts, yearMonths } from '../lib/year-in-review';
 import { useSessionState } from '../lib/session';
 import { usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
-import { ArtistArtwork, Artwork } from '../components/Artwork';
+import { AlbumArtwork, Artwork, ArtistArtwork } from '../components/Artwork';
 import { EmptyState, ErrorBanner, PageHeader, SkeletonRows } from '../components/ui';
 
 function formatHoursMinutes(ms: number): string {
@@ -302,6 +302,8 @@ export function StatsPage(): ReactNode {
                         <Artwork
                           title={item.title}
                           seed={item.albumId}
+                          trackId={item.trackId}
+                          hasCover={item.hasCover}
                           size="thumb"
                           className="stat-art"
                         />
@@ -332,9 +334,8 @@ export function StatsPage(): ReactNode {
                     <li key={item.albumId}>
                       <Link className="stat-top-row" to={`/albums/${item.albumId}`}>
                         <span className="stat-rank t-numeric-xs">{index + 1}</span>
-                        <Artwork
-                          title={item.title}
-                          seed={item.albumId}
+                        <AlbumArtwork
+                          album={{ id: item.albumId, title: item.title, hasCover: item.hasCover }}
                           size="thumb"
                           className="stat-art"
                         />
@@ -370,6 +371,7 @@ export function StatsPage(): ReactNode {
                         name={item.name}
                         seed={item.artistId}
                         artistId={item.artistId}
+                        hasImage={item.hasImage}
                         size="sm"
                         className="stat-art"
                       />

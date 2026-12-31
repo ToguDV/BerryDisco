@@ -62,7 +62,7 @@ describe('library', () => {
     expect(albums.body.total).toBe(1);
     expect(albums.body.items[0]!.trackCount).toBe(1);
 
-    const artists = await call<{ items: { name: string }[]; total: number }>(
+    const artists = await call<{ items: { name: string; hasImage: boolean }[]; total: number }>(
       h.baseUrl,
       'GET',
       '/artists',
@@ -70,6 +70,8 @@ describe('library', () => {
     );
     expect(artists.body.total).toBe(1);
     expect(artists.body.items[0]!.name).toBe('Test Artist');
+    // No cached enrichment yet, so the list row falls back to its monogram.
+    expect(artists.body.items[0]!.hasImage).toBe(false);
 
     const genres = await call<{ items: { slug: string; trackCount: number }[] }>(
       h.baseUrl,

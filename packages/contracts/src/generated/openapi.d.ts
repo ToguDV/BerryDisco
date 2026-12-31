@@ -1657,7 +1657,8 @@ export interface components {
          *       "name": "Aphex Twin",
          *       "sortName": "Aphex Twin",
          *       "albumCount": 6,
-         *       "trackCount": 104
+         *       "trackCount": 104,
+         *       "hasImage": true
          *     }
          */
         Artist: {
@@ -1674,6 +1675,8 @@ export interface components {
             albumCount: number;
             /** @description Tracks crediting this artist in any role. */
             trackCount: number;
+            /** @description Whether a cached artist photo can be fetched from `/artists/{artistId}/image`. */
+            hasImage: boolean;
             /** @description Cached external enrichment (MusicBrainz primary, Deezer fallback; ADR-0024, ADR-0029), present on detail reads once fetched (by the automatic background backfill or an explicit refresh) and `null` when not cached yet. List responses omit it. */
             enrichment?: components["schemas"]["ArtistEnrichment"] | null;
         };
@@ -2764,7 +2767,8 @@ export interface components {
          *       "playCount": 12,
          *       "lastPlayedAt": "2026-12-04T22:41:09Z",
          *       "totalMsPlayed": 3528000,
-         *       "completedCount": 10
+         *       "completedCount": 10,
+         *       "hasCover": true
          *     }
          */
         TrackStat: {
@@ -2788,6 +2792,8 @@ export interface components {
             totalMsPlayed: number;
             /** @description Events completed in the window. */
             completedCount: number;
+            /** @description Whether cover art can be fetched from `/tracks/{trackId}/cover`. */
+            hasCover: boolean;
         };
         /**
          * @description Ranked per-track aggregates plus the window they were computed over.
@@ -2803,7 +2809,8 @@ export interface components {
          *           "playCount": 12,
          *           "lastPlayedAt": "2026-12-04T22:41:09Z",
          *           "totalMsPlayed": 3528000,
-         *           "completedCount": 10
+         *           "completedCount": 10,
+         *           "hasCover": true
          *         }
          *       ],
          *       "from": null,
@@ -2840,7 +2847,8 @@ export interface components {
          *       "lastPlayedAt": "2026-12-04T22:41:09Z",
          *       "totalMsPlayed": 10080000,
          *       "completedCount": 30,
-         *       "playedTrackCount": 9
+         *       "playedTrackCount": 9,
+         *       "hasCover": true
          *     }
          */
         AlbumStat: {
@@ -2857,6 +2865,8 @@ export interface components {
             completedCount: number;
             /** @description Distinct tracks of the album played in the window. */
             playedTrackCount: number;
+            /** @description Whether the album has embedded cover art, the same flag `Album.hasCover` exposes. */
+            hasCover: boolean;
         };
         /**
          * @description Ranked per-album aggregates plus the window they were computed over.
@@ -2871,7 +2881,8 @@ export interface components {
          *           "lastPlayedAt": "2026-12-04T22:41:09Z",
          *           "totalMsPlayed": 10080000,
          *           "completedCount": 30,
-         *           "playedTrackCount": 9
+         *           "playedTrackCount": 9,
+         *           "hasCover": true
          *         }
          *       ],
          *       "from": null,
@@ -2900,7 +2911,8 @@ export interface components {
          *       "lastPlayedAt": "2026-12-04T22:41:09Z",
          *       "totalMsPlayed": 10080000,
          *       "completedCount": 30,
-         *       "playedTrackCount": 9
+         *       "playedTrackCount": 9,
+         *       "hasImage": false
          *     }
          */
         ArtistStat: {
@@ -2913,6 +2925,8 @@ export interface components {
             totalMsPlayed: number;
             completedCount: number;
             playedTrackCount: number;
+            /** @description Whether a cached artist photo can be fetched from `/artists/{artistId}/image`. */
+            hasImage: boolean;
         };
         /**
          * @description Ranked per-artist aggregates plus the window they were computed over.
@@ -2925,7 +2939,8 @@ export interface components {
          *           "lastPlayedAt": "2026-12-04T22:41:09Z",
          *           "totalMsPlayed": 10080000,
          *           "completedCount": 30,
-         *           "playedTrackCount": 9
+         *           "playedTrackCount": 9,
+         *           "hasImage": false
          *         }
          *       ],
          *       "from": null,
@@ -3045,7 +3060,8 @@ export interface components {
          *           "playCount": 120,
          *           "lastPlayedAt": "2026-12-04T22:41:09Z",
          *           "totalMsPlayed": 35280000,
-         *           "completedCount": 100
+         *           "completedCount": 100,
+         *           "hasCover": true
          *         }
          *       ],
          *       "generatedAt": "2026-12-05T10:15:00Z"
@@ -4317,7 +4333,8 @@ export interface operations {
                      *           "playCount": 12,
                      *           "lastPlayedAt": "2026-12-04T22:41:09Z",
                      *           "totalMsPlayed": 3528000,
-                     *           "completedCount": 10
+                     *           "completedCount": 10,
+                     *           "hasCover": true
                      *         }
                      *       ],
                      *       "from": null,
@@ -4391,7 +4408,8 @@ export interface operations {
                      *           "lastPlayedAt": "2026-12-04T22:41:09Z",
                      *           "totalMsPlayed": 10080000,
                      *           "completedCount": 30,
-                     *           "playedTrackCount": 9
+                     *           "playedTrackCount": 9,
+                     *           "hasCover": true
                      *         }
                      *       ],
                      *       "from": null,
@@ -4463,7 +4481,8 @@ export interface operations {
                      *           "lastPlayedAt": "2026-12-04T22:41:09Z",
                      *           "totalMsPlayed": 10080000,
                      *           "completedCount": 30,
-                     *           "playedTrackCount": 9
+                     *           "playedTrackCount": 9,
+                     *           "hasImage": false
                      *         }
                      *       ],
                      *       "from": null,
@@ -4596,7 +4615,8 @@ export interface operations {
                      *           "playCount": 120,
                      *           "lastPlayedAt": "2026-12-04T22:41:09Z",
                      *           "totalMsPlayed": 35280000,
-                     *           "completedCount": 100
+                     *           "completedCount": 100,
+                     *           "hasCover": true
                      *         }
                      *       ],
                      *       "generatedAt": "2026-12-05T10:15:00Z"
@@ -5866,14 +5886,16 @@ export interface operations {
                      *           "name": "Aphex Twin",
                      *           "sortName": "Aphex Twin",
                      *           "albumCount": 6,
-                     *           "trackCount": 104
+                     *           "trackCount": 104,
+                     *           "hasImage": true
                      *         },
                      *         {
                      *           "id": "0194d3f2-8f1a-7c3e-9b6d-2a4f5c8e1a32",
                      *           "name": "Autechre",
                      *           "sortName": "Autechre",
                      *           "albumCount": 4,
-                     *           "trackCount": 61
+                     *           "trackCount": 61,
+                     *           "hasImage": false
                      *         }
                      *       ],
                      *       "nextCursor": null,
@@ -5922,7 +5944,8 @@ export interface operations {
                      *       "name": "Aphex Twin",
                      *       "sortName": "Aphex Twin",
                      *       "albumCount": 6,
-                     *       "trackCount": 104
+                     *       "trackCount": 104,
+                     *       "hasImage": true
                      *     }
                      */
                     "application/json": components["schemas"]["Artist"];
@@ -7898,7 +7921,8 @@ export interface operations {
                      *           "name": "Aphex Twin",
                      *           "sortName": "Aphex Twin",
                      *           "albumCount": 6,
-                     *           "trackCount": 104
+                     *           "trackCount": 104,
+                     *           "hasImage": true
                      *         }
                      *       ]
                      *     }

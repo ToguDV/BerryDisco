@@ -34,6 +34,7 @@ const artistFixture: Artist = {
   sortName: 'Aphex Twin',
   albumCount: 2,
   trackCount: 5,
+  hasImage: false,
 };
 
 const genreFixture: Genre = {

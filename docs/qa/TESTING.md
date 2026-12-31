@@ -25,12 +25,12 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   contract    2 checks        contract:check + the route-table test (§5)
   integration 30 files / 237 cases   api routes, tag write-back, uploads/throughput/batch status, worker batching/shutdown, import integrity, enrichment routes/cache/cover and background enrichment, real Postgres 16
   security    17 files / 148 cases   every ID in §4 plus the enrichment outbound guard, from token forgery to the cover decompression bomb
-  unit        107 files / 904 cases   contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, queue wiring, docs-truth guards, desktop main + renderer
+  unit        110 files / 915 cases  contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, queue wiring, docs-truth guards, desktop main + renderer
 ```
 
-Counts are from `npx vitest list` at 2026-12-23: **154 files, 1289 cases** (107 unit + 17
-security + 30 integration; 904 + 148 + 237); `pnpm test` is green on that total on 2026-12-23
-(`154 passed / 1289 passed`), and `pnpm coverage` runs the same suite instrumented. `pnpm test:e2e:desktop` was
+Counts are from `npx vitest list` at 2026-12-23: **157 files, 1300 cases** (110 unit + 17
+security + 30 integration; 915 + 148 + 237); `pnpm test` is green on that total on 2026-12-23
+(`157 passed / 1300 passed`), and `pnpm coverage` runs the same suite instrumented. `pnpm test:e2e:desktop` was
 green **19/19** on the 2026-12-21 tree (4.9 min, hidden window), and green **19/19** again on the
 final 2026-12-23 tree with all four axe tags (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`). The files the
 merged branches add beyond the shared base are the desktop `hooks/useRadio.test.tsx`,
