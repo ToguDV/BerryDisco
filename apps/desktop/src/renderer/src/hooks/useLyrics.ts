@@ -10,11 +10,11 @@ import type { TrackLyrics } from '@berrydisco/contracts';
 import { get, request } from '../lib/api';
 import { canViewLyrics } from '../lib/capabilities';
 import { QueryError } from '../lib/errors';
-import { nextLyricsPoll, type LyricsPollWindow } from '../lib/lyrics';
+import { lyricsErrorReason, nextLyricsPoll, type LyricsPollWindow } from '../lib/lyrics';
 import { useSessionState } from '../lib/session';
 
 function isPendingError(error: unknown): boolean {
-  return error instanceof QueryError && error.message === 'lyrics_pending';
+  return error instanceof QueryError && lyricsErrorReason(error) === 'lyrics_pending';
 }
 
 export interface UseLyricsResult {

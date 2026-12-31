@@ -68,12 +68,15 @@ export interface IpcFailure {
   code: string;
   status: number | null;
   requestId: string | null;
+  /** Structured API error detail (`details`), when the server sent one. Optional and additive. */
+  details?: Record<string, unknown> | null;
 }
 
 export const ipcFailureSchema = z.object({
   code: z.string(),
   status: z.number().int().nullable(),
   requestId: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: IpcFailure };

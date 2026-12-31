@@ -6,6 +6,7 @@ import {
   activeLyricLine,
   LYRICS_PENDING_POLL_MS,
   LYRICS_PENDING_WINDOW_MS,
+  lyricsErrorReason,
   lyricsStatus,
   nextLyricsPoll,
   splitPlainLyrics,
@@ -99,6 +100,57 @@ describe('lyricsStatus', () => {
       'error',
     );
     expect(lyricsStatus({ ...base, error: new Error('offline') })).toBe('error');
+  });
+
+  it('maps the structured details.reason for every contract 404 reason', () => {
+    expect(
+      lyricsStatus({
+        ...base,
+        error: new QueryError('not_found', 404, null, { reason: 'lyrics_pending' }),
+      }),
+    ).toBe('pending');
+    expect(
+      lyricsStatus({
+        ...base,
+        error: new QueryError('not_found', 404, null, { reason: 'lyrics_not_found' }),
+      }),
+    ).toBe('none');
+    expect(
+      lyricsStatus({
+        ...base,
+        error: new QueryError('not_found', 404, null, { reason: 'lyrics_unavailable' }),
+      }),
+    ).toBe('unavailable');
+    expect(
+      lyricsStatus({
+        ...base,
+        error: new QueryError('not_found', 404, null, { reason: 'lyrics_disabled' }),
+      }),
+    ).toBe('disabled');
+    expect(
+      lyricsStatus({
+        ...base,
+        error: new QueryError('not_found', 404, null, { reason: 'something_else' }),
+      }),
+    ).toBe('error');
+  });
+
+  it('falls back to the error message when details carry no reason', () => {
+    expect(lyricsStatus({ ...base, error: new QueryError('lyrics_pending', 404, null) })).toBe(
+      'pending',
+    );
+    expect(
+      lyricsStatus({
+        ...base,
+        error: new QueryError('lyrics_pending', 404, null, { reason: 42 }),
+      }),
+    ).toBe('pending');
+    expect(
+      lyricsErrorReason(
+        new QueryError('not_found', 404, null, { reason: 'lyrics_not_found' }),
+      ),
+    ).toBe('lyrics_not_found');
+    expect(lyricsErrorReason(new QueryError('lyrics_pending', 404, null))).toBe('lyrics_pending');
   });
 
   it('shows the loading state while the first request is in flight', () => {

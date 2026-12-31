@@ -28,10 +28,10 @@ The pyramid is shaped by this project's risk profile, not by symmetry:
   unit        120 files / 1038 cases contracts, fs policy, auth, tag writers, cover cap, import integrity, enrichment client and fallback chain, lyrics LRC parser/provider chain, slskd client/normaliser and lossy detector, queue wiring, docs-truth guards, desktop main + renderer
 ```
 
-Counts are from `npx vitest list` at 2026-12-31 after the lyrics slice (ADR-0032): **171 files,
-1465 cases** (120 unit + 17 security + 34 integration; 1038 + 151 + 276); `pnpm test` is green on
-that total on 2026-12-31 (`171 passed / 1465 passed`, 238 s), and `pnpm coverage` runs the same
-suite instrumented. The previous recorded totals were 164 files / 1368 cases after the Soulseek
+Counts are from `npx vitest list` at 2026-12-31 after the lyrics slice (ADR-0032) and its
+first-load polling fix: **171 files, 1468 cases** (120 unit + 17 security + 34 integration;
+1041 + 151 + 276); `pnpm test` is green on that total on 2026-12-31 (`171 passed / 1468 passed`),
+and `pnpm coverage` runs the same suite instrumented. The previous recorded totals were 164 files / 1368 cases after the Soulseek
 slice and the artwork presence flag, 164 files / 1363 cases after the Soulseek slice alone and
 157 files / 1300 cases on 2026-12-23. `pnpm test:e2e:desktop` was
 green **19/19** on the 2026-12-21 tree (4.9 min, hidden window), and green **19/19** again on the
@@ -104,15 +104,15 @@ The Soulseek slice (2026-12-31, ADR-0031) adds `packages/soulseek/src/client.tes
 The lyrics slice (2026-12-31, ADR-0032) adds `packages/lyrics/src/lrc.test.ts` (13),
 `packages/lyrics/src/providers.test.ts` (22), `packages/lyrics/src/present.test.ts` (7),
 `apps/api/test/integration/lyrics.test.ts` (13), `apps/worker/test/integration/lyrics.test.ts` (9),
-`apps/desktop/src/renderer/src/lib/lyrics.test.ts` (12) and
-`apps/desktop/src/renderer/src/components/NowPlayingLyrics.test.tsx` (12), and extends
-`apps/desktop/src/renderer/src/components/NowPlaying.test.tsx` (17→22),
+`apps/desktop/src/renderer/src/lib/lyrics.test.ts` (12, now 14 after the first-load polling fix)
+and `apps/desktop/src/renderer/src/components/NowPlayingLyrics.test.tsx` (12), and extends
+`apps/desktop/src/renderer/src/components/NowPlaying.test.tsx` (17→22, now 23),
 `apps/desktop/src/renderer/src/lib/capabilities.test.ts` (6→7),
 `packages/config/src/config.test.ts` (17→20), `apps/worker/src/runtime.test.ts` (queue
 registration for `lyrics.fetch`), `apps/api/test/security/enrichment-ssrf.test.ts` (the two lyrics
 hosts and their look-alikes), `apps/api/test/security/protected-routes.test.ts` (both lyrics
 routes) and `scripts/docs-truth-audit-limits.test.ts` (the `lyrics` refresh bucket). The desktop
-unit suite is 75 files / 563 cases (63 renderer files / 426 cases plus 12 main/preload/shared
+unit suite is 75 files / 566 cases (63 renderer files / 429 cases plus 12 main/preload/shared
 files / 137).
 
 They are a timestamp, not a constant: the suites have

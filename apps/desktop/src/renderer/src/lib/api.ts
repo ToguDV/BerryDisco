@@ -16,7 +16,12 @@ export async function request<T>(
   if (extras.idempotencyKey) input.idempotencyKey = extras.idempotencyKey;
   const result: ApiResult<T> = await window.berry.api.request<T>(input);
   if (!result.ok) {
-    throw new QueryError(result.error.code, result.error.status, result.error.requestId);
+    throw new QueryError(
+      result.error.code,
+      result.error.status,
+      result.error.requestId,
+      result.error.details ?? null,
+    );
   }
   return result.data;
 }

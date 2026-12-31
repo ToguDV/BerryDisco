@@ -388,6 +388,16 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **First lyrics load showed "Could not load lyrics" until Retry.** The API's structured error
+  `details` (the `lyrics_pending` reason on the 404 from `GET /tracks/{id}/lyrics`) was dropped
+  at the main-process IPC boundary and on `QueryError`, so the renderer saw only the `not_found`
+  code and never entered its 1.5 s poll window. `IpcFailure` now carries an optional `details`,
+  `fromApi()` forwards it, and `QueryError` exposes it; `lyricsStatus()` and `useLyrics` read
+  `details.reason` first and fall back to the message. The view now transitions from "Loading
+  lyrics" to the lyrics on the first play without a Retry click. Covered by the structured-reason
+  cases in `lib/lyrics.test.ts`, the pending-poll test in `NowPlaying.test.tsx` and the
+  `details`-forwarding assertion in `main/ipc.test.ts`.
+
 - **Track thumbnails and album cards showed monograms for albums with only an enrichment
   cover.** `Album`, `Track`, `AlbumStat` and `TrackStat` gain a required boolean presence flag,
   `hasExternalCover`, derived from the cached enrichment payload the way `GET /albums/{albumId}/cover`

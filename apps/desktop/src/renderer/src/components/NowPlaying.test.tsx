@@ -612,6 +612,36 @@ describe('NowPlaying lyrics', () => {
     expect(api.request).toHaveBeenCalledWith('POST', '/tracks/a/lyrics/refresh');
   });
 
+  it('polls a pending first load and shows the lyrics without pressing Retry', async () => {
+    sessionHolder.current = lyricsSession();
+    let calls = 0;
+    api.get.mockImplementation((path: string) => {
+      if (path === '/tracks/a/lyrics') {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject(
+            new QueryError('not_found', 404, null, { reason: 'lyrics_pending' }),
+          );
+        }
+        return Promise.resolve(SYNCED_LYRICS);
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    usePlayer.getState().playQueue([track('a', 'Alpha')], 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lyrics' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Loading lyrics');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    const region = await screen.findByRole('region', { name: 'Lyrics' }, { timeout: 4_000 });
+    expect(region.textContent).toContain('Is this the real life?');
+    expect(region.textContent).toContain('Is this just fantasy?');
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.request).not.toHaveBeenCalled();
+  });
+
   it('shows the no-lyrics state when the provider has no match', async () => {
     sessionHolder.current = lyricsSession();
     api.get.mockImplementation((path: string) => {

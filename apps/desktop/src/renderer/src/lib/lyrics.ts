@@ -56,10 +56,19 @@ export function splitPlainLyrics(plain: string | null | undefined): string[] {
 }
 
 /**
+ * The contract 404 reason for a lyrics failure: `details.reason` when the API envelope carried one,
+ * falling back to the message so errors constructed with the reason as their message still map.
+ */
+export function lyricsErrorReason(error: QueryError): string | null {
+  const reason = error.details?.reason;
+  if (typeof reason === 'string') return reason;
+  return error.message;
+}
+
+/**
  * Maps a lyrics query to the view state. The `GET /tracks/{id}/lyrics` 404 reasons are contract
- * (`details.reason`), so they arrive as the `QueryError.message` code: `lyrics_pending` keeps the
- * loading state, `lyrics_not_found` and `lyrics_unavailable` are distinct terminal states, and a
- * disabled server hides the surface.
+ * (`details.reason`): `lyrics_pending` keeps the loading state, `lyrics_not_found` and
+ * `lyrics_unavailable` are distinct terminal states, and a disabled server hides the surface.
  */
 export function lyricsStatus(input: {
   enabled: boolean;
@@ -71,7 +80,7 @@ export function lyricsStatus(input: {
   if (!input.enabled || !input.trackId) return 'disabled';
   if (input.data) return 'ready';
   if (input.error instanceof QueryError) {
-    switch (input.error.message) {
+    switch (lyricsErrorReason(input.error)) {
       case 'lyrics_pending':
         return 'pending';
       case 'lyrics_not_found':
