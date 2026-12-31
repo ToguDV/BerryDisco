@@ -53,6 +53,26 @@ are met (first `1.0.0`).
 
 ### Added
 
+- **Fix: thumbnail play button was hidden behind real cover art.** `.track-play` had
+  `z-index: auto` while `.art img` is `z-index: 1`, so on tracks with a cover image the scrim and
+  Play/Pause glyph painted underneath it and only appeared on rows without artwork. The button
+  now sits at `z-index: 2`, above the cover, in both the library track table and the playlist
+  tracklist.
+
+- **Play/pause button on queue thumbnails.** Every row in the Now Playing "Up next" queue
+  carries the same thumbnail overlay as the track table: revealed on row hover/focus-within, it
+  plays that queue entry (or toggles pause/resume on the current entry without leaving the queue),
+  shows `Pause <title>` while playing, and ignores the second click of a double-click while the
+  button's double-click plays the row. Covered by `NowPlaying.test.tsx` (15→17 cases).
+
+- **Play/pause button on playlist track thumbnails.** The playlist detail tracklist now carries the
+  same thumbnail play/pause overlay as the library track table: revealed on row hover or
+  focus-within (and always on touch layouts), it plays the row without opening details, shows
+  `Pause <title>` on the current playing row to toggle pause/resume without restarting the queue,
+  and ignores the second click of a double-click while the button's double-click plays the row.
+  The row keeps its Enter and double-click play paths and its roving tab stop. Tests:
+  `pages/PlaylistPage.test.tsx` (1→3 cases).
+
 - **Fallback metadata enrichment from Deezer and Wikipedia/Wikidata (ADR-0029, amending ADR-0024,
   ADR-0027 and ADR-0028).** When MusicBrainz has no match or is unavailable, the enricher falls
   back to the public Deezer API for artist, album and track facts, artist photos (`picture_xl`),

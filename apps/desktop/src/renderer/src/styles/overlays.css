@@ -629,6 +629,13 @@
   width: 100%;
   min-width: 0;
 }
+.np-q-main {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-2) + var(--space-px));
+  flex: 1;
+  min-width: 0;
+}
 .np-q-play {
   display: flex;
   align-items: center;
@@ -656,6 +663,11 @@
 .np-q-row:hover {
   background: var(--color-glass-bg);
 }
+.np-q-row:hover .track-play,
+.np-q-row:focus-within .track-play {
+  opacity: 1;
+  pointer-events: auto;
+}
 .np-q-row.is-current {
   background: linear-gradient(90deg, var(--color-glass-bg-strong), transparent);
 }
@@ -677,6 +689,11 @@
   height: calc(var(--size-control-sm) + var(--space-2));
   border-radius: var(--radius-sm);
   flex: none;
+}
+.np-q-art .art {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-sm);
 }
 .np-q-row .qt {
   min-width: 0;

@@ -159,11 +159,64 @@ describe('NowPlaying', () => {
     fireEvent.keyDown(wave, { key: 'End' });
     expect(usePlayer.getState().currentMs).toBe(180_000);
 
-    fireEvent.click(within(queueRegion).getByRole('button', { name: /Beta/ }));
+    fireEvent.click(within(queueRegion).getByRole('button', { name: /BetaArtist/ }));
     expect(currentTrack(usePlayer.getState())?.id).toBe('b');
 
     fireEvent.click(screen.getByRole('button', { name: /Collapse/ }));
     expect(useUi.getState().panel).toBeNull();
+  });
+});
+
+describe('NowPlaying queue thumbnail play button', () => {
+  it('toggles the current queue row and plays another row without leaving the queue', () => {
+    const queue = [track('a', 'Alpha'), track('b', 'Beta')];
+    usePlayer.getState().playQueue(queue, 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+    const queueRegion = screen.getByRole('region', { name: 'Queue' });
+
+    const pauseAlpha = within(queueRegion).getByRole('button', { name: 'Pause Alpha' });
+    fireEvent.click(pauseAlpha);
+    let state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(false);
+    expect(state.queue.map((item) => item.id)).toEqual(['a', 'b']);
+
+    fireEvent.click(within(queueRegion).getByRole('button', { name: 'Play Alpha' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(true);
+
+    fireEvent.click(within(queueRegion).getByRole('button', { name: 'Play Beta' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.index).toBe(1);
+    expect(state.isPlaying).toBe(true);
+    expect(state.queue.map((item) => item.id)).toEqual(['a', 'b']);
+    expect(within(queueRegion).getByRole('button', { name: 'Play Alpha' })).toBeTruthy();
+    expect(within(queueRegion).getByRole('button', { name: 'Pause Beta' })).toBeTruthy();
+  });
+
+  it('plays a queue row on thumbnail double-click instead of leaving it paused', () => {
+    const queue = [track('a', 'Alpha'), track('b', 'Beta')];
+    usePlayer.getState().playQueue(queue, 0, 'Album');
+    useUi.setState({ panel: 'queue' });
+    renderNowPlaying();
+    const queueRegion = screen.getByRole('region', { name: 'Queue' });
+
+    fireEvent.dblClick(within(queueRegion).getByRole('button', { name: 'Play Beta' }));
+    let state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.isPlaying).toBe(true);
+
+    fireEvent.click(within(queueRegion).getByRole('button', { name: 'Pause Beta' }), { detail: 1 });
+    expect(usePlayer.getState().isPlaying).toBe(false);
+    fireEvent.click(within(queueRegion).getByRole('button', { name: 'Play Beta' }), { detail: 1 });
+    fireEvent.click(within(queueRegion).getByRole('button', { name: 'Pause Beta' }), { detail: 2 });
+    fireEvent.dblClick(within(queueRegion).getByRole('button', { name: 'Pause Beta' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.isPlaying).toBe(true);
   });
 });
 

@@ -221,6 +221,8 @@
 .track-play {
   position: absolute;
   inset: 0;
+  /* Above `.art img` (z-index 1), which otherwise paints over the scrim and glyph. */
+  z-index: 2;
   display: grid;
   place-items: center;
   border-radius: var(--radius-xs);
