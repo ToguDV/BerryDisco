@@ -233,6 +233,29 @@ are met (first `1.0.0`).
 
 ### Changed
 
+- **Player dock waveform seek, scratchable vinyl, picker and focus polish.** The dock seek is now
+  the compact waveform from Now Playing (56 deterministic bars from the track id, `gradient.warm`
+  played bars, `color.glass.bg-active` unplayed, an always-visible playhead thumb); the real
+  `input[type=range]` (`aria-label="Seek"`, `aria-valuetext`) stays underneath as an invisible
+  layer so pointer, keyboard and Playwright seeking keep working. While the seek is dragged the
+  `<audio>` element is muted, `onTimeUpdate` does not overwrite the preview, and the target is
+  committed once on release (a track change mid-drag restores the output). The Now Playing vinyl
+  is drawn as a real record (fine groove bands, wider track gaps, lacquer sheen that turns with
+  the disc, a 38 % printed label and spindle) and is a vertical `role="slider"` scratch control
+  (`Scratch record`): dragging up/down or holding `↑`/`↓` bends `playbackRate` across 0.5–1.75×
+  with `preservesPitch=false` and turns the disc with the gesture; release restores 1× and the
+  CSS spin resumes from the same angle, and a track change or unmount restores the transport.
+  Native `<select>` pickers paint an Afterglow popup through `appearance: base-select` /
+  `::picker(select)` inside `@supports (appearance: base-select)` (no Chromium blue menu) with a
+  token chevron, `surface.overlay`, `surface.selected` hover/checked rows and a `berry.400`
+  checkmark, falling back to the existing option rules without base-select. Input-like controls
+  (fields, search bars, pickers) dropped the exaggerated 2 px outline + halo on focus and use the
+  1 px `component.input.border-focus` + `component.input.bg-focus` state only; the 2 px
+  `:focus-visible` ring stays for buttons, links, rows, toggles and sliders. Tests:
+  `components/NowPlaying.test.tsx` 12→15, `components/PlayerBar.test.tsx` 7→9, new
+  `lib/scratch.test.ts` (3) and `lib/waveform.test.ts` (2); docs `design/DESIGN.md` §4/§6.2,
+  `design/DESIGN_SYSTEM.md` §7.2/§7.8/§7.16/§7.19, `docs/qa/TESTING.md`. No token added.
+
 - **Genre and Format filters restyled and aligned.** The Tracks page selects use the shared
   token-only `Select` wrapper: native `<select>` with the input skin and a token-coloured
   `ChevronDown`, options on `surface.overlay`; heights align with the other filter controls. No
@@ -275,6 +298,11 @@ are met (first `1.0.0`).
 
 ### Fixed
 
+- **Dock seek showed no playback position.** The old `.seek` range painted its fill from a
+  `--seek-fill` custom property nothing ever set, so the berry fill stayed at 0 % and only a
+  hover-only thumb hinted at the playhead. The dock seek is now the compact waveform above with
+  played bars and an always-visible thumb, and dragging it mutes the stream until release instead
+  of seeking audibly mid-drag.
 - **Enrichment gate, cache lifecycle and outbound guard.** The disabled check now precedes quota
   consumption (every disabled call answers 404 `enrichment_disabled`), the three enabled routes
   share one 10/min per-account bucket with a tested 429/`Retry-After` contract, `ENRICHMENT_CONTACT`

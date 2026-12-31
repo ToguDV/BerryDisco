@@ -265,7 +265,7 @@ open plan carries them. A screen marked M3 is present in navigation on day one b
 | 9 | Upload / Importer drawer | Acquire music: dropzone, per-file queue | Add files | MVP | E: dropzone · L: queued → hashing → uploading (`bytes / expected · %`, determinate violet bar) → processing (indeterminate bar only while in flight); done/duplicate retire after 5 s; failed stays with one line + Retry unless `file_damaged` (Damaged, no Retry); summary `3 imported · 1 uploading · 1 failed`; floating glass drawer over scrim with opaque fallback, ambient motion paused/static under reduced motion |
 | 10 | Metadata review | Fix low-confidence tags before they rot | Save changes | MVP | E: "Nothing to review" · Err: inline field errors |
 | 11 | Import results | Durable outcome of a batch | Open imported track | MVP | E: n/a · Err: listed per file with reason |
-| 12 | Player dock | Persistent transport + seek + volume; shuffle/repeat modes and the resume seek; expands into Now Playing | Play / pause | MVP (modes M3) | L: disabled transport, no track · Err: "Could not play this file" in the dock with Retry; floating glass dock over scrim inside 92 px clearance |
+| 12 | Player dock | Persistent transport + waveform seek + volume; shuffle/repeat modes and the resume seek; expands into Now Playing | Play / pause | MVP (modes M3) | L: disabled transport, no track · Err: "Could not play this file" in the dock with Retry; floating glass dock over scrim inside 92 px clearance · the dock waveform previews the target while dragging and mutes the stream until the pointer is released, then commits the seek once |
 | 13 | Queue (inside Now Playing overlay) | Reorder, remove, see what is next; clearing or removing shows Undo | Reorder | MVP | E: "Nothing queued" · L: skeleton 4 rows |
 | 14 | Settings → Sessions | Revoke a lost device | Revoke | **M3 — not shipped** | v1 exposes only `POST /auth/logout {allDevices:true}`; the per-device list arrives with M3 (API.md §13). L: 2 rows · Err: "Could not revoke; try again" |
 | 15 | Settings → Server | `/server/info`: version, capabilities, limits, storage | Re-check | MVP | L: skeleton · Cached info from the session snapshot has no timestamp · Err: the `/server/info` query's `ErrorBanner` with Retry when the fetch fails |
@@ -276,7 +276,7 @@ open plan carries them. A screen marked M3 is present in navigation on day one b
 | 20 | Track detail | File-level facts (format, bitrate, plays), add to playlist and remove; capability-gated external facts | Remove from library | MVP | Right panel. Confirm names the track, offers keep-the-file, and deletes it only after `DELETE` is typed (ADR-0019) · Err: inline banner, panel stays open · Gated on both the `enrichment.musicbrainz` capability and `features.externalEnrichment: true`: a Metadata section shows cached external facts (including genres) with `Refresh metadata` once a cache row exists; absent without either gate |
 | 21 | Organise library | Dry-run rename diff into the canonical tree; apply moves files | Organise library | **M3 — shipped**, gated on `library.organise` | E: icon + `Library organised` · L: skeleton rows · Err: banner with Retry. Settings → Library shows the plan (`from` → `to`) as the page list before any confirmation. Apply requires typing `ORGANISE` and is the only call that moves a file; a failed plan or apply renders Err with Retry and keeps the dialog open |
 | 22 | Home | Root landing `/`; continue listening, album of the week, year pulse, Made for you, recent additions, artists, genres and rediscoveries with server reasons | Continue listening / open destination | **MVP — Afterglow** | E: icon + `Library empty` + Upload as the one action · L: skeleton hero + rails · Err: one line + Retry; reads existing list/stats/recommendation endpoints and capability gates only; ambient colour from the playing artwork behind content |
-| 23 | Now Playing overlay | Full-screen playback from the dock artwork: vinyl, progress ring, waveform/seek, transport, queue and radio | Play / pause / seek | **MVP — Afterglow** | Overlay, not a route; `Esc`/close returns focus to the dock · L: neutral artwork placeholder + disabled transport · E: `Nothing queued` · Err: `Could not play this file` + Retry · ambient rotation/equaliser/glow pause with playback or hidden window and stop under reduced motion; the waveform is a focusable `role="slider"` with `aria-valuetext` and Home/End/arrow keys |
+| 23 | Now Playing overlay | Full-screen playback from the dock artwork: scratchable vinyl, progress ring, waveform/seek, transport, queue and radio | Play / pause / seek / scratch | **MVP — Afterglow** | Overlay, not a route; `Esc`/close returns focus to the dock · L: neutral artwork placeholder + disabled transport · E: `Nothing queued` · Err: `Could not play this file` + Retry · ambient rotation/equaliser/glow pause with playback or hidden window and stop under reduced motion; the waveform is a focusable `role="slider"` with `aria-valuetext` and Home/End/arrow keys · the drawn record is a vertical `role="slider"` (`Scratch record`): drag up/down or hold `↑`/`↓` to bend pitch 0.5–1.75× while held, releasing restores 1× |
 | 24 | Command palette | `⌘K` / `Ctrl+K` overlay for navigation, actions and library results on any route | Run command / open result | **MVP — Afterglow** | Overlay, not a route; `↑/↓`, `Enter`, `Esc`, focus trap and focus restore · E: `No commands or results for "<query>"` echoing the query as data · L: pending results within the existing search route; no new endpoint |
 
 Screens 22–24 are the Afterglow surfaces ([ADR-0030](../docs/adr/0030-afterglow-visual-language.md));
@@ -505,7 +505,13 @@ focus is anywhere.
 
 - Focus is visible on every interactive element: 2 px `--component-focus-ring` at 2 px offset,
   including rows, chips, toggles and the seek slider. `:focus-visible` semantics: pointer clicks
-  do not draw the ring, keyboard navigation always does.
+  do not draw the ring, keyboard navigation always does. Input-like controls (text/search
+  inputs, `.fake-input`, `.search-inline`, `.filter-field`, `.search-big`, `.field
+  input/select/textarea`, `.input`, `.select`, `.inline-control select`, `.detail-playlist
+  select`, `.rule-editor select/input`) are the documented exception: their focus state is the
+  1 px `component.input.border-focus` + `component.input.bg-focus` change without an outer ring
+  or halo (`DESIGN_SYSTEM` §7.2), while buttons, links, rows, cards, toggles and sliders keep
+  the 2 px ring.
 - Overlays (Now Playing with its queue, importer drawer, command palette, modal) trap focus, set
   `aria-modal` where modal, and restore focus to the invoking element on close. `Esc` closes;
   a drawer never steals focus from a field the user is typing in on another surface — but it
@@ -678,7 +684,10 @@ the opaque fallback available (§2.5); each screen's axe run verifies the render
   `aria-live="polite"` announcement reads "Now playing: Nightshift Assembly by Halcyon Drift".
   Now Playing is a focus-trapped overlay whose close restores focus to the dock trigger;
   the dock seek is a real range input and the Now Playing waveform is a focusable `role="slider"`
-  with `aria-valuetext` and Home/End/arrow keys, so a drawn waveform is never the only way to seek.
+  with `aria-valuetext` and Home/End/arrow keys, so a drawn waveform is never the only way to seek;
+  the record's scratch bend is a second focusable vertical `role="slider"` with `aria-valuetext`
+  (`Normal speed` / `N% faster` / `N% slower`) and `↑`/`↓` keys, so the pointer gesture is never
+  the only path.
 - **Colour is never the only signal.** Status, selection, "needs review" and upload failure each
   carry an icon or a shape as well as a hue: failure = alert glyph; needs review = diamond glyph;
   playing = static three-bar mark (or playing equaliser while music plays) + berry text;
