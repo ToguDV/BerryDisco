@@ -26,7 +26,7 @@ vi.mock('../lib/session', () => ({
 }));
 
 import { PlaylistPage } from './PlaylistPage';
-import { usePlayer } from '../store/player';
+import { currentTrack, usePlayer } from '../store/player';
 
 function track(id: string, title: string): Track {
   return {
@@ -150,5 +150,53 @@ describe('PlaylistPage roving track rows', () => {
     fireEvent.keyDown(rows[2]!, { key: 'Enter', ctrlKey: true });
     expect(usePlayer.getState().queue.map((entry) => entry.id)).toEqual(['a', 'b', 'b', 'c', 'c']);
     expect(container.querySelector('table')?.getAttribute('aria-label')).toBe('Road trip tracks');
+  });
+});
+
+describe('PlaylistPage thumbnail play button', () => {
+  it('plays the row on click and toggles Pause/Play on the current row', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Road trip tracks' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }));
+    let state = usePlayer.getState();
+    expect(state.queue.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.contextLabel).toBe('Road trip');
+    expect(state.isPlaying).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Alpha' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(false);
+    expect(state.queue.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }));
+    expect(usePlayer.getState().isPlaying).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Beta' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.index).toBe(1);
+    expect(state.isPlaying).toBe(true);
+    expect(screen.getByRole('button', { name: 'Play Alpha' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pause Beta' })).toBeTruthy();
+  });
+
+  it('plays the row on thumbnail double-click instead of leaving it paused', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Road trip tracks' });
+
+    fireEvent.dblClick(screen.getByRole('button', { name: 'Play Beta' }));
+    let state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('b');
+    expect(state.isPlaying).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play Alpha' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Alpha' }), { detail: 2 });
+    fireEvent.dblClick(screen.getByRole('button', { name: 'Pause Alpha' }));
+    state = usePlayer.getState();
+    expect(currentTrack(state)?.id).toBe('a');
+    expect(state.isPlaying).toBe(true);
   });
 });

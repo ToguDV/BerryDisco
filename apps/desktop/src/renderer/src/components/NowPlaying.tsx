@@ -443,7 +443,14 @@ export function NowPlaying(): ReactNode {
                   const item = queue[queueIndex];
                   if (!item) return null;
                   const current = queueIndex === index;
+                  const playing = current && isPlaying;
+                  const thumbnailLabel = playing ? `Pause ${item.title}` : `Play ${item.title}`;
                   const reason = reasons[item.id];
+                  const playFromQueue = (): void => {
+                    playQueue(queue, queueIndex, contextLabel || track.albumTitle, {
+                      reasons: new Map(Object.entries(reasons)),
+                    });
+                  };
                   return (
                     <div
                       key={`${item.id}-${queueIndex}`}
@@ -466,15 +473,7 @@ export function NowPlaying(): ReactNode {
                         }
                       }}
                     >
-                      <button
-                        type="button"
-                        className="np-q-play"
-                        onClick={() =>
-                          playQueue(queue, queueIndex, contextLabel || track.albumTitle, {
-                            reasons: new Map(Object.entries(reasons)),
-                          })
-                        }
-                      >
+                      <div className="np-q-main">
                         {current ? (
                           <span className="eq" aria-hidden>
                             <i />
@@ -485,24 +484,48 @@ export function NowPlaying(): ReactNode {
                         ) : (
                           <span className="np-q-index">{queueIndex + 1}</span>
                         )}
-                        <Artwork
-                          title={item.title}
-                          seed={item.albumId}
-                          trackId={item.id}
-                          hasCover={item.hasCover}
-                          size="fill"
-                          className="np-q-art"
-                        />
-                        <span className="qt">
-                          <b>{item.title}</b>
-                          <span>
-                            {item.artists.map((artist) => artist.name).join(', ') ||
-                              item.albumArtistName}
-                            {reason ? ` · ${reasonLabel(reason)}` : ''}
+                        <div className="track-art np-q-art">
+                          <Artwork
+                            title={item.title}
+                            seed={item.albumId}
+                            trackId={item.id}
+                            hasCover={item.hasCover}
+                            size="fill"
+                          />
+                          <button
+                            type="button"
+                            className="track-play"
+                            aria-label={thumbnailLabel}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (event.detail > 1) return;
+                              if (current) toggle();
+                              else playFromQueue();
+                            }}
+                            onDoubleClick={(event) => {
+                              event.stopPropagation();
+                              playFromQueue();
+                            }}
+                          >
+                            {playing ? (
+                              <Pause className="icon-sm" aria-hidden />
+                            ) : (
+                              <Play className="icon-sm" aria-hidden />
+                            )}
+                          </button>
+                        </div>
+                        <button type="button" className="np-q-play" onClick={playFromQueue}>
+                          <span className="qt">
+                            <b>{item.title}</b>
+                            <span>
+                              {item.artists.map((artist) => artist.name).join(', ') ||
+                                item.albumArtistName}
+                              {reason ? ` · ${reasonLabel(reason)}` : ''}
+                            </span>
                           </span>
-                        </span>
-                        <span className="dur t-numeric-sm">{formatDuration(item.durationMs)}</span>
-                      </button>
+                          <span className="dur t-numeric-sm">{formatDuration(item.durationMs)}</span>
+                        </button>
+                      </div>
                       <span className="np-q-actions">
                         <IconButton
                           label="Move up"

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   ListMusic,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -22,7 +23,7 @@ import { playPlaylist } from '../lib/playback';
 import { nextRowIndex } from '../lib/roving';
 import { accentForSeed, accentToken, usePageCrumb } from '../lib/afterglow';
 import { artworkIndex } from '../lib/media';
-import { usePlayer } from '../store/player';
+import { currentTrack, usePlayer } from '../store/player';
 import { useUi } from '../store/ui';
 import { AddTracksDialog } from '../components/AddTracksDialog';
 import { Artwork } from '../components/Artwork';
@@ -69,6 +70,9 @@ export function PlaylistPage(): ReactNode {
   const playQueue = usePlayer((state) => state.playQueue);
   const playNext = usePlayer((state) => state.playNext);
   const addToQueue = usePlayer((state) => state.addToQueue);
+  const toggle = usePlayer((state) => state.toggle);
+  const currentId = usePlayer((state) => currentTrack(state)?.id ?? null);
+  const isPlaying = usePlayer((state) => state.isPlaying);
   const openTrack = useUi((state) => state.openTrack);
   const showToast = useUi((state) => state.showToast);
 
@@ -338,10 +342,14 @@ export function PlaylistPage(): ReactNode {
                 const track = item.track;
                 if (!track) return null;
                 const tabbable = index === activeRow;
+                const isCurrent = currentId === track.id;
+                const playing = isCurrent && isPlaying;
+                const thumbnailLabel = playing ? `Pause ${track.title}` : `Play ${track.title}`;
                 return (
                   <tr
                     key={item.id}
                     tabIndex={tabbable ? 0 : -1}
+                    data-track-id={track.id}
                     data-playlist-row-index={index}
                     onDoubleClick={() => playAt(index)}
                     onFocus={() =>
@@ -380,13 +388,37 @@ export function PlaylistPage(): ReactNode {
                     <td className="col-index t-numeric-md index-number">{index + 1}</td>
                     <td>
                       <div className="track-cell">
-                        <Artwork
-                          title={track.title}
-                          seed={track.albumId}
-                          trackId={track.id}
-                          hasCover={track.hasCover}
-                          size="thumb"
-                        />
+                        <div className="track-art">
+                          <Artwork
+                            title={track.title}
+                            seed={track.albumId}
+                            trackId={track.id}
+                            hasCover={track.hasCover}
+                            size="thumb"
+                          />
+                          <button
+                            type="button"
+                            className="track-play"
+                            aria-label={thumbnailLabel}
+                            tabIndex={tabbable ? 0 : -1}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (event.detail > 1) return;
+                              if (isCurrent) toggle();
+                              else playAt(index);
+                            }}
+                            onDoubleClick={(event) => {
+                              event.stopPropagation();
+                              playAt(index);
+                            }}
+                          >
+                            {playing ? (
+                              <Pause className="icon-sm" aria-hidden />
+                            ) : (
+                              <Play className="icon-sm" aria-hidden />
+                            )}
+                          </button>
+                        </div>
                         <div className="track-main">
                           <button
                             type="button"
