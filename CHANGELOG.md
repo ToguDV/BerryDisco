@@ -8,6 +8,18 @@ are met (first `1.0.0`).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.1.0] - 2027-01-01
+
+First minor release after `1.0.0`: metadata enrichment is on by default with
+automatic background backfill, Deezer/Wikipedia fallback, artist biographies and photos; imports
+validate audio and repair damaged FLAC silently (ADR-0025); the desktop adopts the Afterglow
+visual language (ADR-0030), shows cached lyrics in Now Playing (ADR-0032), related artists, smart
+playlists from patterns, thumbnail play buttons and hardware media keys; opt-in Soulseek
+acquisition lands behind ADR-0031. `/api/v1` gains additive routes only; every schema change is
+a forward-only migration (`0010`–`0014`).
+
 ### Added
 
 - **Related artists on the artist page.** Additive contract operation `getRelatedArtists`
@@ -91,70 +103,6 @@ are met (first `1.0.0`).
   expired every search in ~17 ms) and an enqueue `409 duplicate` is accepted instead of failing
   the record before the companion's transfer rows are visible. Live Soulseek network
   verification beyond that dev-host run remains an owner-only step.
-
-### Changed
-
-- **Restyled the Now Playing lyrics view with a Spotify-like centred lyric column and
-  playback-driven fill.** The lyrics head now shows a compact track identity (40 px artwork
-  thumbnail, title, artist) beside the provider and `Refresh lyrics` control. Synced lines are
-  centred in a size/colour ladder (`display-md` active `text.primary`, `title-lg` `text.secondary`
-  near, `title-sm` / `body-md` `text.tertiary` further out) over generous block padding and a
-  vertical edge fade mask, with the active line settling in via transform and an `aria-hidden`
-  duplicate layer revealed left-to-right (`clip-path` driven by a `--lyric-progress` custom
-  property in the existing rAF loop) as each line is sung; paused seeks update both the line and
-  the fill, and reduced motion drops the rAF loop and fill layer for a static active line and
-  instant scroll. Plain-only lyrics, instrumental/empty/loading/error states share the centred
-  language; added the additive `gradient.lyric-fade` mask token (`design/tokens.json`, regenerated
-  design-tokens dist).
-
-- **Afterglow visual language v2.0.0 (ADR-0030).** Accepted
-  [ADR-0030](docs/adr/0030-afterglow-visual-language.md): replaces `design/DESIGN.md` §1.1 R3/R4
-  flat restraint with the Afterglow depth-and-motion policy and restores tokenised gradients,
-  glass, glow and ambient colour ([design/tokens.json](design/tokens.json) v2.0.0, amending
-  ADR-0009). The deep ink palette, artwork-derived ambient colour, `gradient.*`, `color.glass.*` /
-  `glass.*`, `shadow.glow-berry|glow-iris|pop`, display/UI/mono font roles, five motion durations
-  (120/200/320/520/880 ms) with out/spring/in-out/snap easings and radii 6–34/pill are normative
-  in [design/DESIGN_SYSTEM.md](design/DESIGN_SYSTEM.md); glass is limited to floating layers over
-  a scrim with an opaque fallback, and ambient motion pauses with playback or reduced motion.
-  Updated [design/DESIGN.md](design/DESIGN.md) §1.1, §3.1 (Home at `/`, `/tracks` addressable,
-  Now Playing overlay, command palette `⌘K`/`Ctrl+K`, importer drawer), §4 inventory, §8.1
-  computed contrast evidence, §9 density and §10 anti-patterns; [AGENTS.md](AGENTS.md) §2.5/§3;
-  the ADR index and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.2/§13. `design/mockup.html`
-  is replaced by a copy of the curated `design/redesign-v2.html` prototype (kept as the proposal
-  artifact), and the README/docs links describe it as the Afterglow interactive prototype. Also
-  adds the 2026-12-23 visual-baseline note in `docs/qa/TESTING.md` §7.3 that the four committed
-  captures remain pre-Afterglow. No backend, OpenAPI, schema, route or playback-state change.
-
-- **Metadata panel presentation on Album, Artist and Track detail.** The enrichment facts no
-  longer reuse the plain stats list (`.stat-list` / `.stat-row`): they sit in a `.metadata-card`
-  (`surface.default`, hairline border, `radius.md`) with a responsive fact grid whose terms are
-  `label-xs` labels over `body-sm` values, numeric facts in `numeric-md`, list facts (tags,
-  genres, aliases, members, ISRCs) as wrapped neutral chips, safe external links as
-  `.metadata-link` pills with an `aria-hidden` `ExternalLink` glyph, and the artist biography as
-  a `body-sm` paragraph above the grid. Fact content, gates, error lines and refresh behaviour
-  are unchanged; no token was added (`design/DESIGN_SYSTEM.md` §7.17).
-
-- **MusicBrainz metadata enrichment is enabled by default (ADR-0026, amending ADR-0024 and
-  ADR-0006).** `ENABLE_ENRICHMENT` now defaults to `true`: a stock server advertises
-  `enrichment.musicbrainz`, reports `features.externalEnrichment: true`, serves the three
-  `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich` and
-  `POST /tracks/{trackId}/enrich` routes, and the desktop detail screens show the Metadata panel.
-  `ENRICHMENT_CONTACT` defaults to the project URL `https://github.com/ToguDV/BerryDisco`
-  (`DEFAULT_ENRICHMENT_CONTACT`) when unset, empty or blank; an explicit contact is still validated
-  (non-placeholder, single-line printable ASCII, ≤200 characters after trim).
-  `ENABLE_ENRICHMENT=false` restores the disabled server (capability absent,
-  `features.externalEnrichment: false`, routes 404 `not_found` with
-  `details.reason: enrichment_disabled` before spending quota). Every other ADR-0024 rule is
-  superseded by ADR-0027: stored names only, guarded outbound client (§6.6), cached in
-  `metadata_enrichments`, no lookup in the import transaction, shared 10/min per-account bucket.
-
-### Added
-
-- **Fix: thumbnail play button was hidden behind real cover art.** `.track-play` had
-  `z-index: auto` while `.art img` is `z-index: 1`, so on tracks with a cover image the scrim and
-  Play/Pause glyph painted underneath it and only appeared on rows without artwork. The button
-  now sits at `z-index: 2`, above the cover, in both the library track table and the playlist
-  tracklist.
 
 - **Play/pause button on queue thumbnails.** Every row in the Now Playing "Up next" queue
   carries the same thumbnail overlay as the track table: revealed on row hover/focus-within, it
@@ -284,6 +232,7 @@ are met (first `1.0.0`).
   `apps/api/test/security/enrichment-ssrf.test.ts` (12), `packages/config/src/config.test.ts` (13),
   `components/EnrichmentPanel.test.tsx` (12), `pages/ArtistPage.test.tsx` (7) and
   `lib/capabilities.test.ts` (5).
+
 - **Upload integrity validation and silent FLAC repair (ADR-0025).** Every assembled upload runs
   `preflightTrackLimits` (duration, sample rate, channels; over-limit values fail before ffmpeg as
   non-retryable `import_failed` — `track_too_long`, `sample_rate_too_high`,
@@ -308,6 +257,7 @@ are met (first `1.0.0`).
   `apps/worker/test/integration/import-analyze.test.ts` (2),
   `components/UploadRowItem.test.tsx` (1), `lib/errors.test.ts` (39) and
   `lib/upload-summary.test.ts` (5).
+
 - **Smart playlists from patterns in the desktop.** The Playlists page offers `From pattern`
   (by artist, genre, decade, format, recently added, most played): the dialog builds a smart
   playlist's rules with the existing closed vocabulary (`validateRules`), suggests a name bounded
@@ -321,6 +271,7 @@ are met (first `1.0.0`).
   `POST /playlists`; no new endpoint or rule field. Tests:
   `apps/desktop/src/renderer/src/lib/pattern-playlist.test.ts` (15),
   `components/PatternPlaylistDialog.test.tsx` (4) and `pages/PlaylistsPage.test.tsx` (3).
+
 - **Play/pause button on track thumbnails.** The track table shows a play/pause button over the
   40 px thumbnail on row hover or focus-within (scrim `color.scrim.player`); it plays the row
   without selecting it or opening details, and on the current playing row it swaps to the Pause
@@ -329,6 +280,7 @@ are met (first `1.0.0`).
   and the button's double-click plays the row, so double-clicking the thumbnail never leaves an
   idle row current-but-paused. Additive to the existing Enter and double-click play paths.
   Covered by `TrackTable.test.tsx` (6 cases) and the `play` E2E journey.
+
 - **Global Space shortcut and hardware media keys.** `Space` toggles play/pause while a button,
   link, row or the document body has focus (the old handler ignored any target inside a button or
   link), never from a text input, textarea, select or contentEditable element, ignoring
@@ -343,12 +295,67 @@ are met (first `1.0.0`).
   text-input, modifier, repeat and composition guards. Tests: `App.test.tsx` (4),
   `components/PlayerBar.test.tsx` (2), `lib/keyboard.test.ts` (11), `store/player.test.ts` (15)
   and the `play` E2E journey.
+
 - **Telemetry queue test suite.** `apps/desktop/src/main/telemetry.test.ts` (6 cases) pins the
   existing main-process queue: 10-event / 30 s batching as `POST recordPlaybackEvent` with
   `deviceId` and `source: desktop`, deferred 429/5xx/network retries without dropping the batch,
   clearing on `SignedOut`, and the 200-event cap dropping the oldest.
 
 ### Changed
+
+- **Restyled the Now Playing lyrics view with a Spotify-like centred lyric column and
+  playback-driven fill.** The lyrics head now shows a compact track identity (40 px artwork
+  thumbnail, title, artist) beside the provider and `Refresh lyrics` control. Synced lines are
+  centred in a size/colour ladder (`display-md` active `text.primary`, `title-lg` `text.secondary`
+  near, `title-sm` / `body-md` `text.tertiary` further out) over generous block padding and a
+  vertical edge fade mask, with the active line settling in via transform and an `aria-hidden`
+  duplicate layer revealed left-to-right (`clip-path` driven by a `--lyric-progress` custom
+  property in the existing rAF loop) as each line is sung; paused seeks update both the line and
+  the fill, and reduced motion drops the rAF loop and fill layer for a static active line and
+  instant scroll. Plain-only lyrics, instrumental/empty/loading/error states share the centred
+  language; added the additive `gradient.lyric-fade` mask token (`design/tokens.json`, regenerated
+  design-tokens dist).
+
+- **Afterglow visual language v2.0.0 (ADR-0030).** Accepted
+  [ADR-0030](docs/adr/0030-afterglow-visual-language.md): replaces `design/DESIGN.md` §1.1 R3/R4
+  flat restraint with the Afterglow depth-and-motion policy and restores tokenised gradients,
+  glass, glow and ambient colour ([design/tokens.json](design/tokens.json) v2.0.0, amending
+  ADR-0009). The deep ink palette, artwork-derived ambient colour, `gradient.*`, `color.glass.*` /
+  `glass.*`, `shadow.glow-berry|glow-iris|pop`, display/UI/mono font roles, five motion durations
+  (120/200/320/520/880 ms) with out/spring/in-out/snap easings and radii 6–34/pill are normative
+  in [design/DESIGN_SYSTEM.md](design/DESIGN_SYSTEM.md); glass is limited to floating layers over
+  a scrim with an opaque fallback, and ambient motion pauses with playback or reduced motion.
+  Updated [design/DESIGN.md](design/DESIGN.md) §1.1, §3.1 (Home at `/`, `/tracks` addressable,
+  Now Playing overlay, command palette `⌘K`/`Ctrl+K`, importer drawer), §4 inventory, §8.1
+  computed contrast evidence, §9 density and §10 anti-patterns; [AGENTS.md](AGENTS.md) §2.5/§3;
+  the ADR index and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.2/§13. `design/mockup.html`
+  is replaced by a copy of the curated `design/redesign-v2.html` prototype (kept as the proposal
+  artifact), and the README/docs links describe it as the Afterglow interactive prototype. Also
+  adds the 2026-12-23 visual-baseline note in `docs/qa/TESTING.md` §7.3 that the four committed
+  captures remain pre-Afterglow. No backend, OpenAPI, schema, route or playback-state change.
+
+- **Metadata panel presentation on Album, Artist and Track detail.** The enrichment facts no
+  longer reuse the plain stats list (`.stat-list` / `.stat-row`): they sit in a `.metadata-card`
+  (`surface.default`, hairline border, `radius.md`) with a responsive fact grid whose terms are
+  `label-xs` labels over `body-sm` values, numeric facts in `numeric-md`, list facts (tags,
+  genres, aliases, members, ISRCs) as wrapped neutral chips, safe external links as
+  `.metadata-link` pills with an `aria-hidden` `ExternalLink` glyph, and the artist biography as
+  a `body-sm` paragraph above the grid. Fact content, gates, error lines and refresh behaviour
+  are unchanged; no token was added (`design/DESIGN_SYSTEM.md` §7.17).
+
+- **MusicBrainz metadata enrichment is enabled by default (ADR-0026, amending ADR-0024 and
+  ADR-0006).** `ENABLE_ENRICHMENT` now defaults to `true`: a stock server advertises
+  `enrichment.musicbrainz`, reports `features.externalEnrichment: true`, serves the three
+  `POST /artists/{artistId}/enrich`, `POST /albums/{albumId}/enrich` and
+  `POST /tracks/{trackId}/enrich` routes, and the desktop detail screens show the Metadata panel.
+  `ENRICHMENT_CONTACT` defaults to the project URL `https://github.com/ToguDV/BerryDisco`
+  (`DEFAULT_ENRICHMENT_CONTACT`) when unset, empty or blank; an explicit contact is still validated
+  (non-placeholder, single-line printable ASCII, ≤200 characters after trim).
+  `ENABLE_ENRICHMENT=false` restores the disabled server (capability absent,
+  `features.externalEnrichment: false`, routes 404 `not_found` with
+  `details.reason: enrichment_disabled` before spending quota). Every other ADR-0024 rule is
+  superseded by ADR-0027: stored names only, guarded outbound client (§6.6), cached in
+  `metadata_enrichments`, no lookup in the import transaction, shared 10/min per-account bucket.
 
 - **Player dock waveform seek, scratchable vinyl, picker and focus polish.** The dock seek is now
   the compact waveform from Now Playing (56 deterministic bars from the track id, `gradient.warm`
@@ -378,6 +385,7 @@ are met (first `1.0.0`).
   `ChevronDown`, options on `surface.overlay`; heights align with the other filter controls. No
   token was added to `tokens.json`. Documented in `design/DESIGN_SYSTEM.md` §7.16. The collapsed
   sidebar toast offset now uses `space.6` matching DESIGN_SYSTEM §7.10.
+
 - **Sidebar server box removed.** The library badge at the bottom of the sidebar (server name,
   version, online dot, track count) is gone; server identity (name, address, version), limits,
   capabilities, codecs and storage live on Settings → Server from `/server/info` and
@@ -386,6 +394,7 @@ are met (first `1.0.0`).
   timestamp). `design/DESIGN.md`, `design/DESIGN_SYSTEM.md`, `design/mockup.html` annotations,
   `CHANGELOG.md` and §7.3 of `docs/qa/TESTING.md` are corrected, and `offline.spec.ts` no longer
   asserts a sidebar online/offline badge.
+
 - **Contract, schema, docs and ADR sync.** `docs/api/openapi.yaml` and its generated types/route
   table gain the three enrich operations (with `enrichTrack` narrowed to stored title and credited
   artist), the enrichment schemas, `enrichment` on detail reads and `file_damaged` in
@@ -454,11 +463,13 @@ are met (first `1.0.0`).
   `apps/desktop/src/renderer/src/pages/StatsPage.artwork.test.tsx`,
   `apps/api/test/integration/stats-resume.test.ts`,
   `apps/api/test/integration/library.test.ts`.
+
 - **Dock seek showed no playback position.** The old `.seek` range painted its fill from a
   `--seek-fill` custom property nothing ever set, so the berry fill stayed at 0 % and only a
   hover-only thumb hinted at the playhead. The dock seek is now the compact waveform above with
   played bars and an always-visible thumb, and dragging it mutes the stream until release instead
   of seeking audibly mid-drag.
+
 - **Enrichment gate, cache lifecycle and outbound guard.** The disabled check now precedes quota
   consumption (every disabled call answers 404 `enrichment_disabled`), the three enabled routes
   share one 10/min per-account bucket with a tested 429/`Retry-After` contract, `ENRICHMENT_CONTACT`
@@ -467,17 +478,20 @@ are met (first `1.0.0`).
   `lengthMs` is normalised, `fetched_at` column wins over payload timestamp, and track/album
   deletion, rescan and GC clear cache rows while an in-flight lookup racing a delete returns 404
   without writing an orphan. Tests listed in Added above.
+
 - **Import integrity classification and limits.** Validation/repair timeouts, external signal
   kills, infrastructure stderr markers and failed stat/hash reads are retryable `import_failed`
   instead of non-retryable `file_damaged`, never trigger a repair after a validation kill/timeout,
   and both ffmpeg passes now carry `MEDIA_THREADS`/`maxTrackDurationSec` caps while preflight
   limits reject over-limit uploads before decoding. Tests listed in Added above.
+
 - **Desktop media keys, Previous, shortcuts, thumbnails and stale panels.** MediaSession is the
   single authoritative transport path (DOM fallback suppressed to avoid double invocation), the
   Previous command resets the real audio element past 3 s, Space/q/u refuse modifiers, repeats
   and IME composition while DOM media-key fallback still works through an open modal, thumbnail
   double-click plays instead of toggling off, `EnrichmentPanel` is keyed and ignores stale entity
   responses, and the collapsed-sidebar toast offset matches `space.6`. Tests listed in Added.
+
 - **`Space` now works as play/pause when a button or link has focus.** The shell keyboard handler
   used to return early for any target inside `button, a`, so a focused player, nav or toolbar
   control swallowed the shortcut; the extracted `lib/keyboard.ts` decision gives `Space` to the
@@ -513,6 +527,7 @@ are met (first `1.0.0`).
   the stale ADR-0007 gap (DOC-5); API §11, SECURITY §5.3 and TESTING §4.2 list every enforced rate
   limit, with 429 tests for organise plan/apply, search and the tracks delete (DOC-6). Suite: 102
   files / 879 cases green.
+
 - **`pnpm dev:desktop` no longer shares the installed client's Electron profile.** A packaged
   build and `electron-vite dev` both resolve `app.getName()` to `@berrydisco/desktop` (package.json
   `name`, no `productName` in the packaged asar), so both defaulted to
@@ -525,8 +540,6 @@ are met (first `1.0.0`).
   throwaway and the release profile is untouched ([`CONTRIBUTING.md`](CONTRIBUTING.md),
   [`docs/ops/DEPLOYMENT.md`](docs/ops/DEPLOYMENT.md) §2).
 
-### Fixed
-
 - **Enrichment survives transient MusicBrainz 503s (ADR-0027/0028 follow-up).** MusicBrainz
   intermittently answers `503` ("web server is busy") from its public load balancers; the guarded
   client now retries transient `429/500/502/503/504` responses up to 4 attempts with exponential
@@ -535,6 +548,7 @@ are met (first `1.0.0`).
   leaking the body. A 15-minute worker sweep timer retries `unavailable` lookups after a
   15-minute attempt window instead of waiting for the six-hourly GC. The `Refresh from MusicBrainz` button and the worker backfill therefore stop
   failing on a single bad response.
+
 - **Artist biographies and photos resolve when MusicBrainz has only a Wikidata link.** Daft Punk
   and similar artists carry `wikidata` and `free streaming` relations but no `wikipedia` relation;
   the artist lookup now resolves the enwiki sitelink through `www.wikidata.org` and falls back to
@@ -544,6 +558,7 @@ are met (first `1.0.0`).
   TikTok, etc.). The Metadata panel only renders links the desktop allow-list will open, so a
   homepage on an arbitrary host is no longer a dead click. Tests updated for retries, Wikidata
   fallback, new hosts and link filtering.
+
 - **Sidebar navigation broke in the dev client (ADR-0028 follow-up).** The external-link preload
   interceptor also caught `http://` anchors; because the Vite dev renderer serves from
   `http://localhost:…`, every internal React Router `<Link>` resolved to an `http://` URL, was
@@ -551,11 +566,65 @@ are met (first `1.0.0`).
   interceptor now leaves links on the app's own origin to the router and only forwards external
   `http`/`https` links (`apps/desktop/src/preload/links.ts`, regression test in
   `apps/desktop/src/preload/links.test.ts`).
+
 - **`pnpm dev:desktop` failed when the dev Postgres container was stopped.** `scripts/dev-stack.sh`
   looked for Postgres only among running containers, so a `berrydisco-dev-db` left over from a
   previous run (`Exited`) was invisible to it and `docker run --name berrydisco-dev-db` aborted on
   the name conflict. The script now restarts the existing container in place (keeping its data)
   and only creates one when none exists; the header comment says so.
+
+- **Fix: thumbnail play button was hidden behind real cover art.** `.track-play` had
+  `z-index: auto` while `.art img` is `z-index: 1`, so on tracks with a cover image the scrim and
+  Play/Pause glyph painted underneath it and only appeared on rows without artwork. The button
+  now sits at `z-index: 2`, above the cover, in both the library track table and the playlist
+  tracklist.
+
+### Upgrading
+
+- **Back up first.** Dump the database before pulling: migrations are forward-only, so a rollback
+  across a schema change needs the pre-upgrade dump (`docs/ops/DEPLOYMENT.md` §8.1, §8.3).
+- **Upgrade the `api` before the `worker`.** The API applies migrations `0010`–`0014` at boot
+  inside `pg_advisory_lock` (`metadata_enrichments`, `metadata_enrichment_attempts`, the
+  enrichment fallback columns, `soulseek_downloads`, `track_lyrics`); the worker refuses to
+  start when the schema is ahead of its binary. Bring `api` up, wait for `healthy`, then bring
+  `worker` and `caddy` up (`docs/ops/DEPLOYMENT.md` §8.2).
+- **Pin `BERRYDISCO_TAG=1.1.0`** in `.env`: `latest` is published, but consuming it means an
+  unattended `pull` can migrate the database.
+- **Two outbound features are on by default now.** `ENABLE_ENRICHMENT=true` sends stored
+  artist/album/track names over HTTPS to MusicBrainz, Deezer, Wikipedia/Wikidata and Wikimedia
+  (`ENRICHMENT_CONTACT` defaults to the project URL), and `ENABLE_LYRICS=true` sends the track
+  title, artist and duration to lrclib.net and api.lyrics.ovh. Set either to `false` for an
+  offline-only server; both then drop their capability, routes and queue.
+- **Soulseek stays off** (`SOULSEEK_ENABLED=false`). Enabling it needs a slskd companion
+  (`SOULSEEK_BASE_URL`, a 16–255 character `SOULSEEK_API_KEY`) as described in
+  `docs/ops/DEPLOYMENT.md`.
+- **Import CPU caps.** `MEDIA_THREADS` (default 1) and `MAX_TRACK_DURATION_SEC` bound decode
+  validation, FLAC repair and the transcode cache; keep 1 on a Pi 5.
+- **Dead knobs removed.** `LOG_RETENTION_DAYS` and `FFPROBE_PATH` are gone from
+  `.env.example`; leftovers in an existing `.env` are ignored.
+
+### Known issues
+
+- **Every desktop build is unsigned.** There is no macOS Developer ID or Windows code-signing
+  certificate, so macOS takes the manual-approval path and the updater shows its unsigned-build
+  dialog before an update installs (`docs/product/PRODUCT_SPEC.md` §6.1).
+- **No Android client and no APK.** The React Native client is removed
+  ([ADR-0023](docs/adr/0023-desktop-only-client.md)); releases ship the Linux `.deb` and AppImage,
+  the Windows `.exe` and the macOS `.dmg`, all unsigned.
+- **Optional features stay off by default:** the transcode cache needs `TRANSCODE_ENABLED`,
+  Prometheus metrics need `METRICS_ENABLED` plus `METRICS_TOKEN`, and Soulseek needs
+  `SOULSEEK_ENABLED` plus a slskd companion. TOTP is not shipped, and the upload bandwidth cap
+  is deferred by the owner (`docs/product/PRODUCT_SPEC.md` §6.1).
+- **Live Soulseek network verification is owner-only (A29):** CI exercises search, download and
+  import against an injected fake companion; one real search plus a completed download through
+  the `soulseek` compose profile with the owner's account is unverified until that run.
+- **The `visual` E2E baselines are stale (A8, owner-only):** the four committed screenshots were
+  taken before the bundled type faces and the Afterglow visual language, so
+  `pnpm test:e2e:visual` is expected to diff until they are re-taken in a visible window.
+- **The capped analysis sweep (A2) is still open**, and `docs/product/PRODUCT_SPEC.md` §6.1 lists
+  the remaining owner-only observations (Pi 5 numbers, clean-VPS first play, a real-install
+  rollback, a restore against the owner's backup target, the upgrade against a copy of the
+  dogfood database).
 
 ## [1.0.0] - 2026-12-15
 

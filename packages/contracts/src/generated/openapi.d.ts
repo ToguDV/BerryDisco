@@ -2905,7 +2905,7 @@ export interface components {
          * @description Discovery payload returned by `GET /server/info`. Feature-gate on `capabilities`, not on `version`: capabilities are additive and a client newer than the server must degrade gracefully. `capabilities` is an open list so new strings can appear at any time.
          * @example {
          *       "name": "BerryDisco",
-         *       "version": "1.0.0",
+         *       "version": "1.1.0",
          *       "apiVersion": "v1",
          *       "capabilities": [
          *         "auth.refresh-rotation",
@@ -3761,7 +3761,7 @@ export interface components {
          * @description Liveness payload. It says nothing about dependencies; use readiness for that.
          * @example {
          *       "status": "ok",
-         *       "version": "1.0.0",
+         *       "version": "1.1.0",
          *       "uptimeSec": 86412,
          *       "time": "2026-12-05T10:15:00Z"
          *     }
@@ -3783,7 +3783,7 @@ export interface components {
          * @description Dependency checks behind `GET /health/ready`. A `degraded` status is reported with 503.
          * @example {
          *       "status": "ready",
-         *       "version": "1.0.0",
+         *       "version": "1.1.0",
          *       "time": "2026-12-05T10:15:00Z",
          *       "checks": {
          *         "database": {
@@ -4568,7 +4568,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": "ok",
-                     *       "version": "1.0.0",
+                     *       "version": "1.1.0",
                      *       "uptimeSec": 86412,
                      *       "time": "2026-12-05T10:15:00Z"
                      *     }
@@ -4599,7 +4599,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": "ready",
-                     *       "version": "1.0.0",
+                     *       "version": "1.1.0",
                      *       "time": "2026-12-05T10:15:00Z",
                      *       "checks": {
                      *         "database": {
@@ -4644,7 +4644,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "name": "BerryDisco",
-                     *       "version": "1.0.0",
+                     *       "version": "1.1.0",
                      *       "apiVersion": "v1",
                      *       "capabilities": [
                      *         "auth.refresh-rotation",
