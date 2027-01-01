@@ -109,7 +109,7 @@ paths:
                 $ref: '#/components/schemas/HealthStatus'
               example:
                 status: ok
-                version: 1.0.0
+                version: 1.1.0
                 uptimeSec: 86412
                 time: "2026-12-05T10:15:00Z"
         "429":
@@ -139,7 +139,7 @@ paths:
                 $ref: '#/components/schemas/ReadinessStatus'
               example:
                 status: ready
-                version: 1.0.0
+                version: 1.1.0
                 time: "2026-12-05T10:15:00Z"
                 checks:
                   database: {status: up, latencyMs: 4}
@@ -175,7 +175,7 @@ paths:
                 $ref: '#/components/schemas/ServerInfo'
               example:
                 name: BerryDisco
-                version: 1.0.0
+                version: 1.1.0
                 apiVersion: v1
                 capabilities:
                   - auth.refresh-rotation
@@ -6783,7 +6783,7 @@ components:
           $ref: '#/components/schemas/ServerFeatures'
       example:
         name: BerryDisco
-        version: 1.0.0
+        version: 1.1.0
         apiVersion: v1
         capabilities:
           - auth.refresh-rotation
@@ -7580,7 +7580,7 @@ components:
         time: {type: string, format: date-time, description: Server clock at response time.}
       example:
         status: ok
-        version: 1.0.0
+        version: 1.1.0
         uptimeSec: 86412
         time: "2026-12-05T10:15:00Z"
     ReadinessStatus:
@@ -7617,7 +7617,7 @@ components:
                 detail: {type: string, description: Present only when status is down.}
       example:
         status: ready
-        version: 1.0.0
+        version: 1.1.0
         time: "2026-12-05T10:15:00Z"
         checks:
           database: {status: up, latencyMs: 4}

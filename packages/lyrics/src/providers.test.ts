@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SERVER_VERSION } from '@berrydisco/contracts';
 import {
   SerializedRateLimiter,
   type OutboundHttpRequest,
@@ -135,7 +136,9 @@ describe('LRCLIB lookup', () => {
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url.hostname).toBe('lrclib.net');
-    expect(calls[0]!.headers['User-Agent']).toBe('BerryDisco/1.0.0 (ops@berrydisco.app)');
+    expect(calls[0]!.headers['User-Agent']).toBe(
+      `BerryDisco/${SERVER_VERSION} (ops@berrydisco.app)`,
+    );
     expect(warnings).toEqual([]);
   });
 
@@ -259,7 +262,9 @@ describe('lyrics.ovh lookup', () => {
     });
     const ovh = calls.find((call) => call.url.hostname === 'api.lyrics.ovh');
     expect(ovh?.url.pathname).toBe('/v1/Queen/Bohemian%20Rhapsody');
-    expect(ovh?.headers['User-Agent']).toBe('BerryDisco/1.0.0 (ops@berrydisco.app)');
+    expect(ovh?.headers['User-Agent']).toBe(
+      `BerryDisco/${SERVER_VERSION} (ops@berrydisco.app)`,
+    );
   });
 
   it('treats a 404 as a miss and an empty lyrics field as a miss', async () => {
